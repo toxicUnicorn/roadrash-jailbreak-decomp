@@ -1,0 +1,69 @@
+#ifndef MODELVAR_H
+#define MODELVAR_H
+
+// modelvar.c types needed by other TUs
+// Типи modelvar.c, потрібні іншим TU
+#include "common.h"
+#include "game.h"
+#include "cddir.h"
+
+// Model with a variant set: the header of Racer and other objects up to 0x68. A separate type because modelvar.c writes
+// flags with masks, while G code (Racer) uses bit fields; both variants match the original
+// Модель з набором варіантів: заголовок Racer та інших об'єктів до 0x68. Окремий тип, бо modelvar.c пише flags масками,
+// а код G (Racer) — бітовими полями; обидва варіанти збігаються з оригіналом
+typedef struct ModelObj {
+    /* 0x00 */ ModelDef* def;
+    /* 0x04 */ Bone* bones;
+    /* 0x08 */ s8 setIdx;
+    /* 0x09 */ u8 unk9;
+    /* 0x0A */ s8 unkA;
+    /* 0x0B */ s8 unkB;
+    /* 0x0C */ s32 pos[3];
+    /* 0x18 */ u8 pad18[4];
+    /* 0x1C */ s16 unk1C[3];
+    /* 0x22 */ u8 pad22[2];
+    /* 0x24 */ u32 flags; // bit 10 — has animation, bits 12–17 — palette (PAL_SET), bit 18 — like Racer.flag18 / біт 10 — є анімація, біти 12–17 — палітра (PAL_SET), біт 18 — як Racer.flag18
+    /* 0x28 */ s32 unk28;
+    /* 0x2C */ s32 dist[2];
+    /* 0x34 */ s32 unk34;
+    /* 0x38 */ s32 unk38[2][2];
+    /* 0x48 */ s8 kind;
+    /* 0x49 */ s8 unk49;
+    /* 0x4A */ s16 var;
+    /* 0x4C */ s32 unk4C;
+    /* 0x50 */ u8 pad50[0x60 - 0x50];
+    /* 0x60 */ ModelSet* sets;
+    /* 0x64 */ u8* anim;
+} ModelObj;
+
+// Model variant (34 entries of 0xC in gModelVarTbl)
+// Варіант моделі (34 записи по 0xC у gModelVarTbl)
+typedef struct {
+    /* 0x0 */ u8 key;
+    /* 0x1 */ u8 unk1;
+    /* 0x2 */ u8 unk2;
+    /* 0x3 */ u8 unk3;
+    /* 0x4 */ u16 unk4; // bits 4–12 — VRAM row (ModelVar_LoadTim) / біти 4–12 — рядок у VRAM (ModelVar_LoadTim)
+    /* 0x6 */ u16 unk6;
+    /* 0x8 */ u16 tpage;
+    /* 0xA */ u16 pal; // 6 bits — x, the rest — y (CLUT row) / 6 бітів — x, решта — y (рядок CLUT)
+} ModelVar;
+
+// Model variant table gModelVarTbl (pointed to by gModelVars) and counters; cnt[4] — next VramRow_Upload slot
+// Таблиця варіантів моделей gModelVarTbl (на неї вказує gModelVars) і лічильники; cnt[4] — наступний слот
+// VramRow_Upload
+typedef struct {
+    /* 0x000 */ ModelVar fixed[2]; // [0] — kind 5, [1] — kind 6 (ModelVar_LoadTim) / [0] — вид 5, [1] — вид 6 (ModelVar_LoadTim)
+    /* 0x018 */ ModelVar v[24]; // kinds 1–3, counter cnt[0] / види 1–3, лічильник cnt[0]
+    /* 0x138 */ ModelVar w[8]; // kind 4, counter cnt[1] / вид 4, лічильник cnt[1]
+    /* 0x198 */ s32 cnt[5];
+} ModelVarTbl;
+
+extern ModelVar* gModelVars; // = gModelVarTbl.fixed: all 34 entries in a row / = gModelVarTbl.fixed: усі 34 записи підряд
+
+// modelvar.c functions called by other TUs
+// Функції modelvar.c, які викликають інші TU
+s32 ModelVar_Select(ModelObj* o, s32 key);
+s32 Model_ApplyVariant(void* o, s32 kind, u32 idx, s32 a);
+
+#endif // MODELVAR_H

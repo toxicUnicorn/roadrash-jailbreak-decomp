@@ -1,0 +1,1056 @@
+diff --git a/include/PsyX/PsyX_render.h b/include/PsyX/PsyX_render.h
+index 2908050..d21bf7b 100644
+--- a/include/PsyX/PsyX_render.h
++++ b/include/PsyX/PsyX_render.h
+@@ -189,6 +189,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
+ 
+ extern void			GR_StoreFrameBuffer(int x, int y, int w, int h);
+ extern void			GR_ShowVRAM24(int x, int y, int w, int h);
++extern void			GR_ShowVRAM16(int x, int y, int w, int h);
++extern void			GR_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b);
+ extern void			GR_UpdateVRAM();
+ extern void			GR_ReadFramebufferDataToVRAM();
+ 
+@@ -209,6 +211,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
+ extern void			GR_SetViewPort(int x, int y, int width, int height);
+ extern void			GR_SetTexture(TextureID texture, TexFormat texFormat);
+ extern void			GR_SetOverrideTextureSize(int width, int height);
++extern void			GR_SetTextureWindow(int maskX, int maskY, int offX, int offY);
+ extern void			GR_SetWireframe(int enable);
+ 
+ extern void			GR_DestroyTexture(TextureID texture);
+diff --git a/include/psx/libapi.h b/include/psx/libapi.h
+index 9408cc3..8d807b7 100644
+--- a/include/psx/libapi.h
++++ b/include/psx/libapi.h
+@@ -46,6 +46,7 @@ extern int rename(char* unk00, char *);
+ extern int cd(char* unk00);
+ */
+ 	
++struct EXEC;
+ extern int LoadTest(char*  unk00, struct EXEC *);
+ extern int Load(char * unk00, struct EXEC *);
+ extern int Exec(struct EXEC * unk00, int, char **);
+diff --git a/include/psx/libgpu.h b/include/psx/libgpu.h
+index 35f76d9..8a0ff0c 100644
+--- a/include/psx/libgpu.h
++++ b/include/psx/libgpu.h
+@@ -191,7 +191,8 @@ extern	int (*GPU_printf)(const char *fmt, ...);
+ #else
+ 
+ #define isendprim(p) 		((((P_TAG *)(p))->addr)==0xffffff)
+-#define nextPrim(p)  		(void *)((((P_TAG *)(p))->addr))
++// RRJ PC: 24-bit tag addresses point into PS1 RAM mapped at 0x80000000
++#define nextPrim(p)  		(void *)((((P_TAG *)(p))->addr) | 0x80000000u)
+ 
+ #define setaddr(p, _addr)	(((P_TAG *)(p))->addr = (u_int)((u_int*)_addr))
+ #define getaddr(p)   		(u_int)(((P_TAG *)(p))->addr)
+@@ -201,7 +202,9 @@ extern	int (*GPU_printf)(const char *fmt, ...);
+ #define setlen( p, _len) 	(((P_TAG *)(p))->len  = (u_char)(_len))
+ #define setcode(p, _code)	(((P_TAG *)(p))->code = (u_char)(_code))
+ 
+-#define getlen(p)    		(u_char)(((P_TAG *)(p))->len)
++// RRJ PC: the game writes full KSEG0 pointers into tags (on PS1 they were KUSEG, top byte 0), so bit 7 of len is the
++// address bit 31; a real length never reaches 0x80
++#define getlen(p)    		(u_char)(((P_TAG *)(p))->len & 0x7F)
+ #define getcode(p)   		(u_char)(((P_TAG *)(p))->code)
+ 
+ #if USE_PGXP && USE_EXTENDED_PRIM_POINTERS
+@@ -719,7 +722,6 @@ typedef struct {
+ 	u_short tpage;		/* texture page */
+ 	u_char	dtd;		/* dither flag (0:off, 1:on) */
+ 	u_char	dfe;		/* flag to draw on display area (0:off 1:on) */
+-	u_char	drt;		
+ 	u_char	isbg;		/* enable to auto-clear */
+ 	u_char	r0, g0, b0;	/* initital background color */
+ 	DR_ENV	dr_env;		/* reserved */
+@@ -841,7 +843,7 @@ extern u_short GetClut(int x, int y);
+ extern u_short GetTPage(int tp, int abr, int x, int y);
+ extern u_short LoadClut(u_long*clut, int x, int y);
+ extern u_short LoadClut2(u_long*clut, int x, int y);
+-extern u_short LoadTPage(u_long*pix, int tp, int abr, int x, int y, int w, int h);
++extern u_short LoadTPage(u_int*pix, int tp, int abr, int x, int y, int w, int h);
+ extern void *NextPrim(void *p);
+ extern void AddPrim(void *ot, void *p);
+ extern void AddPrims(void *ot, void *p0, void *p1);
+diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
+index 4bf765e..fdc92ee 100644
+--- a/src/PsyX_main.cpp
++++ b/src/PsyX_main.cpp
+@@ -1,3 +1,5 @@
++#include <direct.h>
++#include <time.h>
+ #include "PsyX_main.h"
+ #include "cd/PsyX_CDStream.h"
+ 
+@@ -160,6 +162,17 @@ int PsyX_Sys_GetVBlankCount()
+ 	return g_psxSysCounters[PsxCounter_VBLANK];
+ }
+ 
++SDL_atomic_t g_pendingVBlanks;
++// RRJ PC: port/include/port.h (vblank event and precise sleep)
++extern "C" void Port_VBlankSignal(void);
++extern "C" int Port_WaitVBlank(double seconds);
++extern "C" int Plat_EventWait(struct PlatEvent* ev, double seconds);
++
++extern "C" int PsyX_TakeVBlanks(void)
++{
++	return SDL_AtomicSet(&g_pendingVBlanks, 0);
++}
++
+ int intrThreadMain(void* data)
+ {
+ 	// the vblanks are counted against a schedule (next vblank = previous one + timestep), not by
+@@ -182,12 +195,9 @@ int intrThreadMain(void* data)
+ 
+ 			if (now >= nextVbl)
+ 			{
+-				SDL_LockMutex(g_intrMutex);
+-
+-				if (vsync_callback)
+-					vsync_callback();
+-
+-				SDL_UnlockMutex(g_intrMutex);
++				// RRJ PC: the game's VSync callback draws (PutDispEnv, DrawOTag) and GL lives on the game thread,
++				// so here we only count; the game thread runs the callback (PsyX_TakeVBlanks, port/src/timer_pc.c)
++				SDL_AtomicAdd(&g_pendingVBlanks, 1);
+ 
+ 				// do vblank events
+ 				g_psxSysCounters[PsxCounter_VBLANK]++;
+@@ -198,8 +208,17 @@ int intrThreadMain(void* data)
+ 				// instead of a burst of vblanks
+ 				if (now - nextVbl > timestep * 4)
+ 					nextVbl = now + timestep;
+-			}
+ 
++				// RRJ PC: wake the game thread if it sleeps waiting for a vblank
++				Port_VBlankSignal();
++			}
++			else
++			{
++				// RRJ PC: sleep until the next vblank instead of spinning a core at 100%. A high-resolution
++				// waitable timer (port/src/timer_pc.c): SDL_Delay/Sleep can round up to 15.6 ms on Windows 11,
++				// which delivered vblanks in pairs and halved the frame rate
++				Plat_EventWait(NULL, nextVbl - now);
++			}
+ 		}
+ 	}
+ 
+@@ -394,7 +413,18 @@ void PsyX_Log_Initialise()
+ 	char appLogFilename[128];
+ 	sprintf(appLogFilename, "%s.log", g_appNameStr);
+ 
+-	g_logStream = fopen(appLogFilename, "wb");
++	// RRJ PC: the window title has characters a file name can't (':' made "Road Rash" with a stream " Jailbreak.log")
++	for (char* c = appLogFilename; *c; c++)
++	{
++		if (strchr("<>:\"/\\|?*", *c))
++			*c = '_';
++	}
++
++	// RRJ PC: the game keeps one log (rrj.log, stdout and stderr); the Psy-X file would only repeat it
++	if (getenv("RRJ_PSYXLOG"))
++		g_logStream = fopen(appLogFilename, "wb");
++	else
++		return;
+ 
+ 	if (!g_logStream)
+ 		eprinterr("Error - cannot create log file '%s'\n", appLogFilename);
+@@ -638,6 +668,19 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+ 	SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+ #endif
+ 	
++	// RRJ PC: pads by position (the bottom face button is Cross on Xbox, PlayStation, Switch and Steam pads alike);
++	// DualShock 4, DualSense, Switch Pro and Steam Controller through SDL's own HIDAPI drivers
++	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_SWITCH, "1");
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
++	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++	// RRJ PC: with an Xbox pad the RawInput and Windows.Gaming.Input drivers could hold the game thread while the
++	// window had the focus (a frozen start); Xbox pads go through XInput instead
++	SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
++	SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
++
+ 	if (SDL_Init(SDL_INIT_VIDEO) != 0)
+ 	{
+ 		eprinterr("Failed to initialise SDL\n");
+@@ -817,7 +860,9 @@ char PsyX_BeginScene()
+ 
+ 	GR_BeginScene();
+ 
+-	if (activeDrawEnv.isbg)
++	// RRJ PC: a 24 bit display shows VRAM as it is (PsyX_ShowScreen24); clearing and storing the scene over it
++	// wipes the movie frame loaded by LoadImage (320 halfwords of 480)
++	if (activeDrawEnv.isbg && !activeDispEnv.isrgb24)
+ 	{
+ 		const RECT16 clipenv = activeDrawEnv.clip;
+ 		const u_char r = activeDrawEnv.r0;
+@@ -847,6 +892,7 @@ void PsyX_EndScene()
+ 
+ 	assert(begin_scene_flag);
+ 	begin_scene_flag = 0;
++	FlushSplits();	// RRJ PC: the whole scene is drawn here
+ 
+ #if USE_PGXP
+ 	PGXP_ClearCache();
+@@ -854,6 +900,14 @@ void PsyX_EndScene()
+ 
+ 	GR_EndScene();
+ 	
++	// RRJ PC: on a 24 bit display the scene is not visible, the picture is VRAM (the movie frame)
++	if (activeDispEnv.isrgb24)
++	{
++		GR_ShowVRAM24(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
++		GR_SwapWindow();
++		return;
++	}
++
+ 	GR_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
+ 
+ 	GR_SwapWindow();
+@@ -861,6 +915,21 @@ void PsyX_EndScene()
+ 	SDL_Delay(0);
+ }
+ 
++// RRJ PC: the 16 bit display straight from VRAM, when the game draws into the shown buffer without a new frame
++// (the loading bar from the VSync handler). A frame left half drawn (the menu's last one, before loading) would
++// never be shown anyway.
++extern "C" void PsyX_ShowScreen16(int x, int y, int w, int h)
++{
++	FlushSplits();
++	GR_ShowVRAM16(x, y, w, h);
++	GR_SwapWindow();
++}
++
++extern "C" void PsyX_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b)
++{
++	GR_BlendRectVRAM(x, y, w, h, r, g, b);
++}
++
+ // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
+ void PsyX_ShowScreen24(int x, int y, int w, int h)
+ {
+@@ -877,6 +946,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+ }
+ 
+ #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
++extern "C" char gPortDataDir[];
++
+ void PsyX_TakeScreenshot()
+ {
+ 	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
+@@ -889,7 +960,18 @@ void PsyX_TakeScreenshot()
+ 
+ 	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
+ 
+-	SDL_SaveBMP(surface, "SCREENSHOT.BMP");
++	// RRJ PC: into Documents\My Games\Road Rash Jailbreak\Screenshots, one file per shot
++	{
++		char path[512];
++		time_t now = time(NULL);
++		struct tm* t = localtime(&now);
++		snprintf(path, sizeof(path), "%s\\Screenshots", gPortDataDir);
++		_mkdir(path);
++		snprintf(path, sizeof(path), "%s\\Screenshots\\rrj_%04d%02d%02d_%02d%02d%02d.bmp", gPortDataDir,
++			t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
++		SDL_SaveBMP(surface, path);
++		eprintwarn("screenshot: %s\n", path);
++	}
+ 	SDL_FreeSurface(surface);
+ 
+ 	free(pixels);
+@@ -953,6 +1035,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+ 			g_cfg_bilinearFiltering ^= 1;
+ 			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
+ 			break;
++#if 0 // RRJ PC: F4-F6 debug toggles are off in the game (F4 would move the keyboard to pad 2)
+ 		case SDL_SCANCODE_F4:
+ 
+ 			g_activeKeyboardControllers++;
+@@ -969,6 +1052,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+ 		case SDL_SCANCODE_F6:
+ 			g_cfg_pgxpZBuffer ^= 1;
+ 			break;
++#endif
+ 		}
+ 	}
+ }
+@@ -1031,6 +1115,9 @@ void PsyX_WaitForTimestep(int count)
+ 			emscripten_sleep(0);
+ #endif
+ 			vbl = PsyX_Sys_GetVBlankCount();
++			// RRJ PC: sleep until the vblank event instead of spinning
++			if (vbl - swapLastVbl < count)
++				Port_WaitVBlank(0.002);
+ 		}
+ 		while (vbl - swapLastVbl < count);
+ 
+diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
+index 0081875..3d2738c 100644
+--- a/src/gpu/PsyX_GPU.cpp
++++ b/src/gpu/PsyX_GPU.cpp
+@@ -86,9 +86,19 @@ void DrawEnvDimensions(T& width, T& height)
+ 	}
+ }
+ 
++// RRJ PC: on the PS1 dfe = 0 only forbids drawing into the displayed area; a double-buffered game draws into the
++// other buffer with dfe = 0. PsyCross keeps activeDispEnv on the buffer being drawn, so a drawing area inside it is
++// on screen whatever dfe says; only areas elsewhere in VRAM are real off-screen targets
++
++static bool ClipOnScreen(const RECT16& clip, const DISPENV& disp)
++{
++	return clip.x >= disp.disp.x && clip.y >= disp.disp.y &&
++		clip.x < disp.disp.x + disp.disp.w && clip.y < disp.disp.y + disp.disp.h;
++}
++
+ void DrawEnvOffset(float& ofsX, float& ofsY)
+ {
+-	if (activeDrawEnv.dfe)
++	if (activeDrawEnv.dfe || ClipOnScreen(activeDrawEnv.clip, activeDispEnv))
+ 	{
+ 		// also make offset in draw dimensions range to prevent flicker
+ 		const int x = activeDispEnv.disp.x;
+@@ -701,6 +711,8 @@ static void AddSplit(bool semiTrans, bool textured)
+ 		curSplit.drawenv.clip.w == activeDrawEnv.clip.w &&
+ 		curSplit.drawenv.clip.h == activeDrawEnv.clip.h &&
+ 		curSplit.drawenv.dfe == activeDrawEnv.dfe &&
++		*(int*)&curSplit.drawenv.tw == *(int*)&activeDrawEnv.tw &&	// RRJ PC: texture window
++		*((int*)&curSplit.drawenv.tw + 1) == *((int*)&activeDrawEnv.tw + 1) &&
+ 		curSplit.debugText == currentSplitDebugText)
+ 	{
+ 		return;
+@@ -724,8 +736,12 @@ static void AddSplit(bool semiTrans, bool textured)
+ 	split.debugText = currentSplitDebugText;
+ 	split.isMove = false;
+ 
+-	split.drawenv.tw.w = overrideTextureWidth;
+-	split.drawenv.tw.h = overrideTextureHeight;
++	// RRJ PC: tw holds the size of a 32-bit override texture only; otherwise it is the GP0 E2 texture window
++	if (texFormat == TF_32_BIT_RGBA)
++	{
++		split.drawenv.tw.w = overrideTextureWidth;
++		split.drawenv.tw.h = overrideTextureHeight;
++	}
+ 
+ 	split.startVertex = g_vertexIndex;
+ 	split.numVerts = 0;
+@@ -734,6 +750,16 @@ static void AddSplit(bool semiTrans, bool textured)
+ // A copy of what is drawn so far. Returns false if the source is not on the screen being drawn
+ static bool AddMoveSplit(const RECT16& rect, int x, int y)
+ {
++	static int moveLog = -1; // RRJ PC: debug log, the environment is read once
++	if (moveLog < 0)
++		moveLog = getenv("RRJ_MOVELOG") != NULL;
++	if (moveLog)
++	{
++		static int n = 0;
++		if (n++ < 400)
++			fprintf(stderr, "MOVE %d,%d %dx%d -> %d,%d disp %d,%d draw clip %d,%d ofs %d,%d\n", rect.x, rect.y, rect.w, rect.h, x, y,
++				activeDispEnv.disp.x, activeDispEnv.disp.y, activeDrawEnv.clip.x, activeDrawEnv.clip.y, activeDrawEnv.ofs[0], activeDrawEnv.ofs[1]);
++	}
+ 	const RECT16& screen = activeDispEnv.disp;
+ 
+ 	if (!activeDrawEnv.dfe ||
+@@ -780,10 +806,22 @@ void DrawSplit(const GPUDrawSplit& split)
+ 
+ 	if (split.texFormat == TF_32_BIT_RGBA)
+ 		GR_SetOverrideTextureSize(split.drawenv.tw.w, split.drawenv.tw.h);
++	else	// RRJ PC: GP0 E2 texture window (mask and offset in 8-texel steps)
++		GR_SetTextureWindow(split.drawenv.tw.w * 8, split.drawenv.tw.h * 8, split.drawenv.tw.x * 8, split.drawenv.tw.y * 8);
+ 
+-	const bool drawOnScreen = split.drawenv.dfe;
++	const bool drawOnScreen = split.drawenv.dfe || ClipOnScreen(split.drawenv.clip, split.dispenv);
+ 	GR_SetupClipMode(&split.drawenv.clip, drawOnScreen);
+ 	GR_SetOffscreenState(&split.drawenv.clip, !drawOnScreen);
++	static int offLog = -1; // RRJ PC: debug log, the environment is read once
++	if (offLog < 0)
++		offLog = getenv("RRJ_OFFLOG") != NULL;
++	if (!drawOnScreen && offLog)
++	{
++		static int n = 0;
++		if (n++ < 300)
++			fprintf(stderr, "OFFSCREEN clip %d,%d %dx%d ofs %d,%d disp %d,%d verts %d\n", split.drawenv.clip.x, split.drawenv.clip.y,
++				split.drawenv.clip.w, split.drawenv.clip.h, split.drawenv.ofs[0], split.drawenv.ofs[1], split.dispenv.disp.x, split.dispenv.disp.y, split.numVerts);
++	}
+ 
+ 	GR_SetBlendMode(split.blendMode);
+ 
+@@ -838,9 +876,55 @@ void DrawAllSplits()
+ 	ClearSplits();
+ }
+ 
++// RRJ PC: the scene is drawn in one go at its end (or before a VRAM operation that needs it). Drawing each OT as it
++// came left everything after the first draw of the scene invisible (the menu item OT after the background OT);
++// GR_BindVertexBuffer, fixed later to bind the VAO's own VBO, may have been the real cause. One draw per scene is
++// kept anyway: it is also fewer state changes. SplitsNearlyFull flushes early when the buffers fill up.
++void FlushSplits()
++{
++	if (g_splitIndex > 0)
++		DrawAllSplits();
++}
++
++int SplitsNearlyFull()
++{
++	return g_vertexIndex > MAX_VERTEX_BUFFER_SIZE / 2 || g_splitIndex > MAX_DRAW_SPLITS / 2;
++}
++
+ // forward declarations
+ int ParsePrimitive(P_TAG* polyTag);
+ 
++// words left in the packet being parsed (from the current primitive on), -1 outside ParsePrimitivesLinkedList
++static int s_packetRemain = -1;
++
++static void ParsePacket(uintptr_t basePacket, int tagLength)
++{
++	// RRJ PC: primitives inside one packet follow each other without tag words (as the GPU DMA sees them),
++	// so only the first one has a real P_TAG; the rest get a fake tag at the word before them.
++	// Zero words are GPU NOPs.
++	u_int* w = reinterpret_cast<u_int*>(basePacket) + P_LEN;
++	u_int* const end = w + tagLength;
++	while (w < end)
++	{
++		if (*w == 0)
++		{
++			++w;
++			continue;
++		}
++		s_packetRemain = (int)(end - w);
++		const int primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(w - P_LEN));
++		if (primLength <= 0)
++			break;
++		w += primLength;
++	}
++	s_packetRemain = -1;
++
++	if (w != end)
++	{
++		eprinterr("did not output valid primitive or ptag length is not valid (diff=%d) tag len %d code %02X at %08X\n", (int)((char*)end - (char*)w), tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket);
++	}
++}
++
+ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+ {
+ 	if (!p)
+@@ -856,7 +940,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+ 		// force PGXP off
+ 		polyTag->pgxp_index = 0xFFFF;
+ #endif
+-		ParsePrimitive(polyTag);
++		ParsePacket(reinterpret_cast<uintptr_t>(polyTag), getlen(polyTag));
+ 
+ 		GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
+ 		lastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;
+@@ -864,29 +948,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+ 	else
+ 	{
+ 		// walk OT_TAG linked list
+-		for (uintptr_t basePacket = reinterpret_cast<uintptr_t>(p);; basePacket = reinterpret_cast<uintptr_t>(nextPrim(basePacket)))
++		uintptr_t s_prevPacket = 0;
++		for (uintptr_t basePacket = reinterpret_cast<uintptr_t>(p);; s_prevPacket = basePacket, basePacket = reinterpret_cast<uintptr_t>(nextPrim(basePacket)))
+ 		{
+ 			const int tagLength = getlen(basePacket);
+ 			if (tagLength > 0)
+ 			{
+ 				if (tagLength > 32)
+ 				{
+-					eprinterr("got invalid tag length %d, code %d\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code);
++					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
+ 				}
+ 
+-				uintptr_t currentPacket = basePacket;
+-				const uintptr_t endPacket = basePacket + (tagLength + P_LEN) * sizeof(u_int);
+-				int primLength = 0;
+-				while (currentPacket < endPacket)
+-				{
+-					primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(currentPacket));
+-					currentPacket += (primLength + P_LEN) * sizeof(u_int);
+-				}
+-
+-				if (currentPacket != endPacket)
+-				{
+-					eprinterr("did not output valid primitive or ptag length is not valid (diff=%d)\n", endPacket-currentPacket);
+-				}
++				ParsePacket(basePacket, tagLength);
+ 			}
+ 
+ 			GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
+@@ -1330,7 +1403,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
+ 	const bool shadeTexOn = (polyTag->code & 1) == 0;
+ 	const bool semiTrans = (polyTag->code & 2);
+ 
+-	switch (polyTag->code & 0xFD)
++	// RRJ PC: both low bits are flags (1: raw texture, 2: semi-transparent); with 0xFD a raw SPRT (0x65) was dropped
++	switch (polyTag->code & 0xFC)
+ 	{
+ 	case 0x60:
+ 	{
+@@ -1480,11 +1554,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+ {
+ 	const u_int* codePtr = (u_int*)&polyTag->pad0;
+ 	int processedLongs = 0;
+-	for (int i = 0; i < polyTag->len; ++i)
++	const int count = s_packetRemain >= 0 ? s_packetRemain : getlen(polyTag);
++	for (int i = 0; i < count; ++i)
+ 	{
+ 		const u_int code = codePtr[i];
+ 		const int primSubType = code >> 24 & 0x0F;
+ 
++		// RRJ PC: a packet may go on with a drawing primitive after its E1..E6 words (DR_MODE + SPRT in one tag);
++		// the linked-list walker parses it next
++		if (code != 0 && (code >> 24 & 0xF0) != 0xE0)
++			return processedLongs;
++
+ 		switch (primSubType)
+ 		{
+ 		case 0x1:
+@@ -1531,7 +1611,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+ 		}
+ 		case 0x6:
+ 		{
+-			eprintf("Mask setting: %08x\n", code);
++			// RRJ PC: the game sends E6 0 (no mask) with every packet; printing it each time took 80% of a race frame
++			static int s_maskWarned = 0;
++			if ((code & 3) && !s_maskWarned)
++			{
++				s_maskWarned = 1;
++				eprintf("Mask setting: %08x (not supported)\n", code);
++			}
+ 			//MaskSetOR = (*cb & 1) ? 0x8000 : 0x0000;
+ 			//MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
+ 			break;
+@@ -1633,6 +1719,22 @@ int ParsePrimitive(P_TAG* polyTag)
+ 		// TILE and SPRT
+ 		primLength = ProcessTileAndSprt(polyTag);
+ 		break;
++	case 0x80:
++		// RRJ PC: GP0 0x80 VRAM-to-VRAM copy without the leading 0x01 word: command, source xy, destination xy, size
++		{
++			u_int* w = (u_int*)polyTag + P_LEN;
++			RECT16 rect;
++			rect.x = w[1] & 0xFFFF;
++			rect.y = w[1] >> 16;
++			rect.w = w[3] & 0xFFFF;
++			rect.h = w[3] >> 16;
++
++			if (!AddMoveSplit(rect, w[2] & 0xFFFF, w[2] >> 16))
++				MoveImage(&rect, w[2] & 0xFFFF, w[2] >> 16);
++
++			primLength = 4;
++		}
++		break;
+ 	case 0xA0:
+ 		// DR_LOAD
+ 		{
+@@ -1647,7 +1749,7 @@ int ParsePrimitive(P_TAG* polyTag)
+ 
+ 			// FIXME: is there othercommands?
+ 		}
+-		primLength = getlen(polyTag);
++		primLength = s_packetRemain >= 0 ? s_packetRemain : getlen(polyTag);
+ 		break;
+ 	case 0xB0:
+ 		// [A] Psy-X custom primitives
+diff --git a/src/gpu/PsyX_GPU.h b/src/gpu/PsyX_GPU.h
+index 07c5512..9de1f19 100644
+--- a/src/gpu/PsyX_GPU.h
++++ b/src/gpu/PsyX_GPU.h
+@@ -22,6 +22,8 @@ extern int g_GPUDisabledState;
+ 
+ void ClearSplits();
+ void DrawAllSplits();
++void FlushSplits();
++int SplitsNearlyFull();
+ 
+ extern void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive);
+ 
+diff --git a/src/pad/PsyX_pad.cpp b/src/pad/PsyX_pad.cpp
+index d073549..11aeb85 100644
+--- a/src/pad/PsyX_pad.cpp
++++ b/src/pad/PsyX_pad.cpp
+@@ -15,6 +15,7 @@ extern int g_padCommEnable;
+ typedef struct
+ {
+ 	Sint32				deviceId;	// linked device Id
++	SDL_JoystickID		instanceId;	// RRJ PC: SDL removal events carry the instance id, not the device index
+ 	SDL_GameController* gc;
+ 
+ 	u_char*				padData;
+@@ -27,6 +28,7 @@ PsyXController			g_controllers[MAX_CONTROLLERS];
+ const u_char*			g_sdlKeyboardState = NULL;
+ 
+ u_short PsyX_Pad_UpdateKeyboardInput();
++extern "C" u_short PsyX_ForcedButtons(void);
+ void	PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad);
+ 
+ // Initializes SDL controllers
+@@ -105,6 +107,9 @@ void PsyX_Pad_OpenController(Sint32 deviceId, int slot)
+ 		// assign device id automatically
+ 		if (controller->deviceId == -1)
+ 			controller->deviceId = deviceId;
++
++		controller->instanceId = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller->gc));
++		eprintinfo("Pad %d: '%s'\n", slot + 1, SDL_GameControllerName(controller->gc));
+ 	}
+ }
+ 
+@@ -150,19 +155,17 @@ void PsyX_Pad_Event_ControllerAdded(Sint32 deviceId)
+ 	int i;
+ 	PsyXController* controller;
+ 
+-	// reinitialize haptics (why we still here?)
+-	SDL_QuitSubSystem(SDL_INIT_HAPTIC);			// FIXME: this will crash if you already have haptics
+-	SDL_InitSubSystem(SDL_INIT_HAPTIC);
+-
++	// RRJ PC: no haptic restart here (rumble goes through SDL_GameControllerRumble), it could crash on hotplug.
++	// The pad goes to the first free slot; one that was unplugged is free again
+ 	PsyX_Pad_Debug_ListControllers();
+ 
+-	// find mapping and open
+ 	for (i = 0; i < MAX_CONTROLLERS; i++)
+ 	{
+ 		controller = &g_controllers[i];
+ 
+-		if (controller->deviceId == -1 || controller->deviceId == deviceId)
++		if (!controller->gc && (controller->deviceId == -1 || controller->deviceId == deviceId))
+ 		{
++			controller->deviceId = -1;
+ 			PsyX_Pad_OpenController(deviceId, i);
+ 			break;
+ 		}
+@@ -182,9 +185,10 @@ void PsyX_Pad_Event_ControllerRemoved(Sint32 deviceId)
+ 	{
+ 		controller = &g_controllers[i];
+ 
+-		if (controller->deviceId == deviceId)
++		if (controller->gc && controller->instanceId == deviceId)
+ 		{
+ 			PsyX_Pad_CloseController(i);
++			controller->deviceId = -1;
+ 		}
+ 	}
+ }
+@@ -352,6 +356,12 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
+ 	rightX = GetControllerButtonState(cont, mapping.gc_axis_right_x);
+ 	rightY = GetControllerButtonState(cont, mapping.gc_axis_right_y);
+ 
++	// RRJ PC: the game reads the digital pad; the left stick works as the d-pad too
++	if (leftX < -16384) ret &= ~0x80;
++	if (leftX > 16384) ret &= ~0x20;
++	if (leftY < -16384) ret &= ~0x10;
++	if (leftY > 16384) ret &= ~0x40;
++
+ 	*(u_short*)pad->buttons = ret;
+ 
+ 	// map to range
+@@ -421,6 +431,9 @@ u_short PsyX_Pad_UpdateKeyboardInput()
+ 	if (g_sdlKeyboardState[mapping.kc_start])//START
+ 		ret &= ~0x8;
+ 
++	// RRJ PC: scripted presses (RRJ_PAD, port/src/timer_pc.c)
++	ret &= ~PsyX_ForcedButtons();
++
+ 	return ret;
+ }
+ 
+@@ -456,5 +469,21 @@ void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
+ 	if (freq_high != 0 && freq_high < 4096)
+ 		freq_high = 4096;
+ 
++	// RRJ PC: the game sets the motors every frame; each SDL rumble call is a HID write that can block for
++	// milliseconds (Xbox pads over Bluetooth), so it is sent only when it changes, and renewed while it lasts
++	static Uint16 s_low[MAX_CONTROLLERS], s_high[MAX_CONTROLLERS];
++	static Uint32 s_sent[MAX_CONTROLLERS];
++	const Uint32 now = SDL_GetTicks();
++
++	if (slot < 0 || slot >= MAX_CONTROLLERS || !controller->gc)
++		return;
++
++	if (freq_low == s_low[slot] && freq_high == s_high[slot] &&
++		((freq_low == 0 && freq_high == 0) || now - s_sent[slot] < 150))
++		return;
++
++	s_low[slot] = freq_low;
++	s_high[slot] = freq_high;
++	s_sent[slot] = now;
+ 	SDL_GameControllerRumble(controller->gc, freq_low, freq_high, 200);
+ }
+\ No newline at end of file
+diff --git a/src/psx/LIBGPU.C b/src/psx/LIBGPU.C
+index cb8483a..51fb5ee 100644
+--- a/src/psx/LIBGPU.C
++++ b/src/psx/LIBGPU.C
+@@ -25,6 +25,8 @@ void(*drawsync_callback)(void) = NULL;
+ 
+ int ClearImage(RECT16* rect, u_char r, u_char g, u_char b)
+ {
++	FlushSplits();	// RRJ PC: the scene drawn so far comes first
++
+ 	GR_ClearVRAM(rect->x, rect->y, rect->w, rect->h, r, g, b);
+ 
+ 	// TODO: clear all affected backbuffers
+@@ -34,6 +36,8 @@ int ClearImage(RECT16* rect, u_char r, u_char g, u_char b)
+ 
+ int ClearImage2(RECT16* rect, u_char r, u_char g, u_char b)
+ {
++	FlushSplits();	// RRJ PC: the scene drawn so far comes first
++
+ 	GR_ClearVRAM(rect->x, rect->y, rect->w, rect->h, r, g, b);
+ 
+ 	// TODO: clear all affected backbuffers
+@@ -47,11 +51,7 @@ int DrawSync(int mode)
+ 	GR_UpdateVRAM();
+ 	GR_ReadFramebufferDataToVRAM();
+ 
+-	if (g_splitIndex > 0)// && g_GPUDisabledState == 0) // don't do flips if nothing to draw.
+-	{
+-		DrawAllSplits();
+-		//PsyX_EndScene();
+-	}
++	// RRJ PC: no drawing here, the scene is drawn at its end (FlushSplits)
+ 
+ 	if (drawsync_callback != NULL)
+ 	{
+@@ -130,6 +130,8 @@ int MargePrim(void* p0, void* p1)
+ 
+ int MoveImage(RECT16* rect, int x, int y)
+ {
++	FlushSplits();	// RRJ PC: the scene drawn so far comes first
++
+ 	GR_CopyVRAM(NULL, rect->x, rect->y, rect->w, rect->h, x, y);
+ 	return 0;
+ }
+@@ -167,6 +169,8 @@ int SetGraphDebug(int level)
+ 
+ int StoreImage(RECT16* rect, u_long* p)
+ {
++	FlushSplits();	// RRJ PC: the scene drawn so far comes first
++
+ 	GR_ReadVRAM((unsigned short*)p, rect->x, rect->y, rect->w, rect->h);
+ 	return 0;
+ }
+@@ -314,16 +318,33 @@ DISPENV* SetDefDispEnv(DISPENV* env, int x, int y, int w, int h)//(F)
+ 	return 0;
+ }
+ 
++// RRJ PC: libgpu keeps the environment of the last PutDrawEnv (activeDrawEnv also follows E1..E6 in packets)
++static DRAWENV s_putDrawEnv;
++
+ DRAWENV* GetDrawEnv(DRAWENV* env)
+ {
+-	PSYX_UNIMPLEMENTED();
+-	return NULL;
++	*env = s_putDrawEnv;
++	return env;
+ }
+ 
+ DRAWENV* PutDrawEnv(DRAWENV* env)//Guessed
+ {
+ 	memcpy((char*)&activeDrawEnv, env, sizeof(DRAWENV));
+-	return 0;
++	s_putDrawEnv = *env;
++
++	// RRJ PC: on the PS1 isbg fills the drawing area in VRAM at once. A 24 bit display shows VRAM as it is, so there
++	// it matters: a movie of 192 lines relies on it for the black rows above and below the picture. The whole 24 bit
++	// line is cleared (3/2 of the 16 bit width): on the PS1 the rest is black since the movie started, here a frame
++	// read back from the window can be there
++	if (env->isbg && activeDispEnv.isrgb24)
++	{
++		RECT16 r = env->clip;
++		if (r.w < activeDispEnv.disp.w * 3 / 2)
++			r.w = activeDispEnv.disp.w * 3 / 2;
++		ClearImage(&r, env->r0, env->g0, env->b0);
++	}
++
++	return env;
+ }
+ 
+ DRAWENV* SetDefDrawEnv(DRAWENV* env, int x, int y, int w, int h)//(F)
+@@ -448,7 +469,8 @@ void DrawOTag(u_long* p)
+ 
+ 		ParsePrimitivesLinkedList(p, 0);
+ 
+-		DrawAllSplits();
++		if (SplitsNearlyFull())
++			DrawAllSplits();
+ 	} while (g_dbg_emulatorPaused);
+ }
+  
+diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
+index 8d7c35b..6b8f600 100644
+--- a/src/render/PsyX_render.cpp
++++ b/src/render/PsyX_render.cpp
+@@ -512,6 +512,7 @@ typedef struct
+ 	GLint texelSizeLoc;
+ 	GLint texLoc;
+ 	GLint lutLoc;
++	GLint texWindowLoc;
+ #endif
+ } PSXGPU_Shader;
+ 
+@@ -525,10 +526,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
+ GLint u_projectionLoc;
+ GLint u_projection3DLoc;
+ GLint u_texelSizeLoc;
++GLint u_texWindowLoc = -1;
+ 
+ #define GPU_SAMPLE_TEXTURE_4BIT_FUNC\
+     "   // returns 16 bit colour\n"\
+     "   vec2 samplePSX(vec2 tc) {\n"\
++    "       tc = applyTW(tc);\n"\
+     "       vec2 uv = (tc * vec2(0.25, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
+     "       vec2 comp = VRAM(uv);\n"\
+     "       int index = int(fract(tc.x / 4.0 + 0.0001) * 4.0);\n"\
+@@ -543,6 +546,7 @@ GLint u_texelSizeLoc;
+ #define GPU_SAMPLE_TEXTURE_8BIT_FUNC\
+ 	"	// returns 16 bit colour\n"\
+ 	"	vec2 samplePSX(vec2 tc) {\n"\
++	"		tc = applyTW(tc);\n"\
+ 	"		vec2 uv = (tc * vec2(0.5, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
+ 	"		vec2 comp = VRAM(uv);\n"\
+ 	"		vec2 clut_pos = v_page_clut.zw;\n"\
+@@ -554,6 +558,7 @@ GLint u_texelSizeLoc;
+ 
+ #define GPU_SAMPLE_TEXTURE_16BIT_FUNC\
+ 	"	vec2 samplePSX(vec2 tc) {\n"\
++	"		tc = applyTW(tc);\n"\
+ 	"		vec2 uv = (tc + v_page_clut.xy) * c_VRAMTexel;\n"\
+ 	"		vec2 color_rg = VRAM(uv);\n"\
+ 	"		return color_rg;\n"\
+@@ -564,13 +569,17 @@ GLint u_texelSizeLoc;
+ #define GPU_FETCH_VRAM_FUNC \
+ 		"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n"\
+ 		"	uniform sampler2D s_texture;\n"\
+-		"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).ra; }\n"
++		"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).ra; }\n"\
++		"	uniform ivec4 texWindow;\n"\
++		"	vec2 applyTW(vec2 tc) { vec2 fl = floor(tc); ivec2 i = ivec2(fl); i = (i & ~texWindow.xy) | (texWindow.zw & texWindow.xy); return vec2(i) + (tc - fl); }\n"
+ #else
+ 
+ #define GPU_FETCH_VRAM_FUNC \
+ 		"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n"\
+ 		"	uniform sampler2D s_texture;\n"\
+-		"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).rg; }\n"
++		"	vec2 VRAM(vec2 uv) { return texture2D(s_texture, uv).rg; }\n"\
++		"	uniform ivec4 texWindow;\n"\
++		"	vec2 applyTW(vec2 tc) { vec2 fl = floor(tc); ivec2 i = ivec2(fl); i = (i & ~texWindow.xy) | (texWindow.zw & texWindow.xy); return vec2(i) + (tc - fl); }\n"
+ #endif
+ 
+ #if defined(RENDERER_OGL) || (OGLES_VERSION == 3)
+@@ -943,6 +952,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+ 	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
+ 	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
+ 	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
++	sh->texWindowLoc = glGetUniformLocation(sh->shader, "texWindow");
+ #if USE_PGXP
+ 	sh->projection3DLoc = glGetUniformLocation(sh->shader, "Projection3D");
+ #endif
+@@ -1266,6 +1276,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 		texLoc = g_gpu_shader_4.texLoc;
+ 		lutLoc = g_gpu_shader_4.lutLoc;
+ 		u_texelSizeLoc = -1;
++		u_texWindowLoc = g_gpu_shader_4.texWindowLoc;
+ 		break;
+ 	case TF_8_BIT:
+ 		GR_SetShader(g_gpu_shader_8.shader);
+@@ -1275,6 +1286,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 		texLoc = g_gpu_shader_8.texLoc;
+ 		lutLoc = g_gpu_shader_8.lutLoc;
+ 		u_texelSizeLoc = -1;
++		u_texWindowLoc = g_gpu_shader_8.texWindowLoc;
+ 		break;
+ 	case TF_16_BIT:
+ 		GR_SetShader(g_gpu_shader_16.shader);
+@@ -1284,6 +1296,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 		texLoc = g_gpu_shader_16.texLoc;
+ 		lutLoc = g_gpu_shader_16.lutLoc;
+ 		u_texelSizeLoc = -1;
++		u_texWindowLoc = g_gpu_shader_16.texWindowLoc;
+ 		break;
+ 	case TF_32_BIT_RGBA:
+ 		GR_SetShader(g_gpu_shader_32_rgba.shader);
+@@ -1293,6 +1306,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 		texLoc = g_gpu_shader_32_rgba.texLoc;
+ 		lutLoc = -1;
+ 		u_texelSizeLoc = g_gpu_shader_32_rgba.texelSizeLoc;
++		u_texWindowLoc = -1;
+ 		break;
+ 	}
+ 
+@@ -1326,6 +1340,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 	g_lastBoundTexture = texture;
+ }
+ 
++// RRJ PC: GP0 E2 texture window: texel = (texel & ~mask) | (offset & mask), mask and offset in texels
++void GR_SetTextureWindow(int maskX, int maskY, int offX, int offY)
++{
++#if USE_OPENGL
++	if (u_texWindowLoc != -1)
++		glUniform4i(u_texWindowLoc, maskX, maskY, offX, offY);
++#endif
++}
++
+ void GR_SetOverrideTextureSize(int width, int height)
+ {
+ 	if(u_texelSizeLoc == -1)
+@@ -1360,8 +1383,14 @@ static void DropScreenMove(int x, int y, int w, int h)
+ #endif
+ }
+ 
++void GR_ReadFramebufferDataToVRAM();
++
+ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
+ {
++	// RRJ PC: the last shown frame is read back into VRAM later (DrawSync); it must land before this write, not over
++	// it: a clear before a 192 line movie got the old menu frame back in the rows above and below the picture
++	GR_ReadFramebufferDataToVRAM();
++
+ 	vram_need_update = 1;
+ 	DropScreenMove(x, y, w, h);
+ 
+@@ -1387,7 +1416,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
+ 
+ void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
+ {
+-	framebuffer_need_update = 1;
++	// RRJ PC: no read back after a clear: the stored frame is the old one, and reading it back put the menu over the
++	// cleared VRAM (the rows above and below a 192 line movie)
++	framebuffer_need_update = 0;
+ 
+ #if USE_OPENGL
+ 	glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
+@@ -1449,9 +1480,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
+ 		{
+ 			uint c = *data_src++;
+ 
+-			u_char b = ((c >> 3) & 0x1F);
++			// RRJ PC: the pixels are GL_RGBA bytes, so red is the low byte (they were taken as BGRA: red and blue
++			// swapped in every frame read back into VRAM)
++			u_char r = ((c >> 3) & 0x1F);
+ 			u_char g = ((c >> 11) & 0x1F);
+-			u_char r = ((c >> 19) & 0x1F);
++			u_char b = ((c >> 19) & 0x1F);
+ 			//u_char a = ((c >> 24) & 0x1F);
+ 
+ 			int a = r == g == b == 0 ? 0 : 1;
+@@ -1799,6 +1832,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+ 
+ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
+ {
++	GR_ReadFramebufferDataToVRAM();	// RRJ PC: a pending read back of the shown frame goes first (see GR_ClearVRAM)
++
+ 	vram_need_update = 1;
+ 	DropScreenMove(dst_x, dst_y, w, h);
+ 
+@@ -1812,6 +1847,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
+ 		stride = VRAM_WIDTH;
+ 	}
+ 
++	// RRJ PC: like the GPU, never touch memory outside VRAM (the game sends out-of-range rectangles)
++	if (dst_x < 0 || dst_y < 0 || dst_x >= VRAM_WIDTH || dst_y >= VRAM_HEIGHT || w <= 0 || h <= 0)
++		return;
++	if (src == vram && (x < 0 || y < 0 || x >= VRAM_WIDTH || y >= VRAM_HEIGHT))
++		return;
++	if (dst_x + w > VRAM_WIDTH) w = VRAM_WIDTH - dst_x;
++	if (dst_y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - dst_y;
++	if (src == vram && x + w > VRAM_WIDTH) w = VRAM_WIDTH - x;
++	if (src == vram && y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - y;
++
+ 	src += x + y * stride;
+ 
+ 	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
+@@ -1836,6 +1881,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
+ 	}
+ }
+ 
++// RRJ PC: a semi-transparent (average) flat rectangle straight in VRAM, as the GPU would draw it there
++void GR_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b)
++{
++	GR_ReadFramebufferDataToVRAM();
++	vram_need_update = 1;
++	for (int i = 0; i < h; i++)
++	{
++		if (y + i < 0 || y + i >= VRAM_HEIGHT)
++			continue;
++		for (int j = 0; j < w; j++)
++		{
++			if (x + j < 0 || x + j >= VRAM_WIDTH)
++				continue;
++			u_short* p = &vram[(y + i) * VRAM_WIDTH + x + j];
++			const int pr = (*p & 31) + (r >> 3), pg = ((*p >> 5) & 31) + (g >> 3), pb = ((*p >> 10) & 31) + (b >> 3);
++			*p = (u_short)((*p & 0x8000) | (pr >> 1) | ((pg >> 1) << 5) | ((pb >> 1) << 10));
++		}
++	}
++}
++
+ void GR_UpdateVRAM()
+ {
+ 	FinishScreenMove();
+@@ -1862,7 +1927,21 @@ void GR_UpdateVRAM()
+ }
+ 
+ // Draws a 24 bit display (DISPENV.isrgb24) to the window; x is in 16 bit pixels, w in 24 bit ones. w 0: black
++static void GR_ShowVRAM(int x, int y, int w, int h, int is24);
++
+ void GR_ShowVRAM24(int x, int y, int w, int h)
++{
++	GR_ShowVRAM(x, y, w, h, 1);
++}
++
++// RRJ PC: a 16 bit display as it is in VRAM, for what the game draws straight into the shown buffer (the loading bar)
++void GR_ShowVRAM16(int x, int y, int w, int h)
++{
++	GR_ReadFramebufferDataToVRAM();	// the shown frame is in VRAM first
++	GR_ShowVRAM(x, y, w, h, 0);
++}
++
++static void GR_ShowVRAM(int x, int y, int w, int h, int is24)
+ {
+ 	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
+ 	framebuffer_need_update = 0;
+@@ -1877,8 +1956,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+ 	static GLuint s_framebuffer = 0;
+ 	static u_char s_pixels[VRAM_WIDTH * VRAM_HEIGHT * 4];
+ 
+-	if (w > (VRAM_WIDTH - x) * 2 / 3)
++	if (is24 && w > (VRAM_WIDTH - x) * 2 / 3)
+ 		w = (VRAM_WIDTH - x) * 2 / 3;
++	if (!is24 && w > VRAM_WIDTH - x)
++		w = VRAM_WIDTH - x;
+ 
+ 	if (h > VRAM_HEIGHT - y)
+ 		h = VRAM_HEIGHT - y;
+@@ -1894,9 +1975,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+ 
+ 		for (int j = 0; j < w; j++)
+ 		{
+-			*dst++ = *src++;
+-			*dst++ = *src++;
+-			*dst++ = *src++;
++			if (is24)
++			{
++				*dst++ = *src++;
++				*dst++ = *src++;
++				*dst++ = *src++;
++			}
++			else
++			{
++				const u_short c = vram[(y + i) * VRAM_WIDTH + x + j];
++				*dst++ = (u_char)((c & 31) << 3);
++				*dst++ = (u_char)(((c >> 5) & 31) << 3);
++				*dst++ = (u_char)(((c >> 10) & 31) << 3);
++			}
+ 			*dst++ = 255;
+ 		}
+ 	}
+@@ -2059,6 +2150,9 @@ void GR_BindVertexBuffer()
+ {
+ #if USE_OPENGL
+ 	glBindVertexArray(g_glVertexArray[g_curVertexBuffer]);
++	// RRJ PC: the array buffer binding is not part of the VAO; without this both VAOs read and get the last buffer
++	// bound at init, and a draw list uploaded right after another one in the same scene came out invisible
++	glBindBuffer(GL_ARRAY_BUFFER, g_glVertexBuffer[g_curVertexBuffer]);
+ 
+ 	glEnableVertexAttribArray(a_position);
+ 	glEnableVertexAttribArray(a_texcoord);

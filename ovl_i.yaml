@@ -1,0 +1,54 @@
+# Overlay RASHCDI.BIN, loaded at address 0x8005B5E8 (D_80010E34 in the EXE)
+# Оверлей RASHCDI.BIN, вантажиться за адресою 0x8005B5E8 (D_80010E34 в EXE)
+name: RASHCDI.BIN
+sha1: 9a8b79d8739713c12b0a2dc4d75ef8f0a2cc0b06
+options:
+  basename: ovl_i
+  target_path: disc/RASHCDI.BIN
+  elf_path: build/ovl_i.elf
+  base_path: .
+  platform: psx
+  compiler: PSYQ
+
+  asm_path: asm/ovl_i
+  src_path: src/ovl_i
+  build_path: build
+  ld_script_path: build/ovl_i.ld
+  ld_dependencies: True
+
+  find_file_boundaries: True
+  migrate_rodata_to_functions: True
+  gp_value: 0x8005AC8C
+  global_vram_start: 0x80010000
+  global_vram_end: 0x80200000
+
+  o_as_suffix: False
+  use_legacy_include_asm: False
+
+  section_order: [".rodata", ".text", ".data", ".bss"]
+
+  symbol_addrs_path:
+    - symbol_addrs.txt
+    - symbol_addrs_ovl_i.txt
+  undefined_funcs_auto_path: build/ovl_i.undefined_funcs_auto.txt
+  undefined_syms_auto_path: build/ovl_i.undefined_syms_auto.txt
+
+  subalign: 2
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: ovl_i
+    type: code
+    start: 0x0
+    vram: 0x8005B5E8
+    align: 4
+    subsegments:
+      - [0x0, .rodata, ovl_i]
+      - [0x4B4, c, ovl_i]
+      - [0xFEB4, data, ovl_i_data]
+  - [0x1355C]

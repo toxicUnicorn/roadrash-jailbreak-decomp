@@ -1,0 +1,241 @@
+// PC port: developer diagnostics. Everything here is off unless an environment variable switches it on, so it
+// costs nothing in a normal run (see port/README.md for the variables).
+// ПК-порт: діагностика для розробників. Усе тут вимкнено, доки його не ввімкне змінна середовища, тож у
+// звичайному запуску воно нічого не коштує (змінні — у port/README.md).
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include "port.h"
+
+int StoreImage(PortRect* r, unsigned int* p);
+int DrawSync(int mode);
+
+// Game data that the diagnostics read (symbols with absolute PS1 addresses from port/gen/syms.s)
+// Дані гри, які читає діагностика (символи з абсолютними адресами PS1 з port/gen/syms.s)
+extern unsigned char* gGameState;
+
+// Writes a 24-bit BMP header for w×h / Пише заголовок 24-бітного BMP для w×h
+static void BmpHeader(FILE* f, int w, int h) {
+    unsigned char hdr[54] = {'B', 'M'};
+    *(unsigned int*)(hdr + 2) = 54 + w * h * 3;
+    *(unsigned int*)(hdr + 10) = 54;
+    *(unsigned int*)(hdr + 14) = 40;
+    *(int*)(hdr + 18) = w;
+    *(int*)(hdr + 22) = h;
+    *(unsigned short*)(hdr + 26) = 1;
+    *(unsigned short*)(hdr + 28) = 24;
+    fwrite(hdr, 1, 54, f);
+}
+
+// RRJ_SHOT="4,9,16": at each of these seconds after start, writes the whole VRAM (1024×512, 15-bit) to
+// vram_<s>.bmp and the window's front buffer to screen_<s>.bmp in the player data folder. Runs on the game
+// (OpenGL) thread.
+// RRJ_SHOT="4,9,16": на кожній із цих секунд після запуску записує всю VRAM (1024×512, 15 бітів) у vram_<с>.bmp,
+// а передній буфер вікна — у screen_<с>.bmp у теці даних гравця. Виконується в потоці гри (OpenGL).
+static void DumpVram(int sec) {
+    static unsigned short px[1024 * 512];
+    static unsigned char line[1024 * 3];
+    PortRect r = {0, 0, 1024, 512};
+    char name[MAX_PATH];
+    FILE* f;
+    int x, y;
+
+    DrawSync(0);
+    StoreImage(&r, (unsigned int*)px);
+    snprintf(name, sizeof(name), "%s\\vram_%d.bmp", gPortDataDir, sec);
+    f = fopen(name, "wb");
+    if (f == NULL) {
+        return;
+    }
+    BmpHeader(f, 1024, 512);
+    for (y = 511; y >= 0; y--) {
+        for (x = 0; x < 1024; x++) {
+            unsigned short c = px[y * 1024 + x];
+            line[x * 3 + 0] = (unsigned char)(((c >> 10) & 31) << 3);
+            line[x * 3 + 1] = (unsigned char)(((c >> 5) & 31) << 3);
+            line[x * 3 + 2] = (unsigned char)((c & 31) << 3);
+        }
+        fwrite(line, 1, sizeof(line), f);
+    }
+    fclose(f);
+    fprintf(stderr, "VRAM snapshot: %s\n", name);
+
+    // then what the window actually shows: the OpenGL front buffer, 640×480
+    // далі — те, що насправді показує вікно: передній буфер OpenGL, 640×480
+    {
+        static unsigned char rgb[640 * 480 * 3];
+        extern void __stdcall glReadBuffer(unsigned int);
+        extern void __stdcall glReadPixels(int, int, int, int, unsigned int, unsigned int, void*);
+        extern void __stdcall glPixelStorei(unsigned int, int);
+        glReadBuffer(0x0404);                              // GL_FRONT
+        glPixelStorei(0x0D05, 1);                          // GL_PACK_ALIGNMENT
+        glReadPixels(0, 0, 640, 480, 0x80E0, 0x1401, rgb); // GL_BGR, GL_UNSIGNED_BYTE
+        snprintf(name, sizeof(name), "%s\\screen_%d.bmp", gPortDataDir, sec);
+        f = fopen(name, "wb");
+        if (f != NULL) {
+            BmpHeader(f, 640, 480);
+            fwrite(rgb, 1, sizeof(rgb), f);
+            fclose(f);
+        }
+    }
+}
+
+// Takes the RRJ_SHOT screenshots when their time comes; called from VSync and Port_Idle (on the game thread)
+// Робить знімки RRJ_SHOT, коли настає їхній час; її викликають VSync і Port_Idle (у потоці гри)
+void Port_ShotCheck(void) {
+    static const char* shots;
+    static int next = -2;
+
+    if (next == -2) {
+        shots = getenv("RRJ_SHOT");
+        next = shots ? atoi(shots) : -1;
+    }
+    if (next >= 0 && PortClock_Seconds() >= next) {
+        DumpVram(next);
+        shots = strchr(shots, ',');
+        next = shots ? atoi(++shots) : -1;
+    }
+}
+
+void Port_Log(const char* msg) {
+    fprintf(stderr, "[%.2f] %s\n", PortClock_Seconds(), msg);
+}
+
+static int StateLogOn(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("RRJ_STATELOG") != NULL;
+    return on;
+}
+
+// RRJ_STATELOG: logs every change of the game mode (gGameState->mode); checked at each VSync
+// RRJ_STATELOG: пише в журнал кожну зміну режиму гри (gGameState->mode); перевіряємо на кожному VSync
+void Port_StateLog(void) {
+    static int lastMode = -1;
+    int m;
+    if (!StateLogOn()) return;
+    m = gGameState ? gGameState[0] : -1;
+    if (m != lastMode) {
+        fprintf(stderr, "[%.2f] state: mode=%d\n", PortClock_Seconds(), m);
+        lastMode = m;
+    }
+}
+
+// RRJ_STATELOG: the main loop reports where the mode changed (PORT_TRACE_MODE in src/main.c)
+// RRJ_STATELOG: головний цикл повідомляє, де змінився режим (PORT_TRACE_MODE у src/main.c)
+void Port_TraceMode(const char* tag) {
+    static int last = -1;
+    if (!StateLogOn() || !gGameState || gGameState[0] == last) return;
+    fprintf(stderr, "[%.2f] mode %d -> %d after %s (unk1=%d unk2=%d unk3=%d unk28=%d)\n", PortClock_Seconds(), last,
+            gGameState[0], tag, gGameState[1], gGameState[2], gGameState[3], gGameState[0x28]);
+    last = gGameState[0];
+}
+
+// Watchdog (RRJ_WATCH=seconds): at that interval it samples the EIP and the EBP frame chain of the game thread,
+// which shows where the game is "stuck". The thread is resumed before anything is printed: if it was suspended
+// while holding the stdio lock, printing would deadlock.
+// Сторож (RRJ_WATCH=секунди): із таким інтервалом зчитує EIP і ланцюжок кадрів EBP потоку гри — так видно, де
+// гра «застрягла». Потік відновлюємо ще до друку: якби його зупинили саме тоді, коли він тримав замок stdio,
+// друк завис би назавжди.
+static HANDLE sMainThread;
+static DWORD WINAPI Watchdog(LPVOID arg) {
+    int period = (int)(INT_PTR)arg;
+    unsigned int chain[25];
+    int i, n;
+
+    for (;;) {
+        CONTEXT c;
+        unsigned int* bp;
+        Sleep(period * 1000);
+        SuspendThread(sMainThread);
+        c.ContextFlags = CONTEXT_CONTROL;
+        GetThreadContext(sMainThread, &c);
+        chain[0] = c.Eip;
+        bp = (unsigned int*)c.Ebp;
+        for (n = 1; n < 25 && bp != NULL && !IsBadReadPtr(bp, 8); n++) {
+            chain[n] = bp[1];
+            bp = (unsigned int*)bp[0];
+        }
+        ResumeThread(sMainThread);
+        fprintf(stderr, "stack:");
+        for (i = 0; i < n; i++) fprintf(stderr, " %08X", chain[i]);
+        fprintf(stderr, "\n");
+        fflush(stderr);
+    }
+    return 0;
+}
+
+// RRJ_PROF=t0: starting at second t0, samples the game thread's EIP for 5 s (at ~1 kHz) and writes the 40 most
+// frequent addresses to port/build_scan/prof.txt
+// RRJ_PROF=t0: починаючи із секунди t0, протягом 5 с зчитує EIP потоку гри (з частотою ~1 кГц) і записує 40
+// найчастіших адрес у port/build_scan/prof.txt
+static DWORD WINAPI ProfThread(LPVOID arg) {
+    static unsigned addr[8192], cnt[8192];
+    int nAddr = 0, i, j, total = 0;
+    double t0 = atof(getenv("RRJ_PROF"));
+    HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, gPortGameThread);
+    FILE* f;
+    (void)arg;
+    while (PortClock_Seconds() < t0) Sleep(50);
+    while (PortClock_Seconds() < t0 + 5) {
+        CONTEXT c;
+        c.ContextFlags = CONTEXT_CONTROL;
+        SuspendThread(th);
+        if (GetThreadContext(th, &c)) {
+            unsigned a = (unsigned)c.Eip;
+            static unsigned lo, hi;
+            if (!lo) {
+                unsigned char* m = (unsigned char*)GetModuleHandle(NULL);
+                IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
+                lo = (unsigned)(uintptr_t)m; hi = lo + nt->OptionalHeader.SizeOfImage;
+            }
+            // the sample is inside a system DLL: take instead the first return address along the EBP chain that
+            // lies in the exe
+            // семпл потрапив у системну DLL: беремо натомість першу адресу повернення в ланцюжку EBP, яка
+            // лежить в exe
+            if (a < lo || a >= hi) {
+                unsigned* fp = (unsigned*)(uintptr_t)c.Ebp;
+                int k;
+                for (k = 0; k < 24 && fp && !IsBadReadPtr(fp, 8); k++) {
+                    if (fp[1] >= lo && fp[1] < hi) { a = fp[1] | 0; break; }
+                    fp = (unsigned*)(uintptr_t)fp[0];
+                }
+            }
+            for (i = 0; i < nAddr && addr[i] != a; i++) {}
+            if (i == nAddr && nAddr < 8192) { addr[nAddr] = a; cnt[nAddr++] = 0; }
+            if (i < nAddr) cnt[i]++;
+            total++;
+        }
+        ResumeThread(th);
+        Sleep(1);
+    }
+    f = fopen("port/build_scan/prof.txt", "w");
+    if (f == NULL) f = stderr;
+    for (j = 0; j < 40; j++) {
+        int best = -1;
+        for (i = 0; i < nAddr; i++) if (cnt[i] && (best < 0 || cnt[i] > cnt[best])) best = i;
+        if (best < 0) break;
+        fprintf(f, "%u %08X\n", cnt[best], addr[best]);
+        cnt[best] = 0;
+    }
+    fprintf(f, "total %d\n", total);
+    if (f != stderr) fclose(f);
+    return 0;
+}
+
+static void ProfStart(void) {
+    if (getenv("RRJ_PROF")) CloseHandle(CreateThread(NULL, 0, ProfThread, NULL, 0, NULL));
+}
+
+// Starts the diagnostics threads (must be called on the game thread)
+// Запускає потоки діагностики (викликати треба в потоці гри)
+void Port_DebugStart(void) {
+    const char* w = getenv("RRJ_WATCH");
+    if (w != NULL) {
+        DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &sMainThread, 0, FALSE,
+                        DUPLICATE_SAME_ACCESS);
+        CreateThread(NULL, 0, Watchdog, (LPVOID)(INT_PTR)atoi(w), 0, NULL);
+    }
+    ProfStart();
+}

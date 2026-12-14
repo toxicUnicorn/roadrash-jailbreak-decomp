@@ -1,0 +1,51 @@
+# Disc image and game files: never commit / Образ диска й файли гри: ніколи не комітимо
+/Road Rash - Jailbreak (USA)/
+/disc/
+/disc
+*.bin
+*.BIN
+*.cue
+*.iso
+*.img
+*.chd
+*.ecm
+*.pbp
+*.ccd
+*.sub
+*.7z
+*.zip
+*.mcd
+SLUS_???.??
+*.TIM
+*.tim
+*.STR
+*.LOC
+*.VB
+*.VH
+# Dumps written by the port (game audio and screenshots) / Дампи, які пише порт (звук гри і знімки екрана)
+*.wav
+*.bmp
+
+# Generated / Згенероване
+/build/
+/build_nm/
+/build_dt/
+/asm/
+__pycache__/
+
+# Ghidra project / Проєкт Ghidra
+/RRJ.*
+*.gpr
+*.rep/
+
+# Local tool settings / Локальні налаштування інструментів
+/.claude/
+/.mcp.json
+
+# PC port: third-party code (fetched by port/setup.sh), builds, releases
+# ПК-порт: сторонній код (його завантажує port/setup.sh), збірки, релізи
+/port/third_party/
+/port/build*/
+/port/gen/
+/port/build_scan/
+/port/dist/

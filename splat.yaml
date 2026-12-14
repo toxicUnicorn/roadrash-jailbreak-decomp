@@ -1,0 +1,117 @@
+name: SLUS_010.53
+sha1: 67ed165a2c517d4e6106fb0dfa324d66dd9a76f1
+options:
+  basename: slus_010.53
+  target_path: disc/SLUS_010.53
+  elf_path: build/slus_010.53.elf
+  base_path: .
+  platform: psx
+  compiler: PSYQ
+
+  asm_path: asm
+  src_path: src
+  build_path: build
+  ld_script_path: build/slus_010.53.ld
+  ld_dependencies: True
+
+  find_file_boundaries: True
+  migrate_rodata_to_functions: True
+  gp_value: 0x8005AC8C
+  global_vram_start: 0x80010000
+  global_vram_end: 0x80200000
+
+  o_as_suffix: False
+  use_legacy_include_asm: False
+
+  section_order: [".rodata", ".text", ".data", ".bss"]
+
+  symbol_addrs_path:
+    - symbol_addrs.txt
+    - symbol_addrs_exe.txt
+  undefined_funcs_auto_path: build/undefined_funcs_auto.txt
+  undefined_syms_auto_path: build/undefined_syms_auto.txt
+
+  subalign: 4
+  ld_align_section_vram_end: False
+  ld_align_segment_vram_end: False
+
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+segments:
+  - name: header
+    type: header
+    start: 0x0
+
+  - name: gte
+    type: code
+    start: 0x800
+    vram: 0x80010000
+    align: 4
+    subsegments:
+      - [0x800, rodata, rodata_000]
+      - [0x828, asm, gte_asm]
+
+  - name: main
+    type: code
+    start: 0xF44
+    vram: 0x80010744
+    align: 4
+    subsegments:
+      - [0xF44, .rodata, main]
+      - [0xFDC, .rodata, game]
+      - [0xFF0, .rodata, heap]
+      - [0x1020, .rodata, file]
+      - [0x122C, .rodata, cddir]
+      - [0x12A0, .rodata, views]
+      - [0x12F0, .rodata, fixmath]
+      - [0x1310, .rodata, spustrm]
+      - [0x132C, .rodata, primbuf]
+      - [0x1394, .rodata, stream]
+      - [0x13C8, .rodata, replay]
+      - [0x13D8, .rodata, strmgrf]
+      - [0x13F0, .rodata, musstream]
+      - [0x1418, .rodata, trackobj]
+      - [0x1474, pad] # filler: the prim2d jump table is 8-aligned, subalign 4 loses it / заповнювач: таблиця переходів prim2d вирівняна на 8, subalign 4 його губить
+      - [0x1478, .rodata, prim2d]
+      - [0x148C, .rodata, cheat]
+      - [0x14BC, .rodata, modelvar]
+      - [0x1500, .rodata, sae]
+      - [0x15CC, .rodata, ptx]
+      - [0x15FC, .rodata, trkload]
+      - [0x1634, .rodata, psyq]
+      - [0x1EB8, c, main] # main(), initialization, overlay loading / main(), ініціалізація, завантаження оверлеїв
+      - [0x2F64, c, gamestate] # defines gGameState and gRacers (small data) / визначає gGameState і gRacers (small data)
+      - [0x478C, c, game]
+      - [0x4A6C, c, heap] # heap: Heap_*, Mem_* / купа: Heap_*, Mem_*
+      - [0x4D28, c, file] # File_*, PSXFILE_*, CD reading / File_*, PSXFILE_*, читання CD
+      - [0x65D8, c, cddir] # CD directory: CdDir_*, walkCDDirectory / каталог CD: CdDir_*, walkCDDirectory
+      - [0x6BD4, c, racesnd] # race sound: engines (EngineSnd_*), skid (SkidSnd_*), nearby sounds (NearSnd_*), Sfx_*, sound banks / звук гонки: двигуни (EngineSnd_*), занос (SkidSnd_*), звуки поруч (NearSnd_*), Sfx_*, банки звуків
+      - [0xBC94, c, sys]        # Sys_Init, VSync_*
+      - [0xBDEC, c, views] # Views_*, frame, LoadBar / Views_*, кадр, LoadBar
+      - [0xE938, c, spuxfer] # SPU transfer queue, Snd_* sound / черга передач у SPU, звук Snd_*
+      - [0xEC8C, c, snd]        # Snd_*, Sfx_*
+      - [0x10458, c, fixmath]   # Rand_*, Fix_Mul64, Trig_*, Vlc_*
+      - [0x109C0, c, vlc]       # Vlc_*
+      - [0x113EC, c, spustrm] # streaming SPU (gSpuStrm) / потокове SPU (gSpuStrm)
+      - [0x12188, c, primbuf] # primitive buffer, SetGeom*, texture slots / буфер примітивів, SetGeom*, слоти текстур
+      - [0x131B0, c, stream] # Stream_*: reading a stream from CD / Stream_*: читання потоку з CD
+      - [0x13C98, c, replay] # replays (race%d_%ld.stp) / повтори (race%d_%ld.stp)
+      - [0x14CE0, c, strmgrf]   # STREAM1/2.GRF
+      - [0x14E30, c, musstream] # music stream / музичний потік
+      - [0x159E4, c, trackobj] # track objects / об'єкти траси
+      - [0x1B780, c, prim2d] # screen primitives: Prim_Add*, octagons, Sun_DrawFlare, Marker_Draw / екранні примітиви: Prim_Add*, восьмикутники, Sun_DrawFlare, Marker_Draw
+      - [0x1D1A8, c, font] # font/HUD / шрифт/HUD
+      - [0x1DAE0, c, cheat] # cheat codes (KLFSDA, BDK, ...) / коди (KLFSDA, BDK, ...)
+      - [0x1E640, c, vecmath] # Vec2_*/Vec3_* (own Fix_Mul64 prototype) / Vec2_*/Vec3_* (свій прототип Fix_Mul64)
+      - [0x202D4, c, modelvar]  # Model_SetVariant
+      - [0x20E08, c, sae] # gChanTbl channels, SAE / канали gChanTbl, SAE
+      - [0x23010, c, ptx] # PTX patches / патчі PTX
+      - [0x27314, c, trkload] # routes and track: Route_*, Obj_*Route*, TrkFile_*, IdTables_* / маршрути й траса: Route_*, Obj_*Route*, TrkFile_*, IdTables_*
+      - [0x2FE80, c, results] # gRaceResults standings table: recording, filling in places of those who did not finish / таблиця місць gRaceResults: запис, добудова місць тих, хто не фінішував
+      - [0x30218, c, mat3] # 3×3 matrices (Mat3_*) / матриці 3×3 (Mat3_*)
+      - [0x308F4, c, frame] # Frame_Draw border / рамка Frame_Draw
+      - [0x30B2C, c, psyq] # crt0 (start, __main) and PsyQ SDK libraries / crt0 (start, __main) і бібліотеки PsyQ SDK
+      - [0x42A08, data, data_main]
+  - [0x4C000]

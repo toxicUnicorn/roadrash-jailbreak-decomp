@@ -1,0 +1,18 @@
+// Names of overlay symbols that the EXE references. Only splat.yaml reads this file: in symbol_addrs.txt such an
+// entry would split functions of other overlays at the same address. In the overlay itself the same name is in
+// symbol_addrs_ovl_<x>.txt.
+// Назви символів оверлеїв, до яких звертається EXE. Читає лише splat.yaml: у symbol_addrs.txt
+// такий запис розрізав би функції інших оверлеїв за тією самою адресою. У самому оверлеї
+// та сама назва стоїть у symbol_addrs_ovl_<x>.txt.
+Pano_Draw = 0x800644F4; // type:func // ovl_g
+Camera_Step = 0x800881B4; // type:func // ovl_g
+Grid_QueryRadius = 0x8008AE94; // type:func // ovl_g
+Grid_FindNearest = 0x8008B428; // type:func // ovl_g
+Pools_FreeByKey = 0x8008C45C; // type:func // ovl_g
+Coll_RacerVsRacer = 0x800AD04C; // type:func // ovl_g
+HitHist_Push = 0x800BCA68; // type:func // ovl_g
+Cam_UpdateAim = 0x80086E1C; // type:func // ovl_g
+gVisibleCount = 0x800CD540; // ovl_g
+Globals_Load = 0x80064610; // type:func // ovl_i
+Hud_DrawFrame = 0x8005E848; // type:func // ovl_g
+Text_DrawStrId = 0x800662CC; // type:func // ovl_f

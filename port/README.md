@@ -1,0 +1,70 @@
+# PC port (Win32) on PsyCross
+
+Builds in WSL, no `sudo`. The matching build (`make`, 4×OK) must be done first: `port/gen_syms.py` takes the data
+symbol addresses from its map files.
+
+```sh
+bash port/setup.sh   # third-party code into port/third_party (not in git) and ~/rrdec-tools
+bash port/build.sh   # → port/build-win32/rrj.exe + SDL2.dll
+bash port/run.sh 20  # (Git Bash on Windows) run for 20 s, log in port/build_scan/run.log
+```
+
+`setup.sh` fetches, with the versions and SHA-256 checksums from `port/versions.env`:
+1. PsyCross at a pinned commit and applies `port/patches/psycross.patch` (all our PsyCross changes live in this
+   patch; after editing PsyCross regenerate it with
+   `cd port/third_party/PsyCross && git diff > ../../patches/psycross.patch`);
+2. SDL2 (mingw devel);
+3. the llvm-mingw toolchain into `~/rrdec-tools`.
+
+`build.sh` builds the game's C into `libgame.a` (`build_game.sh` + `game.mk`: incremental, parallel, header
+dependencies tracked), then PsyCross and `rrj.exe` with CMake. `-DRRJ_DEBUG_WRAPS=ON` (pass it through
+`CMAKE_ARGS` or run CMake yourself) links the GPU/MDEC logging wrappers for `RRJ_GPULOG` and `RRJ_MDECLOG`.
+
+## How it works
+- PS1 RAM is a 2 MB section mapped at 0x80000000 and 0xA0000000 (a 32-bit process built with
+  `/LARGEADDRESSAWARE`, so it needs 64-bit Windows); the scratchpad and I/O registers are at
+  0x1F800000..0x1F802FFF. The EXE's data is copied from `SLUS_010.53` read out of the disc image; the game loads
+  its overlays from the image itself through the port's CD drive.
+- Data symbols keep their absolute PS1 addresses (`gen_syms.py` from the matching build's map files);
+  `asmfilter.py` removes their definitions from clang's assembly output.
+- Accesses through NULL + offset (PS1 kernel RAM) are caught by the exception handler in `main_pc.c`, checked
+  against the decoded instruction and executed at 0x80000000 + address (only for code inside `rrj.exe`).
+- The port's own PsyQ parts replace PsyCross's: libcd (`cd_pc.c`, the drive as a thread), libapi (`api_pc.c`: RCnt
+  counters and events), the memory card (`card_pc.c`), the SPU mixer (`spu_mix.c`, SDL audio). `timer_pc.c` holds
+  the clock, the precise sleep and the "interrupt" emulation; `gpu_pc.c` ends a frame; `debug_pc.c` has the
+  diagnostics; `psyq_extra.c` the rest of PsyQ the game needs (including its hand-written GTE functions in C).
+  `port/include/port.h` is the interface between these files, PsyCross and the game's `PC_PORT` blocks.
+  Threads and locks use SDL; the few OS-specific calls (atomic file replace, events with a precise timed wait —
+  Windows rounds ordinary sleeps to 15.6 ms) live in `plat_win32.c`, the only file to rewrite for another OS
+  besides the crash handler and memory mapping in `main_pc.c`.
+- SPU "interrupts" are queued to a separate thread; while one waits for the game, the mixer outputs silence
+  (at most 0.5 s) instead of letting a streamed voice run past the end of its ring buffer.
+- "Interrupts": the VSync callback runs on the game thread at its wait points (`VSync()`, `PORT_IDLE`,
+  `PORT_SPIN`), because it draws and OpenGL lives on that thread. The CD, timer, SPU-transfer and memory card
+  handlers run on their own threads under the "interrupt" lock (`PortIrq_Lock`, the game's
+  `EnterCriticalSection`), so they never overlap the game's critical sections — but unlike on the PS1 they can
+  run in parallel with game code outside them.
+- Player files go to `Documents\My Games\Road Rash Jailbreak` (`rrj.log`, `rrj.prev.log`, `rrj.ini`,
+  `memcard1.mcd`, `Screenshots`). When started from the repository root (`port/src/api_pc.c` exists in the current
+  directory), the memory card is `port/memcard1.mcd`.
+
+## Debug environment variables
+
+| Variable | Effect |
+|---|---|
+| `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval |
+| `RRJ_PROF=<s>` | sampling profiler starting at second N, writes `port/build_scan/prof.txt` |
+| `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds) |
+| `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |
+| `RRJ_STATELOG` | game mode changes |
+| `RRJ_CDLOG`, `RRJ_SPULOG`, `RRJ_CARDLOG` | CD, SPU, memory card logs |
+| `RRJ_MOVELOG`, `RRJ_OFFLOG` | PsyCross MoveImage and off-screen drawing logs |
+| `RRJ_GPULOG=1` or `=<s>`, `RRJ_MDECLOG` | GPU command / MDEC logs (build with `RRJ_DEBUG_WRAPS`) |
+| `RRJ_WAV=<file>` | dump the mixed audio |
+| `RRJ_MCD=<file>` | memory card file path |
+| `RRJ_WATCH=<s>` | print the game thread's stack every N seconds |
+| `RRJ_PSYXLOG=1` | enable PsyCross's own log file |
+
+Crash and `RRJ_WATCH` stacks are return addresses; resolve them with `port/tools/a2l.sh <addr>…` (WSL) against
+the unstripped `port/build-win32/rrj.exe`. `port/tools/shot.ps1` and `port/tools/winshot.ps1` capture the game
+window (or DuckStation's, for comparison).
