@@ -22004,6 +22004,20 @@ void Route_Advance(u8* r, s32 d) {
 // анімація 0x2B. Далі опір 0x244·dt, гравітація 0x9D087·dt, швидкість 0x1E0 і напрямок 0x1C2, базис; для гравця на
 // землі — нормаль 0x20A.
 
+// Route edge e (normal at 0x10, point at 4/0xC): 1 if r moves against the normal and lies on its positive side.
+// In the original an inline function: both copies of the test compute e + 0x10 anew.
+// Ребро маршруту e (нормаль на 0x10, точка на 4/0xC): 1, якщо r рухається проти нормалі й лежить з її додатного боку.
+// В оригіналі inline-функція: обидві копії перевірки обчислюють e + 0x10 заново.
+static inline s32 RouteEdge_Facing(Racer* r, u8* e) {
+    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
+        return 0;
+    }
+    return *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) > 0;
+}
+// 2026-12-15: the edge test as inline RouteEdge_Facing, the speed in its own variable len — 24 → 8: the edge sum
+// goes to v0 instead of the result register, and s/lo of the node test take a0/v0 instead of v0/v1.
+// 2026-12-15: перевірка ребра як inline RouteEdge_Facing, швидкість в окремій змінній len — 24 → 8: сума ребра йде
+// у v0 замість регістра результату, а s/lo перевірки вузла беруть a0/v0 замість v0/v1.
 void Racer_StepAirborne(Racer* r, s32 dt) {
     s32 face;
     s32 hit;
@@ -22015,6 +22029,7 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
     s32 t;
     s32 v;
     s32 d;
+    s32 len;
     s16 neg[3];
     u8 lo;
 
@@ -22036,11 +22051,7 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
                 }
                 t = dz + (dz >> 1);
                 if (dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6) < 0x32) {
-                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) <= 0) {
-                        face = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) +
-                                   *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) >
-                               0;
-                    }
+                    face = RouteEdge_Facing(r, e);
                     nrm = (s16*)(e + 0x10);
                 }
             }
@@ -22068,12 +22079,7 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
             } else {
                 e = Route_FindEdge(r);
                 if (e != NULL) {
-                    hit = 0;
-                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) <= 0) {
-                        hit = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) +
-                                  *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) >
-                              0;
-                    }
+                    hit = RouteEdge_Facing(r, e);
                     if (hit) {
                         nrm = (s16*)(e + 0x10);
                     }
@@ -22090,10 +22096,10 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
     r->vel[0] -= Fix_Mul64(d, r->vel[0]);
     r->vel[1] -= Fix_Mul64(d, r->vel[1]) - Fix_Mul64(0x9D087, dt);
     r->vel[2] -= Fix_Mul64(d, r->vel[2]);
-    d = Vec3_Len(r->vel);
-    r->speed = d;
-    if (d != 0) {
-        Vec3_ScaleToS(RECIP_SIGNED(d), r->vel, r->rot[3]);
+    len = Vec3_Len(r->vel);
+    r->speed = len;
+    if (len != 0) {
+        Vec3_ScaleToS(RECIP_SIGNED(len), r->vel, r->rot[3]);
     }
     Basis_OrthoFromZ(r);
     if (RACER_IS_HUMAN(r->unkAC) &&
