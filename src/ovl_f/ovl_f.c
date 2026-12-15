@@ -12194,6 +12194,10 @@ extern u8* D_8009C52C;
 // 12 prologue lines (d1/g/s/ot/ot3/ot4/clut/r) — 14 with no improvement
 // 2026-12-13 (хвиля 6): saved як u8/s16/u16/u32, sel перед saved з u8, saved = MS->song — 14…262; сходження по 12
 // рядках прологу (d1/g/s/ot/ot3/ot4/clut/r) — 14 без поліпшень
+// 2026-12-15: d1.x and saved after the OT pointers (order search) — 14 → 11: the rest is the scheduling of the
+// gMenuDescs[31] loads before the song list loop.
+// 2026-12-15: d1.x і saved після покажчиків OT (пошук порядку) — 14 → 11: решта — планування завантажень
+// gMenuDescs[31] перед циклом списку пісень.
 s32 Jukebox_Draw(u16* m, u8* e) {
     Rect16 r;
     ImgDesc d2;
@@ -12209,12 +12213,13 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     s16* str;
 
     d1.col = d2.col = 0x808080;
-    d1.x = 0x1B;
     g = MS;
     s = e + 0x10;
     ot = (u32*)(D_8009CFC8 + (g->otLayer * 4 + 4));
     ot3 = D_8009CFC8 + (g->otLayer * 4 + 0xC);
     ot4 = D_8009CFC8 + (g->otLayer * 4 + 0x10);
+    d1.x = 0x1B;
+    saved = g->song;
     gFonts[gMenuFontSlots[1]].clut = 0;
     r.y = *(s16*)(s + 2);
     r.h = *(s16*)(s + 6);
@@ -12228,7 +12233,6 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     r.w = 0xDC;
     Font_DrawStrId(1, 0x618, &r, ot, 0xB9A096, 2);
     r.y += 0x14;
-    saved = g->song;
     sel = gMenuDescs[31]->sel;
     for (i = 0; i < MS->songSelPos; i++) {
         gMenuDescs[31]->sel = Menu_PrevItem(gMenuDescs[31]);
