@@ -36842,18 +36842,22 @@ void HitHist_Pop(u8* r) {
 // дописати, 1 — не дописувати, якщо останній запис такий самий, 2 — такий самий запис переносить у кінець (зі старим
 // unk6). Повертає 1.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: one pointer e for the racer (no u8* copy r — the original keeps only s1) and q as a HitHist* local h —
+// 33 → 23: q and n have s3/s0 swapped.
+// 2026-12-15: один покажчик e на гонщика (без копії u8* r — оригінал тримає лише s1) і q як локальна HitHist* h —
+// 33 → 23: у q і n переставлені s3/s0.
 s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
-    u8* r = (u8*)e;
-    s8* n = (s8*)(r + 0x3B2);
+    s8* n = (s8*)((u8*)e + 0x3B2);
     HitHist* p;
+    HitHist* h = (HitHist*)q;
     s8 i;
 
     if (*n >= 16) {
         *n = 1;
-        Mem_Set32(r + 0x3C4, 0, 0x78);
+        Mem_Set32((u8*)e + 0x3C4, 0, 0x78);
     }
     if (*n == 0) {
-        p = (HitHist*)(r + 0x3BC);
+        p = (HitHist*)((u8*)e + 0x3BC);
     } else {
         switch (mode) {
             case 0:
@@ -36861,8 +36865,8 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
             case 2:
                 i = *n;
                 do {
-                    p = (HitHist*)(r + 0x3BC) + i - 1;
-                    if (p->type == ((HitHist*)q)->type && p->id == ((HitHist*)q)->id) {
+                    p = (HitHist*)((u8*)e + 0x3BC) + i - 1;
+                    if (p->type == h->type && p->id == h->id) {
                         break;
                     }
                     i--;
@@ -36871,29 +36875,29 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
                     if (i == *n) {
                         return 1;
                     }
-                    ((HitHist*)q)->unk6 = p->unk6;
+                    h->unk6 = p->unk6;
                     do {
                         i++;
                         p[0] = p[1];
                         p++;
                     } while (i < *n);
-                    *p = *(HitHist*)q;
+                    *p = *h;
                     return 1;
                 }
                 break;
             case 1:
-                p = (HitHist*)(r + 0x3BC) + *n - 1;
-                if (p->type == ((HitHist*)q)->type && p->id == ((HitHist*)q)->id) {
+                p = (HitHist*)((u8*)e + 0x3BC) + *n - 1;
+                if (p->type == h->type && p->id == h->id) {
                     return 1;
                 }
                 goto append;
         }
-        p = (HitHist*)(r + 0x3BC) + *n - 1;
+        p = (HitHist*)((u8*)e + 0x3BC) + *n - 1;
     append:
         p++;
     }
     (*n)++;
-    *p = *(HitHist*)q;
+    *p = *h;
     p->unk4 = 0;
     p->unk6 = 0;
     p->unk6 = ((u32)(gGameState->frame * 0x884 + 0x8000) >> 16) | 0xC000;
