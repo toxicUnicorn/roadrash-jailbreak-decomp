@@ -803,6 +803,12 @@ s32 Vec3S_Normalize(s16* v); // normalizes an s16 vector (4.12) in place, return
 // 2026-12-13 (хвиля 5): r = 1 / else r = 0 і `return 1; } else return 0;` — 47 (GCC зливає хвіст і кладе move v0,zero у
 // слот затримки beqz); FIX_DIV_SIGNED розгорнутим if/else — те саме
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: `goto fail` puts the shared return 0 after return 1, as in the original; len read before the calls
+// gives the branch layout of the signed division — 16 → 12: len is in s0 instead of v0, and the beq after
+// Route_StepFwd fills its delay slot from the target instead of the fall-through.
+// 2026-12-15: `goto fail` ставить спільний return 0 після return 1, як в оригіналі; len, прочитаний до викликів, дає
+// розкладку переходів знакового ділення — 16 → 12: len у s0 замість v0, а beq після Route_StepFwd заповнює слот
+// затримки з цілі, а не з наступного блоку.
 s32 Route_DirAt(void* o, s32 b, s32 c, RouteAt* at, s16* out) {
     RouteAt t;
     RouteNext nx;
@@ -818,14 +824,17 @@ s32 Route_DirAt(void* o, s32 b, s32 c, RouteAt* at, s16* out) {
     }
     Mem_Copy32(&t, at, 0x20);
     if (Route_StepFwd(RACER_SUB(o), &t, &nx, x, 3) == 0) {
-        return 0;
+        goto fail;
     }
-    len = node->len - Fix_Mul64(c, Trig_Tan(node->ang));
+    len = node->len;
+    len -= Fix_Mul64(c, Trig_Tan(node->ang));
     k = FIX_DIV_SIGNED(b, len);
     k = CLAMP0(k, 0x10000); // clamped to 0…0x10000 / обмеження 0…0x10000
     Vec3S_CombineToS(node->dir, nx.at[0].node->dir, out, 0x10000 - k, k);
     Vec3S_Normalize(out);
     return 1;
+fail:
+    return 0;
 }
 #else
 INCLUDE_ASM("asm/nonmatchings/trkload", Route_DirAt);
