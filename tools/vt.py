@@ -81,6 +81,9 @@ def nrm(x):
         op, args = 'subu', '$29,$29,' + args.split('-')[1]
     if op == 'addiu' and args.startswith('$29,$29,'):
         op = 'addu'
+    if op == 'ori' and re.match(r'^\$\d+,\$0,\d+$', args):
+        a = args.split(',')
+        op, args = 'li', a[0] + ',' + a[2]
     if op == 'jr':
         op = 'j'
     if op == 'subu' and re.match(r'^\$\d+,\$0,\$\d+$', args):
