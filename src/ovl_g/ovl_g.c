@@ -28605,6 +28605,7 @@ s32 IdSet_Contains(u16 a, u32 m) {
 // 0x104) in the loop; because of this 12 pseudos cross calls, and r/lim/maxd stay on the stack. Index gPlayers[i] for
 // rot (i u32/s32/u16): loop reduces i*0x46C to off, rot is not reduced (92); everything via i: rot[2] = rot[0] + 12 as
 // one giv, pos is a giv too; variables fwd/side at the start of the body: 71, also without reduction
+// 2026-12-16: rot[0] through gPlayers[i].rot[0] (rot[2] and pos through off): vt 39 -> 30; the original still spills a, ours keeps it in s5
 // Звірено з asm 2026-12-14: логіка збігається.
 // Чи стоїть об'єкт a перед кимось із гравців: для кожного гравця відстань до площини rot[2] у (0x8000, maxd) і |бічна|
 // до rot[0] < lim. Відстані (>> 10) пише в a+0x2C[i], результат кешує в 0x140 (біт 8 — пораховано, біт 4 — так).
@@ -28615,6 +28616,7 @@ s32 IdSet_Contains(u16 a, u32 m) {
 // циклі; через це 12 pseudo перетинають виклики, і r/lim/maxd лишаються на стеку. Індекс gPlayers[i] для rot (i
 // u32/s32/u16) — loop зводить i*0x46C до off, rot не редукуються (92); усе через i — rot[2] = rot[0] + 12 одним giv,
 // pos теж giv; змінні fwd/side на початку тіла — 71, теж без редукції
+// 2026-12-16: rot[0] через gPlayers[i].rot[0] (rot[2] і pos через off): vt 39 -> 30; оригінал і далі вивантажує a на стек, у нас він у s5
 s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
     u8* r = (u8*)a;
     s32 off = 0;
@@ -28629,7 +28631,7 @@ s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
     do {
         d = Plane_SignedDist(r + 0xB8, (u8*)&gPlayers->rot[2] + off, (u8*)&gPlayers->pos + off);
         if (d > 0x8000 && d < maxd) {
-            d = Plane_SignedDist(r + 0xB8, (u8*)&gPlayers->rot[0] + off, (u8*)&gPlayers->pos + off);
+            d = Plane_SignedDist(r + 0xB8, (u8*)gPlayers[i].rot[0], (u8*)&gPlayers->pos + off);
             if (ABS(d) < lim) {
                 res = 1;
             }
