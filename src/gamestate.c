@@ -533,12 +533,15 @@ add:
 // v0,1 після sh) — 6.
 // Причина — sched1 заповнює затримку lhu записом повернення; з return 1 і return found — те саме
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: failed checks return 2 directly (the original jumps to the shared `return 2` at the top) — 5: only
+// li v0,1 is scheduled above the slot stores (the original has it in the jr delay slot).
+// 2026-12-15: невдалі перевірки повертають 2 одразу (оригінал стрибає на спільний `return 2` угорі) — 5: лишився
+// лише li v0,1, який стоїть вище за записи слота (в оригіналі — у слоті затримки jr).
 s32 Pano_Unregister(Unk13828* obj) {
     PanoSlot* s;
     s32 n;
     s32 found;
     s32 i;
-    s32 res;
 
     if (gPanoDisabled != 0) {
         return 2;
@@ -559,17 +562,14 @@ s32 Pano_Unregister(Unk13828* obj) {
             i++;
         }
     } while (n != 0 && !found);
-    res = 2;
-    if (found) {
-        if (i != gPanoState->cur && i != gPanoState->prev) {
-            s->obj = NULL;
-            s->verts = NULL;
-            s->key = 0;
-            gPanoState->numSlots--;
-            res = 1;
-        }
+    if (!found || i == gPanoState->cur || i == gPanoState->prev) {
+        return 2;
     }
-    return res;
+    s->obj = NULL;
+    s->verts = NULL;
+    s->key = 0;
+    gPanoState->numSlots--;
+    return 1;
 }
 #else
 INCLUDE_ASM("asm/nonmatchings/gamestate", Pano_Unregister);
