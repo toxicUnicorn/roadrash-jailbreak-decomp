@@ -42716,6 +42716,10 @@ static inline s32 Anim_NumOf(u16 id) {
 // оригінал читає 0x220 лише після записів 0x235/0x1E0 (у нас lhu раніше, nop у слоті), done у a1 (у нас a2), sts[3].b
 // через копію a2 = s4; змінна p (p = sts / p = D_800D5730) — 136
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: f29 shifted and masked in place, D_800D5730[3].b through the global and .c through sts — 38 → 26: the
+// speed load and the 0x220 reload are scheduled differently, and the original writes .b through a copy of sts.
+// 2026-12-15: f29 зсувається й маскується на місці, D_800D5730[3].b — через глобальну, .c — через sts — 38 → 26:
+// інакше сплановано завантаження швидкості й повторне читання 0x220, а .b оригінал пише через копію sts.
 void func_800CAAF0(u8* r) {
     RopeSt* sts = D_800D5730;
     RopeCfg* cfg = D_800CCC20;
@@ -42759,7 +42763,8 @@ void func_800CAAF0(u8* r) {
         *(u32*)(r + 0x228) &= ~1;
         return;
     }
-    f29 = (*(u32*)(r + 0x228) >> 29) & 1;
+    f29 = *(u32*)(r + 0x228) >> 29;
+    f29 &= 1;
     if (f29) {
         done = 0;
         if (!(*(u32*)(r + 0x228) & 0x40000000)) {
@@ -42773,12 +42778,12 @@ void func_800CAAF0(u8* r) {
                     *(u16*)(r + 0x220) == 0x35) {
                     k = 1;
                 }
-                sts[3].b = -k + 5;
+                D_800D5730[3].b = -k + 5;
                 k = 0;
                 if ((u16)(*(u16*)(r + 0x220) - 0x3C) < 4 || *(u16*)(r + 0x220) == 0x2C) {
                     k = 1;
                 }
-                D_800D5730[3].c = (k << 4) | (D_800D5730[3].c & ~0x10);
+                sts[3].c = (k << 4) | (sts[3].c & ~0x10);
                 *(u32*)(r + 0x228) &= ~0x20000000;
             }
         }
