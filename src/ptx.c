@@ -1057,11 +1057,15 @@ s32 TexCache_StoreBuf(u32 key, s32 buf, s32 kind, s32 half, s32 x, void* src, s3
 // n vertices of the part (indices data) by matrix e+0xC, but stores them nowhere; e+0x2C gets the largest depth (depth,
 // initially -0x281), e+0x30 the smallest (initially 0xFFFF). Visibility: 0 — all vertices off-screen, 2 — all on
 // screen, 1 — partially (the same z and x clip codes as in PtxPart_Transform). pl is not read
+// 2026-12-16: the vertex offset as (*data * 8 + 4), the original adds it before reading: vt 44 -> 39 (vt shows GTE
+// macros as noise); remaining: o is copied to t2 here, the clip-code temporaries use other registers
 // Чернетку написано 2026-12-14 за asm (не перевірялася на збіг; GTE-макроси, як у PtxPart_Transform).
 // Двійник PtxPart_Transform для запису gPtxSlots (e = &gPtxSlots[i].unk4, див. PtxItem у Ptx_PrepareDraw): переводить n
 // вершин частини (індекси data) матрицею e+0xC, але нікуди не зберігає; у e+0x2C — найбільша глибина (depth, спершу
 // -0x281), у e+0x30 — найменша (спершу 0xFFFF). Видимість: 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
 // (ті самі коди відсікання по z і x, що й у PtxPart_Transform). pl не читається
+// 2026-12-16: зсув вершини як (*data * 8 + 4), оригінал додає його до читання: vt 44 -> 39 (GTE-макроси vt показує
+// як шум); лишилось: o у нас копіюється в t2, тимчасові для кодів відсікання в інших регістрах
 s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
     u8* e = (u8*)o;
     s32 flag;
@@ -1076,7 +1080,7 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
     *(s32*)(e + 0x2C) = -0x281;
     *(s32*)(e + 0x30) = 0xFFFF;
     for (i = 0; i < n; i++, data++) {
-        s16* src = (s16*)(*(u8**)(*(u8**)e + 0x34) + *data * 8 + 4);
+        s16* src = (s16*)(*(u8**)(*(u8**)e + 0x34) + (*data * 8 + 4));
         s32 z;
         s32 x;
         s32 near;
