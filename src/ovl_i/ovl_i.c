@@ -848,56 +848,19 @@ void func_8005D520(void) {
     gBlkTbl->unkA3C = 0;
 }
 
-#ifdef NON_MATCHING
-// VertTbl_Alloc (ovl_i): 7 mismatches — the original computes the second address into a new register (v1), and lui
-// takes a0.
-// 2026-10-30: now 22 — after ba82491 (declarations in cddir.h instead of local extern void*) GCC keeps %hi(gVertCam) in
-// s2 across the call; typed forms (Point16*) — the same 22.
-// buf = Mem_Alloc(...) and computing from buf — the same 7; permuter (5 min) — only the hack new_var = &buf. Also did
-// not help (2026-10-28): local p with +=, `n * 16 + base`, a/b for n·16 and n·4, ACB8 from ACB0, array u8[16]
-// Allocates one buffer for n entries and splits it into three tables: 16, 4 and 1 byte per entry
-// 2026-12-13: 22 → 7 with local p (pointer from Mem_Alloc): GCC no longer keeps %hi(gVertCam) in s2. The same as before
-// remains: the original puts p + n·16 into a new register (v1) and leaves p in v0. Did not help: chained assignments, q
-// = p + n·16, p += …, another write order (6–10)
-// 2026-12-13 (wave 2): a/b for n·16 and n·4, p += n·16, q = p + n·16; q += n·4, gVertCam = p = …, via gVertCam without
-// p (10, %hi in s2), q as Point16*, &p[n·16] — 6–10
-// 2026-12-13 (wave 3): per the lreg dump local-alloc ties the sum p + n·16 to p (p dies in the addition) — hence v0; in
-// the original the sum is in v1, i.e. p lives longer there or is not tied. Tried: p += n·16, a separate q (before and
-// after the gVertCam write), chained gVertClip = (gVertSxy = …) + n·4, a/b with p += a; p += b, Point16* s and &s[n] —
-// all 6
-// 2026-12-13 (wave 6): gVertClip = p + n·16 + n·4, n·16 + p, p += n·16, &p[…], gVertCam + n·16 — 7…10
-// 2026-12-13 (wave 7): p + (n·16 + n·4), p + n·20, &p[n·16 + n·4], &p[n·16] + n·4, (u8*)&gVertSxy[n], a/b with p + (a +
-// b) — 7…19
-// Checked against asm 2026-12-14: logic matches.
-// VertTbl_Alloc (ovl_i): 7 розбіжностей — оригінал рахує другу адресу в новий регістр (v1), а lui бере a0.
-// 2026-10-30: зараз 22 — після ba82491 (оголошення в cddir.h замість локальних extern void*) GCC тримає %hi(gVertCam) у
-// s2 через виклик; типізовані форми (Point16*) — ті самі 22.
-// buf = Mem_Alloc(...) і обчислення від buf — ті самі 7; permuter (5 хв) — лише хак new_var = &buf.
-// Не допомогли також (2026-10-28): локальний p з +=, `n * 16 + base`, a/b для n·16 і n·4, ACB8 від ACB0, масив u8[16]
-// Виділяє один буфер на n записів і ділить його на три таблиці: по 16, 4 і 1 байту на запис
-// 2026-12-13: 22 → 7 з локальним p (покажчик з Mem_Alloc): GCC більше не тримає %hi(gVertCam) у s2. Лишилось те саме,
-// що й раніше: оригінал кладе p + n·16 у новий регістр (v1), а p лишає у v0. Не допомогли: ланцюгові присвоєння, q = p
-// + n·16, p += …, інший порядок записів (6–10)
-// 2026-12-13 (хвиля 2): a/b для n·16 і n·4, p += n·16, q = p + n·16; q += n·4, gVertCam = p = …, через gVertCam без p
-// (10, %hi у s2), q як Point16*, &p[n·16] — 6–10
-// 2026-12-13 (хвиля 3): за дампом lreg local-alloc зв'язує суму p + n·16 з p (p вмирає в додаванні) — звідси v0; в
-// оригіналі сума у v1, тобто p там живе довше або не зв'язується. Спробувано: p += n·16, окремий q (до й після запису
-// gVertCam), ланцюгове gVertClip = (gVertSxy = …) + n·4, a/b з p += a; p += b, Point16* s і &s[n] — усі 6
-// 2026-12-13 (хвиля 6): gVertClip = p + n·16 + n·4, n·16 + p, p += n·16, &p[…], gVertCam + n·16 — 7…10
-// 2026-12-13 (хвиля 7): p + (n·16 + n·4), p + n·20, &p[n·16 + n·4], &p[n·16] + n·4, (u8*)&gVertSxy[n], a/b з p + (a +
-// b) — 7…19
-// Звірено з asm 2026-12-14: логіка збігається.
-void VertTbl_Alloc(s32 n) {
+// Allocates one buffer for n entries and splits it into three tables: 16, 4 and 1 byte per entry. Returns the buffer
+// (no caller uses it; the original keeps it in v0 up to the return).
+// Виділяє один буфер на n записів і ділить його на три таблиці: по 16, 4 і 1 байту на запис. Повертає буфер
+// (жоден виклик його не бере; оригінал тримає його у v0 до виходу).
+u8* VertTbl_Alloc(s32 n) {
     u8* p;
 
     p = Mem_Alloc(n * 16 + n * 4 + n, 0);
     gVertCam = p;
     gVertSxy = (Point16*)(p + n * 16);
     gVertClip = (u8*)gVertSxy + n * 4;
+    return p;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", VertTbl_Alloc);
-#endif
 
 void func_8005D5C4(void* p) {
     Mem_Free(p);

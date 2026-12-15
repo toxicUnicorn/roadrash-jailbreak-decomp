@@ -117,7 +117,7 @@ void func_8005BA9C(u8* p);
 void ModelHdr_RelocData(u8* p);
 void Res_ParseChunks(u8* buf, s32 size);
 void Blk_Distribute(void);
-void VertTbl_Alloc(s32 n);
+u8* VertTbl_Alloc(s32 n);
 void Ptx_ResetAll(s32 n);
 void func_8005D968(void);
 void TrackObj_ListInit(void);
