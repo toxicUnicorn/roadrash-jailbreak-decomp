@@ -38262,6 +38262,10 @@ void AnimSeq_FillTail(Racer* r);
 
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: the sound id in a variable (0x61 by default), k = the 0x23C byte shifted right before the sound call —
+// 30 → 19: *st is loaded later than in the original, and around the 0x2F/0x30 nibble update registers differ.
+// 2026-12-15: номер звуку в змінній (типово 0x61), k = байт 0x23C, зсунутий перед викликом звуку — 30 → 19: *st
+// читається пізніше, ніж в оригіналі, а біля оновлення тетрад 0x2F/0x30 інші регістри.
 void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
     Racer* m = r->model;
     s32 hit = 0;
@@ -38286,6 +38290,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 u32 k;
                 u16 code;
                 s8 i;
+                s32 snd;
 
                 *st |= 0x80;
                 r->unk43C->unk2E = o->unk43C->unk2E;
@@ -38297,10 +38302,15 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 Stats_Inc(r, 0, 0);
                 Stats_Inc(o, 0, 1);
                 om = o->model;
-                k = om->unk23C >> 7;
+                k = om->unk23C;
                 i = om->animQueue[om->u238.anim.step];
                 code = D_8005AD4C[om->u238.anim.grp].recs[i].anim;
-                Sfx_PlayWorld(r->x, r->z, (r->unk43C->unk1 & 0xF) ? 0x61 : 0x60, 0);
+                snd = 0x61;
+                if (!(r->unk43C->unk1 & 0xF)) {
+                    snd = 0x60;
+                }
+                k >>= 7;
+                Sfx_PlayWorld(r->x, r->z, snd, 0);
                 r->unk43C->unk3C = 0x8E;
                 o->unk43C->unk3C = 0x20;
                 func_800C4550(0x10, o->model, ((fl & ~0xF) ^ 0x100) | 0x10);
