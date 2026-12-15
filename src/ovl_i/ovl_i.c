@@ -5503,12 +5503,14 @@ INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_Spawn);
 // 2026-12-13 (wave 5): 62 — a merged with res (like a1 in the original: res = k == 0 ? 0x22 : 0x2A; res = res - 1 + n):
 // the result is now in v1 with move v0 at the end (a1 in the original), n and s have swapped registers (a2/a3); res +=
 // 0xF; res += n, n + (res + 0xF), s and n via assignments — the same 62–63
+// 2026-12-16: alias loaded once before the gang test (like the original), the unkB4 < 9 comparison first: vt 63 -> 61
 // Checked against asm 2026-12-14: logic matches.
 // Racer_NameStrId (ovl_i, номер рядка з іменем/фразою для гонщика r за режимом gGameState->raceMode): 152/184. Оригінал
 // тримає результат в a1 з одним return, хвости «+ n» спільні (crossjump); у нас інший розподіл.
 // 2026-12-13 (хвиля 5): 62 — a злито з res (як a1 в оригіналі: res = k == 0 ? 0x22 : 0x2A; res = res - 1 + n):
 // результат тепер у v1 з move v0 наприкінці (в оригіналі a1), n і s помінялися регістрами (a2/a3); res += 0xF; res +=
 // n, n + (res + 0xF), s і n присвоєннями — ті самі 62–63
+// 2026-12-16: alias читається один раз до перевірки gang (як в оригіналі), порівняння unkB4 < 9 першим: vt 63 -> 61
 // Звірено з asm 2026-12-14: логіка збігається.
 extern u8 D_8006B8A0[];
 
@@ -5529,10 +5531,11 @@ s32 Racer_NameStrId(Racer* r) {
     id = r->unkAC;
     if (id < gGameState->numPlayers) {
         if (gGameState->raceMode & 0x20) {
+            res = gPlayerRecs[id].alias;
             if (gPlayerRecs[id].gang == 0) {
-                res = gPlayerRecs[id].alias + 0x6E;
+                res += 0x6E;
             } else {
-                res = gPlayerRecs[id].alias + 0x71;
+                res += 0x71;
             }
         } else if (gGameState->raceMode & 0x10) {
             if (gGameState->raceMode & 8) {
@@ -5555,7 +5558,7 @@ s32 Racer_NameStrId(Racer* r) {
             res = ((k == D_8006B8A0[id] ? -1 : 0) & (k == 0 ? -0x30 : -0x28)) + 0x52;
             res = res - 1 + n;
         } else if (m == 0x21) {
-            if (D_8006B8A0[id] != (*(u32*)((u8*)gPlayer1Racer + 0xB4) < 9)) {
+            if ((*(u32*)((u8*)gPlayer1Racer + 0xB4) < 9) != D_8006B8A0[id]) {
                 res = n + 0x51;
             } else {
                 res = n + 0x49;
