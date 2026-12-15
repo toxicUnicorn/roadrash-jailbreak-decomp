@@ -1737,7 +1737,16 @@ static inline void Prim_SetDigitUV(u8* q, u8* e) {
 // готує примітив (p+0xB88, p+0xBAC або p+0xB64 з бітом блимання −8). Далі блимає й додає до ot примітив 0x51–0x53 за
 // st+0x3C. Змінна вибору в оригіналі лежить за нульовою адресою (sel = NULL), тож запис іде через нульовий покажчик
 void Hud_DrawButtonHint(u32* ot, u8* p, u8* st, u8* r, u32 btn, u8* b, s32 i) {
+#ifdef PC_PORT
+    // PORT: a store through a constant NULL is undefined behaviour, and clang drops the whole selection block (no
+    // fork arrows or wrong-way sign on the PC); address 0 is not mapped there anyway, so use a static word instead
+    // PORT: запис через сталий NULL — невизначена поведінка, і clang викидає весь блок вибору (на ПК немає стрілок
+    // на роздоріжжях і знака «не в той бік»); до того ж адреса 0 там не відображена, тож беремо статичне слово
+    static s32 sSel;
+    s32* sel = &sSel;
+#else
     s32* sel = NULL;
+#endif
     s32 k;
     s32 id;
     s32 show;

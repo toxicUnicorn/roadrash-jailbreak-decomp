@@ -288,7 +288,7 @@ index 4bf765e..fdc92ee 100644
  		while (vbl - swapLastVbl < count);
  
 diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
-index 0081875..3d2738c 100644
+index 0081875..175f6e9 100644
 --- a/src/gpu/PsyX_GPU.cpp
 +++ b/src/gpu/PsyX_GPU.cpp
 @@ -86,9 +86,19 @@ void DrawEnvDimensions(T& width, T& height)
@@ -456,9 +456,8 @@ index 0081875..3d2738c 100644
  				if (tagLength > 32)
  				{
 -					eprinterr("got invalid tag length %d, code %d\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code);
-+					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
- 				}
- 
+-				}
+-
 -				uintptr_t currentPacket = basePacket;
 -				const uintptr_t endPacket = basePacket + (tagLength + P_LEN) * sizeof(u_int);
 -				int primLength = 0;
@@ -466,8 +465,9 @@ index 0081875..3d2738c 100644
 -				{
 -					primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(currentPacket));
 -					currentPacket += (primLength + P_LEN) * sizeof(u_int);
--				}
--
++					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
+ 				}
+ 
 -				if (currentPacket != endPacket)
 -				{
 -					eprinterr("did not output valid primitive or ptag length is not valid (diff=%d)\n", endPacket-currentPacket);
@@ -476,7 +476,139 @@ index 0081875..3d2738c 100644
  			}
  
  			GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
-@@ -1330,7 +1403,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
+@@ -948,84 +1021,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
+ #endif
+ 		return 3;
+ 	}
+-	case 0x8: // TODO (unused)
+-	{
+-		LINE_F3* poly = (LINE_F3*)polyTag;
+-
+-		AddSplit(semiTrans, false);
+-
+-		{
+-			VERTTYPE* p0 = &poly->x0;
+-			VERTTYPE* p1 = &poly->x1;
+-			unsigned char* c0 = &poly->r0;
+-			unsigned char* c1 = c0;
+-
+-			GrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];
+-			LineSwapSourceVerts(p0, p1, c0, c1);
+-			MakeLineArray(firstVertex, p0, p1, gteIndex);
+-			MakeTexcoordLineZero(firstVertex, 0);
+-			MakeColourLine(firstVertex, shadeTexOn, c0, c1);
+-
+-			TriangulateQuad();
+-
+-			g_vertexIndex += 6;
+-#if defined(DEBUG_POLY_COUNT)
+-			polygon_count++;
+-#endif
+-		}
+-
+-		{
+-			VERTTYPE* p0 = &poly->x1;
+-			VERTTYPE* p1 = &poly->x2;
+-			unsigned char* c0 = &poly->r0;
+-			unsigned char* c1 = c0;
+-
+-			GrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];
+-			LineSwapSourceVerts(p0, p1, c0, c1);
+-			MakeLineArray(firstVertex, p0, p1, gteIndex);
+-			MakeTexcoordLineZero(firstVertex, 0);
+-			MakeColourLine(firstVertex, shadeTexOn, c0, c1);
+-
+-			TriangulateQuad();
+-
+-			g_vertexIndex += 6;
+-#if defined(DEBUG_POLY_COUNT)
+-			polygon_count++;
+-#endif
+-		}
+-
+-		return 5;
+-	}
++	case 0x8:
+ 	case 0xc:
+ 	{
+-		int i;
++		// RRJ PC: on the GPU 0x48..0x4F is a polyline of any length, ended by a 0x5xxx5xxx word; PsyCross drew a fixed 2 or
++		// 3 segments, so a closed 5-point frame (the arrest quota cells in a police race) lost its left side
++		// RRJ PC: на GPU 0x48..0x4F — ламана будь-якої довжини, яку завершує слово 0x5xxx5xxx; PsyCross малював сталі 2 чи
++		// 3 відрізки, тож замкнена рамка з 5 точок (клітинки норми арештів у гонці за поліцію) втрачала ліву стінку
+ 		LINE_F4* poly = (LINE_F4*)polyTag;
++		const u_int* words = (const u_int*)&poly->x0;
++		const int fixedPoints = (primSubType == 0x8) ? 3 : 4;
++		const int avail = s_packetRemain >= 0 ? s_packetRemain : getlen(polyTag);
++		const int maxWords = avail > 1 ? avail - 1 : fixedPoints + 1; // words after the code word / слів після слова коду
++		int points = 0;
++		while (points < maxWords && (points < 2 || (words[points] & 0xF000F000) != 0x50005000))
++			points++;
++		const bool terminated = points < maxWords;
++		if (!terminated)
++			points = fixedPoints;
+ 
+ 		AddSplit(semiTrans, false);
+ 
++		for (int i = 0; i + 1 < points; i++)
+ 		{
+-			VERTTYPE* p0 = &poly->x0;
+-			VERTTYPE* p1 = &poly->x1;
+-			unsigned char* c0 = &poly->r0;
+-			unsigned char* c1 = c0;
+-
+-			GrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];
+-			LineSwapSourceVerts(p0, p1, c0, c1);
+-			MakeLineArray(firstVertex, p0, p1, gteIndex);
+-			MakeTexcoordLineZero(firstVertex, 0);
+-			MakeColourLine(firstVertex, shadeTexOn, c0, c1);
+-
+-			TriangulateQuad();
+-
+-			g_vertexIndex += 6;
+-#if defined(DEBUG_POLY_COUNT)
+-			polygon_count++;
+-#endif
+-		}
+-
+-		{
+-			VERTTYPE* p0 = &poly->x1;
+-			VERTTYPE* p1 = &poly->x2;
++			VERTTYPE* p0 = &poly->x0 + i * 2;
++			VERTTYPE* p1 = &poly->x0 + (i + 1) * 2;
+ 			unsigned char* c0 = &poly->r0;
+ 			unsigned char* c1 = c0;
+ 
+@@ -1043,27 +1063,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
+ #endif
+ 		}
+ 
+-		{
+-			VERTTYPE* p0 = &poly->x2;
+-			VERTTYPE* p1 = &poly->x3;
+-			unsigned char* c0 = &poly->r0;
+-			unsigned char* c1 = c0;
+-
+-			GrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];
+-			LineSwapSourceVerts(p0, p1, c0, c1);
+-			MakeLineArray(firstVertex, p0, p1, gteIndex);
+-			MakeTexcoordLineZero(firstVertex, 0);
+-			MakeColourLine(firstVertex, shadeTexOn, c0, c1);
+-
+-			TriangulateQuad();
+-
+-			g_vertexIndex += 6;
+-#if defined(DEBUG_POLY_COUNT)
+-			polygon_count++;
+-#endif
+-		}
+-
+-		return 6;
++		return 1 + points + 1; // code word, points, terminator / слово коду, точки, завершальне слово
+ 	}
+ 	}
+ 	return 0;
+@@ -1330,7 +1330,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
  	const bool shadeTexOn = (polyTag->code & 1) == 0;
  	const bool semiTrans = (polyTag->code & 2);
  
@@ -486,7 +618,7 @@ index 0081875..3d2738c 100644
  	{
  	case 0x60:
  	{
-@@ -1480,11 +1554,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1480,11 +1481,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  {
  	const u_int* codePtr = (u_int*)&polyTag->pad0;
  	int processedLongs = 0;
@@ -505,7 +637,7 @@ index 0081875..3d2738c 100644
  		switch (primSubType)
  		{
  		case 0x1:
-@@ -1531,7 +1611,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1531,7 +1538,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  		}
  		case 0x6:
  		{
@@ -520,7 +652,7 @@ index 0081875..3d2738c 100644
  			//MaskSetOR = (*cb & 1) ? 0x8000 : 0x0000;
  			//MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
  			break;
-@@ -1633,6 +1719,22 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1633,6 +1646,22 @@ int ParsePrimitive(P_TAG* polyTag)
  		// TILE and SPRT
  		primLength = ProcessTileAndSprt(polyTag);
  		break;
@@ -543,7 +675,7 @@ index 0081875..3d2738c 100644
  	case 0xA0:
  		// DR_LOAD
  		{
-@@ -1647,7 +1749,7 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1647,7 +1676,7 @@ int ParsePrimitive(P_TAG* polyTag)
  
  			// FIXME: is there othercommands?
  		}

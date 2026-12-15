@@ -28,7 +28,7 @@ Windows port built from the decompiled C code.
 Make the image from your own disc with a disc-ripping tool (for example, following the Redump dumping guide).
 Other regions (Europe/PAL) are not supported.
 
-## PC port 0.1-alpha
+## PC port 0.1.1-alpha
 
 Download the zip from [Releases](../../releases), unpack it anywhere and run `rrj.exe`.
 
@@ -37,7 +37,7 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 - races load (with the track-map loading screen) and run at **60 fps**;
 - **3D is rendered at the window's resolution**: resize or maximize the window and the polygons get sharp (like
   a raised internal resolution in an emulator). Textures, movies and 2D screens stay at the original PS1
-  resolution and are scaled up. In 0.1 the picture is stretched to the window (a wide window stretches the 4:3
+  resolution and are scaled up. For now the picture is stretched to the window (a wide window stretches the 4:3
   image); keep the window 4:3 for correct proportions;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
   hot-plugging at any time.
@@ -45,10 +45,12 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 **Status:** the whole game should be playable to the end, but only the first three levels have been tested so far.
 This is an alpha, so expect bugs.
 
-**Known issues in 0.1:**
-- At road forks the arrow icon that shows which way to go is missing, so it is unclear which branch to take.
-- Restarting a race from the pause menu shows no small loading window (the "Loading" text with a progress bar).
-- A small blue patch in the bottom-left corner of one intro movie.
+**Fixed in 0.1.1:**
+- At road forks the arrow icon that shows which way to go was missing.
+- Restarting a race from the pause menu showed no small loading window (the "Loading" text with a progress bar).
+- In a police race the box with the arrest count had no left side.
+
+The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
 
 **Finding the disc image.** `rrj.exe` looks for a `.bin` next to itself and in the folders next to it. If it finds
 none, it asks you to choose the `.cue` or `.bin`. You can also drag a `.cue`/`.bin` onto `rrj.exe`. The choice is

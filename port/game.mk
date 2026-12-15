@@ -7,7 +7,12 @@
 
 O       := port/build-win32/game
 CC      := $(LLVM_MINGW)/bin/i686-w64-mingw32-gcc
+# -fno-delete-null-pointer-checks: on the PS1 reading through NULL (+ offset) is a valid kernel-RAM access, and the
+# game checks a pointer for NULL after using it; without the flag clang removes such checks (43 functions) /
+# на PS1 читання через NULL (+ зміщення) — звичайний доступ до RAM ядра, і гра перевіряє покажчик на NULL уже після
+# використання; без прапорця clang такі перевірки прибирає (43 функції)
 CFLAGS  := -w -std=gnu89 -O1 -g -fno-omit-frame-pointer -fcommon -fno-strict-aliasing -fno-builtin -fwrapv \
+           -fno-delete-null-pointer-checks \
            -Wno-error=incompatible-pointer-types -Wno-error=int-conversion \
            -DNON_MATCHING -DPC_PORT -DM2CTX '-DINCLUDE_ASM(F,N)=' '-DINCLUDE_RODATA(F,N)=' \
            -Iport/include -Iinclude -Isrc -Isrc/ovl_f -Isrc/ovl_g -Isrc/ovl_i

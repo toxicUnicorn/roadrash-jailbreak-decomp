@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.1-alpha"
+#define RRJ_VERSION "0.1.1-alpha"
 
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
 // ---- timer_pc.c: годинник, імітація «переривань» у точках очікування гри

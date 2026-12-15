@@ -107,6 +107,8 @@ void Frame_VSyncCb(void) {
 static double gLoadBarStart; // PortClock_Seconds at LoadBar_Init / PortClock_Seconds на момент LoadBar_Init
 int gPortLoadScreenY = -1;   // VRAM y of the buffer with the track map (LoadScreen_Step), -1: none / y у VRAM буфера з картою траси (LoadScreen_Step), -1 — немає
 static s32 gLoadBarBgSaved;  // the map under the bar is saved (LoadBar_Draw) / карту під смугою збережено (LoadBar_Draw)
+static u16 gLoadTxt[140 * 20]; // pixels of LOADTXT.TIM (LoadBar_LoadText) / пікселі LOADTXT.TIM (LoadBar_LoadText)
+static s32 gLoadTxtOk;         // gLoadTxt is loaded / gLoadTxt завантажено
 #endif
 
 void LoadBar_Finish(void) {
@@ -144,6 +146,30 @@ void LoadBar_Finish(void) {
 // In fast mode the position grows by 9 without wrapping to the start, so the length is clamped to w
 // У швидкому режимі позиція росте на 9 без повернення на початок, тож довжину обмежено w
 #define BAR_LEN(w) (MAX0(BAR_D) + MIN0((w) - BAR_D))
+
+#ifdef PC_PORT
+// The small "Loading" window of bar 2 (restart or quit from the pause menu). The PS1 copies the caption from the
+// shown buffer, where LoadBar_LoadText put it. On the PC the last race frame is read back from OpenGL into VRAM
+// later and covers the caption, so the window would never appear: the caption is put into the shown buffer from
+// its own copy each time, the bar goes over it, and that buffer is shown.
+// Маленьке віконце «Loading» смуги 2 (рестарт або вихід з меню паузи). PS1 копіює напис з показаного буфера, куди
+// його поклала LoadBar_LoadText. На ПК останній кадр гонки зчитується з OpenGL у VRAM пізніше й затуляє напис, тож
+// віконце так і не з'являлося: напис щоразу кладемо в показаний буфер з власної копії, поверх нього — смугу, і
+// показуємо цей буфер.
+static void LoadBar_ShowSmall(void) {
+    DISPENV disp;
+    Rect16 r;
+
+    GetDispEnv(&disp);
+    r.x = disp.disp.x + 122;
+    r.y = disp.disp.y + 200;
+    r.w = 140;
+    r.h = 20;
+    LoadImage(&r, (u32*)gLoadTxt);
+    PsyX_BlendRectVRAM(disp.disp.x + 124, disp.disp.y + 213, BAR_LEN(136), 5, 200, 200, 200);
+    PsyX_ShowScreen16(disp.disp.x, disp.disp.y, disp.disp.w, disp.disp.h);
+}
+#endif
 
 // Draws the loading bar: every tenth frame (in fast mode — every frame) advances the position, restores the saved bar
 // background from VRAM and draws over it a semi-transparent grey rectangle of length BAR_LEN
@@ -204,6 +230,10 @@ void LoadBar_Draw(void) {
     setSemiTrans(p, 1);
     setXY4(p, b.x, b.y, b.x + BAR_LEN(b.w), b.y, b.x, b.y + b.h, b.x + BAR_LEN(b.w), b.y + b.h);
 #ifdef PC_PORT
+    if (gLoadBarMode == 2 && gLoadTxtOk) {
+        LoadBar_ShowSmall();
+        return;
+    }
     if (gPortLoadScreenY >= 0) {
         // The track map of the loading screen (LoadScreen_Step): the bar is drawn in the map's buffer, over the piece
         // of the map saved on the first call, and that buffer is shown
@@ -250,6 +280,10 @@ void LoadBar_LoadText(void) {
     void* buf = NULL;
 
     if (Tim_LoadFile("DATA\\LOADTXT.TIM", &buf, &img) == 0) {
+#ifdef PC_PORT
+        memcpy(gLoadTxt, img.paddr, sizeof(gLoadTxt)); // for LoadBar_ShowSmall / для LoadBar_ShowSmall
+        gLoadTxtOk = 1;
+#endif
         r.x = 122;
         r.y = 200;
         r.w = 140;
@@ -316,6 +350,11 @@ void LoadBar_Init(s32 mode) {
     {
         gLoadBarStart = PortClock_Seconds();
         gLoadBarBgSaved = 0;
+        // the first VSync during unloading may come seconds later: show the window at once
+        // перший VSync під час вивантаження може прийти за кілька секунд: показуємо віконце одразу
+        if (mode == 2 && gLoadTxtOk) {
+            LoadBar_ShowSmall();
+        }
     }
 #endif
     gLoadBarMode = mode;
