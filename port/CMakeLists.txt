@@ -42,7 +42,7 @@ target_compile_definitions(psycross PUBLIC USE_EXTENDED_PRIM_POINTERS=0 $<$<COMP
 # Гра: libgame.a збирає port/build_game.sh (clang -S → asmfilter → об'єкт; до даних гри код звертається за
 # їхніми абсолютними адресами PS1)
 add_executable(rrj rrj.rc src/main_pc.c src/psyq_extra.c src/cd_pc.c src/api_pc.c src/timer_pc.c src/gpu_pc.c src/spu_mix.c
-  src/card_pc.c src/debug_pc.c src/plat_win32.c)
+  src/card_pc.c src/debug_pc.c src/plat_win32.c src/video_pc.c)
 target_include_directories(rrj PRIVATE include)
 target_compile_options(rrj PRIVATE -fno-omit-frame-pointer -g -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(rrj PRIVATE ${CMAKE_BINARY_DIR}/libgame.a psycross winmm comdlg32 shell32)

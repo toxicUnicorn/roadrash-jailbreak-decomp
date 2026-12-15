@@ -132,6 +132,9 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
     s16 h;
     s16 x0, x1, y0, y1;
     u8 u0, u1, v0, v1;
+#ifdef PC_PORT
+    s16 sp0;
+#endif
 
     if (font == -1) {
         return;
@@ -151,6 +154,9 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
         gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, n * sizeof(PolyFT4));
     }
     p = (u32*)gDisp->primNext;
+#ifdef PC_PORT
+    sp0 = x;
+#endif
     for (i = 0; i < n; i++) {
         c = s[i];
         if (c == ' ') {
@@ -187,6 +193,9 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
         x += (s8)g[8];
     }
     gDisp->primNext += cnt * sizeof(PolyFT4);
+#ifdef PC_PORT
+    Port_HudPrims(gDisp->primNext - cnt * sizeof(PolyFT4), gDisp->primNext, sp0, x); // the HUD text in a wide frame / текст HUD у широкому кадрі
+#endif
 }
 
 s32 Font_StrIdWidth(s32 a, s32 i) {

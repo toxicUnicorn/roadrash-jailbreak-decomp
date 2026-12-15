@@ -429,6 +429,12 @@ void SpuInit(void) {
     fprintf(stderr, "SPU: mixer %d Hz, buffer %d\n", have.freq, have.samples);
 }
 
+// The settings menu stops the sound while the game stands still (the voices would keep looping)
+// Меню налаштувань зупиняє звук, поки гра стоїть (інакше голоси й далі звучали б по колу)
+void SpuMix_Pause(int on) {
+    if (sDev) SDL_PauseAudioDevice(sDev, on);
+}
+
 void SpuQuit(void) {
     if (sDev) SDL_CloseAudioDevice(sDev);
     sDev = 0;

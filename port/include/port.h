@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.1.1-alpha"
+#define RRJ_VERSION "0.2-alpha"
 
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
 // ---- timer_pc.c: годинник, імітація «переривань» у точках очікування гри
@@ -18,6 +18,7 @@ int Port_VBlankPump(void); // 1 if the game's VSync handler was called / 1, як
 void Port_Idle(void);
 void Port_Spin(void);
 void Port_TimerInit(void); // before PsyX_Initialise / до PsyX_Initialise
+void Port_ResyncTime(void); // after the game stood still: drops missed vblanks and timer ticks / після зупинки гри: відкидає пропущені VSync і такти таймерів
 int PsyX_DeferIrq(void (*fn)(void)); // 0 if the queue was full / 0, якщо черга повна
 void Port_VBlankSignal(void); // called by the PsyCross vblank thread / викликає потік VSync PsyCross
 int Port_WaitVBlank(double seconds); // game thread: sleeps until the next vblank or the timeout / потік гри: спить до наступного VSync або до тайм-ауту
@@ -45,6 +46,8 @@ void Port_PrintStack(unsigned long ebp, int max); // prints the EBP frame chain 
 int Plat_ReplaceFile(const char* src, const char* dst);
 int Plat_PathKind(const char* path); // 1 — file, 2 — directory, 0 — does not exist / 1 — файл, 2 — тека, 0 — не існує
 int Plat_DeleteFile(const char* path);
+void Plat_IniGet(const char* section, const char* key, const char* def, char* out, int size); // rrj.ini
+void Plat_IniSet(const char* section, const char* key, const char* value);
 typedef struct PlatEvent PlatEvent; // auto-reset event / подія з автоскиданням
 PlatEvent* Plat_EventCreate(void);
 void Plat_EventSet(PlatEvent* ev);
@@ -62,6 +65,28 @@ void Port_Log(const char* msg); // writes one line to rrj.log / пише оди�
 // ---- gpu_pc.c: кінець кадру (показ іншого буфера)
 void Port_FrameShown(double presentSeconds);
 
+// ---- video_pc.c: window, aspect ratio, resolution and the settings menu (Esc, Select+Start)
+// ---- video_pc.c: вікно, співвідношення сторін, роздільність і меню налаштувань (Esc, Select+Start)
+void Port_VideoInit(int* width, int* height); // before PsyX_Initialise: the window size from rrj.ini / до PsyX_Initialise: розмір вікна з rrj.ini
+void Port_VideoStart(void); // after PsyX_Initialise: full screen if set / після PsyX_Initialise: повний екран, якщо задано
+void Port_MenuCheck(void); // game thread, between frames: runs the menu if it was asked for / потік гри, між кадрами: відкриває меню, якщо його викликали
+// called by the patched PsyCross / їх викликає PsyCross із латкою
+void Port_MenuRequest(void);
+void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
+void Port_DrawOverlay(int drawW, int drawH);
+// widescreen: the game's visibility tests and its HUD (PC_PORT blocks) / широкий екран: перевірки видимості гри та її HUD (блоки PC_PORT)
+int Port_WideX(int x);
+void Port_HudBegin(int on);
+void Port_HudEnd(void);
+void Port_HudPrims(const void* begin, const void* end, int x0, int x1);
+void Port_HudSpan(const void* begin, const void* end);
+void Port_HudStatic(const void* begin, const void* end, int x0, int x1);
+void Port_HudClear(void);
+int Port_HudScale(void);
+
+// ---- spu_mix.c
+void SpuMix_Pause(int on);
+
 // ---- functions added to PsyCross by our patch
 // ---- функції, які наша латка додає до PsyCross
 int PsyX_TakeVBlanks(void);
@@ -71,6 +96,9 @@ void PsyX_MDEC_Update(void);
 void PsyX_ShowScreen16(int x, int y, int w, int h);
 void PsyX_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b);
 void FlushSplits(void);
+void PsyX_Present(void); // shows the last scene again (with the overlay) / показує останню сцену ще раз (із накладкою)
+void PsyX_DrawOverlay(const unsigned int* rgba, int w, int h, int x, int y, int scale);
+const unsigned char* PsyX_DebugFont(void); // the TIM of the PsyQ debug font (FntLoad) / TIM налагоджувального шрифту PsyQ (FntLoad)
 
 // ---- PC_PORT blocks of the game code / блоки PC_PORT у коді гри
 extern int gPortLoadScreenY; // src/views.c: VRAM y of the track-map loading screen, -1 — none / y у VRAM екрана завантаження з картою, -1 — немає

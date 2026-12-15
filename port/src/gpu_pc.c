@@ -40,6 +40,7 @@ void* __wrap_PutDispEnv(void* env) {
         PsyX_EndScene();
     }
     Port_FrameShown(PortClock_Seconds() - t0);
+    Port_MenuCheck(); // the settings menu opens between two frames / меню налаштувань відкривається між двома кадрами
     return r;
 }
 

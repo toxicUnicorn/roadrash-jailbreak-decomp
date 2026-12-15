@@ -28,7 +28,7 @@ Windows port built from the decompiled C code.
 Make the image from your own disc with a disc-ripping tool (for example, following the Redump dumping guide).
 Other regions (Europe/PAL) are not supported.
 
-## PC port 0.1.1-alpha
+## PC port 0.2-alpha
 
 Download the zip from [Releases](../../releases), unpack it anywhere and run `rrj.exe`.
 
@@ -37,18 +37,24 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 - races load (with the track-map loading screen) and run at **60 fps**;
 - **3D is rendered at the window's resolution**: resize or maximize the window and the polygons get sharp (like
   a raised internal resolution in an emulator). Textures, movies and 2D screens stay at the original PS1
-  resolution and are scaled up. For now the picture is stretched to the window (a wide window stretches the 4:3
-  image); keep the window 4:3 for correct proportions;
+  resolution and are scaled up. The picture keeps its proportions in any window (black bars at the sides);
+- **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
+  picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
+- **settings menu** (Esc, or Select+Start on a gamepad): window or full screen, resolution, aspect ratio (4:3,
+  16:9, fit window); Alt+Enter switches full screen;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
   hot-plugging at any time.
 
 **Status:** the whole game should be playable to the end, but only the first three levels have been tested so far.
 This is an alpha, so expect bugs.
 
-**Fixed in 0.1.1:**
-- At road forks the arrow icon that shows which way to go was missing.
-- Restarting a race from the pause menu showed no small loading window (the "Loading" text with a progress bar).
-- In a police race the box with the arrest count had no left side.
+**New in 0.2:**
+- The settings menu: Esc on the keyboard or Select+Start on a gamepad. Display (window / full screen), resolution
+  (the window size, or in full screen the resolution the picture is drawn at), aspect ratio (4:3, 16:9, fit window).
+  The game is paused while the menu is open. Settings are saved in `rrj.ini`.
+- The picture is no longer stretched: a maximized or resized window shows it with black bars.
+- Widescreen 16:9: races show more at the sides; the HUD, the pause menu and the loading window are not stretched.
+  The far-away city panorama is still drawn for a 4:3 view only, so it may end before the edges of the screen.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
 
@@ -67,17 +73,19 @@ remembered.
 | X | Square | Left/Right Shift | L1/R1 |
 | Z | Triangle | Left/Right Ctrl | L2/R2 |
 | V | Circle | F12 | screenshot |
+| Esc | settings menu | Alt+Enter | full screen |
 
-Gamepads use button positions (the bottom face button is Cross); the left stick also works as the D-pad.
+Gamepads use button positions (the bottom face button is Cross); the left stick also works as the D-pad. Select+Start
+opens the settings menu.
 
 **Your files** are in `Documents\My Games\Road Rash Jailbreak`: `memcard1.mcd` (saves), `rrj.ini` (the chosen
-image), `rrj.log` (log of the last run), `Screenshots`.
+image and the video settings), `rrj.log` (log of the last run), `Screenshots`.
 
 **Found a bug?** Open an issue and attach `rrj.log` from that folder (right after the run where it happened).
 
 ### Roadmap
-- resolution choice (an internal resolution independent of the window, including the original 320×240 look);
-- 4:3 with black bars instead of stretching, and a real 16:9 (widescreen) option;
+- the original 320×240 look as a resolution option, and a frame rate setting;
+- the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - more testing of the later levels and fixing what turns up.
 

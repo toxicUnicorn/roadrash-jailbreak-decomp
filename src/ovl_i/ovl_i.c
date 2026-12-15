@@ -1639,6 +1639,9 @@ void Strips_Alloc(void) {
     s32 v;
     s32 r;
 
+#ifdef PC_PORT
+    Port_HudClear(); // the old dashboard ranges / старі діапазони панелі приладів
+#endif
     gStripBuf = e = Mem_Alloc(gGameState->numPlayers * 0xF78, 0);
     if (gStripBuf == NULL) {
         return;
@@ -2121,6 +2124,15 @@ void Dash_LoadCsv(void) {
             s[104].x += dx;
             s[104].y += dy;
         }
+#ifdef PC_PORT
+        // the dashboard elements are HUD in a wide frame (one player) / елементи панелі приладів — це HUD у широкому
+        // кадрі (один гравець)
+        if (gGameState->numPlayers == 1) {
+            for (j = 0; j < 0x6E; j++) {
+                Port_HudStatic(&s[j], &s[j + 1], s[j].x, s[j].x + *(u16*)((u8*)&s[j] + 0x1C));
+            }
+        }
+#endif
     }
     D_8005ACE0 = 1;
 }

@@ -696,7 +696,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     PsyQ_Start();
-    PsyX_Initialise("Road Rash: Jailbreak", 640, 480, 0);
+    {
+        int w, h;
+        Port_VideoInit(&w, &h); // the window size and the rest of [video] from rrj.ini / розмір вікна й решта [video] з rrj.ini
+        PsyX_Initialise("Road Rash: Jailbreak", w, h, 0);
+        Port_VideoStart();
+    }
     {
         // The SLUS (USA) release is NTSC, 60 Hz. The game never calls SetVideoMode (a US console is NTSC anyway),
         // and without that call PsyCross times VSync at 50 Hz

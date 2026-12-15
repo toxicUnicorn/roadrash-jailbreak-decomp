@@ -79,6 +79,16 @@
 #define PORT_LOG(msg)
 #endif
 
+// Widescreen (port/src/video_pc.c): camera-space X as the widened view sees it, for the tests that compare |x| with z
+// to decide whether something is on screen; on PS1 — x itself
+// Широкий екран (port/src/video_pc.c): X у просторі камери так, як його бачить розширене поле зору, — для перевірок,
+// які порівнюють |x| із z, щоб вирішити, чи щось на екрані; на PS1 — сам x
+#ifdef PC_PORT
+#define PORT_WIDE_X(x) Port_WideX(x)
+#else
+#define PORT_WIDE_X(x) (x)
+#endif
+
 // Alignment of a variable or type to n bytes
 // Вирівнювання змінної чи типу на n байтів
 #if defined(_MSC_VER)

@@ -48,6 +48,20 @@ dependencies tracked), then PsyCross and `rrj.exe` with CMake. `-DRRJ_DEBUG_WRAP
   `memcard1.mcd`, `Screenshots`). When started from the repository root (`port/src/api_pc.c` exists in the current
   directory), the memory card is `port/memcard1.mcd`.
 
+## Settings menu
+Esc on the keyboard or Select+Start on a pad opens the settings menu; the game stands still while it is open
+(sound paused, the CD, timer and memory card threads wait on the "interrupt" lock). It sets the display mode
+(window / full screen at the desktop resolution), the resolution (the window size, or in full screen the size the
+picture is drawn at) and the aspect ratio (4:3, 16:9, fit window). In 16:9 and fit window the GTE pulls the
+projected X towards the centre (`g_gteWideScale` in PsyCross) and frames with 3D are shown that much wider, so more of
+the sides is seen instead of a stretched picture; frames with no 3D (menus, movies) stay 4:3. The game's "is it on
+screen" tests use the widened view (`PORT_WIDE_X`), and its HUD primitives are registered with the port
+(`Port_HudStatic`, `Port_HudPrims`), so PsyCross narrows them towards the edge they belong to and they keep their
+shape. The distant panorama is still decoded for the 4:3 view only. Alt+Enter switches full screen too. The settings
+are kept in `rrj.ini`, section `[video]` (`port/src/video_pc.c`). PsyCross draws the scene into a framebuffer of
+its own and `GR_SwapWindow` fits it into the window with black bars, so a resized or maximized window keeps the
+picture's shape.
+
 ## Debug environment variables
 
 | Variable | Effect |

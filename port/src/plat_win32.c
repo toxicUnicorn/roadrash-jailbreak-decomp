@@ -83,3 +83,23 @@ int Plat_EventWait(PlatEvent* ev, double seconds) {
     }
     return r == WAIT_OBJECT_0 + 1;
 }
+
+// ---------------------------------------------------------------- settings file / файл налаштувань
+
+// rrj.ini in the player data folder: [section] key=value. Plat_IniGet copies the value (or def) into out
+// rrj.ini у теці даних гравця: [розділ] ключ=значення. Plat_IniGet копіює значення (або def) в out
+static void IniPath(char* path, int size) {
+    snprintf(path, size, "%s\\rrj.ini", gPortDataDir);
+}
+
+void Plat_IniGet(const char* section, const char* key, const char* def, char* out, int size) {
+    char ini[MAX_PATH];
+    IniPath(ini, sizeof(ini));
+    GetPrivateProfileStringA(section, key, def, out, size, ini);
+}
+
+void Plat_IniSet(const char* section, const char* key, const char* value) {
+    char ini[MAX_PATH];
+    IniPath(ini, sizeof(ini));
+    WritePrivateProfileStringA(section, key, value, ini);
+}

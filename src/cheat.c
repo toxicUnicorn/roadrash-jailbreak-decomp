@@ -144,6 +144,9 @@ void PauseMenu_DrawList(void) {
 
     D_800540E4[0] = D_8005B5AC->unk18 | 0x5000000;
     D_8005B5AC->unk18 = (u32)D_800540E4 & 0xFFFFFF;
+#ifdef PC_PORT
+    Port_HudPrims(D_800540E4, D_800540E4 + 6, 0, 0); // the background in a wide frame / фон у широкому кадрі
+#endif
     r.x = 0x56;
     r.y = 0x48;
     r.w = 0xD4;
@@ -193,6 +196,9 @@ void PauseMenu_DrawConfirm(s32 id) {
 
     D_800540FC[0] = D_8005B5AC->unk10 | 0x5000000;
     D_8005B5AC->unk10 = (u32)D_800540FC & 0xFFFFFF;
+#ifdef PC_PORT
+    Port_HudPrims(D_800540FC, D_800540FC + 6, 0, 0); // the background in a wide frame / фон у широкому кадрі
+#endif
     Font_DrawStrIdAt(D_8005AD2C, id, 0x60, 0x9B, &D_8005B5AC->unkC, 0x14506E);
     x = Font_StrIdWidth(D_8005AD2C, id) + 0x66;
     switch (D_8005B558[1]) {

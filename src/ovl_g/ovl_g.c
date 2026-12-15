@@ -1522,6 +1522,9 @@ static inline void Prim_LineGrey(u32* ot, u32 a, u32 b) {
     q[3] = b;
     q[0] = *ot | 0x3000000;
     *ot = (u32)q & 0xFFFFFF;
+#ifdef PC_PORT
+    Port_HudSpan(q, q + 4); // the HUD in a wide frame: each end to its own edge / HUD у широкому кадрі: кожен кінець до свого краю
+#endif
 }
 
 // Purpose: HUD counter of player i (D_800D81F0[i].unk1, with a partner at r+0x358 and r+0x440): in mode raceMode & 0x10
@@ -4929,6 +4932,7 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                 r = out[2] >> sh;
                 y >>= sh;
             }
+            x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
             if (x <= r && -x <= r && y <= r && -y <= r && r > 0x27) {
                 o[9] |= 1 << k;
                 gte_CopyMatrix(o + 0x88, MSTK);
@@ -40528,6 +40532,9 @@ void Prim_AddPolyF4(s16* r, u8* c, s32 flags, s32 k) {
     ((s16*)p)[11] = r[5];
     p += 6;
     gDisp->primNext = (u8*)p;
+#ifdef PC_PORT
+    Port_HudPrims(p - 6, p, r[0], r[4]); // the map markers in a wide frame / маркери мапи в широкому кадрі
+#endif
 }
 
 void Viewport_SetDrArea(s32 i);

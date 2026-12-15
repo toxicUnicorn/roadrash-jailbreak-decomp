@@ -300,17 +300,32 @@ update:
     D_800CD668.tag = db->ot[0] | 0x1000000;
     db->ot[0] = (u32)&D_800CD668 & 0xFFFFFF;
     Prim_AddDrArea(D_800CD660->x, D_800CD660->y, 0x180, 0xF0, 0, 0, db->ot);
+#ifdef PC_PORT
+    Port_HudBegin(gGameState->numPlayers == 1); // the HUD in a wide frame (one player) / HUD у широкому кадрі (один гравець)
+#endif
     Hud_DrawFrame();
+#ifdef PC_PORT
+    Port_HudEnd();
+#endif
     func_8002CA5C();
     mode = gGameState->mode;
     if (mode == 6) {
         if ((gGameState->raceMode & 1) && D_8005AD48 != 0) {
             D_8005AD48 = 0;
         }
+#ifdef PC_PORT
+        Port_HudBegin(2); // the results panel in a wide frame: to the centre / панель результатів у широкому кадрі: до центру
+#endif
         Results_Frame();
     } else if (mode == 3 || mode == 4) {
+#ifdef PC_PORT
+        Port_HudBegin(2); // the pause menu in a wide frame: to the centre / меню паузи в широкому кадрі: до центру
+#endif
         PauseMenu_Frame();
     }
+#ifdef PC_PORT
+    Port_HudEnd();
+#endif
     DrawOTag(D_8005B5AC->ot);
     Frame_ClearFlip();
     Sfx_Frame();

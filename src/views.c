@@ -160,13 +160,29 @@ static void LoadBar_ShowSmall(void) {
     DISPENV disp;
     Rect16 r;
 
+    s32 k = Port_HudScale(); // a wide frame: the window is narrowed around its middle / широкий кадр: віконце звужуємо довкола його середини
+    s32 w = (140 * k + 0x800) >> 12;
+    s32 x = 192 - w / 2;
+
     GetDispEnv(&disp);
-    r.x = disp.disp.x + 122;
+    r.x = disp.disp.x + x;
     r.y = disp.disp.y + 200;
-    r.w = 140;
+    r.w = w;
     r.h = 20;
-    LoadImage(&r, (u32*)gLoadTxt);
-    PsyX_BlendRectVRAM(disp.disp.x + 124, disp.disp.y + 213, BAR_LEN(136), 5, 200, 200, 200);
+    if (w == 140) {
+        LoadImage(&r, (u32*)gLoadTxt);
+    } else {
+        static u16 sNarrow[140 * 20];
+        s32 i, j;
+        for (j = 0; j < 20; j++) {
+            for (i = 0; i < w; i++) {
+                sNarrow[j * w + i] = gLoadTxt[j * 140 + i * 140 / w];
+            }
+        }
+        LoadImage(&r, (u32*)sNarrow);
+    }
+    PsyX_BlendRectVRAM(disp.disp.x + 192 + (((124 - 192) * k) >> 12), disp.disp.y + 213, (BAR_LEN(136) * k) >> 12, 5,
+                       200, 200, 200);
     PsyX_ShowScreen16(disp.disp.x, disp.disp.y, disp.disp.w, disp.disp.h);
 }
 #endif

@@ -15,6 +15,9 @@ void Frame_Draw(u8 r, u8 g, u8 b, void* ot, s32 x0, s32 y0, s32 x1, s32 y1) {
     }
     p = (PolyF4*)gDisp->primNext;
     gDisp->primNext = (u8*)(p + 4);
+#ifdef PC_PORT
+    Port_HudPrims(p, p + 4, x0, x1); // a HUD panel in a wide frame / панель HUD у широкому кадрі
+#endif
 
     p->tag.len = 5;
     p->code = 0x28;

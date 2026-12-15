@@ -74,7 +74,7 @@ index 35f76d9..8a0ff0c 100644
  extern void AddPrim(void *ot, void *p);
  extern void AddPrims(void *ot, void *p0, void *p1);
 diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
-index 4bf765e..fdc92ee 100644
+index 4bf765e..0780a3a 100644
 --- a/src/PsyX_main.cpp
 +++ b/src/PsyX_main.cpp
 @@ -1,3 +1,5 @@
@@ -176,7 +176,52 @@ index 4bf765e..fdc92ee 100644
  	if (SDL_Init(SDL_INIT_VIDEO) != 0)
  	{
  		eprinterr("Failed to initialise SDL\n");
-@@ -817,7 +860,9 @@ char PsyX_BeginScene()
+@@ -698,11 +741,17 @@ void PsyX_Exit();
+ int g_activeKeyboardControllers = 0x1;
+ int g_altKeyState = 0;
+ 
++// RRJ PC: the port sees every event first (the settings menu, Alt+Enter, the window size); 1 — it took the event
++extern "C" int Port_EventHook(SDL_Event* event);
++
+ void PsyX_Sys_DoPollEvent()
+ {
+ 	SDL_Event event;
+ 	while (SDL_PollEvent(&event))
+ 	{
++		if (Port_EventHook(&event))
++			continue;
++
+ 		switch (event.type)
+ 		{
+ 			case SDL_CONTROLLERDEVICEADDED:
+@@ -718,8 +767,7 @@ void PsyX_Sys_DoPollEvent()
+ 				switch (event.window.event)
+ 				{
+ 				case SDL_WINDOWEVENT_RESIZED:
+-					g_windowWidth = event.window.data1;
+-					g_windowHeight = event.window.data2;
++					// RRJ PC: the scene keeps its own size; GR_SwapWindow fits it to the new window
+ 					GR_ResetDevice();
+ 					break;
+ 				case SDL_WINDOWEVENT_CLOSE:
+@@ -742,15 +790,7 @@ void PsyX_Sys_DoPollEvent()
+ 				}
+ 				else if (nKey == SDL_SCANCODE_RETURN)
+ 				{
+-					if (g_altKeyState && event.type == SDL_KEYDOWN)
+-					{
+-						int fullscreen = SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN > 0;
+-
+-						SDL_SetWindowFullscreen(g_window, fullscreen ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+-
+-						SDL_GetWindowSize(g_window, &g_windowWidth, &g_windowHeight);
+-						GR_ResetDevice();
+-					}
++					// RRJ PC: Alt+Enter (full screen) is handled by the port (Port_EventHook)
+ 					break;
+ 				}
+ 
+@@ -817,7 +857,9 @@ char PsyX_BeginScene()
  
  	GR_BeginScene();
  
@@ -187,7 +232,7 @@ index 4bf765e..fdc92ee 100644
  	{
  		const RECT16 clipenv = activeDrawEnv.clip;
  		const u_char r = activeDrawEnv.r0;
-@@ -847,6 +892,7 @@ void PsyX_EndScene()
+@@ -847,6 +889,7 @@ void PsyX_EndScene()
  
  	assert(begin_scene_flag);
  	begin_scene_flag = 0;
@@ -195,7 +240,7 @@ index 4bf765e..fdc92ee 100644
  
  #if USE_PGXP
  	PGXP_ClearCache();
-@@ -854,6 +900,14 @@ void PsyX_EndScene()
+@@ -854,6 +897,14 @@ void PsyX_EndScene()
  
  	GR_EndScene();
  	
@@ -210,7 +255,7 @@ index 4bf765e..fdc92ee 100644
  	GR_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
  
  	GR_SwapWindow();
-@@ -861,6 +915,21 @@ void PsyX_EndScene()
+@@ -861,6 +912,27 @@ void PsyX_EndScene()
  	SDL_Delay(0);
  }
  
@@ -224,6 +269,12 @@ index 4bf765e..fdc92ee 100644
 +	GR_SwapWindow();
 +}
 +
++// RRJ PC: shows the last scene again, with the port's overlay (the settings menu, while the game stands still)
++extern "C" void PsyX_Present(void)
++{
++	GR_SwapWindow();
++}
++
 +extern "C" void PsyX_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b)
 +{
 +	GR_BlendRectVRAM(x, y, w, h, r, g, b);
@@ -232,7 +283,7 @@ index 4bf765e..fdc92ee 100644
  // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
  void PsyX_ShowScreen24(int x, int y, int w, int h)
  {
-@@ -877,6 +946,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+@@ -877,6 +949,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
  }
  
  #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -241,7 +292,7 @@ index 4bf765e..fdc92ee 100644
  void PsyX_TakeScreenshot()
  {
  	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
-@@ -889,7 +960,18 @@ void PsyX_TakeScreenshot()
+@@ -889,7 +963,18 @@ void PsyX_TakeScreenshot()
  
  	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
  
@@ -261,7 +312,7 @@ index 4bf765e..fdc92ee 100644
  	SDL_FreeSurface(surface);
  
  	free(pixels);
-@@ -953,6 +1035,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -953,6 +1038,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  			g_cfg_bilinearFiltering ^= 1;
  			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
  			break;
@@ -269,7 +320,7 @@ index 4bf765e..fdc92ee 100644
  		case SDL_SCANCODE_F4:
  
  			g_activeKeyboardControllers++;
-@@ -969,6 +1052,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -969,6 +1055,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  		case SDL_SCANCODE_F6:
  			g_cfg_pgxpZBuffer ^= 1;
  			break;
@@ -277,7 +328,7 @@ index 4bf765e..fdc92ee 100644
  		}
  	}
  }
-@@ -1031,6 +1115,9 @@ void PsyX_WaitForTimestep(int count)
+@@ -1031,6 +1118,9 @@ void PsyX_WaitForTimestep(int count)
  			emscripten_sleep(0);
  #endif
  			vbl = PsyX_Sys_GetVBlankCount();
@@ -288,7 +339,7 @@ index 4bf765e..fdc92ee 100644
  		while (vbl - swapLastVbl < count);
  
 diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
-index 0081875..175f6e9 100644
+index 0081875..3c49003 100644
 --- a/src/gpu/PsyX_GPU.cpp
 +++ b/src/gpu/PsyX_GPU.cpp
 @@ -86,9 +86,19 @@ void DrawEnvDimensions(T& width, T& height)
@@ -377,7 +428,7 @@ index 0081875..175f6e9 100644
  
  	GR_SetBlendMode(split.blendMode);
  
-@@ -838,9 +876,55 @@ void DrawAllSplits()
+@@ -838,9 +876,81 @@ void DrawAllSplits()
  	ClearSplits();
  }
  
@@ -399,6 +450,26 @@ index 0081875..175f6e9 100644
  // forward declarations
  int ParsePrimitive(P_TAG* polyTag);
  
++// RRJ PC: widescreen HUD (port/src/video_pc.c). The port says whether the primitive at this address is a HUD element
++// and the X to pull it towards (the left edge, the centre or the right edge of the frame); its vertices are then
++// narrowed by scale (4:3 / the shown aspect), so that in the frame shown wider it keeps its shape and its place.
++// anchorX < 0: each vertex goes to the edge of the third it is in (a line from a side panel to the middle stretches)
++extern "C" int Port_HudAnchor(unsigned int addr, int frameW, int* anchorX, float* scale);
++
++static void HudNarrow(int firstVertex, int anchorX, int frameW, float scale)
++{
++	float ofsX, ofsY;
++	DrawEnvOffset(ofsX, ofsY);
++
++	for (int i = firstVertex; i < g_vertexIndex; i++)
++	{
++		const float vx = g_vertexBuffer[i].x - ofsX;
++		const float a = (anchorX >= 0 ? anchorX : vx * 3 < frameW ? 0 : vx * 3 > frameW * 2 ? frameW : frameW / 2) + ofsX;
++		const float x = a + (g_vertexBuffer[i].x - a) * scale;
++		g_vertexBuffer[i].x = (short)(x < 0.0f ? x - 0.5f : x + 0.5f);
++	}
++}
++
 +// words left in the packet being parsed (from the current primitive on), -1 outside ParsePrimitivesLinkedList
 +static int s_packetRemain = -1;
 +
@@ -417,7 +488,13 @@ index 0081875..175f6e9 100644
 +			continue;
 +		}
 +		s_packetRemain = (int)(end - w);
++		const int firstVertex = g_vertexIndex;
 +		const int primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(w - P_LEN));
++		int anchorX;
++		float scale;
++		if (g_vertexIndex > firstVertex &&
++			Port_HudAnchor((unsigned int)reinterpret_cast<uintptr_t>(w - P_LEN), activeDispEnv.disp.w, &anchorX, &scale))
++			HudNarrow(firstVertex, anchorX, activeDispEnv.disp.w, scale);
 +		if (primLength <= 0)
 +			break;
 +		w += primLength;
@@ -433,7 +510,7 @@ index 0081875..175f6e9 100644
  void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  {
  	if (!p)
-@@ -856,7 +940,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -856,7 +966,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  		// force PGXP off
  		polyTag->pgxp_index = 0xFFFF;
  #endif
@@ -442,7 +519,7 @@ index 0081875..175f6e9 100644
  
  		GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
  		lastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;
-@@ -864,29 +948,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -864,29 +974,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  	else
  	{
  		// walk OT_TAG linked list
@@ -456,8 +533,9 @@ index 0081875..175f6e9 100644
  				if (tagLength > 32)
  				{
 -					eprinterr("got invalid tag length %d, code %d\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code);
--				}
--
++					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
+ 				}
+ 
 -				uintptr_t currentPacket = basePacket;
 -				const uintptr_t endPacket = basePacket + (tagLength + P_LEN) * sizeof(u_int);
 -				int primLength = 0;
@@ -465,9 +543,8 @@ index 0081875..175f6e9 100644
 -				{
 -					primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(currentPacket));
 -					currentPacket += (primLength + P_LEN) * sizeof(u_int);
-+					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
- 				}
- 
+-				}
+-
 -				if (currentPacket != endPacket)
 -				{
 -					eprinterr("did not output valid primitive or ptag length is not valid (diff=%d)\n", endPacket-currentPacket);
@@ -476,7 +553,7 @@ index 0081875..175f6e9 100644
  			}
  
  			GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
-@@ -948,84 +1021,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
+@@ -948,84 +1047,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
  #endif
  		return 3;
  	}
@@ -579,7 +656,7 @@ index 0081875..175f6e9 100644
  			unsigned char* c0 = &poly->r0;
  			unsigned char* c1 = c0;
  
-@@ -1043,27 +1063,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
+@@ -1043,27 +1089,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
  #endif
  		}
  
@@ -608,7 +685,7 @@ index 0081875..175f6e9 100644
  	}
  	}
  	return 0;
-@@ -1330,7 +1330,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
+@@ -1330,7 +1356,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
  	const bool shadeTexOn = (polyTag->code & 1) == 0;
  	const bool semiTrans = (polyTag->code & 2);
  
@@ -618,7 +695,7 @@ index 0081875..175f6e9 100644
  	{
  	case 0x60:
  	{
-@@ -1480,11 +1481,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1480,11 +1507,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  {
  	const u_int* codePtr = (u_int*)&polyTag->pad0;
  	int processedLongs = 0;
@@ -637,7 +714,7 @@ index 0081875..175f6e9 100644
  		switch (primSubType)
  		{
  		case 0x1:
-@@ -1531,7 +1538,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1531,7 +1564,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  		}
  		case 0x6:
  		{
@@ -652,7 +729,7 @@ index 0081875..175f6e9 100644
  			//MaskSetOR = (*cb & 1) ? 0x8000 : 0x0000;
  			//MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
  			break;
-@@ -1633,6 +1646,22 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1633,6 +1672,22 @@ int ParsePrimitive(P_TAG* polyTag)
  		// TILE and SPRT
  		primLength = ProcessTileAndSprt(polyTag);
  		break;
@@ -675,7 +752,7 @@ index 0081875..175f6e9 100644
  	case 0xA0:
  		// DR_LOAD
  		{
-@@ -1647,7 +1676,7 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1647,7 +1702,7 @@ int ParsePrimitive(P_TAG* polyTag)
  
  			// FIXME: is there othercommands?
  		}
@@ -697,8 +774,37 @@ index 07c5512..9de1f19 100644
  
  extern void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive);
  
+diff --git a/src/gte/PsyX_GTE.cpp b/src/gte/PsyX_GTE.cpp
+index a9d42f0..cca5d18 100644
+--- a/src/gte/PsyX_GTE.cpp
++++ b/src/gte/PsyX_GTE.cpp
+@@ -375,6 +375,12 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
+ 
+ #endif // USE_PGXP
+ 
++// RRJ PC: widescreen scale of the projected X (4096 = none) and the count of projections since the port last looked
++extern "C" int g_gteWideScale;
++int g_gteWideScale = 4096;
++extern "C" unsigned int g_gteProjections;
++unsigned int g_gteProjections;
++
+ int GTE_RotTransPers(int idx, int lm)
+ {
+ 	int h_over_sz3;
+@@ -392,7 +398,10 @@ int GTE_RotTransPers(int idx, int lm)
+ 	h_over_sz3 = Lm_E(gte_divide(C2_H, C2_SZ3));
+ 	C2_SXY0 = C2_SXY1;
+ 	C2_SXY1 = C2_SXY2;
+-	C2_SX2 = Lm_G1(F((long long)C2_OFX + ((long long)C2_IR1 * h_over_sz3)) >> 16);
++	// RRJ PC: widescreen: X is pulled towards the centre by g_gteWideScale / 4096 (3/4 for 16:9), and the frame is
++	// shown that much wider, so the 3D keeps its shape and more of the sides is seen (port/src/video_pc.c)
++	g_gteProjections++;
++	C2_SX2 = Lm_G1(F((long long)C2_OFX + (((long long)C2_IR1 * h_over_sz3) * g_gteWideScale >> 12)) >> 16);
+ 	C2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);
+ 
+ #if USE_PGXP
 diff --git a/src/pad/PsyX_pad.cpp b/src/pad/PsyX_pad.cpp
-index d073549..11aeb85 100644
+index d073549..51f1bb7 100644
 --- a/src/pad/PsyX_pad.cpp
 +++ b/src/pad/PsyX_pad.cpp
 @@ -15,6 +15,7 @@ extern int g_padCommEnable;
@@ -709,15 +815,16 @@ index d073549..11aeb85 100644
  	SDL_GameController* gc;
  
  	u_char*				padData;
-@@ -27,6 +28,7 @@ PsyXController			g_controllers[MAX_CONTROLLERS];
+@@ -27,6 +28,8 @@ PsyXController			g_controllers[MAX_CONTROLLERS];
  const u_char*			g_sdlKeyboardState = NULL;
  
  u_short PsyX_Pad_UpdateKeyboardInput();
 +extern "C" u_short PsyX_ForcedButtons(void);
++extern "C" void Port_MenuRequest(void);
  void	PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad);
  
  // Initializes SDL controllers
-@@ -105,6 +107,9 @@ void PsyX_Pad_OpenController(Sint32 deviceId, int slot)
+@@ -105,6 +108,9 @@ void PsyX_Pad_OpenController(Sint32 deviceId, int slot)
  		// assign device id automatically
  		if (controller->deviceId == -1)
  			controller->deviceId = deviceId;
@@ -727,7 +834,7 @@ index d073549..11aeb85 100644
  	}
  }
  
-@@ -150,19 +155,17 @@ void PsyX_Pad_Event_ControllerAdded(Sint32 deviceId)
+@@ -150,19 +156,17 @@ void PsyX_Pad_Event_ControllerAdded(Sint32 deviceId)
  	int i;
  	PsyXController* controller;
  
@@ -751,7 +858,7 @@ index d073549..11aeb85 100644
  			PsyX_Pad_OpenController(deviceId, i);
  			break;
  		}
-@@ -182,9 +185,10 @@ void PsyX_Pad_Event_ControllerRemoved(Sint32 deviceId)
+@@ -182,9 +186,10 @@ void PsyX_Pad_Event_ControllerRemoved(Sint32 deviceId)
  	{
  		controller = &g_controllers[i];
  
@@ -763,7 +870,39 @@ index d073549..11aeb85 100644
  		}
  	}
  }
-@@ -352,6 +356,12 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
+@@ -212,27 +217,16 @@ void PsyX_Pad_InternalPadUpdates()
+ 
+ 			ushort test = *(u_short*)pad->buttons;
+ 
+-			// In order to switch From/To analog user has to use left gamepad stick
+-
+ 			// Select + Start pressed
++			// RRJ PC: opens the port's settings menu (the game reads only the digital pad, so there is no analog
++			// mode to switch); the game does not see the two buttons
+ 			if ((test & 0x1) == 0 && (test & 0x8) == 0)
+ 			{
+ 				*(u_short*)pad->buttons = 0xffff;
+ 
+ 				if (!controller->switchingAnalog)
+-				{
+-					// switch to analog state
+-					if (pad->id == 0x41)
+-					{
+-						eprintf("Port %d ANALOG: ON\n", i + 1);
+-						pad->id = 0x73;
+-					}
+-					else
+-					{
+-						eprintf("Port %d ANALOG: OFF\n", i + 1);
+-						pad->id = 0x41;
+-					}
+-				}
++					Port_MenuRequest();
++
+ 				controller->switchingAnalog = true;
+ 			}
+ 			else
+@@ -352,6 +346,12 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
  	rightX = GetControllerButtonState(cont, mapping.gc_axis_right_x);
  	rightY = GetControllerButtonState(cont, mapping.gc_axis_right_y);
  
@@ -776,7 +915,7 @@ index d073549..11aeb85 100644
  	*(u_short*)pad->buttons = ret;
  
  	// map to range
-@@ -421,6 +431,9 @@ u_short PsyX_Pad_UpdateKeyboardInput()
+@@ -421,6 +421,9 @@ u_short PsyX_Pad_UpdateKeyboardInput()
  	if (g_sdlKeyboardState[mapping.kc_start])//START
  		ret &= ~0x8;
  
@@ -786,7 +925,7 @@ index d073549..11aeb85 100644
  	return ret;
  }
  
-@@ -456,5 +469,21 @@ void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
+@@ -456,5 +459,21 @@ void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
  	if (freq_high != 0 && freq_high < 4096)
  		freq_high = 4096;
  
@@ -810,7 +949,7 @@ index d073549..11aeb85 100644
  }
 \ No newline at end of file
 diff --git a/src/psx/LIBGPU.C b/src/psx/LIBGPU.C
-index cb8483a..51fb5ee 100644
+index cb8483a..1e1a9ae 100644
 --- a/src/psx/LIBGPU.C
 +++ b/src/psx/LIBGPU.C
 @@ -25,6 +25,8 @@ void(*drawsync_callback)(void) = NULL;
@@ -909,11 +1048,43 @@ index cb8483a..51fb5ee 100644
  	} while (g_dbg_emulatorPaused);
  }
   
+@@ -516,6 +538,15 @@ void SetLineF3(LINE_F3* p)
+ 	setLineF3(p);
+ }
+ 
++// RRJ PC: the font picture for the port's settings menu (port/src/video_pc.c)
++#ifdef __cplusplus
++extern "C"
++#endif
++const unsigned char* PsyX_DebugFont(void)
++{
++	return dbugfont;
++}
++
+ void FntLoad(int x, int y)
+ {
+ 	RECT16 pos;
 diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
-index 8d7c35b..6b8f600 100644
+index 8d7c35b..c756807 100644
 --- a/src/render/PsyX_render.cpp
 +++ b/src/render/PsyX_render.cpp
-@@ -512,6 +512,7 @@ typedef struct
+@@ -73,6 +73,15 @@ TextureID g_lastBoundTexture = -1;
+ int g_windowWidth = 0;
+ int g_windowHeight = 0;
+ 
++// RRJ PC: the scene is drawn into a framebuffer of its own, g_windowWidth x g_windowHeight (the size the port asks
++// for, not the window's), and GR_SwapWindow puts it into the window at the place the port gives (the aspect ratio
++// setting, port/src/video_pc.c); everything that drew to the window (framebuffer 0) draws to this one
++GLuint g_glSceneFramebuffer = 0;
++static GLuint s_sceneColor, s_sceneDepth;
++static GLuint s_overlayTexture, s_overlayFramebuffer;
++extern "C" void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
++extern "C" void Port_DrawOverlay(int drawW, int drawH);
++
+ int g_dbg_wireframeMode = 0;
+ int g_dbg_texturelessMode = 0;
+ 
+@@ -512,6 +521,7 @@ typedef struct
  	GLint texelSizeLoc;
  	GLint texLoc;
  	GLint lutLoc;
@@ -921,7 +1092,7 @@ index 8d7c35b..6b8f600 100644
  #endif
  } PSXGPU_Shader;
  
-@@ -525,10 +526,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
+@@ -525,10 +535,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
  GLint u_projectionLoc;
  GLint u_projection3DLoc;
  GLint u_texelSizeLoc;
@@ -934,7 +1105,7 @@ index 8d7c35b..6b8f600 100644
      "       vec2 uv = (tc * vec2(0.25, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
      "       vec2 comp = VRAM(uv);\n"\
      "       int index = int(fract(tc.x / 4.0 + 0.0001) * 4.0);\n"\
-@@ -543,6 +546,7 @@ GLint u_texelSizeLoc;
+@@ -543,6 +555,7 @@ GLint u_texelSizeLoc;
  #define GPU_SAMPLE_TEXTURE_8BIT_FUNC\
  	"	// returns 16 bit colour\n"\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -942,7 +1113,7 @@ index 8d7c35b..6b8f600 100644
  	"		vec2 uv = (tc * vec2(0.5, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 comp = VRAM(uv);\n"\
  	"		vec2 clut_pos = v_page_clut.zw;\n"\
-@@ -554,6 +558,7 @@ GLint u_texelSizeLoc;
+@@ -554,6 +567,7 @@ GLint u_texelSizeLoc;
  
  #define GPU_SAMPLE_TEXTURE_16BIT_FUNC\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -950,7 +1121,7 @@ index 8d7c35b..6b8f600 100644
  	"		vec2 uv = (tc + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 color_rg = VRAM(uv);\n"\
  	"		return color_rg;\n"\
-@@ -564,13 +569,17 @@ GLint u_texelSizeLoc;
+@@ -564,13 +578,17 @@ GLint u_texelSizeLoc;
  #define GPU_FETCH_VRAM_FUNC \
  		"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n"\
  		"	uniform sampler2D s_texture;\n"\
@@ -970,7 +1141,7 @@ index 8d7c35b..6b8f600 100644
  #endif
  
  #if defined(RENDERER_OGL) || (OGLES_VERSION == 3)
-@@ -943,6 +952,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+@@ -943,6 +961,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
  	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
  	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
  	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
@@ -978,7 +1149,114 @@ index 8d7c35b..6b8f600 100644
  #if USE_PGXP
  	sh->projection3DLoc = glGetUniformLocation(sh->shader, "Projection3D");
  #endif
-@@ -1266,6 +1276,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -974,6 +993,70 @@ void GR_InitRG8LUT()
+ 	}
+ }
+ 
++// RRJ PC: (re)allocates the scene framebuffer: colour texture, depth and stencil (the mask bit) renderbuffer
++void GR_SetScissorState(int enable);
++void GR_SetViewPort(int x, int y, int width, int height);
++
++static void GR_ResizeScene(int w, int h)
++{
++#if USE_OPENGL
++	if (w < 1) w = 1;
++	if (h < 1) h = 1;
++
++	// the old picture is scaled into the new one (the settings menu stays over the game, not over black)
++	GLuint oldColor = 0;
++	const int oldW = g_windowWidth, oldH = g_windowHeight;
++
++	if (!g_glSceneFramebuffer)
++	{
++		glGenFramebuffers(1, &g_glSceneFramebuffer);
++		glGenRenderbuffers(1, &s_sceneDepth);
++	}
++	else
++		oldColor = s_sceneColor;
++
++	glGenTextures(1, &s_sceneColor);
++
++	glBindTexture(GL_TEXTURE_2D, s_sceneColor);
++	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++	glBindTexture(GL_TEXTURE_2D, 0);
++	g_lastBoundTexture = 0;
++
++	glBindRenderbuffer(GL_RENDERBUFFER, s_sceneDepth);
++	glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
++	glBindRenderbuffer(GL_RENDERBUFFER, 0);
++
++	glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
++	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_sceneColor, 0);
++	glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, s_sceneDepth);
++
++	if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
++		eprinterr("Scene framebuffer %dx%d is not complete\n", w, h);
++
++	GR_SetScissorState(0);
++	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++
++	if (oldColor)
++	{
++		GLuint tmp;
++		glGenFramebuffers(1, &tmp);
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, tmp);
++		glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, oldColor, 0);
++		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glSceneFramebuffer);
++		glBlitFramebuffer(0, 0, oldW, oldH, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++		glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
++		glDeleteFramebuffers(1, &tmp);
++		glDeleteTextures(1, &oldColor);
++	}
++#endif
++	g_windowWidth = w;
++	g_windowHeight = h;
++	GR_SetViewPort(0, 0, w, h);
++}
++
+ int GR_InitialisePSX()
+ {
+ 	SDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));
+@@ -986,6 +1069,8 @@ int GR_InitialisePSX()
+ 	glEnable(GL_STENCIL_TEST);
+ 	glBlendColor(0.5f, 0.5f, 0.5f, 0.25f);
+ 
++	GR_ResizeScene(g_windowWidth, g_windowHeight);
++
+ 	// gen framebuffer
+ 	{
+ 		memset(&g_glFramebufferPBO, 0, sizeof(g_glFramebufferPBO));
+@@ -1014,7 +1099,7 @@ int GR_InitialisePSX()
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 
+-			glBindFramebuffer(GL_FRAMEBUFFER, 0);
++			glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ 		}
+ 	}
+ 
+@@ -1045,7 +1130,7 @@ int GR_InitialisePSX()
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 
+-			glBindFramebuffer(GL_FRAMEBUFFER, 0);
++			glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ 		}
+ 	}
+ 
+@@ -1080,7 +1165,7 @@ int GR_InitialisePSX()
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
+ 
+-			glBindFramebuffer(GL_FRAMEBUFFER, 0);
++			glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ 		}
+ 	}
+ 
+@@ -1266,6 +1351,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_4.texLoc;
  		lutLoc = g_gpu_shader_4.lutLoc;
  		u_texelSizeLoc = -1;
@@ -986,7 +1264,7 @@ index 8d7c35b..6b8f600 100644
  		break;
  	case TF_8_BIT:
  		GR_SetShader(g_gpu_shader_8.shader);
-@@ -1275,6 +1286,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1275,6 +1361,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_8.texLoc;
  		lutLoc = g_gpu_shader_8.lutLoc;
  		u_texelSizeLoc = -1;
@@ -994,7 +1272,7 @@ index 8d7c35b..6b8f600 100644
  		break;
  	case TF_16_BIT:
  		GR_SetShader(g_gpu_shader_16.shader);
-@@ -1284,6 +1296,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1284,6 +1371,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_16.texLoc;
  		lutLoc = g_gpu_shader_16.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1002,7 +1280,7 @@ index 8d7c35b..6b8f600 100644
  		break;
  	case TF_32_BIT_RGBA:
  		GR_SetShader(g_gpu_shader_32_rgba.shader);
-@@ -1293,6 +1306,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1293,6 +1381,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_32_rgba.texLoc;
  		lutLoc = -1;
  		u_texelSizeLoc = g_gpu_shader_32_rgba.texelSizeLoc;
@@ -1010,7 +1288,7 @@ index 8d7c35b..6b8f600 100644
  		break;
  	}
  
-@@ -1326,6 +1340,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1326,6 +1415,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  	g_lastBoundTexture = texture;
  }
  
@@ -1026,7 +1304,7 @@ index 8d7c35b..6b8f600 100644
  void GR_SetOverrideTextureSize(int width, int height)
  {
  	if(u_texelSizeLoc == -1)
-@@ -1360,8 +1383,14 @@ static void DropScreenMove(int x, int y, int w, int h)
+@@ -1360,8 +1458,14 @@ static void DropScreenMove(int x, int y, int w, int h)
  #endif
  }
  
@@ -1041,7 +1319,7 @@ index 8d7c35b..6b8f600 100644
  	vram_need_update = 1;
  	DropScreenMove(x, y, w, h);
  
-@@ -1387,7 +1416,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
+@@ -1387,7 +1491,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
  
  void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
  {
@@ -1052,7 +1330,7 @@ index 8d7c35b..6b8f600 100644
  
  #if USE_OPENGL
  	glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
-@@ -1449,9 +1480,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
+@@ -1449,9 +1555,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
  		{
  			uint c = *data_src++;
  
@@ -1066,7 +1344,66 @@ index 8d7c35b..6b8f600 100644
  			//u_char a = ((c >> 24) & 0x1F);
  
  			int a = r == g == b == 0 ? 0 : 1;
-@@ -1799,6 +1832,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1597,12 +1705,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
+ 								GL_COLOR_BUFFER_BIT, GL_NEAREST);
+ 
+ 			// done, unbind
+-			glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+-			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++			glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);
++			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glSceneFramebuffer);
+ 		}
+ #endif
+ 		
+-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++		glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ 		// copy rendering results to VRAM texture
+ 		{
+ 			// reat the texture
+@@ -1644,7 +1752,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+ 	// before drawing set source and target
+ 	{
+ 		// setup draw and read framebuffers
+-		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);					// source is backbuffer
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);					// source is backbuffer
+ 		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glBlitFramebuffer);
+ 
+ 		// the texture has only the screen, not all of VRAM
+@@ -1668,12 +1776,12 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+ 
+ 		
+ 		// done, unbind
+-		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+-		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);
++		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glSceneFramebuffer);
+ 	}
+ 
+ 	// after drawing
+-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
++	glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ 	glFlush();
+ #endif
+ 
+@@ -1773,7 +1881,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+ 	// the scissor would cut the copy too; each split sets its own
+ 	GR_SetScissorState(0);
+ 
+-	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);
+ 	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_moveFramebuffer);
+ 
+ 	if (resize)
+@@ -1789,7 +1897,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+ 	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+ 	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+ 
+-	glBindFramebuffer(GL_FRAMEBUFFER, g_PreviousOffscreenState ? g_glOffscreenFramebuffer : 0);
++	glBindFramebuffer(GL_FRAMEBUFFER, g_PreviousOffscreenState ? g_glOffscreenFramebuffer : g_glSceneFramebuffer);
+ 
+ 	s_movePending = 1;
+ #else
+@@ -1799,6 +1907,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  
  void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
  {
@@ -1075,7 +1412,7 @@ index 8d7c35b..6b8f600 100644
  	vram_need_update = 1;
  	DropScreenMove(dst_x, dst_y, w, h);
  
-@@ -1812,6 +1847,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
+@@ -1812,6 +1922,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
  		stride = VRAM_WIDTH;
  	}
  
@@ -1092,7 +1429,7 @@ index 8d7c35b..6b8f600 100644
  	src += x + y * stride;
  
  	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
-@@ -1836,6 +1881,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
+@@ -1836,6 +1956,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
  	}
  }
  
@@ -1119,7 +1456,7 @@ index 8d7c35b..6b8f600 100644
  void GR_UpdateVRAM()
  {
  	FinishScreenMove();
-@@ -1862,7 +1927,21 @@ void GR_UpdateVRAM()
+@@ -1862,7 +2002,21 @@ void GR_UpdateVRAM()
  }
  
  // Draws a 24 bit display (DISPENV.isrgb24) to the window; x is in 16 bit pixels, w in 24 bit ones. w 0: black
@@ -1141,7 +1478,7 @@ index 8d7c35b..6b8f600 100644
  {
  	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
  	framebuffer_need_update = 0;
-@@ -1877,8 +1956,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1877,8 +2031,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  	static GLuint s_framebuffer = 0;
  	static u_char s_pixels[VRAM_WIDTH * VRAM_HEIGHT * 4];
  
@@ -1153,7 +1490,7 @@ index 8d7c35b..6b8f600 100644
  
  	if (h > VRAM_HEIGHT - y)
  		h = VRAM_HEIGHT - y;
-@@ -1894,9 +1975,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1894,9 +2050,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  		for (int j = 0; j < w; j++)
  		{
@@ -1176,7 +1513,104 @@ index 8d7c35b..6b8f600 100644
  			*dst++ = 255;
  		}
  	}
-@@ -2059,6 +2150,9 @@ void GR_BindVertexBuffer()
+@@ -1923,25 +2089,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+ 
+ 	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_framebuffer);
+ 	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture, 0);
+-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glSceneFramebuffer);
+ 
+ 	glBlitFramebuffer(0, 0, w, h, windowX, g_windowHeight, windowX + windowW, 0,
+ 		GL_COLOR_BUFFER_BIT, g_cfg_bilinearFiltering ? GL_LINEAR : GL_NEAREST);
+ 
+-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
++	glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
+ #endif
+ #endif
+ }
+ 
++// RRJ PC: shows the scene in the window: black bars around the place the port gives for it, then the port's
++// overlay (the settings menu); a new scene size takes effect after the swap, between two frames
+ void GR_SwapWindow()
+ {
+ #if defined(RENDERER_OGL) || defined(RENDERER_OGLES)
++	int drawW = 0, drawH = 0, sceneW, sceneH, rect[4];
++
++	SDL_GL_GetDrawableSize(g_window, &drawW, &drawH);
++
++	sceneW = g_windowWidth;
++	sceneH = g_windowHeight;
++
++	if (drawW > 0 && drawH > 0)
++	{
++		Port_VideoLayout(drawW, drawH, &sceneW, &sceneH, rect);
++
++		GR_SetScissorState(0);
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);
++		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++		glViewport(0, 0, drawW, drawH);
++		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++		glClear(GL_COLOR_BUFFER_BIT);
++
++		// rect is x, y from the top left, w, h; GL counts y from the bottom
++		const int y0 = drawH - rect[1] - rect[3];
++		const int same = rect[2] == g_windowWidth && rect[3] == g_windowHeight;
++		glBlitFramebuffer(0, 0, g_windowWidth, g_windowHeight, rect[0], y0, rect[0] + rect[2], y0 + rect[3],
++			GL_COLOR_BUFFER_BIT, same ? GL_NEAREST : GL_LINEAR);
++
++		Port_DrawOverlay(drawW, drawH);
++	}
++
+ 	SDL_GL_SwapWindow(g_window);
++
++	glBindFramebuffer(GL_FRAMEBUFFER, g_glSceneFramebuffer);
++
++	if (sceneW != g_windowWidth || sceneH != g_windowHeight)
++		GR_ResizeScene(sceneW, sceneH);
++	else
++		GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
+ #endif
+ 
+ 	//glFinish();
+ }
+ 
++// RRJ PC: the port's overlay picture (RGBA, top line first) at x, y (from the top left) of the window, scaled by
++// a whole number; only from Port_DrawOverlay, while the window is the draw framebuffer
++extern "C" void PsyX_DrawOverlay(const unsigned int* rgba, int w, int h, int x, int y, int scale)
++{
++#if USE_OPENGL
++	int drawW = 0, drawH = 0;
++
++	SDL_GL_GetDrawableSize(g_window, &drawW, &drawH);
++
++	if (!s_overlayTexture)
++	{
++		glGenTextures(1, &s_overlayTexture);
++		glGenFramebuffers(1, &s_overlayFramebuffer);
++	}
++
++	glBindTexture(GL_TEXTURE_2D, s_overlayTexture);
++	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++	glBindTexture(GL_TEXTURE_2D, 0);
++	g_lastBoundTexture = 0;
++
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_overlayFramebuffer);
++	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_overlayTexture, 0);
++	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++
++	// the top line of the picture goes to the top of the window
++	glBlitFramebuffer(0, 0, w, h, x, drawH - y, x + w * scale, drawH - y - h * scale, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glSceneFramebuffer);
++#endif
++}
++
+ void GR_EnableDepth(int enable)
+ {
+ 	if (g_PreviousDepthMode == enable)
+@@ -2059,6 +2294,9 @@ void GR_BindVertexBuffer()
  {
  #if USE_OPENGL
  	glBindVertexArray(g_glVertexArray[g_curVertexBuffer]);

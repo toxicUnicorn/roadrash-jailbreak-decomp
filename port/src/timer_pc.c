@@ -47,6 +47,7 @@ typedef struct {
 } PortTimer;
 
 static PortTimer sTimers[4];
+static SDL_atomic_t sResync; // Port_ResyncTime bumps it: the timers drop the ticks they missed / Port_ResyncTime збільшує його: таймери відкидають пропущені такти
 
 // Calls fn hz times a second while holding the "interrupt" lock; missed ticks are made up for (at most 50 in a row)
 // Викликає fn із частотою hz разів на секунду, тримаючи замок «переривань»; пропущені такти надолужує (не більше
@@ -55,7 +56,7 @@ static int TimerThread(void* arg) {
     PortTimer* t = (PortTimer*)arg;
     double period = 1.0 / t->hz;
     double next = PortClock_Seconds() + period;
-    int n;
+    int n, resync = SDL_AtomicGet(&sResync);
 
     while (SDL_AtomicGet(&t->on)) {
         for (n = 0; SDL_AtomicGet(&t->on) && PortClock_Seconds() >= next && n < 50; n++) {
@@ -65,6 +66,11 @@ static int TimerThread(void* arg) {
             }
             PortIrq_Unlock();
             next += period;
+            if (SDL_AtomicGet(&sResync) != resync) { // the game was paused: no catching up / гра стояла на паузі: не надолужуємо
+                resync = SDL_AtomicGet(&sResync);
+                next = PortClock_Seconds() + period;
+                break;
+            }
         }
         if (n == 50) {
             next = PortClock_Seconds() + period;
@@ -158,6 +164,16 @@ int Port_VBlankPump(void) {
     PortIrq_Unlock();
     sInPump = 0;
     return 1;
+}
+
+// After the game stood still (the settings menu): the vblanks and timer ticks of that time are dropped, otherwise
+// the game would run them all at once
+// Після того як гра стояла (меню налаштувань): VSync і такти таймерів за цей час відкидаємо, інакше гра
+// відпрацювала б їх усі разом
+void Port_ResyncTime(void) {
+    PsyX_TakeVBlanks();
+    sVblPending = 0;
+    SDL_AtomicAdd(&sResync, 1);
 }
 
 // One pass of a game loop that idles until VSync or another interrupt (PORT_IDLE in common.h)
