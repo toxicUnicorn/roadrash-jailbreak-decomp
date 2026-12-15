@@ -27535,7 +27535,7 @@ extern u8 D_800CD0B0[48][24];
 extern s32 D_800CCA8C[];
 extern s32 D_800CCF68;
 extern u32 D_800CCF70[];
-extern s32 D_800CCF80;
+extern u32 D_800CCF80; // bit per racer id / біт на id гонщика
 void func_800B09C4(u8* r, u8* o);
 void func_800B0D8C(Racer* r, u8* o);
 s32 Coll_RacerPair(u8* r, u8* q, s32 noRec);
