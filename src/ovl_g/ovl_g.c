@@ -42886,6 +42886,10 @@ void Obj_BoxVerts(u8* r);
 
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: b read before the position copy gives the original load/store order — 11 → 9: z and the flags word
+// 0x228 have v1/a0 swapped.
+// 2026-12-15: b, прочитаний до копіювання позиції, дає порядок завантажень і записів оригіналу — 11 → 9: у z і слова
+// прапорців 0x228 переставлені v1/a0.
 void func_800CB304(s32 dt) {
     RacerList* l = &gRacerList[2];
     s32 n = *l->lastIndex;
@@ -42898,10 +42902,10 @@ void func_800CB304(s32 dt) {
     for (; n >= 0; n--) {
         if (*(u16*)(r + 0xAC) != 0) {
             if (*(s16*)(r + 0x140) != 0) {
-                *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
-                *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
-                *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
                 b = r[0x229];
+                *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
+                *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
+                *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
                 if (*(u32*)(r + 0x228) & 0x20000000) {
                     if (*(u32*)(r + 0x228) & 0x40000000) {
                         Vec3_AddScaled((s32*)(r + 0xB8), (s32*)(r + 0x1C8), dt, (s32*)(r + 0xB8));
