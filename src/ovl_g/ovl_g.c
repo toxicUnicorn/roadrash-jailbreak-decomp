@@ -35183,6 +35183,12 @@ s32 Racer_IsNear(Racer* r, u8* o, s32 d);
 // `hits + numHits - 1` (порядок addu idx,r). Лишились п. 1 і через нього регістри бази (a3/t0 в оригіналі, у нас
 // a0/a3).
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: case 6 reads r->0x43C directly, not through p (the original reloads it into another register) — 9:
+// the table entry t[c] is addressed twice in the original (base + offset for unk4, offset + base for unk11), we
+// share one address; and p lands in a3 instead of t0.
+// 2026-12-15: case 6 читає r->0x43C напряму, не через p (оригінал перечитує його в інший регістр) — 9: запис
+// таблиці t[c] в оригіналі адресовано двічі (база + зсув для unk4, зсув + база для unk11), у нас одна адреса; і p
+// потрапляє в a3 замість t0.
 s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
     u8* p = *(u8**)(r + 0x43C);
     Tbl2EE4* t = D_80052EE4;
@@ -35210,9 +35216,8 @@ s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
                 Sfx_PlayVoice(*(u16*)(r + 0xAC), 0);
             }
             q[0] = 0x10;
-            p = *(u8**)(r + 0x43C);
-            if (*(u16*)(p + 0x2C) & 0x1FF) {
-                p[0x3C] = 0x8F;
+            if (*(u16*)(*(u8**)(r + 0x43C) + 0x2C) & 0x1FF) {
+                (*(u8**)(r + 0x43C))[0x3C] = 0x8F;
                 for (i = 0; i < 8; i++) {
                     if ((*(u8**)(r + 0x43C))[0x3C] < (*(u8**)(r + 0x43C) + i)[0x34]) {
                         (*(u8**)(r + 0x43C))[0x3C] = (*(u8**)(r + 0x43C) + i)[0x34];
@@ -35220,7 +35225,7 @@ s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
                 }
                 func_800B9340(*(u8**)(r + 0x43C));
             } else {
-                p[0x2E] = 9;
+                (*(u8**)(r + 0x43C))[0x2E] = 9;
                 (*(u8**)(r + 0x43C))[0x2F] = 0;
                 (*(u8**)(r + 0x43C))[0x3C] = 0x26;
             }

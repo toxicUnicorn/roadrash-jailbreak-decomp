@@ -93,6 +93,8 @@ def nrm(x):
         a = args.split(',')
         op, args = op[:3], a[0] + ',$0,' + a[1]
     args = re.sub(r'%gp_rel\((\w+)\)\(\$28\)', r'\1', args)
+    args = re.sub(r'%(hi|lo)\((jtbl_[0-9A-F]+|\$L\d+)\)', 'JTBL', args)
+    args = re.sub(r'\bjtbl_[0-9A-F]+\b', 'JTBL', args)
     args = re.sub(r'\.?L[0-9A-F]{8}\b|\$L\d+', lambda m: 'LBL<' + m.group(0).lstrip('.') + '>', args)
     args = re.sub(r'%lo\(([\w+]+)\)\(\$1\)', r'\1', args)
     args = re.sub(r'%(hi|lo)\(([\w+]+)\)', r'\2', args)
@@ -137,7 +139,7 @@ def target(func):
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
         if m:
             n = nrm(m.group(1))
-            if n and not n.startswith('lui $1,') and n.strip() != 'nop':
+            if n and not n.startswith('lui $1,') and n.strip() != 'nop' and not n.startswith('.word'):
                 out.append(n)
     return fold_lui(out)
 
