@@ -110,17 +110,9 @@ def asm_path(func):
     return p[0] if p else None
 
 
-def target(func):
-    """Original instructions of FUNC. / Інструкції FUNC з оригіналу."""
-    out = []
-    for line in open(asm_path(func)):
-        m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
-        if m:
-            n = nrm(m.group(1))
-            if n and not n.startswith('lui $1,') and n.strip() != 'nop':
-                out.append(n)
-    # cc1 prints `lw $2,sym` as one macro: fold `lui rX,sym` + `lw rX,sym(rX)` the same way
-    # cc1 друкує `lw $2,sym` одним макросом: так само згортаємо `lui rX,sym` + `lw rX,sym(rX)`
+def fold_lui(out):
+    """cc1 prints `lw $2,sym` as one macro, or as lui + lw: fold `lui rX,sym` + `lw rX,sym(rX)` on both sides.
+    cc1 друкує `lw $2,sym` то одним макросом, то як lui + lw: згортаємо `lui rX,sym` + `lw rX,sym(rX)` з обох боків."""
     res, skip = [], False
     for i, x in enumerate(out):
         if skip:
@@ -136,6 +128,18 @@ def target(func):
                 continue
         res.append(x)
     return res
+
+
+def target(func):
+    """Original instructions of FUNC. / Інструкції FUNC з оригіналу."""
+    out = []
+    for line in open(asm_path(func)):
+        m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
+        if m:
+            n = nrm(m.group(1))
+            if n and not n.startswith('lui $1,') and n.strip() != 'nop':
+                out.append(n)
+    return fold_lui(out)
 
 
 def compile_tu(src, text):
@@ -170,6 +174,13 @@ def functions(asm):
             n = nrm(line)
             if not n or n.startswith('#'):
                 continue
+            # gas macros of cc1 output: 3-operand div, shifts by a register
+            # макроси gas у виводі cc1: div на 3 операнди, зсуви на регістр
+            m = re.match(r'^(divu?) (\$\d+),(\$\d+),(\$\d+)$', n)
+            if m:
+                res[cur] += ['%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mflo ' + m.group(2)]
+                continue
+            n = re.sub(r'^(sll|srl|sra) (\$\d+,\$\d+,\$\d+)$', r'\1v \2', n)
             m = re.match(r'^li (\$\d+),(-?\d+)$', n)
             if m and not -0x8000 <= int(m.group(2)) <= 0xFFFF:
                 v = int(m.group(2)) & 0xFFFFFFFF
@@ -178,7 +189,7 @@ def functions(asm):
                     res[cur].append('ori %s,%s,%d' % (m.group(1), m.group(1), v & 0xFFFF))
             else:
                 res[cur].append(n)
-    return res
+    return {k: fold_lui(v) for k, v in res.items()}
 
 
 def score(a, t):
