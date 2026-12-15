@@ -35999,6 +35999,10 @@ void func_800C9E74(void);
 
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: k = 0 before the 0x39C store — 17 → 15; the rest is where reorg puts the stack stores of k (delay
+// slots) and a swap of v1/a0 around the 0x1A8 multiply.
+// 2026-12-15: k = 0 перед записом 0x39C — 17 → 15; решта — куди reorg ставить записи k у стек (слоти затримки) і
+// обмін v1/a0 біля множення 0x1A8.
 void func_800BADB8(u8* r, HitHist* h) {
     s32 k;
     s32 s = 0x80000;
@@ -36045,8 +36049,8 @@ void func_800BADB8(u8* r, HitHist* h) {
             Racer_StartMove(r, NULL, (s16*)(r + 0x368), &k, 1);
             return;
         }
-        *(s32*)(r + 0x39C) = 0;
         k = 0;
+        *(s32*)(r + 0x39C) = 0;
         if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && grp == 2 && h->id != 0xE0) {
             o = (u8*)&gRacerTbl[h->id];
             k = ABS(Dist_Approx2D(r, o)) >= 0x10000 ? ABS(Dist_Approx2D(r, o)) : 0x10000;
