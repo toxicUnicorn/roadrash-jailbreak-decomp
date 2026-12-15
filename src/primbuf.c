@@ -385,15 +385,18 @@ extern TexGrid D_80053254[][22];
 // Finds in thr (descending) the threshold for t->key, takes slot *tbl[i] (0 if there is no exact match) and writes into
 // t the slot's palette and the coordinates of cell t->cell in the grid of group g
 // Checked against asm 2026-12-14: logic matches.
+// 2026-12-16: uv as one expression without the x variable: vt 75 -> 47; remaining: n - 1 and the cell division are
+// scheduled differently, c->y is read with lhu (the original keeps lh), tbl is not copied to t0
 // Знаходить у thr (за спаданням) межу для t->key, бере слот *tbl[i] (0, якщо точного збігу немає) і записує в t палітру
 // слота й координати клітинки t->cell у сітці групи g
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: uv одним виразом без змінної x: vt 75 -> 47; лишилось: n - 1 і ділення клітинки сплановано інакше,
+// c->y читається через lhu (оригінал лишає lh), tbl не копіюється в t0
 void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268** tbl, s32 g) {
     u32 n = gGameState->numPlayers;
     s32 i = 0;
     s32 k;
     TexGrid* c;
-    s32 x;
 
     while (t->key < thr[i]) {
         i++;
@@ -405,8 +408,10 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268** tbl, s32 g) {
     t->clut = D_800D7710[g][k].val;
     n--;
     c = &D_80053254[n][g];
-    x = (((k & 0xF) + (gVramLayout[n].slot[g].page & 0xF)) << 6) + (c->x + t->cell % c->cols * c->w);
-    t->uv = ((c->y + t->cell / c->cols) << 6) | ((x >> 4) & 0x3F);
+    // u of the cell: (clut page + VRAM page) * 64 + x of the column, in 16-pixel units
+    // u клітинки: (сторінка палітри + сторінка VRAM) * 64 + x стовпця, в одиницях по 16 пікселів
+    t->uv = ((c->y + t->cell / c->cols) << 6) |
+            ((((((k & 0xF) + (gVramLayout[n].slot[g].page & 0xF)) << 6) + (c->x + t->cell % c->cols * c->w)) >> 4) & 0x3F);
 }
 #else
 INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromThreshold);
