@@ -1662,12 +1662,17 @@ extern u32 D_800D6C40[];
 
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-15: (u8)kind >> 4 in a variable before e (permuter hint) — 5 → 1: only the operand order of the bne for
+// (u8)kind == *p differs (with *p == (u8)kind GCC substitutes *p for kind further on — 29).
+// 2026-12-15: (u8)kind >> 4 у змінній до e (підказка permuter) — 5 → 1: різниться лише порядок операндів bne для
+// (u8)kind == *p (з *p == (u8)kind GCC далі підставляє *p замість kind — 29).
 s32 Sfx_PickVoiceSlot(s32 kind) {
     s32 pri = 2;
     s32 i;
     s32 n;
     u32* p;
     Unk6AA0* e;
+    u32 hi;
 
     if (D_8005B42C != NULL && D_8005B42C->racer != NULL && (u32)Race_GetPlace(D_8005B42C->racer, 0) < 6) {
         pri = 1;
@@ -1679,8 +1684,9 @@ s32 Sfx_PickVoiceSlot(s32 kind) {
             *p = (*p & 3) | (pri << 4);
         }
         if ((u8)kind == *p) {
+            hi = (u8)kind >> 4;
             e = &D_800D6AA0[i];
-            if ((u8)kind >> 4 != (u8)e->kind >> 4) {
+            if (hi != (u8)e->kind >> 4) {
                 return i;
             }
             if ((e->unk8 >= 3 && e->bank != gSndBank) || e->unk8 == 0) {
