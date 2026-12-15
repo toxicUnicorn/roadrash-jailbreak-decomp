@@ -2923,46 +2923,23 @@ void Font_Upload(s8 k) {
     D_8005B554->unk2 = 3;
 }
 
-#ifdef NON_MATCHING
-// Font_Load (I): 19 instructions — after copying the header (*buf = hdr) the original rereads buf from the stack for
-// File_ReadUnaligned(buf + 0x20), ours GCC takes it from v0; permuter found only a hack with an extra read of buf
-// 2026-12-13: 21 → 19 — arguments of Clut_Upload as (s16), as in ovl_f (the original loads lh). The reread of buf from
-// the stack is produced by wrapping buf/size in a local struct, but then GCC rereads buf also after the writes to
-// D_8005B554 (21); size = … before *buf = hdr — 15 in the quick score, but with a different order and an extra move
-// 2026-12-13 (wave 2): memcpy/__builtin_memcpy instead of *buf = hdr (19), size = … before the copy (15, but the size
-// write before the copy and an extra move), buf/size in a local struct (21: rereads buf also after the writes to
-// D_8005B554). The reread of buf in the original is before the copy, i.e. it is not aliasing: CSE does not know that
-// buf == v0 — 19
 // FontFile (struct below): font file header (0x20 bytes)
-// 2026-12-13 (wave 4): mechanism: buffer on the stack (ADDRESSOF); CSE substitutes v0 for the read of buf after the
-// copy, and for __builtin_memcpy the read stays until lreg (sched1 hoists it above the copy), but reload_cse_regs again
-// replaces lw with move a1,v0 — in the original there seems to be a block boundary (label) between sw v0,184(sp) and
-// the read. else branch first (buf already in memory) — 157; 19
 // Purpose: loads font name (path D_8005B744 with directory D_80052478) into a free one of the 4 gFonts slots (starting
 // from the one after D_8005B540): split ≠ 0 — the header and the glyph table separately from the image (the image is
 // only uploaded to VRAM and freed), otherwise the whole file; show — whether to upload to VRAM (Font_Upload or
 // func_80066188 in mode 2). Computes the largest glyph width and height. Returns the slot number (-1 — none/error, 0 —
 // file not found without split). Render: font in VRAM.
 // Checked against asm 2026-12-14: logic matches.
-// Font_Load (I): 19 інструкцій — оригінал після копіювання заголовка (*buf = hdr) перечитує buf зі стеку для
-// File_ReadUnaligned(buf + 0x20), у нас GCC бере його з v0; permuter знайшов лише хак із зайвим читанням buf
-// 2026-12-13: 21 → 19 — аргументи Clut_Upload як (s16), як у ovl_f (оригінал завантажує через lh). Повторне читання buf
-// зі стеку дає обгортка buf/size у локальну структуру, але тоді GCC перечитує buf і після записів у D_8005B554 (21);
-// size = … перед *buf = hdr — 15 у швидкій оцінці, але з іншим порядком і зайвим move
-// 2026-12-13 (хвиля 2): memcpy/__builtin_memcpy замість *buf = hdr (19), size = … перед копією (15, але запис size до
-// копії і зайвий move), buf/size у локальній структурі (21: перечитує buf і після записів у D_8005B554). Перечитування
-// buf в оригіналі стоїть до копії, тобто це не аліасинг: CSE не знає, що buf == v0 — 19
+// Matched 2026-12-16: the Mem_Alloc failure closes the file and returns itself instead of goto fail, so CSE no
+// longer knows buf == v0 and rereads it from the stack, as the original does.
 // FontFile (структура нижче): заголовок файлу шрифту (0x20 байтів)
-// 2026-12-13 (хвиля 4): механізм: буфер на стеку (ADDRESSOF); CSE підставляє v0 замість читання buf після копії, а для
-// __builtin_memcpy читання лишається до lreg (sched1 піднімає його вище копії), але reload_cse_regs знову замінює lw на
-// move a1,v0 — в оригіналі між sw v0,184(sp) і читанням, схоже, межа блоку (мітка). else-гілка першою (buf уже в
-// пам’яті) — 157; 19
 // Призначення: завантажує шрифт name (шлях D_8005B744 з каталогом D_80052478) у вільний із 4 слотів gFonts (спершу
 // наступний за D_8005B540): split ≠ 0 — заголовок і таблиця гліфів окремо від зображення (зображення лише
 // вивантажується у VRAM і звільняється), інакше файл цілком; show — чи вивантажувати у VRAM (Font_Upload або
 // func_80066188 у режимі 2). Рахує найбільші ширину й висоту гліфа. Повертає номер слота (-1 — немає/помилка, 0 — файл
 // не знайдено без split). Рендер: шрифт у VRAM.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Збіг 2026-12-16: невдача Mem_Alloc сама закриває файл і повертає -1 замість goto fail, тож CSE не знає, що
+// buf == v0, і перечитує його зі стеку, як оригінал.
 typedef struct {
     /* 0x00 */ u8 pad0[4];
     /* 0x04 */ s32 size; // file size / розмір файлу
@@ -3021,7 +2998,8 @@ s8 Font_Load(char* name, s32 show, s32 split) {
         n = hdr.size - m;
         buf = Mem_Alloc(m, 1);
         if (buf == NULL) {
-            goto fail;
+            File_CloseFd(fd);
+            return -1;
         }
         *buf = hdr;
         size = m - 0x20;
@@ -3088,9 +3066,6 @@ s8 Font_Load(char* name, s32 show, s32 split) {
     }
     return slot;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Font_Load);
-#endif
 
 void func_80061994(void) {
     D_8005B308 = 0;
