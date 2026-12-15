@@ -38517,29 +38517,23 @@ s32 RacerModel_StepAnimQueue(Racer* r) {
     return res & 1;
 }
 
-#ifdef NON_MATCHING
-// Racer_OnHitReact (G): 12 instructions: r and b are swapped in s1/s0; the Ghidra form (pointer e, branch order of
-// flags & 2): 22–25, nested ifs and a local m (2026-10-30): 12; permuter (600 s) matches only with do{}while(0) around
-// the tail; 2026-10-28: the prototype in src fixed to Racer*, compiles; a pointer to unk43C instead of k: 22, the flags
-// & 1 branch first: 60
-// 2026-12-13: pointer p to 0x43C with merged branches and k = p[0xF] after them (as in asm): r/b are still swapped
-// 2026-12-13: the tail (model->unk23C, HitHist_Pop) as a separate inline function: the same 12
-// 2026-12-13 (g3b): `if (flags & 2) b = b->unk358;` and a shared pointer p to unk43C: the same 12 (r and b in s1/s0)
+// Starts animation 0x4D (flags 1) if bit 0x40 of 0x23C is set. In the original this is a macro: only the
+// do { } while (0) shape gives the same code.
+// Запускає анімацію 0x4D (прапорці 1), якщо в 0x23C є біт 0x40. В оригіналі це макрос: лише форма
+// do { } while (0) дає той самий код.
+#define MODEL_ANIM_4D_IF_40(m)                \
+    do {                                      \
+        if ((m)->unk23C & 0x40) {             \
+            func_800C4550(0x4D, (m), 1);      \
+        }                                     \
+    } while (0)
+
 // Without bit 1 in flags: if r is a rider (0x440) and func_800BB8FC(r, b, -c), message 6 with b's id, returns 0. With
 // bit 1: returns 1 if the low nibble of r's slot 0x3D is less than the high one and 0xF of b's slot (of its pair 0x358
 // with bit 2) is not zero. Otherwise event 0x4D of the bike (bit 0x40 in 0x23C) and HitHist_Pop; returns 0.
-// Checked against asm 2026-12-14: logic matches.
-// Racer_OnHitReact (G): 12 інструкцій — r і b у s1/s0 навпаки; Ghidra-форма (вказівник e, порядок гілок flags & 2) —
-// 22–25, вкладені if і локальна m (2026-10-30) — 12; permuter (600 с) збігається лише з do{}while(0) довкола хвоста;
-// 2026-10-28: прототип у src виправлено на Racer*, компілюється; покажчик на unk43C замість k — 22, гілка flags & 1
-// першою — 60
-// 2026-12-13: покажчик p на 0x43C зі злиттям гілок і k = p[0xF] після них (як в asm) — r/b так само навпаки
-// 2026-12-13: хвіст (model->unk23C, HitHist_Pop) окремою inline-функцією — ті самі 12
-// 2026-12-13 (g3b): `if (flags & 2) b = b->unk358;` і спільний покажчик p на unk43C — ті самі 12 (r і b у s1/s0)
 // Без біта 1 у flags: якщо r — вершник (0x440) і func_800BB8FC(r, b, -c) — повідомлення 6 з id b, повертає 0. З бітом
 // 1: повертає 1, якщо молодша тетрада 0x3D слота r менша за старшу, а 0xF слота b (його пари 0x358 за біта 2) не нуль.
 // Інакше — подія 0x4D мотоцикла (біт 0x40 у 0x23C) і HitHist_Pop; повертає 0.
-// Звірено з asm 2026-12-14: логіка збігається.
 s32 Racer_OnHitReact(Racer* r, Racer* b, s32 c, s32 flags) {
     if (!(flags & 1)) {
         if (r->listNext != 0 && func_800BB8FC((u8*)r, (u8*)b, -c) != 0) {
@@ -38564,15 +38558,10 @@ s32 Racer_OnHitReact(Racer* r, Racer* b, s32 c, s32 flags) {
             return 1;
         }
     }
-    if (r->model->unk23C & 0x40) {
-        func_800C4550(0x4D, r->model, 1);
-    }
+    MODEL_ANIM_4D_IF_40(r->model);
     HitHist_Pop((u8*)r);
     return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_OnHitReact);
-#endif
 
 static inline s32 NegIfPos(s32 s, s32 v) {
     return s > 0 ? -v : v;

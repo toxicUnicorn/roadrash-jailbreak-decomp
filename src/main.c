@@ -20,62 +20,26 @@ void MemCard_Stop(void) {
     EnableInterrupts();
 }
 
-#ifdef NON_MATCHING
-// 9/33 differing (2 structural): the original loads 1 for 0x30/0x60/0x6 into a0 early (after li 4), but leaves the
-// numPlayers store itself after unk38. Here numPlayers = 1 right after course gives an early li a0, but the store also
-// comes early. In the source order (22/33) GCC hoists these stores with li v1,1 above the zero stores. A shared
-// variable n = 1 also folds unk3; permuter (5 min) gave only new_var hacks (best 120).
-// Trying 5832 orders of the three stores of 1 and chains a = b = 1 (2026-10-30) gave nothing better than this.
-// 2026-12-13: local GameState* gs (same code), s32 n = 1 for the three stores — the stores stay in place, but n also
-// takes unk3 (li a0 at the start); n = 1 after unk3 folds into a constant; trying the numPlayers position with gs — the
-// current one is the best
-// 9/33 розбіжних (2 структурні): оригінал завантажує 1 для 0x30/0x60/0x6 в a0 рано (після li 4), а сам запис numPlayers
-// лишає після unk38. Тут numPlayers = 1 одразу після course дає ранній li a0, але й запис іде рано. У вихідному порядку
-// (22/33) GCC піднімає ці збереження з li v1,1 над записами нулів. Спільна змінна n = 1 згортає й unk3; permuter (5 хв)
-// дав лише new_var-хаки (найкраще 120).
-// Перебір 5832 порядків трьох записів 1 і ланцюжків a = b = 1 (2026-10-30) кращого за цей не дав.
-// 2026-12-13: локальний GameState* gs (той самий код), s32 n = 1 для трьох записів — записи стоять на місці, але n
-// забирає й unk3 (li a0 на початку); n = 1 після unk3 згортається в сталу; перебір позицій numPlayers із gs — поточна
-// найкраща
 extern GameState gGameStateData;
 
-// 2026-12-13 (wave 7): sched dump: sched1 does not change the order, sched2 reorders the stores (reverse list, equal
-// priorities — by LUID). In the original li a0,1 is early, and sw a0,0x30 is between unk38 and unk48[0]. Trying the
-// numPlayers position (with 1 and with n = 1 + numPlayers = n, n in three stores) — 2 (qd with alignment), nothing
-// better than the current: GCC substitutes n = 1 as a constant near its first use
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13 (хвиля 7): дамп sched: sched1 порядок не міняє, записи переставляє sched2 (зворотний список, рівні
-// пріоритети — за LUID). В оригіналі li a0,1 рано, а sw a0,0x30 — між unk38 і unk48[0]. Перебір позиції numPlayers (з 1
-// і з n = 1 + numPlayers = n, n у трьох записах) — 2 (qd з вирівнюванням), кращого за поточний варіант немає: n = 1
-// GCC підставляє сталою біля першого використання
-// Звірено з asm 2026-12-14: логіка збігається.
+// Default game state. The zero stores are two chained assignments: only that order of stores matches the original.
+// Типовий стан гри. Записи нулів — два ланцюгові присвоєння: лише такий порядок записів збігається з оригіналом.
 void GameState_Init(void) {
     gGameState = &gGameStateData;
     gGameState->unk3 = 1;
     gGameState->raceMode = 0x22;
     gGameState->course = 4;
+    gGameState->unk38 = gGameState->qualified = gGameState->difficulty = gGameState->rankTier = gGameState->unk2C =
+        gGameState->unk2A = gGameState->unk28 = gGameState->unkC = 0;
     gGameState->numPlayers = 1;
     gGameState->unk48[1] = 9;
     gGameState->raceFlags = 3;
     gGameState->arrestQuota = 3;
-    gGameState->unkC = 0;
-    gGameState->unk28 = 0;
-    gGameState->unk2A = 0;
-    gGameState->unk2C = 0;
-    gGameState->rankTier = 0;
-    gGameState->difficulty = 0;
-    gGameState->qualified = 0;
-    gGameState->unk38 = 0;
-    gGameState->unk48[0] = 0;
-    gGameState->unk58 = 0;
-    gGameState->unk5C = 0;
+    gGameState->unk5C = gGameState->unk58 = gGameState->unk48[0] = 0;
     gGameState->unk60 = 1;
     gGameState->rival = 1;
     gGameState->unk8 = 0x78;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/main", GameState_Init);
-#endif
 
 void Game_Init(void) {
     GameState_Init();
