@@ -1145,11 +1145,13 @@ INCLUDE_ASM("asm/nonmatchings/ptx", PtxItem_Cull);
 // codes: bit 2 — nearer than the plane, bits 1/0 — outside in x (with a 21/16 margin and without it).
 // 0 — all vertices off-screen, 2 — all on screen, 1 — partially
 // Checked against asm 2026-12-14: logic matches.
+// 2026-12-16: the vertex offset as (*data * 8 + 4), as in PtxItem_Cull: vt 56 -> 52
 // Обертає n вершин частини (індекси data у списку вершин заголовка v->off[5]) матрицею v+0xC у gVertCam (по 16 байт);
 // у *zmin/*zmax — найменша й найбільша глибина, у *zsum — середня глибина перших чотирьох.
 // Коди відсікання: біт 2 — ближче за площину, біти 1/0 — за межами по x (з запасом 21/16 і без нього).
 // 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: зсув вершини як (*data * 8 + 4), як у PtxItem_Cull: vt 56 -> 52
 s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) { // g is not read / g не читається
     u8* v = (u8*)o; // part header: 0 — vertices, 0xC — matrix / заголовок частини: 0 — вершини, 0xC — матриця
     s32 flag;
@@ -1171,7 +1173,8 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
         s32 c;
         s32* out = buf + i * 4;
 
-        gte_ldv0(*(u8**)(*(u8**)v + 0x34) + *data * 8 + 4);
+        gte_ldv0(*(u8**)(*(u8**)v + 0x34) + (*data * 8 + 4));
+
         gte_rtv0tr();
         gte_stlvnl(out);
         gte_stflg(&flag);
