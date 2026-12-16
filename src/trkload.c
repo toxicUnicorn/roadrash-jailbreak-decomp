@@ -2274,12 +2274,16 @@ void Track_UpdateDists(void) {
 // and the offset of the next section
 // Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
 // stores).
+// 2026-12-16: d and l are swapped in s1/s2; duplicating `d = l->unk4` in both branches of the count check (or an
+// early exit with a copy) gives 6, but that is artificial code, so it was not taken
 // 2026-12-13: порядок оголошень r/l, r присвоєно пізніше, r-> замість p->route в окремих місцях — 38 або гірше (l
 // завжди в s1, а в оригіналі r/d)
 // Відстань гонщика вздовж траси (>> 4, не менше 0): у межах ділянки l (key >> 16 == 1) рахує від її початку через
 // TrkData_FindAtPos/Route_AdvanceTo, біля позначки D_800D6170.finish — |lim - pos|, інакше за записом напрямку й
 // зміщенням наступної ділянки
 // Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// 2026-12-16: d і l у s1/s2 навпаки; дубль `d = l->unk4` в обох гілках перевірки count (чи ранній вихід з дублем)
+// дає 6, але це штучний код, тому не взято
 s32 Racer_TrackDist(RacerSub* p) {
     RoutePos* r = &p->route;
     Ent120* l = p->unk100;
