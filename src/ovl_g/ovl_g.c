@@ -31215,7 +31215,7 @@ void Coll_RacerObjSide(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
     s32 alt;
     s32 m;
     s32 len;
-    s32 f;
+    s32 f = 0;
     s32 spd;
     s32 d;
     s16* dir;
@@ -31229,7 +31229,6 @@ void Coll_RacerObjSide(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
         d = -len;
     }
     Vec3_AddScaledS((s32*)(r + 0xB8), dir, d, v);
-    f = 0;
     if (*(u16**)(r + 0x340) == o) {
         f = r[0x235] >> 7;
     }
