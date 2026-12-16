@@ -1275,9 +1275,9 @@ void ModelVar_LoadTim(void* buf) {
     case 5:
         e = (u8*)&gVramLayout[np - 1];
         r.x = (e[0x46] & 0xF) << 6;
+        r.y = e[0x45] + ((e[0x46] & 0x10) << 4);
         r.w = 0x40;
         r.h = 0x20;
-        r.y = e[0x45] + ((e[0x46] & 0x10) << 4);
         v = &gModelVarTbl.fixed[0];
         v->key = p[0x10];
         v->tpage = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
@@ -3380,9 +3380,9 @@ void TexRects_Load(u16* p, u8* src) {
     }
     t = (u8*)&gVramLayout[n - 1];
     D_8005B398.x = ((t[0x36] & 0xF) << 6) + 12;
+    D_8005B398.y = t[0x35] + ((t[0x36] & 0x10) << 4) + 0x78;
     D_8005B398.w = 0x20;
     D_8005B398.h = 1;
-    D_8005B398.y = t[0x35] + ((t[0x36] & 0x10) << 4) + 0x78;
     for (i = 15; i >= 0; i--) {
         buf[i] = 0;
     }
@@ -5197,8 +5197,8 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         if (fl & 8) {
             lane = 4;
         }
-        strcpy(name, D_8005243C);
         v = prof;
+        strcpy(name, D_8005243C);
         if (prof > 8 && (gGameState->raceMode & 8) && gGameState->monkey[r->unkAC] != 1) {
             v = prof - 9;
         }

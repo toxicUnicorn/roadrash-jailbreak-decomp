@@ -1145,8 +1145,8 @@ void Pad_Frame(void) {
                 if (D_800D7428[i].until[1] != 0) {
                     goto idle;
                 }
-                spd = 0;
                 slow = r->speed <= 0x23C35;
+                spd = 0;
                 if (r->u260.bike.unk2A4 != 0) {
                     t = ABS(r->u260.bike.unk2A4);
                     spd = FIX_DIV_SIGNED(t, r->unk22C->unkCC);

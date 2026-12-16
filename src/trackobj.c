@@ -206,8 +206,8 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
         for (poly = (u16*)(polys + 1); n != 0; n--, poly += 10) {
             w = *(u32*)poly;
             if (kind == 2) {
-                tpage = tpg[(w >> 23) & 1];
                 clut = clt[(w >> 23) & 1];
+                tpage = tpg[(w >> 23) & 1];
             }
             a = *(u32*)(poly + 6);
             b = *(u32*)(poly + 8);
@@ -506,10 +506,10 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         otz = CLAMP0(z, *(s32*)0x1F80001C);
         p = (u32*)gDisp->primNext;
         ot = gDisp->ot;
-        gDisp->primNext = (u8*)(p + 9);
         p[0] = 0x08000000;
         p[1] = 0xE1000740;
         p[2] = 0xE6000003;
+        gDisp->primNext = (u8*)(p + 9);
         p[3] = gSceneLight.shadowCol | 0x2A000000;
         p[4] = *(u32*)0x1F800230;
         p[5] = *(u32*)0x1F800234;
@@ -685,9 +685,9 @@ void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n) {
     dot = InvHalf(dot);
     for (i = 0; i < 4; i++) {
         j = 3 - i;
-        d[0] = pos[0] - o->corner[j][0];
         d[1] = pos[1] - o->corner[j][1];
         d[2] = pos[2] - o->corner[j][2];
+        d[0] = pos[0] - o->corner[j][0];
         Vec3_AddScaledS(o->corner[j], v.v, Fix16_MulInl(Dot16(d, n), dot), out[i]);
     }
     t = gTexRects;

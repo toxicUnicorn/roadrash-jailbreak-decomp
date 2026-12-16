@@ -11765,8 +11765,8 @@ s32 Profile_Draw(u16* a, u8* b) {
         out = &f.outer;
         in->f0 = 0;
         in->f2 = 1;
-        in->f4 = 0x1E1414;
         in->f8 = ic.x - dx;
+        in->f4 = 0x1E1414;
         in->fC = ic.x + 0x2E;
         in->fA = ic.y - dy;
         in->fE = ic.y + 0x20;

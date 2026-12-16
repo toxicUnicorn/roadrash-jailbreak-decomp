@@ -1356,11 +1356,11 @@ void Route_ChooseFork(Unk36614* p) {
                 }
                 node = list->nodes + i;
                 RouteNode_Project((s32*)p->unkB8, node, &at->unk10, &at->unk14);
-                at->route = nr;
                 at->seg = seg;
                 at->node = node;
                 at->grp = NULL;
                 at->item = NULL;
+                at->route = nr;
             }
         }
     }
