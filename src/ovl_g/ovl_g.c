@@ -31841,6 +31841,8 @@ s32 Racer_ContactSide(Racer* r, u8* o, s16* out) {
 // Racer_ApplyCrashDamage with side k (0..3) by the distance of o from r along the route or plane 0x1B0 relative to
 // ±0x130
 // Checked against asm 2026-12-14: logic matches.
+// 2026-12-16: c = 0 after the ride check: vt 20 -> 17. A temporary for the difference before SignBy held in k gives 16,
+// but that reuses a variable, so it was not taken
 // Чернетка func_800B09C4 (G): керування, виклики, кадр 0x260 і регістри збігаються; лишився 1 блок планування на
 // початку: оригінал ставить ride = 0 (move s5,zero) у слот завантаження 0x340, а запис c = 0 — у слот bne, а в нас
 // запис c іде першим, а ride = 0 — у слот bne. Варіанти: c = 0 після першого if — запис лишається на злитті; тернарний
@@ -31858,6 +31860,8 @@ s32 Racer_ContactSide(Racer* r, u8* o, s16* out) {
 // Coll_BoxOverlap. Далі за результату або ride — Racer_HitObjectSide (нормаль міняє знак, якщо вдарив не r), і за удару
 // — Racer_ApplyCrashDamage з боком k (0..3) за відстанню o від r уздовж маршруту чи площини 0x1B0 відносно ±0x130
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: c = 0 після перевірки ride: vt 20 -> 17. Тимчасова для різниці перед SignBy у змінній k дає 16, але
+// це повторне використання змінної, тому не взято
 void func_800B09C4(u8* r, u8* o) {
     u8 tmp[0x1F8];
     s32 v[4];
@@ -31875,10 +31879,11 @@ void func_800B09C4(u8* r, u8* o) {
     s32 k;
 
     ride = 0;
-    c = 0;
     if (*(u8**)(r + 0x340) == o) {
         ride = *(u8*)(r + 0x235) >> 7;
     }
+    c = 0;
+
     if (*(u8**)(r + 0x33C) == o && !ride) {
         return;
     }
