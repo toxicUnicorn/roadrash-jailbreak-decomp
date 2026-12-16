@@ -844,6 +844,7 @@ static inline s32 Pad_Held(PadCtl* p, s32 k) {
 // кнопки кожного гравця в прапорці гонщика (unk230), моделі (unk228) і вібрацію
 // Звірено з asm 2026-12-14: логіка збігається.
 #ifdef PC_PORT
+u8 gPortAnalogSteer[4]; // port.h
 static u8 sPortNitro[4]; // MODERN: a nitro asked for, bit 4 not yet taken / MODERN: нітро запитано, біт 4 ще не забрано
 #endif
 void Pad_Frame(void) {
@@ -873,6 +874,11 @@ void Pad_Frame(void) {
     u16 id;
 
     EnterCriticalSection();
+#ifdef PC_PORT
+    for (i = 0; i < 4; i++) {
+        gPortAnalogSteer[i] = 0; // set again below for a race / нижче ставиться знову для гонки
+    }
+#endif
     Mem_Copy32(gPads, gPadsLive, sizeof(gPads));
     n = gGameState->numPads;
     for (i = 0; i < n; i++) {
@@ -995,11 +1001,28 @@ void Pad_Frame(void) {
             }
             break;
         }
+#ifdef PC_PORT
+        gPortAnalogSteer[i] = 0;
+#endif
         if ((gGameState->mode == 1) & on) {
             if (p->analog) {
                 D_800CE540[i].x = Pad_AnalogCurve(p->axis[1], gEnvTuning.curveX);
                 D_800CE540[i].y = Pad_AnalogCurve(p->axis[2], gEnvTuning.curveY);
             }
+#ifdef PC_PORT
+            // MODERN (port/src/input_pc.c): the left stick steers and the triggers drive as an analog pad's do (y — the
+            // steering, Ai_Steer; x — the throttle and the brake, Racers_UpdatePhysics); the buttons stay digital
+            // MODERN (port/src/input_pc.c): лівий стик кермує, а курки дають газ, як в аналогового пада (y — кермо,
+            // Ai_Steer; x — газ і гальмо, Racers_UpdatePhysics); кнопки лишаються цифровими
+            else {
+                int steer, pedal;
+                if (Port_PadAnalog(i, &steer, &pedal)) {
+                    gPortAnalogSteer[i] = 1;
+                    D_800CE540[i].x = Pad_AnalogCurve(pedal, gEnvTuning.curveX);
+                    D_800CE540[i].y = Pad_AnalogCurve(steer, gEnvTuning.curveY);
+                }
+            }
+#endif
             m = r->model;
             if (m->unk140 != 0) {
                 if (m->u25C.animClass < 2) {
@@ -1090,6 +1113,22 @@ void Pad_Frame(void) {
                                 c = 1;
                             }
                         }
+                        // MODERN's analog control (gPortAnalogSteer): as with an analog pad, the race code keeps the
+                        // held throttle and brake (2, 0x40, Racers_UpdatePhysics) and the direction (0x80, 0x100,
+                        // 0x200, Ai_Steer); here only the presses (1, 0x20)
+                        // Аналогове керування MODERN (gPortAnalogSteer): як з аналоговим падом, утримувані газ і
+                        // гальмо (2, 0x40, Racers_UpdatePhysics) та напрямок (0x80, 0x100, 0x200, Ai_Steer) веде код
+                        // гонки; тут лише натискання (1, 0x20)
+                        if (gPortAnalogSteer[i]) {
+                            set &= ~0x3E3;
+                            clr &= ~0x342;
+                            if (p->ent[p->layout[3]].pressed > 0) {
+                                set |= 1;
+                            }
+                            if (p->ent[p->layout[4]].pressed > 0) {
+                                set |= 0x20;
+                            }
+                        }
 #endif
                     }
                     if (!c) {
@@ -1149,6 +1188,11 @@ void Pad_Frame(void) {
                         if (clr != 0 || (p->analog && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0))) {
                             w = 1;
                         }
+#ifdef PC_PORT
+                        if (gPortAnalogSteer[i] && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0)) { // as for the analog pad / як для аналогового пада
+                            w = 1;
+                        }
+#endif
                         if (p->ent[PADK_TRIANGLE].timer <= 0) {
                             m->unk228 &= ~0x1000;
                         }

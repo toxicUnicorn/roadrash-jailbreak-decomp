@@ -78,6 +78,18 @@ void Port_ControlsSet(int scheme);
 int Port_PadRemap(int slot, struct _SDL_GameController* pad, unsigned short* buttons);
 struct _SDL_GameController* PsyX_Pad_GetController(int slot); // patched PsyCross: the pad in a slot / PsyCross із латкою: пад у слоті
 void Port_ControlsHint(char lines[4][40]); // the settings menu's hint, with the button names of the pad / підказка меню налаштувань із назвами кнопок пада
+// MODERN in a race: the axes of the game's analog control for player `slot`, 0..255 with the centre at 0x7F: *steer
+// — the left stick's X, *pedal — the triggers (below the centre the throttle, above it the brake); 0 — control stays
+// digital (another scheme, no pad, or the d-pad turns)
+// MODERN під час гонки: осі аналогового керування гри для гравця `slot`, 0..255 з центром 0x7F: *steer — X лівого
+// стика, *pedal — курки (нижче центру газ, вище — гальмо); 0 — керування лишається цифровим (інша схема, немає
+// пада або повертає хрестовина)
+int Port_PadAnalog(int slot, int* steer, int* pedal);
+// src/views.c: 1 — Pad_Frame put the stick and the triggers into D_800CE540 for this pad, so the race takes the
+// steering and the throttle from there, as for an analog pad (Racers_UpdateSteer)
+// src/views.c: 1 — Pad_Frame поклав стик і курки в D_800CE540 для цього пада, тож гонка бере звідти кермо й газ,
+// як для аналогового пада (Racers_UpdateSteer)
+extern unsigned char gPortAnalogSteer[4];
 
 // ---- video_pc.c: window, aspect ratio, resolution and the settings menu (Esc, Select+Start)
 // ---- video_pc.c: вікно, співвідношення сторін, роздільність і меню налаштувань (Esc, Select+Start)

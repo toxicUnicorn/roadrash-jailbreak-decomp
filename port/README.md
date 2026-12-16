@@ -58,17 +58,23 @@ the sides is seen instead of a stretched picture; frames with no 3D (menus, movi
 screen" tests use the widened view (`PORT_WIDE_X`), and its HUD primitives are registered with the port
 (`Port_HudStatic`, `Port_HudPrims`), so PsyCross narrows them towards the edge they belong to and they keep their
 shape. The distant panorama is still decoded for the 4:3 view only. Alt+Enter switches full screen too. The settings
-are kept in `rrj.ini`, section `[video]` (`port/src/video_pc.c`). The menu also picks the gamepad control scheme,
-kept in `[input] controls=classic|modern` (`port/src/input_pc.c`). Classic leaves the pad to PsyCross. Modern, while a
-race runs, maps the SDL pad to PlayStation buttons itself (`Port_PadRemap`, called by the patched PsyCross): the
-stick's X and the triggers become the D-pad, Cross and Square (with hysteresis), A becomes L3, which the game's
-digital layouts leave unused, and `Pad_Frame` (`src/views.c`, under `PC_PORT`) starts the nitro on it; the game's
-own Down and double throttle would sometimes give a wheelie instead. In Modern every player with a pad gets layout 0,
-whatever the game's options say. Buttons held when the mapping changes (A that confirmed RESUME, or closed the
-settings menu) are hidden from the game until released. Vibration: the game's motor table is sent to SDL on every
-poll; an Xbox Elite 2 over Bluetooth did not vibrate in testing, through SDL or Windows.Gaming.Input directly. PsyCross draws the scene into a framebuffer of
+are kept in `rrj.ini`, section `[video]` (`port/src/video_pc.c`). PsyCross draws the scene into a framebuffer of
 its own and `GR_SwapWindow` fits it into the window with black bars, so a resized or maximized window keeps the
 picture's shape.
+
+The menu also picks the gamepad control scheme, kept in `[input] controls=classic|modern` (`port/src/input_pc.c`).
+Classic leaves the pad to PsyCross. Modern, while a race runs, maps the SDL pad to PlayStation buttons itself
+(`Port_PadRemap`, called by the patched PsyCross): the triggers become Cross and Square (with hysteresis), A becomes
+L3, which the game's digital layouts leave unused, and `Pad_Frame` (`src/views.c`, under `PC_PORT`) starts the nitro
+on it; the game's own Down and double throttle would sometimes give a wheelie instead. A single bumper punches 50 ms
+late, so both bumpers pressed together give Circle, look back, without a punch first. The stick clicks are not
+mapped. The left stick's X and the triggers also go into the game's analog axes `D_800CE540` (`Port_PadAnalog`), and
+`gPortAnalogSteer` sets the analog bit 0x100000 of the racer (`Racers_UpdateSteer`), so the steering (`Ai_Steer`) and
+the throttle and brake (`Racers_UpdatePhysics`) follow how far they are pushed, as with an analog pad; the buttons stay
+digital, and the d-pad's Left/Right turn the analog control off while held. In Modern every player with a pad gets
+layout 0, whatever the game's options say. Buttons held when the mapping changes (A that confirmed RESUME, or closed
+the settings menu) are hidden from the game until released. Vibration: the game's motor table is sent to SDL on every
+poll; an Xbox Elite 2 over Bluetooth did not vibrate in testing, through SDL or Windows.Gaming.Input directly.
 
 ## Debug environment variables
 

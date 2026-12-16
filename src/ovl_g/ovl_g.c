@@ -8810,9 +8810,21 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
             if (gPads[*(u16*)(r + 0xAC)].analog != 0) {
                 *(u32*)(r + 0x230) |= 0x100000;
             }
+#ifdef PC_PORT
+            // MODERN: the left stick steers as an analog pad's (src/views.c Pad_Frame, port/src/input_pc.c)
+            // MODERN: лівий стик кермує, як в аналогового пада (src/views.c Pad_Frame, port/src/input_pc.c)
+            if (gPortAnalogSteer[*(u16*)(r + 0xAC)]) {
+                *(u32*)(r + 0x230) |= 0x100000;
+            }
+#endif
             if ((*(u8**)(r + 0x354))[0x23C] & 0x10) {
                 if (gGameState->numPads >= 2) {
+#ifdef PC_PORT
+                    if (gPads[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)].analog != 0 ||
+                        gPortAnalogSteer[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)]) {
+#else
                     if (gPads[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)].analog != 0) {
+#endif
                         *(u32*)(*(u8**)(r + 0x358) + 0x230) |= 0x100000;
                     } else {
                         *(u32*)(*(u8**)(r + 0x358) + 0x230) &= ~0x100000;
@@ -22696,7 +22708,11 @@ void Racer_AnalogSteer(Racer* r, s32 x) {
             p = ((u8*)r->rider);
         }
         k = *(u16*)(p + 0xAC) + (gGameState->numPlayers < 2 ? b : b * 2);
+#ifdef PC_PORT
+        if (gPads[k].analog != 0 || gPortAnalogSteer[k]) { // MODERN: the stick as an analog pad's / MODERN: стик як в аналогового пада
+#else
         if (gPads[k].analog != 0) {
+#endif
             c = D_800CE540[k][1];
             if (c != 0) {
                 r->unk228 &= ~0x600;
