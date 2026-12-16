@@ -13960,7 +13960,7 @@ out:
             n[1][2] = -n_[2];
             vn[0] = DOT_S(rel, n_);
             vn[1] = -vn[0];
-            if (!(vn[0] <= 0 && *spd[1] - *spd[0] < 0xD6945)) {
+            if (vn[0] > 0 || *spd[1] - *spd[0] >= 0xD6945) {
                 i = 1;
                 k = 0;
             } else {
@@ -13981,7 +13981,7 @@ out:
                 res[i] = -1;
             }
         } else if (((u8*)a->markNode) != (u8*)b + 0xAC && *(u8**)((u8*)b + 0x33C) != (u8*)a + 0xAC) {
-            if (!(*spd[0] <= 0x10000 && *spd[1] <= 0x10000)) {
+            if (*spd[0] > 0x10000 || *spd[1] > 0x10000) {
                 Vec3_AddScaled((s32*)(rr[0] + 0x1C8), (s32*)(rr[1] + 0x1C8),
                               FIX_DIV_SIGNED(*(s32*)(rr[1] + 0x13C), *(s32*)(rr[0] + 0x13C)), dv);
                 while (ABS(dv[0]) > 0x5A8000 || ABS(dv[1]) > 0x5A8000 || ABS(dv[2]) > 0x5A8000) {
@@ -14042,7 +14042,7 @@ kind:
                 res[i] = 0x10;
             }
         }
-        if (!(res[0] < 0x10 && res[1] < 0x10 && sw == 0)) {
+        if (res[0] >= 0x10 || res[1] >= 0x10 || sw != 0) {
             ord[0] = (res[1] < 0x10) ^ 1;
             ord[1] = ((res[1] < 0x10) ^ 1) == 0;
             t = RECIP(*(s32*)(rr[0] + 0x13C) + *(s32*)(rr[1] + 0x13C));
@@ -15633,7 +15633,7 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
                 c->animStart |= 0x4000;
             }
         }
-        if (!(sgn == 0 && (ABS(dir[0]) > 0x198 || ABS(dir[2]) > 0x198))) {
+        if (sgn != 0 || (ABS(dir[0]) <= 0x198 && ABS(dir[2]) <= 0x198)) {
             yaw = c->u260.bike.unk260;
             pitch = *(s32*)((u8*)c + 0x264);
         } else {
@@ -31204,7 +31204,7 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
         flag |= best.flags >> 4;
     }
     if (hit) {
-        if (!(own == 0 && *(u16*)o >> 5 == 6 && ((u16)r->unk140 & 4) && D_800CCF68 < 8)) {
+        if (own != 0 || *(u16*)o >> 5 != 6 || !((u16)r->unk140 & 4) || D_800CCF68 >= 8) {
             Coll_RacerObjSide(r, o, dir, k, flag, v);
         } else {
             D_800CCE48[D_800CCF68].a = r->unkAC;
@@ -33458,7 +33458,7 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                     Vec3S_Normalize(nrm);
                 }
                 f = g & ~0x1F;
-                if (!((g & 0x200) && (pk & 0xF) == 5)) {
+                if (!(g & 0x200) || (pk & 0xF) != 5) {
                     m2 = f & 0x1D8;
                 } else {
                     m2 = g & 0x1C0;
