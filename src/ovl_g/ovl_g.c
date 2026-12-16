@@ -19339,8 +19339,8 @@ void Bike_LoseRider(Racer* m) {
         goto done;
     }
     r = ((u8*)m->rider);
-    side = (m->unk23C >> 5) & 1;
     SLOT(r)[0xF] = 0;
+    side = (m->unk23C >> 5) & 1;
     fl = *(u32*)(r + 0x238);
     if (!(fl & 0x7FF)) {
         if (m->unk228 & 0x60000) {
@@ -19358,8 +19358,8 @@ void Bike_LoseRider(Racer* m) {
                           (*(s32*)(r + 0x2A4) < 0 || ((fl & 0x40) && *(s32*)(r + 0x28C) > 0)) << 8);
             keep = 0;
         } else if (fl & 0x140) {
-            keep = 0;
             func_800C4550((-side & 0x33) + 0x26, (Racer*)m, (*(s32*)(r + 0x2A4) >> 31) & 0x100);
+            keep = 0;
         } else if ((fl & 0x680) && !(fl & 0x40000)) {
             func_800C4550((-side & 0x31) + 0x29, (Racer*)m, 0);
             keep = (*(u32*)(r + 0x238) & 0x480) != 0;
@@ -19391,14 +19391,7 @@ void Bike_LoseRider(Racer* m) {
                         t = Vec3_DotS((s16*)(r + 0x334), (s16*)(*(u8**)(r + 0x154) + 0xE));
                         if (ABS(t) > 0xDDB1) {
                             x = Rand_Next() % 100;
-                            if (x < 0x32) {
-                                k = 0;
-                            } else {
-                                k = 2;
-                                if (x < 0x14) {
-                                    k = 1;
-                                }
-                            }
+                            k = x < 0x32 ? 0 : x < 0x14 ? 1 : 2;
                         } else {
                             k = 0;
                         }
@@ -19452,7 +19445,7 @@ void Bike_LoseRider(Racer* m) {
                 dx = *(s16*)(p + 0xBA) - *(s16*)(r + 0xBA);
                 dz = *(s16*)(p + 0xC2) - *(s16*)(r + 0xC2);
                 dx = ABS(dx);
-                dz = ABS(dz);
+                dz = ABS_BR(dz);
                 if (dx < dz) {
                     t = dx;
                     dx = dz;
