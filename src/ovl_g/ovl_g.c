@@ -41408,8 +41408,9 @@ void Results_DrawVersus(void) {
     }
     t = *(s32*)(*(u8**)(p + 0x43C) + 0x28);
     sec = t / 300;
-    cs = t / 3 - sec * 100;
+    cs = t / 3;
     min = t / 18000;
+    cs -= sec * 100;
     sec -= min * 60;
     if (place == 0xFC) {
         b = D_8005B544[0x8E];
