@@ -42274,7 +42274,11 @@ INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Race_PlaceStartObjects);
 #define RR ((u8*)gPlayer1Racer)
 
 // Checked against asm 2026-12-14: logic matches.
+// 2026-12-16: `d = D_8005ADF0.push;` before the second Vec3_AddScaledS (reusing d, scale `d << 16`) gives an exact
+// match (permuter); not taken, since it reuses d for another value. A fresh local or `d = push << 16` stays at 8.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: `d = D_8005ADF0.push;` перед другим Vec3_AddScaledS (повторне використання d, масштаб `d << 16`) дає
+// точний збіг (permuter); не взято, бо d отримує інше значення. Нова локальна змінна чи `d = push << 16` — 8.
 void func_800C9E74(void) {
     s32 d = (D_8005ADF0.dist << 16) - *(s32*)(RR + 0x170) + (D_80053174[gGameState->unk39 - 1].pos << 16);
 
