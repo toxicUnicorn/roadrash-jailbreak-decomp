@@ -8761,6 +8761,7 @@ void Racer_LeanFromSteer(Racer* r);
 // 0x358), for 0x2D0 == 0 — extra turn (bits 27/13, angle 0x2D4 via Fix_Atan2), Ai_Steer or halving the turn; otherwise
 // Racer_Steer; at the end Racer_LeanFromSteer. Depends on dt.
 // Checked against asm 2026-12-14: the logic matches.
+// 2026-12-16: the partner pad index as r->unkAC + (players < 2 ? 1 : 2) (unkAC is read once): vt 36 -> 34
 // 2026-12-13 (хвиля 6): 46 → 40 (вирівняно) — Ai_Steer бере (r, dt) (в оригіналі a1 = dt у слоті затримки jal), індекс
 // gPads як numPlayers < 2 ? id + 1 : id + 2. Лишилося: оригінал завантажує id один раз до перевірки (id у змінній —
 // 44), регістри f13 (a1) і free (a2) навпаки, порядок rev/busy/запису 0x230 на початку; fl для 0x300/0x42 — 42, знак
@@ -8769,6 +8770,7 @@ void Racer_LeanFromSteer(Racer* r);
 // напарника 0x358), для 0x2D0 == 0 — додатковий поворот (біти 27/13, кут 0x2D4 через Fix_Atan2), Ai_Steer або
 // зменшення повороту вдвічі; інакше Racer_Steer; наприкінці Racer_LeanFromSteer. Залежить від dt.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: індекс пульта партнера як r->unkAC + (гравців < 2 ? 1 : 2) (unkAC читається один раз): vt 36 -> 34
 void Racers_UpdateSteer(u8* head, s32 dt) {
     u8* n;
     u8* r;
@@ -8794,7 +8796,7 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
             }
             if ((*(u8**)(r + 0x354))[0x23C] & 0x10) {
                 if (gGameState->numPads >= 2) {
-                    if (gPads[gGameState->numPlayers < 2 ? *(u16*)(r + 0xAC) + 1 : *(u16*)(r + 0xAC) + 2].analog != 0) {
+                    if (gPads[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)].analog != 0) {
                         *(u32*)(*(u8**)(r + 0x358) + 0x230) |= 0x100000;
                     } else {
                         *(u32*)(*(u8**)(r + 0x358) + 0x230) &= ~0x100000;
