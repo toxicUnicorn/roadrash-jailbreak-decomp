@@ -37491,7 +37491,7 @@ have:
         }
     }
     if (!(h->unk6 & 0x8000)) {
-        f = f & ~AV_FLIP;
+        f &= ~AV_FLIP;
         f |= (r[0x3A0] >> 2) & 1;
     }
     if (f & AV_SAME) {

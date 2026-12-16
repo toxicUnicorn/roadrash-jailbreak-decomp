@@ -121,8 +121,14 @@ INCLUDE_ASM("asm/nonmatchings/vlc", Vlc_BuildTables);
 #ifdef NON_MATCHING
 // Vlc_Decode (vlc): the structure, blocks and instruction order match, 64 of 112 mismatches —
 // only register allocation (in the original q is in v1, buf in a3, bits in t0, src in t1).
+// 2026-12-16: `buf <<= n; … buf |= *src++ << bits` as two statements (in VLC_SKIP and the escape): 66 -> 27. Left: the
+// original loads v (lhu into the vp register) before n and keeps the src load in v0's place. Worse: the escape as one
+// expression (61), VLC_SKIP(*lp) (73), v/n read straight from the tables (48-90), other types of v, n, q (27-28)
 // Vlc_Decode (vlc): структура, блоки й порядок інструкцій збігаються, 64 з 112 розбіжностей —
 // лише розподіл регістрів (в оригіналі q у v1, buf у a3, bits у t0, src у t1).
+// 2026-12-16: `buf <<= n; … buf |= *src++ << bits` двома операторами (у VLC_SKIP і в escape): 66 -> 27. Лишилося:
+// оригінал читає v (lhu у регістр vp) раніше за n і тримає завантаження src на місці v0. Гірше: escape одним виразом
+// (61), VLC_SKIP(*lp) (73), v/n прямо з таблиць (48–90), інші типи v, n, q (27–28)
 #define VLC_SKIP(n)                    \
     buf <<= (n);                       \
     bits += (n);                       \
@@ -194,7 +200,7 @@ ac:
         goto dc;
     }
     *dst++ = buf >> 16;
-    buf = buf << 16;
+    buf <<= 16;
     buf |= *src++ << bits;
     goto ac;
 end:
