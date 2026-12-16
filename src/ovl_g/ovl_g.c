@@ -7876,14 +7876,16 @@ void Quat_Mul(s16* a, s16* b, s16* out) {
 // result in place in v0, while GCC copies it to another register; the rest matches
 // Quaternion q (x, y, z, w; 2.14) from rotation matrix m (s16[3][3], 4.12)
 // Checked against asm 2026-12-14: the logic matches.
+// 2026-12-16: typed parameters m/q instead of void* copies: m and q now in s1/s4 as in the original, vt 74 -> 30;
+// remaining: the SquareRoot12 result is copied out of v0
 // Mat_ToQuat (G): 6 блоків розбіжностей — m і q мають бути в s1/s4 (у нас s0/s3), а результат SquareRoot12 оригінал
 // зсуває на місці у v0, тоді як GCC копіює його в інший регістр; решта збігається
 // Кватерніон q (x, y, z, w; 2.14) з матриці повороту m (s16[3][3], 4.12)
 // Звірено з asm 2026-12-14: логіка збігається.
-void Mat_ToQuat(void* mp, void* qp) {
+// 2026-12-16: типізовані параметри m/q замість копій void*: m і q тепер у s1/s4, як в оригіналі, vt 74 -> 30;
+// лишилось: результат SquareRoot12 копіюється з v0
+void Mat_ToQuat(s16 (*m)[3], s16* q) {
     s32 nxt[3] = { 1, 2, 0 };
-    s16(*m)[3] = mp;
-    s16* q = qp;
     s32 tr;
     s32 s;
     s32 i;
@@ -26716,7 +26718,7 @@ u8* func_800A2448(u8* a, s32 b) {
     return NULL;
 }
 
-void Mat_ToQuat(void* m, void* out);
+void Mat_ToQuat(s16 (*m)[3], s16* q);
 
 // Creates an object from pool gPoolObj254 (entries of 0x254 bytes from the base; counter, next free, limit, base), like
 // func_800A2448: id 0x80 + i, entry D_800D1660 in +4; then Obj_PlaceOnRoute(a, s, 4, b), 0x13C = min(0x138·0x134·0x130
@@ -26784,7 +26786,7 @@ u8* func_800A2630(u8* a, s32 b) {
         *(s16*)(s + 0x1C4) = *(s16*)(s + 0x1BE);
         *(s16*)(s + 0x1C6) = *(s16*)(s + 0x1C0);
         func_8003DF54((Obj1F0*)s, 1, -1);
-        Mat_ToQuat(s + 0x1B0, s + 0x230);
+        Mat_ToQuat((void*)(s + 0x1B0), (void*)(s + 0x230));
         return s;
     }
     return NULL;
@@ -33076,7 +33078,7 @@ void Racer_ReorientAfterHit(Racer* r, s16* b, s16* c, s16* d, s32 e) {
     Vec3S_RotatePair(m[0], m[2], Rand_Next() % 682 - 0x155);
     r->unk250 |= 0x200;
     Vec3S_RotatePair(m[1], m[2], -k);
-    Mat_ToQuat(m, (u8*)r + 0x23C);
+    Mat_ToQuat((void*)m, (void*)((u8*)r + 0x23C));
     r->unk250 &= ~0x40;
     if (((*(s16*)((u8*)r + 0x23C) * *(s16*)((u8*)r + 0x230) + *(s16*)((u8*)r + 0x23E) * *(s16*)((u8*)r + 0x232) +
           *(s16*)((u8*)r + 0x240) * *(s16*)((u8*)r + 0x234) + *(s16*)((u8*)r + 0x242) * *(s16*)((u8*)r + 0x236)) >> 14 << 2) < 0) {
