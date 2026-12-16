@@ -158,6 +158,12 @@ def fold_lui(out):
                 res.append('%s %s,%d' % (op, rt, ((int(sym) << 16) + int(off)) & 0xFFFFFFFF))
                 i += 2
                 continue
+        # An address: `lui rX,S` + `addiu rX,rX,S` ↔ the `la` macro (gas picks lui/addiu or $gp by symbol size)
+        # Адреса: `lui rX,S` + `addiu rX,rX,S` ↔ макрос `la` (gas обирає lui/addiu чи $gp за розміром символу)
+        if x.startswith('lui ') and nx == 'addiu %s,%s,%s' % (x[4:].split(',')[0], x[4:].split(',')[0], x[4:].split(',')[1]):
+            res.append('la ' + x[4:])
+            i += 2
+            continue
         # Indexed symbol in the original: `lui $1,sym` + `addu $1,$1,$r` + `lw rt,lo($1)` -> `lw rt,sym($r)`
         # Індексований символ в оригіналі: `lui $1,sym` + `addu $1,$1,$r` + `lw rt,lo($1)` -> `lw rt,sym($r)`
         m2 = re.match(r'addu \$1,\$1,(\$\d+)$', nx)
