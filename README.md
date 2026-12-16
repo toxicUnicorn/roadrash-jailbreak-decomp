@@ -97,9 +97,9 @@ image and the video settings), `rrj.log` (log of the last run), `Screenshots`.
 |---|---|---|
 | EXE (`SLUS_010.53`, game code) | 629 / 675 | 77.5% |
 | Overlay F (`RASHCDF.BIN`, frontend/menus) | 305 / 319 | 73.9% |
-| Overlay G (`RASHCDG.BIN`, race) | 418 / 529 | 43.3% |
+| Overlay G (`RASHCDG.BIN`, race) | 419 / 529 | 43.6% |
 | Overlay I (`RASHCDI.BIN`) | 179 / 197 | 68.4% |
-| **Total** | **1531 / 1720** | **58.0%** |
+| **Total** | **1532 / 1720** | **58.2%** |
 
 Every function that does not match yet still has equivalent C under `#ifdef NON_MATCHING` (the matching build
 uses the original assembly for it); the PC port compiles that C. See [STATUS.md](STATUS.md) for a short overview.

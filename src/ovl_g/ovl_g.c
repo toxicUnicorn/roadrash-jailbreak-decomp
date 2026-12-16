@@ -39817,32 +39817,6 @@ u16 func_800C37B0(Racer* r, u16 id) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C37B0);
 #endif
 
-#ifdef NON_MATCHING
-// Model_UpdateWalkAnim (ovl_g, changes the racer model's pose depending on rider speed 0x2A0). Form 950j: structurally
-// everything matches except two places (the remaining mismatches are a 1-instruction shift):
-// 1. Start: the original fully computes the event index (inst+0xC)*12 before loading base inst+4 and emits addu
-//    base,offset.
-// 2. Call to ModelEv_SetLoop: in the original `andi a2,s6,0xff` (ev & 0xFF) comes first, in the lw delay slot, while
-//    ours is after the D_8005B3E4 branch and with a nop. Permuter (score 605 → 295) suggests moving `... >> 4` into a
-//    separate variable before the call (reusing frame — a hack). Bit field {4, 12, 16} for the D_800541D4 entry does
-//    not help.
-// What has already helped: `v - cur` in comparisons without variable d, `(0x96 - hi)` in parentheses, `v = v * n < lim
-// ? v * n : lim`.
-// 2026-12-13 (wave 7, g7d): place 1 solved by block variable `Ev12* cur = (Ev12*)INST(r, 4) + INST(r, 0xC)` — 10 → 4
-// (with alignment). Place 2 remains: ours has `srl v0; andi a1,v0`, the original shifts straight into a1. Did not help:
-// bit field num in the call, variables w/num for the word, u8/u16 parameters of ModelEv_SetLoop, `(w & 0xFFF0) >> 4`,
-// variable ph for `ev & 0xFF` (before or after num; u8 ph gives move a2,s6 without andi).
-// Model_UpdateWalkAnim (ovl_g, зміна пози моделі гонщика залежно від швидкості 0x2A0 вершника). Форма 950j: структурно
-// все збігається, крім двох місць (решта розбіжностей — зсув на 1 інструкцію):
-// 1. Початок: індекс події (inst+0xC)*12 оригінал повністю обчислює до завантаження бази inst+4 і пише addu база,зсув.
-// 2. Виклик ModelEv_SetLoop: в оригіналі `andi a2,s6,0xff` (ev & 0xFF) стоїть першим, у слоті затримки lw, а в нас
-//    після гілки D_8005B3E4 і з nop. Permuter (score 605 → 295) радить винести `... >> 4` в окрему змінну перед
-//    викликом (повторне використання frame — хак). Бітове поле {4, 12, 16} для запису D_800541D4 не допомагає.
-// Що вже допомогло: `v - cur` у порівняннях без змінної d, `(0x96 - hi)` у дужках, `v = v * n < lim ? v * n : lim`.
-// 2026-12-13 (хвиля 7, g7d): місце 1 розв'язано змінною блоку `Ev12* cur = (Ev12*)INST(r, 4) + INST(r, 0xC)` — 10 → 4
-// (з вирівнюванням). Лишилось місце 2: у нас `srl v0; andi a1,v0`, в оригіналі зсув одразу в a1. Не допомогли: бітове
-// поле num у виклику, змінні w/num для слова, u8/u16-параметри ModelEv_SetLoop, `(w & 0xFFF0) >> 4`, змінна ph для `ev
-// & 0xFF` (до чи після num; u8 ph дає move a2,s6 без andi).
 extern u8* D_8005B3E4;
 
 #define RD(o, off) (*(s32*)((u8*)(o) + (off)))
@@ -39872,6 +39846,7 @@ u8 Model_UpdateWalkAnim(u8* m) {
     s32 chg;
     s32 cur;
     u16 anim;
+    s32 animId;
 
     ev = 0;
     rider = r->rider;
@@ -39945,8 +39920,9 @@ u8 Model_UpdateWalkAnim(u8* m) {
             } else {
                 r->anim = 0x14;
             }
-            ModelEv_SetLoop((u8*)r->inst, (*(u32*)D_800541D4[r->anim] >> 4) & 0xFFF, ev & 0xFF, 0,
-                          D_8005B3E4 != NULL ? *(s32*)(D_8005B3E4 + 0x48) : 0);
+            animId = *(u32*)D_800541D4[r->anim] >> 4;
+            animId &= 0xFFF;
+            ModelEv_SetLoop((u8*)r->inst, animId, ev & 0xFF, 0, D_8005B3E4 != NULL ? *(s32*)(D_8005B3E4 + 0x48) : 0);
             if (r->u260.mdl.unk260 != 0) {
                 r->u260.mdl.unk260 = 0;
             }
@@ -39988,9 +39964,7 @@ u8 Model_UpdateWalkAnim(u8* m) {
     }
     return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Model_UpdateWalkAnim);
-#endif
+RODATA_PAD();
 
 #ifdef NON_MATCHING
 // func_800C3E9C (ovl_g, starts animation id for racer r with flags *c): 44/366 (alt declared before ok). Found:
