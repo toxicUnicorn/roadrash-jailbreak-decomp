@@ -32493,9 +32493,9 @@ void Racer_PushOutOfGround(Racer* r) {
             r->rot[3][1] = r->unk204[2][1];
             r->rot[3][2] = r->unk204[2][2];
             if (dep < 0) {
-                r->rot[3][0] = -r->unk204[2][0];
-                r->rot[3][1] = -r->unk204[2][1];
-                r->rot[3][2] = -r->unk204[2][2];
+                r->rot[3][0] = -r->rot[3][0];
+                r->rot[3][1] = -r->rot[3][1];
+                r->rot[3][2] = -r->rot[3][2];
             }
             switch (r->anim) {
                 case 0x2E:
@@ -42920,12 +42920,10 @@ void func_800CB304(s32 dt) {
     s32 k;
     s32 d;
     s32 ang;
-    s32 b;
 
     for (; n >= 0; n--) {
         if (*(u16*)(r + 0xAC) != 0) {
             if (*(s16*)(r + 0x140) != 0) {
-                b = r[0x229];
                 *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
                 *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
                 *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
@@ -42952,7 +42950,7 @@ void func_800CB304(s32 dt) {
                             *(u32*)(r + 0x238) |= 1;
                         }
                     }
-                } else if (b == 0) {
+                } else if (r[0x229] == 0) {
                     RopeObj_Update((RopeObj*)r, dt);
                 }
                 Obj_BoxVerts(r);
