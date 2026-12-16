@@ -10021,11 +10021,7 @@ void Racers_UpdatePhysics(s32 dt) {
                     acc = 0;
                 } else {
                     acc = D_800CE540[*(u16*)(r + 0xAC)][0];
-                    if (acc < 0) {
-                        acc = -Fix_MulInl(R32(0x250), acc);
-                    } else {
-                        acc = -Fix_MulInl(R32(0x258), acc);
-                    }
+                    acc = acc < 0 ? -Fix_MulInl(R32(0x250), acc) : -Fix_MulInl(R32(0x258), acc);
                 }
             } else if (!(RU32(0x234) & 0x80000)) {
                 acc = R32(0x394);
@@ -15613,11 +15609,7 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
             }
         }
         if (sgn == 0 && (ABS(dir[0]) > 0x198 || ABS(dir[2]) > 0x198)) {
-            if (b17 == 0) {
-                yaw = Fix_Atan2(dir[0], dir[2]);
-            } else {
-                yaw = c->u260.bike.unk260;
-            }
+            yaw = b17 != 0 ? c->u260.bike.unk260 : Fix_Atan2(dir[0], dir[2]);
             pitch = 0;
             t = Fix_ArcSin(dir[1] << 4);
             if (!hold) {
@@ -34917,11 +34909,7 @@ void func_800B8018(s32 dt) {
             if (D_800CCAC4 & 0x10) {
                 s32 t = 0xF - (*(ObjSlotInfo**)(r + 0x43C))->unk10[side ^ 1];
 
-                if (t < 8) {
-                    D_800CD530[i - 2] = t;
-                } else {
-                    D_800CD530[i - 2] = 8;
-                }
+                D_800CD530[i - 2] = t >= 8 ? 8 : t;
                 (*(ObjSlotInfo**)(r + 0x43C))->unk10[side ^ 1] += D_800CD530[i - 2];
             }
             if (D_800CCAC4 & 0x40) {
