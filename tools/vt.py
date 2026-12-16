@@ -208,6 +208,10 @@ def functions(asm):
             if m:
                 res[cur] += ['%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mflo ' + m.group(2)]
                 continue
+            m = re.match(r'^rem(u?) (\$\d+),(\$\d+),(\$\d+)$', n)
+            if m:
+                res[cur] += ['div%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mfhi ' + m.group(2)]
+                continue
             n = re.sub(r'^(sll|srl|sra) (\$\d+,\$\d+,\$\d+)$', r'\1v \2', n)
             m = re.match(r'^li (\$\d+),(-?\d+)$', n)
             if m and not -0x8000 <= int(m.group(2)) <= 0xFFFF:
