@@ -9,7 +9,8 @@ Usage (WSL, from any directory):
   vt.py extract SRC FUNC             prints the C definition of FUNC (handy as the first variant)
 
 The count compares normalized instructions: registers by number, pseudo-instructions (move, li, negu, ...),
-symbols turned into addresses via symbol_addrs*.txt, branch targets checked for consistency. 0 means the code
+symbols turned into addresses via symbol_addrs*.txt, branch targets checked for consistent label mapping (not their
+positions); a variant that fails to compile prints ERR. 0 means the code
 is the same; the final word is still `make` (4×OK).
 
 Швидка перевірка варіантів C проти оригінального asm: одна компіляція cpp | cc1 на TU, без лінкування.
@@ -22,7 +23,8 @@ is the same; the final word is still `make` (4×OK).
   vt.py extract SRC FUNC             друкує C-визначення FUNC (зручно як перший варіант)
 
 Порівнюються нормалізовані інструкції: регістри за номером, псевдоінструкції (move, li, negu, ...), символи
-перетворено на адреси за symbol_addrs*.txt, цілі переходів перевіряються на узгодженість. 0 означає той самий
+перетворено на адреси за symbol_addrs*.txt, для цілей переходів перевіряється узгодженість відповідності міток (не
+їхні позиції); варіант, що не компілюється, друкує ERR. 0 означає той самий
 код; останнє слово все одно за `make` (4×OK).
 """
 import difflib
@@ -50,7 +52,7 @@ for _f in glob.glob(ROOT + 'symbol_addrs*.txt'):
 def symaddr(m):
     """name[+off] → @ADDR, so that D_XXXXXXXX in asm and name+off in C compare equal.
     ім'я[+зсув] → @АДРЕСА, щоб D_XXXXXXXX в asm і ім'я+зсув у C порівнювались як однакові."""
-    n, off = m.group(1), int(m.group(3) or 0)
+    n, off = m.group(1), int(m.group(2) or 0)
     if re.match(r'^(D|func)_[0-9A-F]{8}$', n):
         a = int(n.split('_')[1], 16)
     elif n in SYMS:
@@ -104,75 +106,101 @@ def nrm(x):
     args = re.sub(r'%(hi|lo)\((jtbl_[0-9A-F]+|\$L\d+)\)', 'JTBL', args)
     args = re.sub(r'\bjtbl_[0-9A-F]+\b', 'JTBL', args)
     args = re.sub(r'\.?L[0-9A-F]{8}\b|\$L\d+', lambda m: 'LBL<' + m.group(0).lstrip('.') + '>', args)
-    args = re.sub(r'%lo\(([\w+]+)\)\(\$1\)', r'\1', args)
-    args = re.sub(r'%(hi|lo)\(([\w+]+)\)', r'\2', args)
-    args = re.sub(r'\b([A-Za-z_]\w*)(\+(\d+))?\b', symaddr, args)
-    # Store to an absolute address: `sw $r,N` (macro) ↔ `sw $r,lo($1)` (after the skipped `lui $1,hi`)
-    # Запис за абсолютною адресою: `sw $r,N` (макрос) ↔ `sw $r,lo($1)` (після пропущеного `lui $1,hi`)
-    m = re.match(r'^(\$\d+),(-?\d+)$', args)
-    if op in ('sw', 'sh', 'sb', 'swl', 'swr') and m:
-        lo = int(m.group(2)) & 0xFFFF
-        args = '%s,%d($1)' % (m.group(1), lo - 0x10000 if lo >= 0x8000 else lo)
+    args = re.sub(r'%lo\(([\w+-]+)\)\(\$1\)', r'\1', args)
+    args = re.sub(r'%(hi|lo)\(([\w+-]+)\)', r'\2', args)
+    args = re.sub(r'\b([A-Za-z_]\w*)([+-]\d+)?\b', symaddr, args)
     return op + ' ' + args
 
 
+def signed_lo(v):
+    """Low 16 bits of v as a signed offset. / Молодші 16 бітів v як знаковий зсув."""
+    v &= 0xFFFF
+    return v - 0x10000 if v >= 0x8000 else v
+
+
 def strip_labels(lst):
+    """Branch targets → `L` for the sequence diff. / Цілі переходів → `L` для порівняння послідовностей."""
     return [re.sub(r'LBL<[^>]+>', 'L', x) for x in lst]
 
 
 def asm_path(func):
+    """Path of the original .s of FUNC or None. / Шлях до оригінального .s функції FUNC або None."""
     p = glob.glob(ROOT + 'asm/nonmatchings/**/' + func + '.s', recursive=True) + \
         glob.glob(ROOT + 'asm/ovl_*/nonmatchings/**/' + func + '.s', recursive=True)
     return p[0] if p else None
 
 
+MEM = re.compile(r'^(\w+) (\$\d+),([^,()]+)\((\$\d+)\)$')
+NUM = re.compile(r'-?\d+')
+
+
 def fold_lui(out):
     """cc1 prints `lw $2,sym` as one macro, or as lui + lw: fold `lui rX,sym` + `lw rX,sym(rX)` on both sides.
     cc1 друкує `lw $2,sym` то одним макросом, то як lui + lw: згортаємо `lui rX,sym` + `lw rX,sym(rX)` з обох боків."""
-    res, skip = [], False
-    for i, x in enumerate(out):
-        if skip:
-            skip = False
-            continue
-        if x.startswith('lui ') and i + 1 < len(out):
+    res, i = [], 0
+    while i < len(out):
+        x = out[i]
+        nx = out[i + 1] if i + 1 < len(out) else ''
+        m = MEM.match(nx)
+        if x.startswith('lui ') and m:
             r, sym = x[4:].split(',')
-            nx = out[i + 1]
-            if nx.startswith('l') and not nx.startswith('li ') and (sym + '(' + r + ')') in nx \
-                    and nx.split(' ', 1)[1].split(',')[0] == r:
-                res.append(nx.replace(sym + '(' + r + ')', sym))
-                skip = True
+            op, rt, off, base = m.groups()
+            loads = op.startswith('l') and op != 'li'
+            # `lui rX,sym` + `lw rX,sym(rX)` (or a store through the assembler's $1) -> `lw rX,sym`
+            # `lui rX,sym` + `lw rX,sym(rX)` (або запис через $1 асемблера) -> `lw rX,sym`
+            if off == sym and base == r and (rt == r and loads or r == '$1'):
+                res.append('%s %s,%s' % (op, rt, sym))
+                i += 2
                 continue
             # Absolute address (e.g. the scratchpad 0x1F800000): `lui rX,N` + `lw rX,M(rX)` -> `lw rX,ADDR`
             # Абсолютна адреса (напр. scratchpad 0x1F800000): `lui rX,N` + `lw rX,M(rX)` -> `lw rX,ADDR`
-            m = re.match(r'(l\w+) (\$\d+),(-?\d+)\((\$\d+)\)$', nx)
-            if re.fullmatch(r'-?\d+', sym) and m and not nx.startswith('li ') and m.group(2) == r == m.group(4):
-                res.append('%s %s,%d' % (m.group(1), r, ((int(sym) << 16) + int(m.group(3))) & 0xFFFFFFFF))
-                skip = True
+            if NUM.fullmatch(sym) and NUM.fullmatch(off) and base == r and (rt == r and loads or r == '$1'):
+                res.append('%s %s,%d' % (op, rt, ((int(sym) << 16) + int(off)) & 0xFFFFFFFF))
+                i += 2
                 continue
+        # Indexed symbol in the original: `lui $1,sym` + `addu $1,$1,$r` + `lw rt,lo($1)` -> `lw rt,sym($r)`
+        # Індексований символ в оригіналі: `lui $1,sym` + `addu $1,$1,$r` + `lw rt,lo($1)` -> `lw rt,sym($r)`
+        m2 = re.match(r'addu \$1,\$1,(\$\d+)$', nx)
+        m3 = MEM.match(out[i + 2]) if i + 2 < len(out) else None
+        if x.startswith('lui $1,') and m2 and m3 and m3.group(4) == '$1':
+            sym = x[7:]
+            res.append('%s %s,%s(%s)' % (m3.group(1), m3.group(2), sym, m2.group(1)))
+            i += 3
+            continue
         res.append(x)
+        i += 1
     # A %lo(sym) offset left after a shared lui: `@ADDR($r)` ↔ the number `lo($r)` in the original
     # Зсув %lo(sym) після спільного lui: `@ADDR($r)` ↔ число `lo($r)` в оригіналі
-    def lo(m):
-        v = int(m.group(1), 16) & 0xFFFF
-        return '%d(%s)' % (v - 0x10000 if v >= 0x8000 else v, m.group(2))
-    return [re.sub(r'@([0-9A-F]+)\((\$\d+)\)', lo, x) for x in res]
+    res = [re.sub(r'@([0-9A-F]+)\((\$\d+)\)', lambda m: '%d(%s)' % (signed_lo(int(m.group(1), 16)), m.group(2)), x)
+           for x in res]
+    # Unfolded `lui $1` of assembler macros is dropped / Незгорнутий `lui $1` макросів асемблера відкидаємо
+    return [x for x in res if not x.startswith('lui $1,')]
 
 
 def target(func):
     """Original instructions of FUNC. / Інструкції FUNC з оригіналу."""
+    path = asm_path(func)
+    if not path:
+        sys.exit('ERROR: no original .s for %s' % func)
     out = []
-    for line in open(asm_path(func)):
+    for line in open(path, encoding='utf-8'):
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
         if m:
             n = nrm(m.group(1))
-            if n and not n.startswith('lui $1,') and n.strip() != 'nop' and not n.startswith('.'):
+            if n and not n.startswith('.'):
                 out.append(n)
     return fold_lui(out)
 
 
+FLAGS = None
+
+
 def compile_tu(src, text):
     """cc1 output for TU text (src gives the include dir and -G). / Вихід cc1 для тексту TU (src дає теку й -G)."""
-    flags = subprocess.run(['make', '-s', 'print-CC_FLAGS'], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    global FLAGS
+    if FLAGS is None:
+        FLAGS = subprocess.run(['make', '-s', 'print-CC_FLAGS'], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    flags = FLAGS
     if 'ovl_' in src:
         flags = ['-G0' if x == '-G8' else x for x in flags]
     with tempfile.NamedTemporaryFile('w', suffix='.c', delete=False) as f:
@@ -200,7 +228,7 @@ def functions(asm):
             continue
         if cur and line.startswith('\t') and not line.strip().startswith('.'):
             n = nrm(line)
-            if not n or n.startswith('#'):
+            if not n:
                 continue
             # gas macros of cc1 output: 3-operand div, shifts by a register
             # макроси gas у виводі cc1: div на 3 операнди, зсуви на регістр
@@ -241,6 +269,7 @@ def score(a, t):
 
 
 def show_diff(a, t):
+    """Side-by-side diff (ours | original). / Порівняння поруч (наше | оригінал)."""
     a, t = strip_labels(a), strip_labels(t)
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, t, autojunk=False).get_opcodes():
         for i in range(max(i2 - i1, j2 - j1)):
@@ -250,30 +279,52 @@ def show_diff(a, t):
 
 
 def find_def(text, func):
+    """Start and end of the C definition of FUNC. / Початок і кінець C-визначення FUNC."""
     m = re.search(r'^[\w \t*]+\b' + func + r'\([^;{]*\)\s*\{', text, re.M)
     if not m:
         sys.exit('ERROR: definition of %s not found' % func)
-    return m.start(), text.index('\n}\n', m.start()) + 3
+    e = text.find('\n}\n', m.start())
+    if e < 0:
+        sys.exit('ERROR: end of %s not found' % func)
+    return m.start(), e + 3
 
 
 def cmd_try(src, func, varfile, show):
+    """Compile the variants next to the draft and score them. / Компілює варіанти поруч із чернеткою й оцінює їх."""
     text = open(ROOT + src, encoding='utf-8').read()
     _, end = find_def(text, func)
     vs = [v.strip('\n') for v in open(varfile, encoding='utf-8').read().split('\n=====\n') if v.strip()]
-    ins = ''.join('\n' + re.sub(r'\b' + func + r'\(', func + '__%d(' % k, v, count=1) + '\n' for k, v in enumerate(vs))
+    ins, ranges, line = '', [], text[:end].count('\n') + 1
+    for k, v in enumerate(vs):
+        s, _ = find_def(v + '\n', func)
+        v = v[:s] + re.sub(r'\b' + func + r'\(', func + '__%d(' % k, v[s:], count=1)
+        ranges.append((line + 1, line + v.count('\n') + 1))
+        ins += '\n' + v + '\n'
+        line += v.count('\n') + 2
     asm, errs = compile_tu(src, text[:end] + ins + text[end:])
-    if errs:
-        print('\n'.join(errs[:10]))
+    # Errors are attributed to variants by line; a variant with an error is not scored
+    # Помилки приписуємо варіантам за рядком; варіант із помилкою не оцінюємо
+    bad = set()
+    for e in errs:
+        ln = int(re.match(r'^[^ :]+:(\d+):', e).group(1))
+        k = next((k for k, (a, b) in enumerate(ranges) if a <= ln <= b), None)
+        if k is not None:
+            bad.add(k)
+        print('[%s] %s' % ('draft/TU' if k is None else 'variant %d' % k, e.split(':', 2)[2].strip()))
     fs, t = functions(asm), target(func)
-    print('draft:', score(fs.get(func, []), t))
+    print('draft:', score(fs[func], t) if func in fs else 'ERR')
     for k in range(len(vs)):
         a = fs.get(func + '__%d' % k)
-        print(k, score(a, t) if a else 'ERR')
+        print(k, score(a, t) if a and k not in bad else 'ERR')
     if show is not None:
-        show_diff(fs[func] if show < 0 else fs[func + '__%d' % show], t)
+        key = func if show < 0 else func + '__%d' % show
+        if key not in fs:
+            sys.exit('ERROR: no variant %d' % show)
+        show_diff(fs[key], t)
 
 
 def cmd_rank(srcs):
+    """Scores of all NON_MATCHING drafts. / Оцінки всіх NON_MATCHING-чернеток."""
     if not srcs:
         srcs = [os.path.relpath(p, ROOT) for p in sorted(glob.glob(ROOT + 'src/*.c') + glob.glob(ROOT + 'src/ovl_*/*.c'))]
     res = []
@@ -297,7 +348,10 @@ def cmd_rank(srcs):
 def main():
     a = sys.argv[1:]
     if a[:1] == ['try'] and len(a) >= 4:
-        cmd_try(a[1], a[2], a[3], int(a[a.index('-v') + 1]) if '-v' in a else None)
+        v = a[a.index('-v') + 1] if '-v' in a and a.index('-v') + 1 < len(a) else None
+        if '-v' in a and not (v and NUM.fullmatch(v)):
+            sys.exit('ERROR: -v needs a variant number')
+        cmd_try(a[1], a[2], a[3], int(v) if v else None)
     elif a[:1] == ['rank']:
         cmd_rank(a[1:])
     elif a[:1] == ['extract'] and len(a) == 3:
