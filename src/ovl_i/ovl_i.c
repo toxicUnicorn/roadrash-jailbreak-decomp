@@ -1220,10 +1220,10 @@ void ModelVar_LoadTim(void* buf) {
             n = s->cnt[4];
         }
         t = &D_80053254[(np - 1) * 0xB0];
+        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         r.w = 0x80;
         r.h = 1;
         r.y = 0x1FF - n / 3;
-        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         v->pal = (r.y << 6) | ((r.x >> 4) & 0x3F);
         if (n == 0x2E || n == 0x2F || n == 0x29) {
             LoadImage(&r, img.caddr);

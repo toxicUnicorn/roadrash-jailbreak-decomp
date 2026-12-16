@@ -509,12 +509,12 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                 node = &l->nodes[f->kind <= 0 ? seg->first : seg->first - 1 + seg->count];
                 x[n] = -f->kind;
             }
-            nx->at[n].list = l;
             nx->at[n].route = r;
             nx->at[n].seg = seg;
             nx->at[n].node = node;
             nx->at[n].unk10 = at->unk10;
             nx->at[n].unk14 = at->unk14;
+            nx->at[n].list = l;
             nx->at[n].grp = g;
             nx->at[n].item = e;
             n++;

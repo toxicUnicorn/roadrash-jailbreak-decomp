@@ -669,12 +669,12 @@ void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
             j = D_800CC1B0[i];
         }
         ma |= 1 << j;
-        t = ((*(ModelDef**)*(u8**)p)->unkE & 0x78) >> 3;
         b = &ch[3 + i * 4];
         v[0] = b[0].val;
         v[1] = b[1].val;
         v[2] = b[2].val;
         v[3] = b[3].val;
+        t = ((*(ModelDef**)*(u8**)p)->unkE & 0x78) >> 3;
         if (t == 1 || t == 4) {
             if (kind == 1 && ((D_800CC1C4.mask >> j) & 1)) {
                 Quat_Mul(D_800CC1CE[j], v, v);
@@ -6716,9 +6716,9 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
     u8* m;
 
     m = *(u8**)o;
+    *(u32**)0x1F800020 = (u32*)gDisp->primNext;
     n = *(s32*)(*(u8**)(m + 0x28) + i * 12 + 4);
     D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
-    *(u32**)0x1F800020 = (u32*)gDisp->primNext;
     w = (u32*)(*(u8**)(m + 0x38) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
     D_800CCE34 = *(u8**)(m + 0x34) + 4;
     if ((u32)*(u32**)0x1F800020 + n * 0x28 >= gPrimEnd) {
@@ -7667,8 +7667,8 @@ void Model_HighlightFace(u8* o) {
     SP_Q->v1 = TEX_Y + 2;
     SP_Q->u3 = 0x20;
     SP_Q->v2 = TEX_Y + 0x22;
-    SP_Q->col = 3;
     SP_Q->v3 = TEX_Y + 0x22;
+    SP_Q->col = 3;
     z = VTX_Z(SP_Q->v[0]);
     if (z >= 0x1000) {
         if ((u8*)D_1F800020 + 0x34 >= gPrimEnd) {
@@ -15498,8 +15498,8 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
             }
         }
         if (*(u32*)(m + 0x228) & 0x40000000) {
-            from = alt;
             func_800871A8((s32*)(m + 0xB8), (s32*)(m + 0x1F8), *(s32*)((u8*)c + 0x460), c, alt);
+            from = alt;
         } else {
             from = (s32*)(m + 0xB8);
             if (rev == 0 && crash == 0) {
@@ -20287,7 +20287,6 @@ void Rider_MountStep(Racer* r, s32 dt) {
                 *(s32*)(b + 0x1D0) = 0;
                 *(s32*)(b + 0x1CC) = 0;
                 *(s32*)(b + 0x1C8) = 0;
-                *(s16*)(b + 0x1B2) = *(s16*)(b + 0x20C);
                 *(s16*)(b + 0x1B4) = *(s16*)(b + 0x20E);
                 *(s16*)(b + 0x1B6) = *(s16*)(b + 0x204);
                 *(s16*)(b + 0x1B8) = *(s16*)(b + 0x206);
@@ -20296,6 +20295,7 @@ void Rider_MountStep(Racer* r, s32 dt) {
                 *(s16*)(b + 0x1BE) = *(s16*)(b + 0x212);
                 *(s16*)(b + 0x1C0) = *(s16*)(b + 0x214);
                 *(s16*)(b + 0x1B0) = *(s16*)(b + 0x20A);
+                *(s16*)(b + 0x1B2) = *(s16*)(b + 0x20C);
                 *(s16*)(b + 0x1C2) = *(s16*)(b + 0x210);
                 *(s16*)(b + 0x1C4) = *(s16*)(b + 0x212);
                 *(s16*)(b + 0x1C6) = *(s16*)(b + 0x214);
@@ -20858,12 +20858,12 @@ found:
         *(s16*)(r + 0x332) = *(s16*)(r + 0x1B4);
         v = *(s32*)(r + 0x39C);
         *(s16*)(r + 0x1C2) = *(s16*)(r + 0x1BC);
-        *(s32*)(r + 0x1E0) = v;
         *(s32*)(r + 0x240) = v;
         *(s16*)(r + 0x1C4) = *(s16*)(r + 0x1BE);
         *(s16*)(r + 0x1C6) = *(s16*)(r + 0x1C0);
         *(s16*)(r + 0x32E) = *(s16*)(r + 0x1B0);
         *(s16*)(r + 0x330) = *(s16*)(r + 0x1B2);
+        *(s32*)(r + 0x1E0) = v;
         if (v > 0xA0000) {
             g = *(s8*)(*(u8**)(r + 0x22C) + 0x1BC) - 1;
         } else {
@@ -27116,8 +27116,8 @@ void Props_Step(s32 dt) {
                         if (t < 0) {
                             t = 0;
                         }
-                        *(s32*)(e + 0x1E4) = t;
                         msk = -(*(s16*)(e + 0x20C) >= 0xDDC);
+                        *(s32*)(e + 0x1E4) = t;
                         *(s32*)(e + 0x1E4) = (msk & (t - 0x10000)) + 0x10000;
                         Vec3S_Combine(e + 0x210, e + 0x204, (u8*)d, Fix_Mul64(*(s16*)(e + 0x212) << 4, 0x9D087),
                                       Fix_Mul64(*(s16*)(e + 0x206) << 4, 0x9D087));
@@ -28483,9 +28483,9 @@ u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8** verts, s32* org, u32* ca
                     sel = 0;
                     *cache = (*cache & 0xFFFFF800) | (slot | (g << 6));
                     for (i = 0; i < n; i += 2) {
+                        dz = d[2] - (v[i][2] + v[i + 1][2]) / 2;
                         mx = (v[i][0] + v[i + 1][0]) / 2;
                         dx = d[0] - mx;
-                        dz = d[2] - (v[i][2] + v[i + 1][2]) / 2;
                         dx = ABS(dx);
                         dz = ABS_BR(dz);
                         if (dx < dz) {
@@ -29797,8 +29797,8 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
         v[0] = sv[0];
         v[1] = sv[1];
         v[2] = sv[2];
-        p = ba;
         side = bside;
+        p = ba;
     }
     if (side < 8) {
         if (p == q) {
