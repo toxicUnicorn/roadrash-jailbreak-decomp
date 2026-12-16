@@ -3234,10 +3234,7 @@ void Pano_Draw(void) {
     do {
         w->na = w->bits[w->col] + gPanoState->first[w->col];
         w->nb = w->na + gPanoState->count[w->col];
-        w->lo = w->na;
-        if (w->a < w->na) {
-            w->lo = w->a;
-        }
+        w->lo = w->a < w->na ? w->a : w->na;
         w->hi = w->b;
         if (w->b < w->nb) {
             w->hi = w->nb;
@@ -8246,10 +8243,7 @@ void func_800723FC(Racer* r) {
             n <<= 2;
         }
         I32(0x2A8) = n;
-        a = n;
-        if (n < 0x20000) {
-            a = 0x20000;
-        }
+        a = n < 0x20000 ? 0x20000 : n;
         if (n < 0) {
             b = n;
             if (n > -0x20000) {
@@ -8484,7 +8478,11 @@ s32 Racer_PadSteerInput(Racer* r, s32 dt) {
     }
     fl = *(u32*)(o + 0x230);
     if (fl & 0x100) {
-        v = (fl & 0x200) ? 0 : -*(s32*)(m + 0x1AC);
+        if (fl & 0x200) {
+            v = 0;
+        } else {
+            v = -*(s32*)(m + 0x1AC);
+        }
     } else if (fl & 0x200) {
         v = *(s32*)(m + 0x1AC);
     } else if (an) {
@@ -20902,10 +20900,7 @@ found:
             *(s32*)(r + 0x1E0) = v;
             *(s32*)(r + 0x240) = v;
             *(s32*)(r + 0x244) = Fix_Mul64(v, v);
-            g = 0;
-            if (*(s32*)(r + 0x1E0) > 0xA0000) {
-                g = *(s8*)(*(u8**)(r + 0x22C) + 0x1BC) - 1;
-            }
+            g = *(s32*)(r + 0x1E0) > 0xA0000 ? *(s8*)(*(u8**)(r + 0x22C) + 0x1BC) - 1 : 0;
             r[0x351] = g;
             *(s16*)(m + 0x1BC) = *(s16*)(r + 0x1BC);
             *(s16*)(m + 0x1BE) = *(s16*)(r + 0x1BE);
@@ -24470,7 +24465,11 @@ void Rivals_SpawnNearPlayers(s32 dt) {
         }
         if ((r->route.key >> 16) == 0) {
             if (r->route.key == at.key) {
-                at.dir = r->route.dir > 0 ? 1 : -1;
+                if (r->route.dir > 0) {
+                    at.dir = 1;
+                } else {
+                    at.dir = -1;
+                }
             } else {
                 e = Route_FindDir(*(Ent120**)((u8*)r + 0x1AC), at.key & 0xFFFF);
                 at.dir = e != NULL ? e->dir : 1;
