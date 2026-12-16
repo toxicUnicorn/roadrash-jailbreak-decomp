@@ -563,8 +563,8 @@ end:
     }
     if (st != 2) {
         seg = &l->segs[r->seg];
-        *x = 1;
         node = &l->nodes[seg->first];
+        *x = 1;
     }
     nx->at[0].list = l;
     nx->at[0].route = r;
@@ -619,8 +619,8 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     node = NULL;
     if (orig->idx != 0) {
         node = orig - 1;
-        r = NULL;
         st = 1;
+        r = NULL;
         goto end;
     }
     old = l;

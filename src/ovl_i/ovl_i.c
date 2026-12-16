@@ -1914,9 +1914,9 @@ s32 Dash_LoadLayout(char* name) {
     D_8005B388 = out[0];
     for (i = 0; i < D_8005B388; i++) {
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_800D49B0[i][4] = out[0];
         D_800D49B0[i][5] = out[1];
         *(u16*)&D_800D49B0[i][6] = out[2];
+        D_800D49B0[i][4] = out[0];
     }
     for (i = 0; i < 0x3E; i++) {
         p += Str_ParseCsvInts(p, (s16*)out);
@@ -6110,8 +6110,8 @@ void Race_SpawnRacers(u8* rec, s32 has) {
             Racer_SpawnSidecar((u8*)gPlayer2Racer, tbl, k, gNumRacers + 1);
         }
     }
-    D_8005AD30 = 1;
     D_8005B244 = *(s32*)((u8*)gPlayer1Racer + 0x144) >> 12;
+    D_8005AD30 = 1;
 }
 #else
 INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Race_SpawnRacers);

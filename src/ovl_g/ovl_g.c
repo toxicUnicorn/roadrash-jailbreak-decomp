@@ -703,9 +703,9 @@ void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
                 out->q[j].a[2] = v[2];
                 out->q[j].a[3] = v[3];
             } else {
+                out->q[j].a[2] = v[2];
                 out->q[j].a[0] = v[0];
                 out->q[j].a[1] = v[1];
-                out->q[j].a[2] = v[2];
                 out->q[j].a[3] = v[3];
             }
         } else if (fl & 1) {
@@ -3849,8 +3849,8 @@ s32 Pano_UploadStrips(void) {
                     }
                 }
                 gPanoState->hiX = D_800CCD70.x;
-                gPanoState->unk20 = 0;
                 gPanoState->hiY = D_800CCD70.y;
+                gPanoState->unk20 = 0;
             }
             gPanoState->ringHi = i;
             i++;
@@ -4796,8 +4796,8 @@ s32 Obj_IsVisible(u8* o, s32 k) {
     if (*(s8*)(o + 0x48) == 1) {
         u16 fl;
 
-        o[9] |= 1 << k;
         fl = *(u16*)(*(u8**)o + 0xE);
+        o[9] |= 1 << k;
         gte_CopyMatrix(o + 0x88, o + 0x68);
         if (kind != 5) {
             sh = 10 - (fl >> 12);
@@ -6807,10 +6807,10 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         p = *(u32**)0x1F800020;
         p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
         p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x2C000000;
-        p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[1]];
         p[6] = *(u32*)0x1F800044;
         p[5] = ((u32*)gVertSxy)[SP_FACE->v[2]];
+        p[4] = *(u32*)0x1F800040;
         p[8] = *(u16*)0x1F80004A;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[4]];
         p[10] = *(u16*)0x1F800048;
@@ -7659,10 +7659,10 @@ void Model_HighlightFace(u8* o) {
     }
     rec = (u8*)&gVramLayout[np - 1];
     SP_Q->clut = (TEX_Y << 6) | ((rec[0x56] & 0xF) << 2) | 1;
-    SP_Q->u0 = 0x20;
     SP_Q->tpage = ((TEX_Y & 0x100) >> 4) | (rec[0x56] & 0xF);
     SP_Q->u1 = 0x3F;
     SP_Q->v0 = TEX_Y + 2;
+    SP_Q->u0 = 0x20;
     SP_Q->u2 = 0x3F;
     SP_Q->v1 = TEX_Y + 2;
     SP_Q->u3 = 0x20;
@@ -13435,8 +13435,8 @@ s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b
                     r->unk31C[1] = 0;
                     r->unk2D8 = 0;
                     r->u238.flags = (r->u238.flags & 0xFFF00600) | 0x200;
-                    r->unk31C[2] = -r->rot[3][0];
                     r->unk31C[0] = r->rot[3][2];
+                    r->unk31C[2] = -r->rot[3][0];
                     Vec3S_AddScaled(v, n, Vec3_DotS(v, n) * -2, w);
                     *spd = 0x50000;
                     goto setv;
@@ -15469,8 +15469,8 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
             tgt = pt;
             k2 = 0;
             if (crash || hold) {
-                k2 = *(s32*)((u8*)c + 0x460);
                 fl |= 0x10000000;
+                k2 = *(s32*)((u8*)c + 0x460);
             } else {
                 if (rev == 0) {
                     if (dir == (s16*)(r + 0x1C2) && *(s32*)(r + 0x2A4) != 0) {
@@ -16727,8 +16727,8 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
     h = r + r / 2;
     sel = (gz >= 24) & (gz < 24 << (gGameState->numPlayers - 1));
     x0 = ((pos[0] - h - D_800CCF98[sel]) >> 21) + 11;
-    x1 = ((pos[0] + h - D_800CCF98[sel]) >> 21) + 11;
     z0 = ((pos[2] - h - D_800CCFA0[sel]) >> 21) + 11;
+    x1 = ((pos[0] + h - D_800CCF98[sel]) >> 21) + 11;
     z1 = ((pos[2] + h - D_800CCFA0[sel]) >> 21) + 11;
     if (x0 < 0) {
         x0 = 0;
@@ -19785,9 +19785,9 @@ void Racer_UpdateKnockdown(Racer* r) {
         func_8005C338(((u8*)r->inst), q);
         c = (s16)(tbl[((roll / 2 & 0xFFF) << 1) | 1] << 2);
         s = (s16)(tbl[(roll / 2 & 0xFFF) << 1] << 2);
-        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[0] >> 14);
         q2[1] = (c * (s16)q[1] >> 14) - (s * (s16)q[2] >> 14);
         q2[2] = (c * (s16)q[2] >> 14) + (s * (s16)q[1] >> 14);
+        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[0] >> 14);
         q2[0] = (c * (s16)q[0] >> 14) + (s * (s16)q[3] >> 14);
         func_8005C36C(((u8*)r->inst), (u16*)q2);
     }
@@ -21442,8 +21442,8 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
                 }
                 if (r[0x3A0] & 8) {
                     if (D_800CCA84 != gGameState->frame) {
-                        D_800CCA84 = gGameState->frame;
                         D_800CCA88 = 3 - (((*(s32*)(o + 0x144) + 0x1000) >> 12) << 2) / D_8005B244;
+                        D_800CCA84 = gGameState->frame;
                     }
                     row = 0;
                     if (D_800CCA88 > 1) {
@@ -28471,10 +28471,10 @@ u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8** verts, s32* org, u32* ca
                     v[m][0] = ((Vert8*)*verts)[o].x << 10;
                     v[m][1] = ((Vert8*)*verts)[o].y << 10;
                     z = ((Vert8*)*verts)[o].z << 10;
+                    minz = minz < z ? minz : z;
                     v[m][2] = z;
                     minx = minx < v[m][0] ? minx : v[m][0];
                     maxx = v[m][0] < maxx ? maxx : v[m][0];
-                    minz = minz < z ? minz : z;
                     maxz = z < maxz ? maxz : z;
                 }
                 if (minx <= d[0] && d[0] <= maxx && minz <= d[2] && d[2] <= maxz && Poly_ContainsPoint2D(d, v, n, 1)) {
@@ -41409,8 +41409,8 @@ void Results_DrawVersus(void) {
     min = t / 18000;
     sec -= min * 60;
     if (place == 0xFC) {
-        a = D_8005B544[0x95];
         b = D_8005B544[0x8E];
+        a = D_8005B544[0x95];
         if (!D_800CCC10) {
             D_800CCC10 = 1;
             D_800CCC14 = Rand_Next() % 6;
@@ -41824,7 +41824,7 @@ void Race_PlaceStartObjects(s32 a);
 s32 func_800C8D4C(void) {
     Racer* r;
     s32 off = D_8005ADF0.unk0 << 16;
-    s32 res;
+    s32 res = 0;
     s32 n;
     s32 st;
     u8 kind;
@@ -41833,7 +41833,6 @@ s32 func_800C8D4C(void) {
     s16 q[2];
 
     switch (gGameState->unk39) {
-    res = 0;
     case 1:
         PW(0x2C0) = 0;
         gPlayer1Racer->unk234 &= ~0x200;
