@@ -37566,24 +37566,6 @@ have:
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800BD4D4);
 #endif
 
-#ifdef NON_MATCHING
-// 2026-10-30: u32 best (121), a moving pointer over ids per Ghidra (36), assigning initial values in Ghidra's order
-// (33): did not help
-// Ai_PickObstacleAhead (G): 33 mismatches, only the swap of registers r (original s4) and best (s3) and the prologue
-// order; control flow and instructions match. Declaration permutations, the bd/best update order and a local RacerList
-// pointer did not help.
-// 2026-12-13: the cause is the global-alloc priority (refs·log2/live): r 19/266 vs best 6/44 (r wins, s3). With a
-// shared store r[0x1FD] = f at the end (18 references to r) it is a tie; with best initialized after bd the registers
-// match, but the tail differs (24); switch, a ternary choice of o, a variable for r+0x1E0, the bd/best order in the
-// loop: no change (33)
-// 2026-10-30: u32 best (121), рухомий покажчик на ids за Ghidra (36), присвоєння початкових значень у порядку
-// Ghidra (33) — не допомогли
-// Ai_PickObstacleAhead (G): 33 розбіжності — лише обмін регістрів r (оригінал s4) і best (s3) та порядок пролога;
-// керування й інструкції збігаються. Перестановки оголошень, порядок оновлення bd/best і локальний покажчик RacerList
-// не допомогли.
-// 2026-12-13: причина — пріоритет global-alloc (refs·log2/live): r 19/266 проти best 6/44 (r виграє, s3). Зі спільним
-// записом r[0x1FD] = f наприкінці (18 звертань r) — нічия, з ініціалізацією best після bd — регістри збігаються, але
-// хвіст інший (24); switch, тернарний вибір o, змінна для r+0x1E0, порядок bd/best у циклі — без змін (33)
 void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self);
 s32 Ai_RateTarget(u16 id, u8* r);
 
@@ -37599,13 +37581,15 @@ s32 Ai_RateTarget(u16 id, u8* r);
 u8* Ai_PickObstacleAhead(u8* r) {
     u16 ids[16];
     s32 n = 16;
-    u16 best = 0xE0;
-    s32 bd = 0xA0000;
+    u16 best;
+    s32 bd;
     s32 i;
     s32 d;
     u8* o;
 
     Grid_QueryRadius(ids, &n, r + 0xB8, 0x3C5997, 0x3B, *(u16*)(r + 0xAC));
+    best = 0xE0;
+    bd = 0xA0000;
     for (i = 0; i < n; i++) {
         d = Ai_RateTarget(ids[i], r);
         if (d < bd) {
@@ -37640,9 +37624,6 @@ u8* Ai_PickObstacleAhead(u8* r) {
     r[0x1FD] |= 0x10;
     return o;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Ai_PickObstacleAhead);
-#endif
 
 s32 func_800205C0(s32 x, s32 k);
 s32 func_8002064C(s32 x, s32 k);
