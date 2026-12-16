@@ -5261,21 +5261,21 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     if (fl & 1) {
         D_800CE190[1] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E44);
         D_800CE190[2] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? D_80052E6C : D_80052E58);
-        if (!(gGameState->raceMode & 8)) {
-            D_800CE190[4] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E80);
-            D_800CE190[0] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E1C);
-            D_800CE190[3] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052DF4);
-            D_800CE190[6] = 0;
-        } else {
+        if (gGameState->raceMode & 8) {
             D_800CE190[4] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E94);
             D_800CE190[0] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E30);
             D_800CE190[3] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E08);
             D_800CE190[6] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? D_80052ED0 : D_80052EBC);
-        }
-        if (D_8005B254 == 0) {
-            D_800CE190[5] = 0;
         } else {
+            D_800CE190[4] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E80);
+            D_800CE190[0] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E1C);
+            D_800CE190[3] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052DF4);
+            D_800CE190[6] = 0;
+        }
+        if (D_8005B254 != 0) {
             D_800CE190[5] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052EA8);
+        } else {
+            D_800CE190[5] = 0;
         }
         p = strrchr(D_80052DE0, '.');
         if (p == NULL) {
@@ -5310,17 +5310,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     d = pos[1];
     RoutePos_Advance((RoutePos*)((u8*)r + 0x168), tp, d - (d >> 7) - (d >> 6));
     d = func_80039DFC(0, tp);
-    if (d == 0) {
-        Mem_Copy32((u8*)r + 0x168, tp, 0xC);
-        r->unk140 = 0;
-        Mem_Set32((u8*)r + 0x148, 0, 0x20);
-        r->at.unk14 = 0;
-        d = pos[0];
-        r->unk1EC = 0;
-        r->unk1F0 = 0;
-        r->unk174[0] = 0;
-        r->u184.v = 0;
-    } else {
+    if (d != 0) {
         if (D_800CF578[0] == tp[0]) {
             pos[0] = -pos[0];
             pos[1] = -pos[1];
@@ -5411,6 +5401,16 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         r->at.unk14 = 0;
         d = pos[0];
         r->unk140 = 0;
+    } else {
+        Mem_Copy32((u8*)r + 0x168, tp, 0xC);
+        r->unk140 = 0;
+        Mem_Set32((u8*)r + 0x148, 0, 0x20);
+        r->at.unk14 = 0;
+        d = pos[0];
+        r->unk1EC = 0;
+        r->unk1F0 = 0;
+        r->unk174[0] = 0;
+        r->u184.v = 0;
     }
     r->at.unk10 = d - (d >> 7) - (d >> 6);
 done:
@@ -5445,10 +5445,10 @@ done:
     m->unk23C = 0;
     *(s32*)((u8*)m + 0x22C) = 0;
     *(s32*)((u8*)m + 0x21C) = 0;
-    if (!(gGameState->raceMode & 1)) {
-        m->u25C.rpm = 0;
-    } else {
+    if (gGameState->raceMode & 1) {
         m->u25C.rpm = 1;
+    } else {
+        m->u25C.rpm = 0;
     }
     m->anim = 0xE0;
     r->unkB0 = -1;
@@ -6060,16 +6060,16 @@ void Race_SpawnRacers(u8* rec, s32 has) {
             k = 1;
         }
         D_8005B1FC += k;
-        if (*(s16*)(r + 0x140) == 0) {
-            *(void**)D_8005B270[1] = r + 0x440;
-            *(void**)(r + 0x444) = D_8005B270[1];
-            D_8005B270[1] = r + 0x440;
-            *(void***)(r + 0x440) = D_8005B270;
-        } else {
+        if (*(s16*)(r + 0x140) != 0) {
             *(void**)D_8005B298[1] = r + 0x440;
             *(void**)(r + 0x444) = D_8005B298[1];
             D_8005B298[1] = r + 0x440;
             *(void***)(r + 0x440) = D_8005B298;
+        } else {
+            *(void**)D_8005B270[1] = r + 0x440;
+            *(void**)(r + 0x444) = D_8005B270[1];
+            D_8005B270[1] = r + 0x440;
+            *(void***)(r + 0x440) = D_8005B270;
         }
     }
     for (i = 0, r = (u8*)gRacerList[0].first; i < gNumRacers; i++, r += 0x448) {
@@ -6091,13 +6091,13 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     }
     v = *(u32*)((u8*)gPlayer1Racer + 0xB4);
     if (v - 6 < 3 || v - 0xF < 3) {
-        if (gGameState->numPlayers == 1) {
-            k = 1;
-        } else {
+        if (gGameState->numPlayers != 1) {
             k = 0x11;
             if (v < 9) {
                 k = 9;
             }
+        } else {
+            k = 1;
         }
         Racer_SpawnSidecar((u8*)gPlayer1Racer, tbl, k, gNumRacers);
     }

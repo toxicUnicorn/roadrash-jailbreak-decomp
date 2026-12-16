@@ -1569,7 +1569,9 @@ void Hud_DrawItemCount(u32* ot, u8* p, u8* st, u8* r, s32 i, s32 skip) {
         if (skip != 0 || *(s32*)(st + 0x8C) > 0 || n == 0) {
             return;
         }
-        if (n < 6) {
+        if (n >= 6) {
+            Hud_DrawCount(ot, p, n);
+        } else {
             w = *(u16*)(p + 0x88);
             half = (n >> 1) * w;
             x = *(u16*)(p + 0xCC);
@@ -1603,8 +1605,6 @@ void Hud_DrawItemCount(u32* ot, u8* p, u8* st, u8* r, s32 i, s32 skip) {
             bx = *(u16*)(b + 0x18);
             Prim_LineGrey(ot, (bx + 2) | (y1 << 16), x1 | (y1 << 16));
             Prim_LineGrey(ot, x1 | (y2 << 16), bx | (y2 << 16));
-        } else {
-            Hud_DrawCount(ot, p, n);
         }
     }
 }
@@ -11158,7 +11158,9 @@ void Racers_UpdateEngine(u8* head, s32 dt) {
                 *(u32*)(r + 0x234) = f & ~0x8000000;
             }
         }
-        if (!(*(u32*)(r + 0x234) & 0x8000000)) {
+        if (*(u32*)(r + 0x234) & 0x8000000) {
+            sw = 0;
+        } else {
             u32 f = *(u32*)(r + 0x230);
 
             if (e->rpmMax <= *(s32*)(r + 0x25C)) {
@@ -11232,8 +11234,6 @@ void Racers_UpdateEngine(u8* head, s32 dt) {
                 }
                 sw = 1;
             }
-        } else {
-            sw = 0;
         }
         tq = Fix_MulInl(gr, Eng_TorqueInl(e, *(s32*)(r + 0x25C)));
         if (sw) {
@@ -11795,12 +11795,12 @@ void Racers_UpdateMotion(s32 dt) {
                 }
                 for (k = 0; k < 2; k++) {
                     if (pos[k] != NULL && !hit) {
-                        if (Vec3_DotS((s16*)(r + 0x1C2), nrm[k]) < 1) {
+                        if (Vec3_DotS((s16*)(r + 0x1C2), nrm[k]) >= 1) {
+                            pen = 0;
+                        } else {
                             pen = Fix_Mul64(nrm[k][0] << 4, pos[k][0] - R32(0xB8)) +
                                   Fix_Mul64(nrm[k][2] << 4, pos[k][2] - R32(0xC0));
                             hit = hi < pen;
-                        } else {
-                            pen = 0;
                         }
                     }
                 }
@@ -11859,10 +11859,10 @@ void Racers_UpdateMotion(s32 dt) {
                         func_80084BE8(r, 1);
                     }
                     Vlc_Follow(r);
-                    if (sk == 0) {
-                        R32(0x340) = 0;
-                    } else {
+                    if (sk != 0) {
                         R32(0x33C) = R32(0x340);
+                    } else {
+                        R32(0x340) = 0;
                     }
                 }
                 R32(0x2E8) = 0;
@@ -11899,23 +11899,7 @@ void Racers_UpdateMotion(s32 dt) {
                     R32(0x26C) = k;
                     R32(0x270) = 0;
                 }
-                if (ground) {
-                    if (!(RU32(0x238) & 0x100)) {
-                        if (R32(0x268) == 0) {
-                            R32(0xB8) = R32(0x1F8);
-                            R32(0xBC) = R32(0x1FC);
-                            R32(0xC0) = R32(0x200);
-                        } else {
-                            Racer_ArcPoint(r, (R32(0x268) * 0x28C) >> 16);
-                        }
-                    }
-                    Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), R32(0x134), (s32*)(r + 0x310));
-                    o = *(u8**)(r + 0x358);
-                    if (o != NULL) {
-                        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(o + 0x130),
-                                        (s32*)(o + 0xB8));
-                    }
-                } else {
+                if (!ground) {
                     R32(0x310) = Fix_MulInl(RS16(0x1B6) << 4, -0x570A) + R32(0xB8);
                     R32(0x314) = Fix_MulInl(RS16(0x1B8) << 4, -0x570A) + R32(0xBC);
                     R32(0x318) = Fix_MulInl(RS16(0x1BA) << 4, -0x570A) + R32(0xC0);
@@ -11929,6 +11913,22 @@ void Racers_UpdateMotion(s32 dt) {
                             Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(o + 0x130),
                                             (s32*)(o + 0xB8));
                         }
+                    }
+                } else {
+                    if (!(RU32(0x238) & 0x100)) {
+                        if (R32(0x268) != 0) {
+                            Racer_ArcPoint(r, (R32(0x268) * 0x28C) >> 16);
+                        } else {
+                            R32(0xB8) = R32(0x1F8);
+                            R32(0xBC) = R32(0x1FC);
+                            R32(0xC0) = R32(0x200);
+                        }
+                    }
+                    Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), R32(0x134), (s32*)(r + 0x310));
+                    o = *(u8**)(r + 0x358);
+                    if (o != NULL) {
+                        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(o + 0x130),
+                                        (s32*)(o + 0xB8));
                     }
                 }
                 if (*(s8*)(r + 8) < 2) {
@@ -11952,14 +11952,14 @@ void Racers_UpdateMotion(s32 dt) {
             R32(0x1D0) -= Fix_MulInl(v, R32(0x1D0));
         }
         SPEED_FROM_VEL();
-        if (R32(0x270) == 0) {
-            R32(0x26C) = *(s32*)(*(u8**)(r + 0x22C) + 0x1A8);
-        } else {
+        if (R32(0x270) != 0) {
             v = Fix_MulInl(R32(0x270), dt) + R32(0x26C);
             R32(0x26C) = v;
             k = -(((s32)(v ^ R32(0x270)) >> 31) != 0); // this way GCC emits slti, as in the original (instruction 8007C49C) / так GCC дає slti, як в оригіналі (інструкція 8007C49C)
             R32(0x26C) = k & v;
             R32(0x270) = k & R32(0x270);
+        } else {
+            R32(0x26C) = *(s32*)(*(u8**)(r + 0x22C) + 0x1A8);
         }
         v = Fix_MulInl(R32(0x26C), dt) + R32(0x268);
         R32(0x268) = CLAMP_LOHI(v, -0x138C3, 0x138C3);
@@ -12182,7 +12182,9 @@ void Racers_UpdateMotion(s32 dt) {
                     if (!(RU32(0x230) & 0x4000000) && R32(0x240) > 0x4FFFF &&
                         (R32(0x2D4) <= 0 || ABS(R32(0x27C)) <= 0xCCCC)) {
                         v = R32(0x240);
-                        if (v < 0x110000) {
+                        if (v >= 0x110000) {
+                            R32(0x2D4) -= dt;
+                        } else {
                             k = 0x10000;
                             if (v > 0x4FFFF) {
                                 k = Fix_Mul64(-0xCCC, v - 0x110000) + 0x6666;
@@ -12210,8 +12212,6 @@ void Racers_UpdateMotion(s32 dt) {
                                 R32(0x1E8) = d;
                                 R32(0x27C) = v;
                             }
-                        } else {
-                            R32(0x2D4) -= dt;
                         }
                     } else if (*(u32*)(o + 0x25C) > 1) {
                         RU32(0x230) &= ~0x4000000;
@@ -12222,7 +12222,21 @@ void Racers_UpdateMotion(s32 dt) {
                 if (R32(0x294) != 0) {
                     R32(0x290) += Fix_Mul64(R32(0x294), dt);
                 }
-                if (R32(0x290) == 0) {
+                if (R32(0x290) != 0) {
+                    if (R32(0x294) != 0) {
+                        R32(0x2D4) += dt;
+                        v = R32(0x298) + Fix_Mul64(R32(0x2D4), R32(0x290) - Fix_Mul64(R32(0x294), R32(0x2D4)) / 2);
+                    } else {
+                        v = R32(0x28C) + Fix_Mul64(R32(0x290), dt);
+                    }
+                    R32(0x28C) = v;
+                    if (ABS(R32(0x28C)) > 0x1921E) {
+                        R32(0x28C) = R32(0x28C) > 0 ? 0x1921F : -0x1921F;
+                        R32(0x294) = 0;
+                        R32(0x290) = 0;
+                    }
+                    R32(0x2A0) = 0;
+                } else {
                     if (R32(0x280) != 0) {
                         v = R32(0x27C) + Fix_Mul64(R32(0x280), dt);
                         k = 0;
@@ -12234,20 +12248,6 @@ void Racers_UpdateMotion(s32 dt) {
                         R32(0x27C) = R32(0x284) + (-k & (v - R32(0x284)));
                         R32(0x280) = -k & R32(0x280);
                     }
-                } else {
-                    if (R32(0x294) == 0) {
-                        v = R32(0x28C) + Fix_Mul64(R32(0x290), dt);
-                    } else {
-                        R32(0x2D4) += dt;
-                        v = R32(0x298) + Fix_Mul64(R32(0x2D4), R32(0x290) - Fix_Mul64(R32(0x294), R32(0x2D4)) / 2);
-                    }
-                    R32(0x28C) = v;
-                    if (ABS(R32(0x28C)) > 0x1921E) {
-                        R32(0x28C) = R32(0x28C) > 0 ? 0x1921F : -0x1921F;
-                        R32(0x294) = 0;
-                        R32(0x290) = 0;
-                    }
-                    R32(0x2A0) = 0;
                 }
                 if (R32(0x248) != 0) {
                     v = R32(0x1E8) + Fix_Mul64(R32(0x248), dt);
@@ -12262,9 +12262,7 @@ void Racers_UpdateMotion(s32 dt) {
                 }
                 f = RU32(0x238);
                 if (f & 0x40) {
-                    if (!(f & 0x18000) || (s32)(R32(0x290) ^ R32(0x28C)) < 0) {
-                        R32(0x2AC) = 0;
-                    } else {
+                    if ((f & 0x18000) && (s32)(R32(0x290) ^ R32(0x28C)) >= 0) {
                         k = R32(0x28C) < 0 ? -0x28000 : 0x28000;
                         if (R32(0x2AC) != k) {
                             R32(0x2D4) = 0;
@@ -12272,6 +12270,8 @@ void Racers_UpdateMotion(s32 dt) {
                         }
                         R32(0x2AC) = k;
                         RU32(0x238) |= 0x20000;
+                    } else {
+                        R32(0x2AC) = 0;
                     }
                     v = ABS(R32(0x28C));
                     if (v > 0xB2B8 || (RU32(0x238) & 0x200000)) {
@@ -12401,10 +12401,10 @@ void Racers_UpdateMotion(s32 dt) {
                 ff = 1;
             }
             if (ff && Vec3_DotS((s16*)(r + 0x322), (s16*)(r + 0x20A)) < 0) {
-                if (!(RU32(0x238) & 0x100000)) {
-                    RU32(0x238) |= 0x100000;
-                } else {
+                if (RU32(0x238) & 0x100000) {
                     RU32(0x238) &= ~0x100000;
+                } else {
+                    RU32(0x238) |= 0x100000;
                 }
                 ff = 0;
             }
@@ -12412,17 +12412,17 @@ void Racers_UpdateMotion(s32 dt) {
             if (v == 0 || ff) {
                 R32(0x1E8) = 0;
                 v = Vec3_DotS((s16*)(r + 0x31C), (s16*)(r + 0x20A));
-                if (ABS(v) < 0x199A) {
-                    gte_ldopv1SV((r + 0x20A));
-                    gte_ldopv2SV((r + 0x328));
-                    gte_op12();
-                    gte_stsv((r + 0x31C));
-                } else {
+                if (ABS(v) >= 0x199A) {
                     Vec3S_AddScaled((s16*)(r + 0x31C), (s16*)(r + 0x20A), -v, w);
                     RS16(0x31C) = w[0] >> 4;
                     RS16(0x31E) = w[1] >> 4;
                     sk = 0;
                     RS16(0x320) = w[2] >> 4;
+                } else {
+                    gte_ldopv1SV((r + 0x20A));
+                    gte_ldopv2SV((r + 0x328));
+                    gte_op12();
+                    gte_stsv((r + 0x31C));
                 }
                 Vec3S_Normalize((s16*)(r + 0x31C));
                 gte_ldopv1SV((r + 0x31C));
@@ -13740,42 +13740,10 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
         both = b->unkAC < gGameState->numPlayers;
     }
     x = a->u238.flags & 0x200;
-    if (x == 0) {
-        if (b->u238.flags & 0x200) {
-            goto knock;
-        }
-        if ((a->u238.flags & 0x400) || (b->u238.flags & 0x400)) {
-            dp[0] = b->x - a->x;
-            dp[1] = b->y - a->y;
-            dp[2] = b->z - a->z;
-            d = DOT_S(dp, &a->rot[1][0]);
-            if (a->unk138 / 2 < ABS(d)) {
-                k = d > 0;
-                o = rr[k];
-                f = *(u32*)(o + 0x238);
-                if (!(f & 0x400)) {
-                    if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
-                        !(*(u32*)(o + 0x230) & 0x20000000)) {
-                        hit = k;
-                        *(u32*)(o + 0x238) = f | 0x200840;
-                        *(u8**)(rr[d <= 0] + 0x33C) = rr[k] + 0xAC;
-                    }
-                    go = 0;
-                } else {
-                    Vec_ReflectPlane((s16*)(rr[d <= 0] + 0x20A), dir[k], spd[k], (s32*)(rr[k] + 0x1C8), 0,
-                                  Fix_Mul64(0xCCCC, *spd[k]), 0);
-                    go = 0;
-                }
-            }
-        }
-    } else {
+    if (x != 0) {
     knock:
         go = 0;
-        if (x == 0) {
-            i = 1;
-            j = 0;
-            NEG3(n_);
-        } else {
+        if (x != 0) {
             if (b->u238.flags & 0x200) {
                 if (Vec_ReflectPlane(n_, dir[0], spd[0], (s32*)(rr[0] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[0]), 0) >= 0) {
                     func_800849D8(rr[0]);
@@ -13788,19 +13756,17 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
             }
             i = 0;
             j = 1;
+        } else {
+            i = 1;
+            j = 0;
+            NEG3(n_);
         }
         if (Vec_ReflectPlane(n_, dir[i], spd[i], (s32*)(rr[i] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[i]), 0) >= 0) {
             func_800849D8(rr[i]);
         }
         o = rr[j];
         f = *(u32*)(o + 0x238);
-        if (!(f & 0x400)) {
-            if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
-                !(*(u32*)(o + 0x230) & 0x20000000)) {
-                *(u32*)(o + 0x238) = f | 0x200840;
-                hit = j;
-            }
-        } else {
+        if (f & 0x400) {
             p = rr[i];
             dp[1] = *(s32*)(p + 0xBC) - *(s32*)(o + 0xBC);
             dp[2] = *(s32*)(p + 0xC0) - *(s32*)(o + 0xC0);
@@ -13821,6 +13787,40 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
             } else {
                 NEG3(n_);
                 Racer_CollideObstacle(rr[j], rr[i] + 0xAC, n_, 5);
+            }
+        } else {
+            if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
+                !(*(u32*)(o + 0x230) & 0x20000000)) {
+                *(u32*)(o + 0x238) = f | 0x200840;
+                hit = j;
+            }
+        }
+    } else {
+        if (b->u238.flags & 0x200) {
+            goto knock;
+        }
+        if ((a->u238.flags & 0x400) || (b->u238.flags & 0x400)) {
+            dp[0] = b->x - a->x;
+            dp[1] = b->y - a->y;
+            dp[2] = b->z - a->z;
+            d = DOT_S(dp, &a->rot[1][0]);
+            if (a->unk138 / 2 < ABS(d)) {
+                k = d > 0;
+                o = rr[k];
+                f = *(u32*)(o + 0x238);
+                if (f & 0x400) {
+                    Vec_ReflectPlane((s16*)(rr[d <= 0] + 0x20A), dir[k], spd[k], (s32*)(rr[k] + 0x1C8), 0,
+                                  Fix_Mul64(0xCCCC, *spd[k]), 0);
+                    go = 0;
+                } else {
+                    if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
+                        !(*(u32*)(o + 0x230) & 0x20000000)) {
+                        hit = k;
+                        *(u32*)(o + 0x238) = f | 0x200840;
+                        *(u8**)(rr[d <= 0] + 0x33C) = rr[k] + 0xAC;
+                    }
+                    go = 0;
+                }
             }
         }
     }
@@ -13878,86 +13878,7 @@ out:
     }
     res[1] = 0;
     res[0] = 0;
-    if (((a2 | a3) & (b2 | b3) & ~(b3 & a3)) == 0) {
-        if (lim[0] < ABS(ang[0])) {
-            n[0][0] = n_[0];
-            n[0][1] = n_[1];
-            n[0][2] = n_[2];
-            n[1][0] = -n_[0];
-            n[1][1] = -n_[1];
-            n[1][2] = -n_[2];
-            vn[0] = DOT_S(rel, n_);
-            vn[1] = -vn[0];
-            if (vn[0] <= 0 && *spd[1] - *spd[0] < 0xD6945) {
-                i = 0;
-                k = 1;
-            } else {
-                i = 1;
-                k = 0;
-            }
-            res[k] = vn[i] < -0x165A1C ? 0x20 : 0x10;
-            if (*(u32*)(rr[k] + 0x230) & 0x20000000) {
-                res[k] = 0x10;
-            }
-            big = ang[i] < -lim[i] || lim[i] < ang[i];
-            t = vn[i];
-            res[i] = ((big && t < -0x1AD288) ? t < -0x312CA5 : 0) * 8 + ((big && t < -0x1AD288) ? t >= -0x312CA5 : 0) * 4 + !big;
-            if ((*(u32*)(rr[i] + 0x230) & 0x20000000) && res[i] != 1) {
-                res[i] = 0;
-            }
-            if (res[i] == 0) {
-                res[i] = -1;
-            }
-        } else if (((u8*)a->markNode) != (u8*)b + 0xAC && *(u8**)((u8*)b + 0x33C) != (u8*)a + 0xAC) {
-            if (*spd[0] <= 0x10000 && *spd[1] <= 0x10000) {
-                n[0][0] = *(s16*)(rr[0] + 0x32E);
-                n[0][1] = *(s16*)(rr[0] + 0x330);
-                n[0][2] = *(s16*)(rr[0] + 0x332);
-                if (a1) {
-                    n[0][0] = -n[0][0];
-                    n[0][1] = -n[0][1];
-                    n[0][2] = -n[0][2];
-                }
-                n[1][0] = *(s16*)(rr[1] + 0x32E);
-                n[1][1] = *(s16*)(rr[1] + 0x330);
-                n[1][2] = *(s16*)(rr[1] + 0x332);
-                if (b1) {
-                    n[1][0] = -n[1][0];
-                    n[1][1] = -n[1][1];
-                    n[1][2] = -n[1][2];
-                }
-            } else {
-                Vec3_AddScaled((s32*)(rr[0] + 0x1C8), (s32*)(rr[1] + 0x1C8),
-                              FIX_DIV_SIGNED(*(s32*)(rr[1] + 0x13C), *(s32*)(rr[0] + 0x13C)), dv);
-                while (ABS(dv[0]) > 0x5A8000 || ABS(dv[1]) > 0x5A8000 || ABS(dv[2]) > 0x5A8000) {
-                    dv[0] >>= 1;
-                    dv[1] >>= 1;
-                    dv[2] >>= 1;
-                }
-                Vec3_ScaleToS(RECIP_SIGNED(Vec3_Len(dv)), dv, n[0]);
-                gte_ldopv1SV(n[0]);
-                gte_ldopv2SV(rr[0] + 0x20A);
-                gte_op12();
-                gte_stsv(n[1]);
-                n[0][0] = n[1][0];
-                n[0][1] = n[1][1];
-                n[0][2] = n[1][2];
-                if (Vec3_DotS(n[0], dir[0]) <= 0) {
-                    NEG3(n[1]);
-                } else {
-                    NEG3(n[0]);
-                }
-            }
-            vn[0] = DOT_S(rel, n[0]);
-            vn[1] = -DOT_S(rel, n[1]);
-            res[1] = 1;
-            res[0] = 1;
-            if (k && m) {
-                e[1] = 0;
-                e[0] = 0;
-            }
-        }
-    } else {
+    if (((a2 | a3) & (b2 | b3) & ~(b3 & a3)) != 0) {
         if (a2 & b3) {
             o = rr[0];
             rr[0] = rr[1];
@@ -14029,6 +13950,85 @@ out:
             res[0] = -1;
             n[0][2] = -dir[1][2];
         }
+    } else {
+        if (lim[0] < ABS(ang[0])) {
+            n[0][0] = n_[0];
+            n[0][1] = n_[1];
+            n[0][2] = n_[2];
+            n[1][0] = -n_[0];
+            n[1][1] = -n_[1];
+            n[1][2] = -n_[2];
+            vn[0] = DOT_S(rel, n_);
+            vn[1] = -vn[0];
+            if (!(vn[0] <= 0 && *spd[1] - *spd[0] < 0xD6945)) {
+                i = 1;
+                k = 0;
+            } else {
+                i = 0;
+                k = 1;
+            }
+            res[k] = vn[i] < -0x165A1C ? 0x20 : 0x10;
+            if (*(u32*)(rr[k] + 0x230) & 0x20000000) {
+                res[k] = 0x10;
+            }
+            big = ang[i] < -lim[i] || lim[i] < ang[i];
+            t = vn[i];
+            res[i] = ((big && t < -0x1AD288) ? t < -0x312CA5 : 0) * 8 + ((big && t < -0x1AD288) ? t >= -0x312CA5 : 0) * 4 + !big;
+            if ((*(u32*)(rr[i] + 0x230) & 0x20000000) && res[i] != 1) {
+                res[i] = 0;
+            }
+            if (res[i] == 0) {
+                res[i] = -1;
+            }
+        } else if (((u8*)a->markNode) != (u8*)b + 0xAC && *(u8**)((u8*)b + 0x33C) != (u8*)a + 0xAC) {
+            if (!(*spd[0] <= 0x10000 && *spd[1] <= 0x10000)) {
+                Vec3_AddScaled((s32*)(rr[0] + 0x1C8), (s32*)(rr[1] + 0x1C8),
+                              FIX_DIV_SIGNED(*(s32*)(rr[1] + 0x13C), *(s32*)(rr[0] + 0x13C)), dv);
+                while (ABS(dv[0]) > 0x5A8000 || ABS(dv[1]) > 0x5A8000 || ABS(dv[2]) > 0x5A8000) {
+                    dv[0] >>= 1;
+                    dv[1] >>= 1;
+                    dv[2] >>= 1;
+                }
+                Vec3_ScaleToS(RECIP_SIGNED(Vec3_Len(dv)), dv, n[0]);
+                gte_ldopv1SV(n[0]);
+                gte_ldopv2SV(rr[0] + 0x20A);
+                gte_op12();
+                gte_stsv(n[1]);
+                n[0][0] = n[1][0];
+                n[0][1] = n[1][1];
+                n[0][2] = n[1][2];
+                if (Vec3_DotS(n[0], dir[0]) > 0) {
+                    NEG3(n[0]);
+                } else {
+                    NEG3(n[1]);
+                }
+            } else {
+                n[0][0] = *(s16*)(rr[0] + 0x32E);
+                n[0][1] = *(s16*)(rr[0] + 0x330);
+                n[0][2] = *(s16*)(rr[0] + 0x332);
+                if (a1) {
+                    n[0][0] = -n[0][0];
+                    n[0][1] = -n[0][1];
+                    n[0][2] = -n[0][2];
+                }
+                n[1][0] = *(s16*)(rr[1] + 0x32E);
+                n[1][1] = *(s16*)(rr[1] + 0x330);
+                n[1][2] = *(s16*)(rr[1] + 0x332);
+                if (b1) {
+                    n[1][0] = -n[1][0];
+                    n[1][1] = -n[1][1];
+                    n[1][2] = -n[1][2];
+                }
+            }
+            vn[0] = DOT_S(rel, n[0]);
+            vn[1] = -DOT_S(rel, n[1]);
+            res[1] = 1;
+            res[0] = 1;
+            if (k && m) {
+                e[1] = 0;
+                e[0] = 0;
+            }
+        }
     }
 kind:
     if (res[0] != 0 || res[1] != 0) {
@@ -14042,12 +14042,7 @@ kind:
                 res[i] = 0x10;
             }
         }
-        if (res[0] < 0x10 && res[1] < 0x10 && sw == 0) {
-            ord[0] = 0;
-            ord[1] = 1;
-            sp2[0] = *spd[0];
-            sp2[1] = *spd[1];
-        } else {
+        if (!(res[0] < 0x10 && res[1] < 0x10 && sw == 0)) {
             ord[0] = (res[1] < 0x10) ^ 1;
             ord[1] = ((res[1] < 0x10) ^ 1) == 0;
             t = RECIP(*(s32*)(rr[0] + 0x13C) + *(s32*)(rr[1] + 0x13C));
@@ -14058,6 +14053,11 @@ kind:
                 d = 0;
             }
             func_80083864(k, m, d, *spd[ord[1]], &sp2[ord[0]], &sp2[ord[1]]);
+        } else {
+            ord[0] = 0;
+            ord[1] = 1;
+            sp2[0] = *spd[0];
+            sp2[1] = *spd[1];
         }
         for (j = 0; j < 2; j++) {
             i = ord[j];
@@ -15502,7 +15502,9 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
                 fl |= 0x10000000;
                 k2 = *(s32*)((u8*)c + 0x460);
             } else {
-                if (rev == 0) {
+                if (rev != 0) {
+                    k2 = *(s32*)((u8*)c + 0x460);
+                } else {
                     if (dir == (s16*)(r + 0x1C2) && *(s32*)(r + 0x2A4) != 0) {
                         Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x32E),
                                         Fix_Mul64(Trig_SinCosInl((u32)(*(s32*)(r + 0x2A4) * 0xA3) >> 14, 0),
@@ -15513,8 +15515,6 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
                         tgt[1] = *(s32*)(r + 0x1FC);
                         tgt[2] = *(s32*)(r + 0x200);
                     }
-                } else {
-                    k2 = *(s32*)((u8*)c + 0x460);
                 }
                 fl = (u32)c->animStart & ~0x10000000;
             }
@@ -15587,21 +15587,21 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
             oth = (u32)(*(u16*)(m + 0x220) - 0x45) >= 2;
             up = 1;
             if (hold && len < 0x28F) {
-                if (!((u32)c->animStart & 0x8000000)) {
-                    if (rev == 0) {
-                        v[0] = *(s16*)(r + 0x210);
-                        v[1] = *(s16*)(r + 0x212);
-                        v[2] = *(s16*)(r + 0x214);
-                    } else {
-                        v[0] = *(s16*)(m + 0x210);
-                        v[1] = *(s16*)(m + 0x212);
-                        v[2] = *(s16*)(m + 0x214);
-                    }
-                } else {
+                if ((u32)c->animStart & 0x8000000) {
                     v[0] = *(s16*)(r + 0x334);
                     v[1] = *(s16*)(r + 0x336);
                     v[2] = *(s16*)(r + 0x338);
                     up = 0;
+                } else {
+                    if (rev != 0) {
+                        v[0] = *(s16*)(m + 0x210);
+                        v[1] = *(s16*)(m + 0x212);
+                        v[2] = *(s16*)(m + 0x214);
+                    } else {
+                        v[0] = *(s16*)(r + 0x210);
+                        v[1] = *(s16*)(r + 0x212);
+                        v[2] = *(s16*)(r + 0x214);
+                    }
                 }
                 v[0] = -v[0];
                 v[1] = -v[1];
@@ -15633,16 +15633,16 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
                 c->animStart |= 0x4000;
             }
         }
-        if (sgn == 0 && (ABS(dir[0]) > 0x198 || ABS(dir[2]) > 0x198)) {
+        if (!(sgn == 0 && (ABS(dir[0]) > 0x198 || ABS(dir[2]) > 0x198))) {
+            yaw = c->u260.bike.unk260;
+            pitch = *(s32*)((u8*)c + 0x264);
+        } else {
             yaw = b17 != 0 ? c->u260.bike.unk260 : Fix_Atan2(dir[0], dir[2]);
             pitch = 0;
             t = Fix_ArcSin(dir[1] << 4);
             if (!hold) {
                 pitch = -t;
             }
-        } else {
-            yaw = c->u260.bike.unk260;
-            pitch = *(s32*)((u8*)c + 0x264);
         }
         old = c->u260.bike.unk260;
         if (((u32)c->animStart & 6) == 6) {
@@ -16024,15 +16024,15 @@ void Camera_Step(void* p, s32 dt) {
                     }
                 } else {
                     if (near) {
-                        if (!(gGameState->raceMode & 1) || R32(0x21C) != 7) {
+                        if ((gGameState->raceMode & 1) && R32(0x21C) == 7) {
+                            R32(0x308) = D_8005B2B0 == 1 ? 6 : 4;
+                            f = RU32(0x228) | 2;
+                        } else {
                             R32(0x308) = R32(0x21C) - 7;
                             f = RU32(0x228) | 4;
                             if (R32(0x21C) == 7) {
                                 f = RU32(0x228) | 1;
                             }
-                        } else {
-                            R32(0x308) = D_8005B2B0 == 1 ? 6 : 4;
-                            f = RU32(0x228) | 2;
                         }
                         RU32(0x228) = f;
                     } else if (SEG_DIST(R32(0x308)) < d) {
@@ -16104,16 +16104,16 @@ void Camera_Step(void* p, s32 dt) {
                 // Angles around object r+0x2F0 from path keys
                 // Кути навколо об'єкта r+0x2F0 за ключами шляху
                 if (RU32(0x224) & 2) {
-                    if (!(RU32(0x224) & 4)) {
+                    if (RU32(0x224) & 4) {
+                        KEY_FIRST();
+                        f = RU32(0x224) & ~0x1018;
+                    } else {
                         Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0x22C), (s32*)(r + 0x294));
                         if (!(RU32(0x224) & 0x40)) {
                             Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0xB8), (s32*)(r + 0x270));
                             Vec3_ToPolarXZ((s32*)(r + 0x270));
                         }
                         f = RU32(0x224) | 0x3018;
-                    } else {
-                        KEY_FIRST();
-                        f = RU32(0x224) & ~0x1018;
                     }
                     RU32(0x224) = f;
                     RU32(0x224) = (RU32(0x224) & ~0x20) | 0x40;
@@ -16127,15 +16127,15 @@ void Camera_Step(void* p, s32 dt) {
                     RU32(0x228) &= ~0x20;
                 }
                 Camera_FollowRacer(r, dt);
-                if (*(s32**)(r + 0x2F0) == NULL) {
-                    a = 0;
-                } else {
+                if (*(s32**)(r + 0x2F0) != NULL) {
                     kp = *(s32**)(r + 0x2F0);
                     w[0] = kp[0] - R32(0x23C);
                     w[1] = kp[1] - R32(0x240);
                     w[2] = kp[2] - R32(0x244);
                     a = Fix_Atan2(DOT3(w, 0x24C), DOT3(w, 0x258));
                     a = (a * 0x6488) >> 8;
+                } else {
+                    a = 0;
                 }
                 side = (RU32(0x224) >> 3) & 1;
                 *(s32*)(r + (-side & 0xC) + 0x270) = a;
@@ -16155,7 +16155,14 @@ void Camera_Step(void* p, s32 dt) {
                             j = 0;
                             e = kp[0];
                         }
-                        if (a < e) {
+                        if (a >= e) {
+                            for (j++; j < last; j++) {
+                                if (a < kp[j]) {
+                                    break;
+                                }
+                            }
+                            j--;
+                        } else {
                             // As in the original (addiu s2,s2,1 in the loop): after j-- the search goes up, not down;
                             // looks like a game bug (for increasing kp[] the loop runs past the keys), but the behavior
                             // is kept
@@ -16166,13 +16173,6 @@ void Camera_Step(void* p, s32 dt) {
                                     break;
                                 }
                             }
-                        } else {
-                            for (j++; j < last; j++) {
-                                if (a < kp[j]) {
-                                    break;
-                                }
-                            }
-                            j--;
                         }
                     }
                     R32(0x31C) = j;
@@ -16235,14 +16235,14 @@ void Camera_Step(void* p, s32 dt) {
                 Camera_FollowRacer(r, dt);
             }
         polar:
-            if (R32(0x270) == 0) {
-                o[0] = 0;
-                o[2] = R32(0x278);
-            } else {
+            if (R32(0x270) != 0) {
                 a = (u32)(R32(0x270) * 0xA3) >> 14;
                 a &= 0xFFF;
                 o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
                 o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
+            } else {
+                o[0] = 0;
+                o[2] = R32(0x278);
             }
         } else {
             // Spring following racer tgt
@@ -16252,13 +16252,13 @@ void Camera_Step(void* p, s32 dt) {
             if ((RU32(0x224) & 0x48000) && *(u32*)(q + 0x25C) > 2 && !(*(u32*)(q + 0x228) & 0x80000) &&
                 Vec_ApproxLen((*(s32*)(q + 0xB8) - R32(0xB8)) >> 16, (*(s32*)(q + 0xBC) - R32(0xBC)) >> 16,
                               (*(s32*)(q + 0xC0) - R32(0xC0)) >> 16) > 0x3C) {
-                if (!(RU32(0x224) & 0x40000)) {
-                    k = 1;
-                } else {
+                if (RU32(0x224) & 0x40000) {
                     v[0] = *(s32*)(q + 0xB8) - R32(0xB8);
                     v[1] = *(s32*)(q + 0xBC) - R32(0xBC);
                     v[2] = *(s32*)(q + 0xC0) - R32(0xC0);
                     k = DOT3(v, 0x1BC) > 0;
+                } else {
+                    k = 1;
                 }
                 if (k) {
                     func_8008AAB0(r);
@@ -16288,12 +16288,12 @@ void Camera_Step(void* p, s32 dt) {
                 R32(0x280) = a - R32(0x2DC);
             }
             if (!(RU32(0x224) & 1)) {
-                if (*(s32*)(tgt + 0x1E4) < 1) {
-                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x28);
-                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x24);
-                } else {
+                if (*(s32*)(tgt + 0x1E4) >= 1) {
                     a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x20);
                     e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x1C);
+                } else {
+                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x28);
+                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x24);
                 }
                 R32(0x2C8) = -Fix_Mul64(R32(0x2D4) - *(s32*)(tgt + 0x1E0), e) - Fix_Mul64(a, R32(0x2E0));
                 if (R32(0x2E0) > 0) {
@@ -16311,7 +16311,10 @@ void Camera_Step(void* p, s32 dt) {
             f = RU32(0x224);
             R32(0x2A8) = (&D_800CD7B8[st].unk14)[side];
             if (f & 2) {
-                if (!(f & 4)) {
+                if (f & 4) {
+                    TARGET_NOW();
+                    f = (RU32(0x224) & ~0x1058) | 0x20;
+                } else {
                     if (RU32(0x228) & 0x80) {
                         a = R32(0x270);
                         f = RU32(0x228) & ~0x300;
@@ -16337,37 +16340,34 @@ void Camera_Step(void* p, s32 dt) {
                         }
                     }
                     f = RU32(0x224) | 0x3018;
-                } else {
-                    TARGET_NOW();
-                    f = (RU32(0x224) & ~0x1058) | 0x20;
                 }
                 RU32(0x224) = f;
                 RU32(0x224) &= ~0x1000000;
             }
-            if (!(RU32(0x224) & 8)) {
-                TARGET_NOW();
-            } else {
+            if (RU32(0x224) & 8) {
                 if (RU32(0x224) & 0x40) {
                     R32(0x27C) = 0;
                 }
                 Cam_BlendToTarget(r, dt);
+            } else {
+                TARGET_NOW();
             }
-            if (!(RU32(0x224) & 0x20)) {
-                if (R32(0x270) == 0) {
-                    o[0] = 0;
-                    o[2] = R32(0x278);
-                } else {
+            if (RU32(0x224) & 0x20) {
+                o[0] = R32(0x270);
+                o[2] = R32(0x278);
+            } else {
+                if (R32(0x270) != 0) {
                     a = (u32)(R32(0x270) * 0xA3) >> 14;
                     a &= 0xFFF;
                     o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
                     o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
+                } else {
+                    o[0] = 0;
+                    o[2] = R32(0x278);
                 }
                 if (!(RU32(0x224) & 8)) {
                     RU32(0x224) = (RU32(0x224) & ~0x40) | 0x20;
                 }
-            } else {
-                o[0] = R32(0x270);
-                o[2] = R32(0x278);
             }
             Camera_FollowRacer(r, dt);
         }
@@ -16384,14 +16384,14 @@ void Camera_Step(void* p, s32 dt) {
         if (!(RU32(0x224) & 8) || (!(RU32(0x228) & 0x80) && R32(0x21C) != 0xC)) {
             o[0] = R32(0x294);
             o[2] = R32(0x29C);
-        } else if (R32(0x270) == 0) {
-            o[0] = 0;
-            o[2] = R32(0x29C);
-        } else {
+        } else if (R32(0x270) != 0) {
             a = (u32)(R32(0x270) * 0xA3) >> 14;
             a &= 0xFFF;
             o[0] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 0));
             o[2] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 1));
+        } else {
+            o[0] = 0;
+            o[2] = R32(0x29C);
         }
         if (RU32(0x224) & 0x1000000) {
             o[0] = -o[0];
@@ -16475,10 +16475,10 @@ end:
             f = RU32(0x184) & 1;
         }
         i = 0;
-        if (R32(0x158) < 1) {
-            t = R32(0x190);
-        } else {
+        if (R32(0x158) >= 1) {
             t = R32(0x19C);
+        } else {
+            t = R32(0x190);
         }
         do {
             if (f) {
@@ -16502,17 +16502,17 @@ end:
             R32(0xBC) = SDivInl(n, -k) - a;
             func_800374D4((Unk36614*)r, 1);
             func_80088140(r);
-            if (!(RU32(0x184) & 1)) {
-                res = 0;
-                if (R32(0x174) == 0) {
-                    r[0x216] = 1;
-                } else {
-                    r[0x216] = r[0x18A];
-                }
-                R32(0x218) = 0;
-            } else {
+            if (RU32(0x184) & 1) {
                 res = Road_FindContact(r, 0, v, (s16*)o, R32(0x218));
                 R32(0x218) = res;
+            } else {
+                res = 0;
+                if (R32(0x174) != 0) {
+                    r[0x216] = r[0x18A];
+                } else {
+                    r[0x216] = 1;
+                }
+                R32(0x218) = 0;
             }
             if (res < 0 && R32(0x1E0) == 0) {
                 R32(0x1E0) = 0x1C9C4;
@@ -27050,11 +27050,11 @@ void Props_Step(s32 dt) {
                 } else {
                     u = *(u16*)(e + 0x242);
                     if (u != 0) {
-                        if (dt < u) {
+                        if (dt >= u) {
+                            *(u16*)(e + 0x242) = 0;
+                        } else {
                             *(u16*)(e + 0x242) -= dt;
                             u = dt;
-                        } else {
-                            *(u16*)(e + 0x242) = 0;
                         }
                         if (*(s32*)(e + 0x220) != 0) {
                             *(s32*)(e + 0x21C) += Fix_Mul64(*(s32*)(e + 0x220), u);
@@ -27147,13 +27147,7 @@ void Props_Step(s32 dt) {
                         *(u32*)(e + 0x250) &= ~0x200;
                     }
                 } else {
-                    if (*(s32*)(e + 0x1E0) < 0x3334) {
-                        *(s32*)(e + 0x1E8) = 0;
-                        *(s32*)(e + 0x1E0) = 0;
-                        *(s32*)(e + 0x1D0) = 0;
-                        *(s32*)(e + 0x1CC) = 0;
-                        *(s32*)(e + 0x1C8) = 0;
-                    } else {
+                    if (*(s32*)(e + 0x1E0) >= 0x3334) {
                         t = *(s32*)(e + 0x1E4) - dt;
                         *(s32*)(e + 0x1E4) = t;
                         if (t < 0) {
@@ -27182,6 +27176,12 @@ void Props_Step(s32 dt) {
                             *(u32*)(e + 0x250) &= ~0x80;
                         }
                         Prop_BasisFromFrame(e);
+                    } else {
+                        *(s32*)(e + 0x1E8) = 0;
+                        *(s32*)(e + 0x1E0) = 0;
+                        *(s32*)(e + 0x1D0) = 0;
+                        *(s32*)(e + 0x1CC) = 0;
+                        *(s32*)(e + 0x1C8) = 0;
                     }
                 }
             }
@@ -28388,10 +28388,10 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
                 v[1] = q[0][1] + org[1];
                 v[2] = q[0][2] + org[2];
             }
-            if (nv < 4) {
-                r[0x216] = ix[-6] >> 12;
-            } else {
+            if (nv >= 4) {
                 r[0x216] = ix[-7] >> 12;
+            } else {
+                r[0x216] = ix[-6] >> 12;
             }
             st = 2;
         } else {
@@ -31204,7 +31204,9 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
         flag |= best.flags >> 4;
     }
     if (hit) {
-        if (own == 0 && *(u16*)o >> 5 == 6 && ((u16)r->unk140 & 4) && D_800CCF68 < 8) {
+        if (!(own == 0 && *(u16*)o >> 5 == 6 && ((u16)r->unk140 & 4) && D_800CCF68 < 8)) {
+            Coll_RacerObjSide(r, o, dir, k, flag, v);
+        } else {
             D_800CCE48[D_800CCF68].a = r->unkAC;
             D_800CCE48[D_800CCF68].b = *(u16*)o;
             D_800CCE48[D_800CCF68].dir[0] = dir[0];
@@ -31215,8 +31217,6 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
             D_800CCE48[D_800CCF68].v[2] = v[2];
             D_800CCE48[D_800CCF68].flags = k | (flag << 4);
             D_800CCF68++;
-        } else {
-            Coll_RacerObjSide(r, o, dir, k, flag, v);
         }
     }
 }
@@ -31579,12 +31579,12 @@ skip:
                 } else {
                     s32 k = Vec3_DotS(r->unk204[2], n);
 
-                    if (a > 0) {
-                        *pd = Fix_Mul64(k, b);
-                        *ps = 0;
-                    } else {
+                    if (a <= 0) {
                         *pd = Fix_Mul64(k, a);
                         *ps = 1;
+                    } else {
+                        *pd = Fix_Mul64(k, b);
+                        *ps = 0;
                     }
                     hit = 1;
                     *pd = ABS(*pd);
@@ -33393,18 +33393,18 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                                 dd = Plane_SignedDist((u8*)pt, cn, cur + 0x14);
                                 k5 = Vec3_DotS((s16*)cn, dir);
                                 k6 = Vec3_DotS((s16*)(nx + 0x20), dir);
-                                if (dd < 0x8001) {
-                                    m2 = 0;
-                                    if (!(f & 0x10000)) {
-                                        m2 = k5 < -0xB4FD;
-                                    }
-                                    m2 <<= 10;
-                                } else {
+                                if (dd >= 0x8001) {
                                     if (ABS(k6) <= ABS(k5)) {
                                         f |= 0x10000;
                                         goto prevc;
                                     }
                                     m2 = 0x10400;
+                                } else {
+                                    m2 = 0;
+                                    if (!(f & 0x10000)) {
+                                        m2 = k5 < -0xB4FD;
+                                    }
+                                    m2 <<= 10;
                                 }
                                 f |= m2;
                             }
@@ -33458,7 +33458,9 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                     Vec3S_Normalize(nrm);
                 }
                 f = g & ~0x1F;
-                if ((g & 0x200) && (pk & 0xF) == 5) {
+                if (!((g & 0x200) && (pk & 0xF) == 5)) {
+                    m2 = f & 0x1D8;
+                } else {
                     m2 = g & 0x1C0;
                     if (a != 0 || isCar) {
                         s32* src;
@@ -33466,25 +33468,7 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                         s16* sv;
                         s32 k;
 
-                        if ((prev & 0xF) == 5) {
-                        fix:
-                            m2 = g & 0x1C0;
-                            if (!isCar && r->rot[3][1] >= 0) {
-                                goto chk;
-                            }
-                        flat:
-                            f |= 0x10;
-                            nrm[0] = 0;
-                            nrm[1] = 0x1000;
-                            nrm[2] = 0;
-                            nEdge++;
-                            Vec3_AddScaledS((s32*)(((u8*)r->at.node) + 0x14), (s16*)(((u8*)r->at.node) + 8), w, pp);
-                            Vec3_AddScaledS(pp, (s16*)(((u8*)r->at.node) + 2), *(s32*)(*(u8**)((u8*)r + 0x174) + 0x90), q);
-                            k = *(s32*)(*(u8**)((u8*)r + 0x174) + 0x10);
-                            sv = (s16*)(((u8*)r->at.node) + 2);
-                            src = pp;
-                            dst = pp;
-                        } else {
+                        if ((prev & 0xF) != 5) {
                             if (isCar) {
                                 goto flat;
                             }
@@ -33516,12 +33500,28 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                                 k = -*(s32*)(*(u8**)((u8*)r + 0x174) + 0x90);
                                 dst = q;
                             }
+                        } else {
+                        fix:
+                            m2 = g & 0x1C0;
+                            if (!isCar && r->rot[3][1] >= 0) {
+                                goto chk;
+                            }
+                        flat:
+                            f |= 0x10;
+                            nrm[0] = 0;
+                            nrm[1] = 0x1000;
+                            nrm[2] = 0;
+                            nEdge++;
+                            Vec3_AddScaledS((s32*)(((u8*)r->at.node) + 0x14), (s16*)(((u8*)r->at.node) + 8), w, pp);
+                            Vec3_AddScaledS(pp, (s16*)(((u8*)r->at.node) + 2), *(s32*)(*(u8**)((u8*)r + 0x174) + 0x90), q);
+                            k = *(s32*)(*(u8**)((u8*)r + 0x174) + 0x10);
+                            sv = (s16*)(((u8*)r->at.node) + 2);
+                            src = pp;
+                            dst = pp;
                         }
                         Vec3_AddScaledS(src, sv, k, dst);
                         m2 = f & 0x1D8;
                     }
-                } else {
-                    m2 = f & 0x1D8;
                 }
             chk:
                 if (m2 == 0) {
@@ -33639,56 +33639,7 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                         hit++;
                         m2 = imp;
                     } while (hit < 8);
-                } else if (!(f & 2)) {
-                    s32 lim;
-                    s32 ok;
-
-                    if (f & 1) {
-                        NEG3(nrm);
-                    }
-                    lim = 0x80000;
-                    if (!isCar) {
-                        lim = (r->unk134 + r->unk130 + r->unk138 / 2) * 3 / 4;
-                    }
-                    hit = Plane_FindDeepestOf8((u8*)r + 0xC4, (u8*)nrm, (u8*)pt, &dd, &cnt8);
-                    ok = hit < 8;
-                    if (cnt8 == 8) {
-                        if (!(pk & 0x800)) {
-                        deep:
-                            if (dd <= lim) {
-                                if ((pk & 0xF) != 2) {
-                                    goto chk8;
-                                }
-                                ok = hit < 8;
-                                if ((s32)cnt < 2) {
-                                    goto use8;
-                                }
-                            }
-                            hit = 8;
-                        } else {
-                            u16 ac = r->unkAC;
-
-                            if (ac < gGameState->numPlayers && (*(u32*)(((u8*)r->model) + 0x228) & 0x80000)) {
-                                goto deep;
-                            }
-                            if (ac >> 5 == 1 && (ac & 0x1F) < gGameState->numPlayers) {
-                                ok = hit < 8;
-                                if (!(r->unk228 & 0x80000)) {
-                                    goto use8;
-                                }
-                                goto deep;
-                            }
-                        }
-                    chk8:
-                        ok = hit < 8;
-                    }
-                use8:
-                    m2 = imp;
-                    if (ok) {
-                        Vec3_AddScaledS((s32*)((u8*)r + hit * 12 + 0xC4), nrm, dd, hp);
-                        m2 = imp;
-                    }
-                } else {
+                } else if (f & 2) {
                     s32 k1 = Plane_SignedDist((u8*)pa, (u8*)nrm, (u8*)pp);
                     s32 k2 = Plane_SignedDist((u8*)pc, (u8*)nrm, (u8*)pp);
 
@@ -33714,6 +33665,55 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                             m2 = imp;
                         }
                     }
+                } else {
+                    s32 lim;
+                    s32 ok;
+
+                    if (f & 1) {
+                        NEG3(nrm);
+                    }
+                    lim = 0x80000;
+                    if (!isCar) {
+                        lim = (r->unk134 + r->unk130 + r->unk138 / 2) * 3 / 4;
+                    }
+                    hit = Plane_FindDeepestOf8((u8*)r + 0xC4, (u8*)nrm, (u8*)pt, &dd, &cnt8);
+                    ok = hit < 8;
+                    if (cnt8 == 8) {
+                        if (pk & 0x800) {
+                            u16 ac = r->unkAC;
+
+                            if (ac < gGameState->numPlayers && (*(u32*)(((u8*)r->model) + 0x228) & 0x80000)) {
+                                goto deep;
+                            }
+                            if (ac >> 5 == 1 && (ac & 0x1F) < gGameState->numPlayers) {
+                                ok = hit < 8;
+                                if (!(r->unk228 & 0x80000)) {
+                                    goto use8;
+                                }
+                                goto deep;
+                            }
+                        } else {
+                        deep:
+                            if (dd <= lim) {
+                                if ((pk & 0xF) != 2) {
+                                    goto chk8;
+                                }
+                                ok = hit < 8;
+                                if ((s32)cnt < 2) {
+                                    goto use8;
+                                }
+                            }
+                            hit = 8;
+                        }
+                    chk8:
+                        ok = hit < 8;
+                    }
+                use8:
+                    m2 = imp;
+                    if (ok) {
+                        Vec3_AddScaledS((s32*)((u8*)r + hit * 12 + 0xC4), nrm, dd, hp);
+                        m2 = imp;
+                    }
                 }
                 imp = m2;
                 r->u184.flags = (pk << 20) | (r->u184.flags & 0xFFFEF);
@@ -33732,7 +33732,10 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                     s32 s1;
                     s32 s2;
 
-                    if (!(f & 0x10)) {
+                    if (f & 0x10) {
+                        tx = *(s16*)(e + 0x20) << 4;
+                        tz = *(s16*)(e + 0x24) << 4;
+                    } else {
                         tx = nrm[2] << 4;
                         tz = nrm[0] * -16;
                         if (ABS(nrm[1]) > 0x40) {
@@ -33742,9 +33745,6 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                             tx = Fix_Mul64(tx, inv);
                             tz = Fix_Mul64(tz, inv);
                         }
-                    } else {
-                        tx = *(s16*)(e + 0x20) << 4;
-                        tz = *(s16*)(e + 0x24) << 4;
                     }
                     lim1 = 0x800;
                     s1 = Fix_Mul64(tx, hp[0] - pt[0]) + Fix_Mul64(tz, hp[2] - pt[2]);
@@ -33761,11 +33761,11 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                             ee = nx;
                         }
                         k = Plane_SignedDist((u8*)q, nn, ee + 8);
-                        if (ABS(k) < 0x8001) {
-                            lim2 = r->unk134 * 3 / 2 + 0x800 + r->unk130 * 2;
-                        } else {
+                        if (ABS(k) >= 0x8001) {
                             lim2 = 0x800;
                             lim1 = r->unk134 * 3 / 2 + r->unk130 * 2 + 0x800;
+                        } else {
+                            lim2 = r->unk134 * 3 / 2 + 0x800 + r->unk130 * 2;
                         }
                     }
                     if (!(f & 0x10000)) {
@@ -37556,10 +37556,10 @@ have:
         } else {
             v = *(s32*)(r + 0x130) << 1;
         }
-        if (!(f & AV_FLIP)) {
-            v += ab;
-        } else {
+        if (f & AV_FLIP) {
             v = -aa - v;
+        } else {
+            v += ab;
         }
         k = FIX_DIV_SIGNED(Fix_Mul64(v, m), dist);
         mv[0] = Fix_Mul64(m, *(s32*)(r + 0x12C)) + Fix_Mul64(k, dir[0]) + *(s32*)(r + 0xB8);
@@ -43235,15 +43235,15 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         t = *(s32*)(d + 0x20);
         if (ABS(t) == 0x10000 && (q = *(u8**)(s + 0x174)) != NULL) {
             if (t > 0) {
-                if (*(s16*)(q + 0x8A) == 0) {
-                    t = *(s32*)(q + 0x90) - 0x10000;
-                } else {
+                if (*(s16*)(q + 0x8A) != 0) {
                     t = *(s32*)(q + 0xA0) + 0x10000;
+                } else {
+                    t = *(s32*)(q + 0x90) - 0x10000;
                 }
-            } else if (*(s16*)(q + 0xA) == 0) {
-                t = *(s32*)(q + 0x10) + 0x10000;
-            } else {
+            } else if (*(s16*)(q + 0xA) != 0) {
                 t = *(s32*)(q + 0x20) - 0x10000;
+            } else {
+                t = *(s32*)(q + 0x10) + 0x10000;
             }
             *(s32*)(s + 0x158) = t;
         }
