@@ -2291,8 +2291,8 @@ void Hud_InitPlayers(void) {
         pr[1] = 0;
         pr[9] = 0;
         pr[0xA] = 0;
-        pr[0x11] = 0x2C;
         D_800D4A60[i][0] = 0;
+        pr[0x11] = 0x2C;
         D_800D4A60[i][1] = 0;
         D_800D4A60[i][2] = 0;
         D_800D4A60[i][3] = 0;
@@ -5421,10 +5421,10 @@ done:
     ((u8*)r)[0x3B2] = 1;
     if (r->unk140 != 0) {
         Mem_Copy32((u8*)m + 0x148, (u8*)r + 0x148, 0x20);
-        m->x = r->x;
         m->y = r->y;
         m->z = r->z;
         m->unk1D4[1] = m->y;
+        m->x = r->x;
         m->unk1D4[0] = m->x;
         m->unk1D4[2] = m->z;
     }

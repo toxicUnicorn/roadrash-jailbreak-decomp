@@ -1035,10 +1035,10 @@ void Pad_Frame(void) {
                         } else {
                             set |= bits;
                         }
-                        clr |= ~-a & 0x100;
                         b = Pad_Held(p, 6);
                         hb = (r->unk230 >> 9) & 1;
                         bits = 0;
+                        clr |= ~-a & 0x100;
                         if (hb == 0) {
                             bits = -b & 0x280;
                         }

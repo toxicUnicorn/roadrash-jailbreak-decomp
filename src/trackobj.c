@@ -191,10 +191,10 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     } else {
         c = gSceneLight.shade >> *(s32*)0x1F80020C;
     }
+    sh = o->def->unkE >> 12;
     col = SPAD_COL[c];
     bone = o->bones;
     pts = gVertSxy;
-    sh = o->def->unkE >> 12;
     p = (u32*)gDisp->primNext;
     ot = gDisp->ot;
     for (part = 0; part < o->def->numBones; part++, bone++) {
@@ -685,8 +685,8 @@ void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n) {
     dot = InvHalf(dot);
     for (i = 0; i < 4; i++) {
         j = 3 - i;
-        d[1] = pos[1] - o->corner[j][1];
         d[2] = pos[2] - o->corner[j][2];
+        d[1] = pos[1] - o->corner[j][1];
         d[0] = pos[0] - o->corner[j][0];
         Vec3_AddScaledS(o->corner[j], v.v, Fix16_MulInl(Dot16(d, n), dot), out[i]);
     }

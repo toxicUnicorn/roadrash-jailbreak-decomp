@@ -11703,9 +11703,9 @@ s32 Profile_Draw(u16* a, u8* b) {
     sprintf(buf, "%1d", n);
     Font_DrawStrId(gMenuFontSlots[0], n == 1 ? 0x633 : 0x634, &r[2], ot, 0xB9A096, 0);
     Font_DrawStr(gMenuFontSlots[0], buf, &r[3], ot, 0xB9A096, 0);
-    gap = 0xB;
     dx = 0;
     dy = 0;
+    gap = 0xB;
     r[2].w = 0x200;
     r[2].x = 0;
     r[3].y += 0x14;

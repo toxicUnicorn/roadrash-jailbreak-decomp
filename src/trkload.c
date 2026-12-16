@@ -945,8 +945,8 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
     } else {
         x[0] = d;
         cur = &tmp2;
-        Mem_Copy32(cur, at2, sizeof(tmp2));
         cb = d > 0 ? Route_StepFwd : Route_StepBack;
+        Mem_Copy32(cur, at2, sizeof(tmp2));
         Route_ChooseBranch(RACER_SUB(o), &nx, x, cb(RACER_SUB(o), cur, &nx, x, 3), cur, &d);
     }
     n = cur->node;
