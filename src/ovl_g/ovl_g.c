@@ -9057,7 +9057,7 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
                     v = *(s32*)(m + 0x16C) + Fix_Mul64(v - *(s32*)(m + 0x164), *(s32*)(m + 0x174));
                 }
                 r->u260.bike.unk284 = r->u260.bike.unk27C;
-                aq = ABS(r->u260.bike.unk284);
+                aq = ABS_BR(r->u260.bike.unk284);
                 v = SDivInl(aq, v);
                 r->unk2D8 = v;
                 if (v < 0x2666) {
@@ -33750,7 +33750,7 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                                     if (Plane_FindDeepestOf8((u8*)r + 0xC4, (u8*)nrm, (u8*)pt, NULL, &cnt8) != 8) {
                                         s32 k = Vec3_DotS(r->rot[3], nrm);
 
-                                        if (ABS(k) < 0x578D) {
+                                        if (ABS_BR(k) < 0x578D) {
                                             ok = 0;
                                             if (k > 0) {
                                                 NEG3(nrm);
