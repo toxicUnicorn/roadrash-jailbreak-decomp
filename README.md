@@ -28,7 +28,7 @@ Windows port built from the decompiled C code.
 Make the image from your own disc with a disc-ripping tool (for example, following the Redump dumping guide).
 Other regions (Europe/PAL) are not supported.
 
-## PC port 0.2-alpha
+## PC port
 
 Download the zip from [Releases](../../releases), unpack it anywhere and run `rrj.exe`.
 
@@ -47,24 +47,12 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 - **wobble fix**: textures with correct perspective and 3D without the PS1's whole-pixel jitter (like PGXP in
   emulators), switchable;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
-  hot-plugging at any time.
+  hot-plugging at any time; two control schemes for gamepads: Classic (the original layout) and Modern (analog
+  stick steering, triggers for the throttle and the brake).
 
-**Status:** the whole game should be playable to the end, but only the first three levels have been tested so far.
-This is an alpha, so expect bugs.
-
-**New in 0.2:**
-- The settings menu: Esc on the keyboard or Select+Start on a gamepad. Display (window / full screen), resolution
-  (the window size, or in full screen the resolution the picture is drawn at), aspect ratio (4:3, 16:9, fit window).
-  The game is paused while the menu is open. Settings are saved in `rrj.ini`.
-- Two control schemes for gamepads: Classic (the original layout) and Modern (analog stick steering and
-  triggers for the throttle and the brake, nitro on A).
-- Draw distance (CLASSIC or a slider up to 4.00X): cars, riders, the road surface and roadside objects appear
-  farther ahead, detailed models are kept farther away.
-- Wobble fix (OFF/ON): perspective-correct textures and sub-pixel 3D vertices, so the road markings and walls no
-  longer bend and float.
-- The picture is no longer stretched: a maximized or resized window shows it with black bars.
-- Widescreen 16:9: races show more at the sides; the HUD, the pause menu and the loading window are not stretched.
-  The far-away city panorama is still drawn for a 4:3 view only, so it may end before the edges of the screen.
+**Status:** the game has not been played through to the end yet, but most likely it can be: 1532 of 1720 functions
+(89%) compile back into PS1 code byte-identical to the original, and the other 188 are close C drafts that may still
+differ in places. This is an alpha, so expect bugs.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
 
@@ -105,7 +93,7 @@ image and the video settings), `rrj.log` (log of the last run), `Screenshots`.
 - the original 320×240 look as a resolution option, and a frame rate setting;
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
-- more testing of the later levels and fixing what turns up.
+- playing the game through to the end and fixing what turns up.
 
 ## Decompilation status
 
