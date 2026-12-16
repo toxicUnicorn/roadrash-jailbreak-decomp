@@ -1025,9 +1025,9 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
                 Vec3_Combine(p1, p0, p0, 0x10000 - t, t);
                 len = 0;
             }
-            pos = 0x8000 - FIX_DIV_SIGNED(pos, len);
             at2 = cur;
             c = d;
+            pos = 0x8000 - FIX_DIV_SIGNED(pos, len);
             if (cur->node->idx != 0 && cur->node->idx != cur->seg->count - 1) {
                 cur->node += c;
             } else {

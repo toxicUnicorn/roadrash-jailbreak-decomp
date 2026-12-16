@@ -235,8 +235,8 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     ot[otz] = (u32)p;
                     p[1] = col | 0x2C000000;
                     p[2] = *p0;
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[4] = *p1;
+                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[5] = ((w & 0xFFFF) + clut) | tpage;
                     p[6] = *p3;
                     ((u16*)p)[0xE] = poly[5] + clut;
@@ -464,9 +464,9 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         D_800D7FA8.m[0][2] = -((l.x * a.z) >> 12);
         xx = a.x * l.x;
         D_800D7FA8.m[1][0] = -((l.y * a.x) >> 12);
-        D_800D7FA8.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
         D_800D7FA8.m[1][2] = -((l.y * a.z) >> 12);
         D_800D7FA8.m[2][0] = -((l.z * a.x) >> 12);
+        D_800D7FA8.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
         D_800D7FA8.m[2][1] = -((l.z * a.y) >> 12);
         D_800D7FA8.m[2][2] = ((xx << 4) >> 16) + ((yy << 4) >> 16);
     }
@@ -666,8 +666,8 @@ void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n) {
     s32 otz;
 
     src = &gSceneLight.dir.x;
-    v.v[0] = src[0];
     v.v[1] = src[1];
+    v.v[0] = src[0];
     v.v[2] = src[2];
     dot = Vec3_DotS(n, v.v);
     if (ABS(dot) <= 0xB503) {

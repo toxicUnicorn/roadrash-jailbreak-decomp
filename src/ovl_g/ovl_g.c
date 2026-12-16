@@ -958,8 +958,8 @@ void Model_ApplyAnimFrame(u8* p) {
         v[1] += D_800CC1C4.off[1];
         v[2] += D_800CC1C4.off[2];
     }
-    q[1] = v[1] + dy;
     q[2] = v[2];
+    q[1] = v[1] + dy;
     q[0] = (fl & 1) ? dx - v[0] : v[0];
     func_80066A60(o, (u16*)q);
     if (c[0xF] != 0) {
@@ -2529,7 +2529,6 @@ void Hud_DrawArrestQuota(u32* ot, u8* h, s32 player, s32 flag) {
             yb = (y + *(u16*)(a + 0x1E) - 1) << 16;
             p = (u32*)gDisp->primNext;
             gDisp->primNext = (u8*)(p + 8);
-            p[1] = 0x4C808080;
             p[4] = (x + w - 1) | yb;
             p[6] = x | (y << 16);
             p[2] = x | (y << 16);
@@ -2537,6 +2536,7 @@ void Hud_DrawArrestQuota(u32* ot, u8* h, s32 player, s32 flag) {
             p[5] = x | yb;
             p[7] = 0x55555555;
             p[0] = *ot | 0x7000000;
+            p[1] = 0x4C808080;
             *ot = (u32)p & 0xFFFFFF;
             sx += w;
             x += w;
@@ -3014,8 +3014,8 @@ void Sky_Draw(s32 i) {
         Rect16* v = &gCurLayout->viewport[i];
 
         g[0] = v->x;
-        g[1] = v->y;
         g[6] = g[0];
+        g[1] = v->y;
         g[2] = v->x + v->w;
         g[3] = g[1];
         if (D_8005AD24 != 0) {
@@ -3231,8 +3231,8 @@ void Pano_Draw(void) {
     } else {
         w->lim = gPanoState->unk2E + 1;
     }
-    w->row = 0;
     w->tag = *D_8005B59C;
+    w->row = 0;
     do {
         w->na = w->bits[w->col] + gPanoState->first[w->col];
         w->nb = w->na + gPanoState->count[w->col];
@@ -6048,11 +6048,11 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
     u8 fo;
 
     m = *(u8**)ob;
+    w = (u32*)(*(u8**)(m + 0x3C) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
     n = *(s32*)(*(u8**)(m + 0x28) + i * 12 + 4);
     D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
     SP_PRIM = (u32*)gDisp->primNext;
     D_800CCE28 = *(u8**)(m + 0x34) + 4;
-    w = (u32*)(*(u8**)(m + 0x3C) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
     D_800CCE34 = *(u8**)(m + 0x34) + 4;
     sub = SUB_VTX;
     for (; n != 0; n--, w += 5) {
@@ -6316,8 +6316,8 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
     D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
     SP_PRIM = (u32*)gDisp->primNext;
     D_800CCE28 = *(u8**)(m + 0x34) + 4;
-    w = (u32*)(*(u8**)(m + 0x38) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
     D_800CCE34 = *(u8**)(m + 0x34) + 4;
+    w = (u32*)(*(u8**)(m + 0x38) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
     sub = SUB_VTX;
     for (; n != 0; n--, w += 5) {
         SP_W48 = w[3];
@@ -6549,9 +6549,9 @@ void Faces_DrawGouraud(u8* o, s32 i) {
     m = *(u8**)o;
     g = (s32*)(*(u8**)(m + 0x28) + i * 12);
     n = g[1];
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
     w = (u32*)(*(u8**)(m + 0x3C) + g[0]);
     SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
     D_800CCE28 = *(u8**)(m + 0x34) + 4;
     D_800CCE34 = *(u8**)(m + 0x34) + 4;
     for (; n != 0; n--, w += 5) {
@@ -6882,11 +6882,11 @@ void Faces_DrawTextured(u8* o, s32 i) {
     s32 k;
     s32* pal;
 
-    n = *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12 + 4);
     D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
     *(u32**)0x1F800020 = (u32*)gDisp->primNext;
     w = (u32*)(*(u8**)(*(u8**)o + 0x38) + *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12));
     D_800CCE34 = *(u8**)(*(u8**)o + 0x34) + 4;
+    n = *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12 + 4);
     pal = D_800D4CA8;
     if ((u32)*(u32**)0x1F800020 + n * 0x28 >= gPrimEnd) {
         *(u32**)0x1F800020 = PrimBuf_Alloc(*(u32**)0x1F800020, n * 0x28);
@@ -7508,9 +7508,9 @@ void Road_DrawFaces(u8* ob, s32 g) {
                     for (i = 0; i < 2; i++) {
                         q = &v[j + i + 2];
                         SUB_VTX[i + 2].x = q->x - (SP_DV[i][0] >> 6);
-                        SUB_VTX[i + 2].y = q->y - (SP_DV[i][1] >> 6);
                         SUB_VTX[i + 2].z = q->z - (SP_DV[i][2] >> 6);
                         SUB_VTX[i].x = SUB_VTX[i + 2].x - (SP_DV[i][0] >> 5);
+                        SUB_VTX[i + 2].y = q->y - (SP_DV[i][1] >> 6);
                         SUB_VTX[i].y = SUB_VTX[i + 2].y - (SP_DV[i][1] >> 5);
                         SUB_VTX[i].z = SUB_VTX[i + 2].z - (SP_DV[i][2] >> 5);
                     }
@@ -28312,8 +28312,8 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
             z = *(s16*)(verts + ix[i] * 8 + 4) << 10;
             p[2] = z;
             minx = minx < p[0] ? minx : p[0];
-            maxx = p[0] < maxx ? maxx : p[0];
             minz = minz < z ? minz : z;
+            maxx = p[0] < maxx ? maxx : p[0];
             maxz = z < maxz ? maxz : z;
             p += 3;
         }
@@ -31668,8 +31668,8 @@ end:
         imp[0] = (s16)-imp[0];
         imp[1] = (s16)-imp[1];
         imp[2] = (s16)-imp[2];
-        Obj_Translate(obj4, (u8*)imp, 1);
         res = 0;
+        Obj_Translate(obj4, (u8*)imp, 1);
         imp = NULL;
         if (*(s32*)(obj4 + 0x1E0) == 0 || Racer_ContactSide(r, obj4, nb)) {
             res = 1;
@@ -41933,8 +41933,8 @@ s32 func_800C8D4C(void) {
             }
             r = (Racer*)((u8*)r + gRacerList[0].stride);
         }
-        func_8008A998((u8*)&gPlayers[gPlayer1Racer->unkAC], 10);
         res = 0;
+        func_8008A998((u8*)&gPlayers[gPlayer1Racer->unkAC], 10);
         break;
     case 5:
         *(s32*)((u8*)gPlayer1Racer->unk43C + 0x28) = gGameState->frame;

@@ -5334,9 +5334,9 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             pos[0] = d - (d >> 7) - (d >> 6);
             Vec3_AddScaledS((s32*)(s + 0x14), (s16*)(s + 0xE), r->at.unk14, (s32*)((u8*)r + 0xB8));
             Vec3_AddScaledS((s32*)((u8*)r + 0xB8), (s16*)(s + 2), pos[0], (s32*)((u8*)r + 0xB8));
+            r->at.unk10 = pos[0];
             *(u8**)((u8*)r + 0x154) = s;
             r->unk140 = 1;
-            r->at.unk10 = pos[0];
             r->unk1F8[0] = r->x;
             r->unk1F8[1] = r->y;
             r->unk1F8[2] = r->z;
