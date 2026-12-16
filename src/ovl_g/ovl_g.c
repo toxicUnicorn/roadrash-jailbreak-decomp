@@ -28429,7 +28429,7 @@ typedef struct {
     s16 pad;
 } Vert8;
 
-s32 Poly_ContainsPoint2D(s32* p, s32 (*v)[3], s32 n, s32 a);
+s32 Poly_ContainsPoint2D(s32* p, s32 (*v)[3], s32 n, s32 axis);
 
 u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8** verts, s32* org, u32* cache) {
     s32 v[6][3];
@@ -34296,45 +34296,20 @@ s32 func_800B6D70(u8* a, u8* b, u8* c, s32 n, s32 lim) {
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Poly_ContainsPoint2D (G): 10 instructions: axis registers a/b (a3/v1 in the original); permuter matches only with
-// do{}while(0) around the computation of b.
-// if instead of ternaries (both or one), == 3, % 3, a + 1 < 3 ? a + 1 : 0, ++a in the condition (2026-10-30): worse
-// (62–76)
-// 2026-12-13: inline Axis_Next(x) {x++; return x < 3 ? x : 0;} keeps a in a3, as in the original, but b then goes to s1
-// (9–10)
-// 2026-12-13: -dg dump: b (pseudo 84) prefers v1 and s1 and takes s1, a takes v1 instead of a3 (preference from b = a +
-// 1). Forms: Axis_Next for both (62), c in a block (62–74), `b = a; b++` (60, a in v1, b in a3: reversed), a + 1 < 3 ?
-// a + 1 : 0 (62–63)
-// 2026-12-13 (g3b): -dg dump: a (pseudo 83) prefers v1 and a3 and takes the first, v1; Axis_Next for a with b = a + 1
-// as a ternary or if (b >= 3) b = 0, `b = a; b++`: a is still in v1
-// Whether point p lies inside convex polygon v[0..n-1] projected onto the plane of axes (a+1, a+2) mod 3: for each
-// edge, the sign of the cross product; returns 1 if inside (all negative), 0 if outside.
-// Checked against asm 2026-12-14: logic matches.
-// Poly_ContainsPoint2D (G): 10 інструкцій — регістри осей a/b (a3/v1 в оригіналі); permuter дає збіг лише з
-// do{}while(0) довкола обчислення b.
-// if замість тернарних (обидва чи одне), == 3, % 3, a + 1 < 3 ? a + 1 : 0, ++a в умові (2026-10-30) — гірше (62–76)
-// 2026-12-13: inline Axis_Next(x) {x++; return x < 3 ? x : 0;} лишає a в a3, як оригінал, але b тоді в s1 (9–10)
-// 2026-12-13: дамп -dg: b (pseudo 84) має переваги v1 і s1 і бере s1, a — v1 замість a3 (перевага від b = a + 1).
-// Форми: Axis_Next для обох (62), c у блоці (62–74), `b = a; b++` (60, a в v1, b в a3 — навпаки), a + 1 < 3 ? a + 1 : 0
-// (62–63)
-// 2026-12-13 (g3b): дамп -dg: a (pseudo 83) має переваги v1 і a3 і бере першу, v1; Axis_Next для a з b = a + 1
-// тернарним чи if (b >= 3) b = 0, `b = a; b++` — a все одно у v1
-// Чи лежить точка p усередині опуклого многокутника v[0..n-1] у проєкції на площину осей (a+1, a+2) mod 3: для кожного
-// ребра знак векторного добутку; повертає 1 — усередині (усі від'ємні), 0 — зовні.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: `a = a < 2 ? a + 1 : 0` keeps a in a3 as the original does — 16 → 3: only where a + 1 is computed
-// differs (the original increments a3 before the compare with 3).
-// 2026-12-15: `a = a < 2 ? a + 1 : 0` тримає a в a3, як оригінал — 16 → 3: відрізняється лише місце обчислення
-// a + 1 (оригінал збільшує a3 до порівняння з 3).
-s32 Poly_ContainsPoint2D(s32* p, s32 (*v)[3], s32 n, s32 a) {
+// Whether point p lies inside convex polygon v[0..n-1] projected onto the plane of axes (axis+1, axis+2) mod 3: for
+// each edge, the sign of the cross product; returns 1 if inside (all negative), 0 if outside.
+// Чи лежить точка p усередині опуклого многокутника v[0..n-1] у проєкції на площину осей (axis+1, axis+2) mod 3: для
+// кожного ребра знак векторного добутку; повертає 1 — усередині (усі від'ємні), 0 — зовні.
+s32 Poly_ContainsPoint2D(s32* p, s32 (*v)[3], s32 n, s32 axis) {
+    s32 a;
     s32 b;
     s32 i;
     s32 j;
     s32 d;
     s32 t;
 
-    a = a < 2 ? a + 1 : 0;
+    a = axis + 1;
+    a = a < 3 ? a : 0;
     b = a + 1;
     b = b < 3 ? b : 0;
     j = n - 1;
@@ -34348,9 +34323,6 @@ s32 Poly_ContainsPoint2D(s32* p, s32 (*v)[3], s32 n, s32 a) {
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Poly_ContainsPoint2D);
-#endif
 
 // Of 8 points finds the deepest one below the plane: returns its index (8: none), depth and count
 // Із 8 точок шукає найглибшу під площиною: повертає її індекс (8 — жодної), глибину й кількість
