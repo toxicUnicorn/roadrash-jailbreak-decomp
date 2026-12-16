@@ -39866,8 +39866,8 @@ u8 Model_UpdateWalkAnim(u8* m) {
     speed = RD(rider, 0x2A0);
     v = ABS(speed);
     {
-        Ev12* cur = (Ev12*)INST(r, 4) + INST(r, 0xC);
-        n = (s16)(*(u16*)((*(u8***)((u8*)INST(r, 0x28) + 4))[cur->id] + 0x10) - 1);
+        Ev12* evt = (Ev12*)INST(r, 4) + INST(r, 0xC);
+        n = (s16)(*(u16*)((*(u8***)((u8*)INST(r, 0x28) + 4))[evt->id] + 0x10) - 1);
     }
     bike = (r->unk23C >> 5) & 1;
     lim = n << 16;
@@ -39893,6 +39893,8 @@ u8 Model_UpdateWalkAnim(u8* m) {
     if (frame - r->animStart >= 0x12D) {
         hi = rider->speed >> 16;
         d = 0x96 - hi;
+        // d and the second (0x96 - hi) are the same value: the original computes it twice
+        // d і друге (0x96 - hi) — одне значення: оригінал обчислює його двічі
         vol = ((d >> 31) & -d) + (0x96 - hi) + ((rider->speed >> 31) & hi);
         if (v > 0xE666) {
             r->animStart = frame;
@@ -39978,6 +39980,8 @@ u8 Model_UpdateWalkAnim(u8* m) {
     return 0;
 }
 RODATA_PAD();
+#undef RD
+#undef INST
 
 #ifdef NON_MATCHING
 // func_800C3E9C (ovl_g, starts animation id for racer r with flags *c): 44/366 (alt declared before ok). Found:
