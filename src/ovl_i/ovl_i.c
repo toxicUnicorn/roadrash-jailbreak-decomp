@@ -1263,10 +1263,10 @@ void ModelVar_LoadTim(void* buf) {
         s->cnt[1]++;
         t = &D_80053254[np * 0xB0];
         n = s->cnt[4];
+        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         r.w = 0x80;
         r.h = 1;
         r.y = 0x1FF - n / 3;
-        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         v->pal = (r.y << 6) | ((r.x >> 4) & 0x3F);
         LoadImage(&r, img.caddr);
         s->cnt[4]++;
@@ -5246,8 +5246,8 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     D_8005AD40 |= 1 << lane;
     r->state = Model_ApplyVariant(r, 2, prof, 1);
     func_80012FC8(r, 0);
-    *(u32*)((u8*)r + 0x21C) = 0;
     r->unk13C = *((s32*)r->unk22C) + *(s32*)(((u8*)r->model) + 0x13C);
+    *(u32*)((u8*)r + 0x21C) = 0;
     if (r->unkAC < gGameState->numPlayers) {
         same = 0;
     }

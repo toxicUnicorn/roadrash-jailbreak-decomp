@@ -252,8 +252,8 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     p[7] = VTX_COL(ext, poly[9]);
                     p[10] = VTX_COL(ext, poly[8]);
                     p[2] = *p0;
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[5] = *p1;
+                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[6] = ((w & 0xFFFF) + clut) | tpage;
                     p[8] = *p3;
                     ((u16*)p)[0x12] = poly[5] + clut;
@@ -511,8 +511,8 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         p[1] = 0xE1000740;
         p[2] = 0xE6000003;
         gDisp->primNext = (u8*)(p + 9);
-        p[3] = gSceneLight.shadowCol | 0x2A000000;
         p[4] = *(u32*)0x1F800230;
+        p[3] = gSceneLight.shadowCol | 0x2A000000;
         p[5] = *(u32*)0x1F800234;
         p[6] = *(u32*)0x1F80023C;
         p[8] = 0xE6000000;
