@@ -11622,7 +11622,6 @@ INCLUDE_RODATA("asm/ovl_f/nonmatchings/ovl_f", D_8005C584);
 // gPlayerRecs[0].nitroStock (0x631 / 0x632 — однина чи множина) і зброї з рівнем; нижче — рядок значків 9 видів зброї
 // (біти rec.a) у рамках, для перших шести з рівнем — ще друга картинка «HALO» і цифра рівня. Повертає 1
 s32 Profile_Draw(u16* a, u8* b) {
-    Rect16* lbl;
     char buf[0x80];
     Rect16 r[4];
     ImgDesc ic;
@@ -11702,8 +11701,7 @@ s32 Profile_Draw(u16* a, u8* b) {
         }
     }
     sprintf(buf, "%1d", n);
-    lbl = &r[2];
-    Font_DrawStrId(gMenuFontSlots[0], n == 1 ? 0x633 : 0x634, lbl, ot, 0xB9A096, 0);
+    Font_DrawStrId(gMenuFontSlots[0], n == 1 ? 0x633 : 0x634, &r[2], ot, 0xB9A096, 0);
     Font_DrawStr(gMenuFontSlots[0], buf, &r[3], ot, 0xB9A096, 0);
     dx = 0;
     dy = 0;

@@ -26329,7 +26329,7 @@ void Spline_BasisDeriv(s32 t, s32* p1, s32* p2, s32* p3, s32* p4);
 // сплайном Ерміта (p — точки, q — дотичні), напрям — похідною (Vec3_NormalizeFix), будує базис 0xC4, швидкість 0xDC і
 // вектор 0xD6; після останнього відрізка рухає прямо зі швидкістю 0xDC
 void Hazard_UpdateAll(s32 dt) {
-    s32 qk;
+    s32 tan0;
     RouteAt at;
     s16 mat[9];
     s32 v[3];
@@ -26509,8 +26509,8 @@ void Hazard_UpdateAll(s32 dt) {
         func_800A1318(o, v, (u8*)m);
         Spline_BasisDeriv(t, &b0, &b1, &b2, &b3);
         for (k = 0; k < 3; k++) {
-            qk = e->q[k][seg];
-            v[k] = Fix_Mul64(qk, b2) + FIX_DIV_SIGNED(Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1), dur) + Fix_Mul64(e->q[k][seg + 1], b3);
+            tan0 = e->q[k][seg];
+            v[k] = Fix_Mul64(tan0, b2) + FIX_DIV_SIGNED(Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1), dur) + Fix_Mul64(e->q[k][seg + 1], b3);
         }
         Vec3_NormalizeFix(v);
         n[6] = v[0] >> 4;
@@ -43086,7 +43086,7 @@ static inline void Kind2_PickLook(u8* s, u8* p) {
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
 u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
-    s32 dist;
+    s32 over;
     RoutePos pos;
     RouteAt at;
     void* l;
@@ -43221,9 +43221,9 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     func_8003DF54((Obj1F0*)s, 1, -1);
     t = *(s32*)(s + 0x158);
     if (t < 0 && t < *(s32*)(s + 0x190)) {
-        dist = *(s32*)(s + 0x190) - t;
-        dist += 0x10000;
-        Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), dist, (s32*)(s + 0xB8));
+        over = *(s32*)(s + 0x190) - t;
+        over += 0x10000;
+        Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), over, (s32*)(s + 0xB8));
     } else if (*(s32*)(s + 0x19C) < *(s32*)(s + 0x158)) {
         Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), *(s32*)(s + 0x19C) - *(s32*)(s + 0x158) - 0x10000,
                         (s32*)(s + 0xB8));
