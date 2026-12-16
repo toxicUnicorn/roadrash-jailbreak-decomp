@@ -4916,8 +4916,8 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                 gte_rtv0();
                 gte_stlvnl(out);
                 out[0] <<= sh;
-                out[2] <<= sh;
                 out[1] <<= sh;
+                out[2] <<= sh;
             }
             x = out[0];
             y = out[1];
@@ -19776,8 +19776,8 @@ void Racer_UpdateKnockdown(Racer* r) {
         func_8005C338(((u8*)r->inst), q);
         c = (s16)(tbl[((yaw / 2 & 0xFFF) << 1) | 1] << 2);
         s = (s16)(tbl[(yaw / 2 & 0xFFF) << 1] << 2);
-        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[1] >> 14);
         q2[1] = (c * (s16)q[1] >> 14) + (s * (s16)q[3] >> 14);
+        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[1] >> 14);
         q2[2] = (c * (s16)q[2] >> 14) - (s * (s16)q[0] >> 14);
         q2[0] = (c * (s16)q[0] >> 14) + (s * (s16)q[2] >> 14);
         func_8005C36C(((u8*)r->inst), (u16*)q2);
@@ -21695,8 +21695,8 @@ s32 func_80096818(u8* r, s32 dt) {
                     return 0;
                 }
                 D_8005AD48 |= 8;
-                D_8005B2EC = 0;
                 D_800D6198[*(u16*)(r + 0xAC)].unk74 = gGameState->frame;
+                D_8005B2EC = 0;
             }
             return 0;
         case 8:
@@ -41441,8 +41441,8 @@ void Results_DrawVersus(void) {
     } else {
         a = D_8005B544[0x86];
         if (!D_800CCC10) {
-            D_800CCC10 = 1;
             D_800CCC14 = Rand_Next() % 5;
+            D_800CCC10 = 1;
         }
         msg = D_8005B544[0x87 + D_800CCC14];
         r.y = 0x65;

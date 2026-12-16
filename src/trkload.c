@@ -764,11 +764,11 @@ end:
         *x = -1;
         node = &l->nodes[seg->first - 1 + seg->count];
     }
+    nx->at[0].unk10 = at->unk10;
     nx->at[0].list = l;
     nx->at[0].route = r;
     nx->at[0].seg = seg;
     nx->at[0].node = node;
-    nx->at[0].unk10 = at->unk10;
     nx->at[0].unk14 = at->unk14;
     nx->at[0].grp = NULL;
     nx->at[0].item = NULL;

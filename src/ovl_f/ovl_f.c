@@ -10320,8 +10320,8 @@ s32 MemCard_DrawMessage(u8* a, u8* b, u32 k) {
     p->f0 = 0;
     p->f2 = 1;
     p->f4 = 0x1E1414;
-    p->f8 = r.x;
     p->fC = r.x + r.w;
+    p->f8 = r.x;
     p->fA = r.y - 0x14;
     p->fE = r.y + (r.h - 0x14);
     p = &f.outer;
