@@ -1667,8 +1667,12 @@ extern u32 D_800D6C40[];
 // Звірено з asm 2026-12-14: логіка збігається.
 // 2026-12-15: (u8)kind >> 4 in a variable before e (permuter hint) — 5 → 1: only the operand order of the bne for
 // (u8)kind == *p differs (with *p == (u8)kind GCC substitutes *p for kind further on — 29).
+// 2026-12-16: *p == (u8)kind with hi computed before the compare gives the right bne order, but then hi costs an
+// extra andi (2, any type or place of hi); `!(*p ^ k)`, `*p - k == 0`, (u32) casts: 1–29
 // 2026-12-15: (u8)kind >> 4 у змінній до e (підказка permuter) — 5 → 1: різниться лише порядок операндів bne для
 // (u8)kind == *p (з *p == (u8)kind GCC далі підставляє *p замість kind — 29).
+// 2026-12-16: *p == (u8)kind з hi, обчисленою до порівняння, дає правильний порядок bne, але hi тоді коштує зайвий
+// andi (2, за будь-якого типу й місця hi); `!(*p ^ k)`, `*p - k == 0`, приведення (u32) — 1–29
 s32 Sfx_PickVoiceSlot(s32 kind) {
     s32 pri = 2;
     s32 i;
