@@ -31922,8 +31922,7 @@ void func_800B09C4(u8* r, u8* o) {
     if (a != 0) {
         if (*(u32*)(o + 0xBC) == *(u32*)(r + 0x168) &&
             (!(*(u32*)(o + 0xBC) >> 16) || *(s32*)(o + 0xA4) == *(s32*)(r + 0x150))) {
-            d = *(s32*)(o + 0xAC) - *(s32*)(r + 0x158);
-            d = SignBy(d, *(s32*)(r + 0x16C));
+            d = SignBy(*(s32*)(o + 0xAC) - *(s32*)(r + 0x158), *(s32*)(r + 0x16C));
         } else {
             d = Plane_SignedDist(o + 0xC, r + 0x1B0, r + 0xB8);
         }
