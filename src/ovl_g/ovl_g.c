@@ -25093,12 +25093,14 @@ s32 func_8009E768(u8* r) {
 // &D_800D86F0 in a register across calls (ours spills it and the frame is 8 bytes larger), last is on the stack in the
 // original, near in s8. The double call of func_8003C520 in the bound looks like CLAMP0(v, func_8003C520(…)) (like ABS
 // in Traffic_Spawn), but that form gives 93–107 structural (2026-10-30), so a/b are kept.
+// 2026-12-16: the sign of a as a ternary instead of if/else: vt 249 -> 225
 // Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; різниця читань D_8005B2A0 —
 // CSE).
 // CopTimer_Step (G, поява поліцейського для кожного гравця): 90 структурних розбіжностей. Лишилося: оригінал не тримає
 // &D_800D86F0 у регістрі між викликами (у нас — збереження в стеку й кадр на 8 байтів більший), last в оригіналі на
 // стеку, near у s8. Подвійний виклик func_8003C520 у межі — схоже на CLAMP0(v, func_8003C520(…)) (як ABS у
 // Traffic_Spawn), але ця форма дає 93–107 структурних (2026-10-30), тож лишено a/b.
+// 2026-12-16: знак a тернарним виразом замість if/else: vt 249 -> 225
 extern s32 D_8005ACC0;
 extern s32 D_8005B368[];
 extern s32 D_8005B2A0[];
@@ -25227,11 +25229,8 @@ void CopTimer_Step(s32 dt) {
                 if (force) {
                     *(s32*)(c + 0x168) = *(s32*)(r + 0x168);
                     *(s32*)(c + 0x16C) = *(s32*)(r + 0x16C) > 0 ? 1 : -1;
-                    if (*(s32*)(c + 0x16C) > 0) {
-                        a = D_80053114[gGameState->difficulty];
-                    } else {
-                        a = -D_80053114[gGameState->difficulty];
-                    }
+                    a = *(s32*)(c + 0x16C) > 0 ? D_80053114[gGameState->difficulty]
+                                               : -D_80053114[gGameState->difficulty];
                     *(s32*)(c + 0x170) = *(s32*)(r + 0x170) + a;
                     a = func_8003C520((UnkC520*)(r + 0x148));
                     b = func_8003C520((UnkC520*)(r + 0x148));
