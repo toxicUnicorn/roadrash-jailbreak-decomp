@@ -699,8 +699,8 @@ void Pad_Poll(void) {
             }
             p->axis[0] = raw[7];
             p->axis[1] = raw[5];
-            p->buttons = (p->buttons >> 24) | ((p->buttons >> 8) & 0xFF00);
             p->axis[2] = raw[6];
+            p->buttons = (p->buttons >> 24) | ((p->buttons >> 8) & 0xFF00);
         }
         for (j = 0; j < PADK_NUM_BUTTONS; j++) {
             mask[j] = p->buttons & gPadKeyMasks[j];

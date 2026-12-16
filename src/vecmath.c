@@ -182,8 +182,8 @@ s32 Vec3_Normalize(s32* v) {
     s32 k = Rsqrt_FromTbl(sq, &raw);
 
     v[0] = (x * k) >> 12;
-    v[1] = (y * k) >> 12;
     v[2] = (z * k) >> 12;
+    v[1] = (y * k) >> 12;
     return sq;
 }
 #else

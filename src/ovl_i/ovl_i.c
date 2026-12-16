@@ -1502,9 +1502,9 @@ void NoiseTex_Generate(s32 n) {
     buf[7] = 0;
     p = n - 1;
     r.x = ((gVramLayout[p].slot[21].page & 0xF) << 6) + 16;
+    r.y = gVramLayout[p].slot[21].y + ((gVramLayout[p].slot[21].page & 0x10) << 4);
     r.w = 16;
     r.h = 1;
-    r.y = gVramLayout[p].slot[21].y + ((gVramLayout[p].slot[21].page & 0x10) << 4);
     LoadImage(&r, buf);
 }
 #else

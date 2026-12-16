@@ -9638,8 +9638,8 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
     if ((*(u16*)(e + 0xA) & 0x20) && !(m[0] & 2)) {
         return 1;
     }
-    tbl = gFonts;
     fs = gMenuFontSlots;
+    tbl = gFonts;
     if (tbl[fs[2]].unk0 == 0) {
         return 1;
     }

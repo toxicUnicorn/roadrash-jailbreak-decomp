@@ -994,9 +994,9 @@ s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
         }
     }
     h = (PtxHdr*)(f + f[0]);
-    o->unk4 = h;
     o->unk48 = h->unk6 + 1;
     o->unk49 = h->unk4 + h->unk6 * 2;
+    o->unk4 = h;
     h->off[1] = (s32)f + h->off[1];
     h->off[0] = (s32)f + h->off[0];
     for (i = 2; i < 8; i++) {

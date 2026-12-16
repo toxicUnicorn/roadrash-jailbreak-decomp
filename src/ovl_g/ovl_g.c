@@ -3569,7 +3569,6 @@ void Pano_UpdateForCamera(void) {
         gPanoState->unk24 = 1;
         gPanoState->unk26 = 0;
         gPanoState->unk20 = 1;
-        gPanoState->unk1C = 1;
         gPanoState->loX = D_8005B390;
         gPanoState->loY = D_8005B394;
         gPanoState->hiX = D_8005B390;
@@ -3578,6 +3577,7 @@ void Pano_UpdateForCamera(void) {
         gPanoState->ringLo = gPanoState->col0 / 2 * 2;
         gPanoState->ringHi = gPanoState->ringLo - 1;
         gPanoState->unk2C = 1;
+        gPanoState->unk1C = 1;
         gPanoState->unk2E = gPanoState->unk2C - 1;
         gPanoState->unk2A = gPanoState->col0;
         Pano_DecodeNextBlock();
@@ -5640,13 +5640,13 @@ void Quad_SubdivideGT4(s32 n, u32 ids, s32 depth) {
         z = (a->z + b->z) >> 1;
         mid->z = z;
         if (i != 0) {
-            h = (z + 0x80) >> 8;
             sa = a->sxy;
             sb = b->sxy;
             dx = (s16)sa - (s16)sb;
             dy = (sa >> 16) - (sb >> 16);
             ax = ABS(dx);
             ay = ABS(dy);
+            h = (z + 0x80) >> 8;
             mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
             mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
         }
@@ -5760,13 +5760,13 @@ void Quad_SubdivideGT4Road(s32 n, u32 ids, s32 depth) {
         z = (a->z + b->z) >> 1;
         mid->z = z;
         if (i != 0) {
-            h = (z + 0x40) >> 8;
             sa = a->sxy;
             sb = b->sxy;
             dx = (s16)sa - (s16)sb;
             dy = (sa >> 16) - (sb >> 16);
             ax = ABS(dx);
             ay = ABS(dy);
+            h = (z + 0x40) >> 8;
             mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
             mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
         }
@@ -13887,17 +13887,17 @@ out:
                 n[0][1] = *(s16*)(rr[0] + 0x330);
                 n[0][2] = *(s16*)(rr[0] + 0x332);
                 if (a1) {
-                    n[0][0] = -*(s16*)(rr[0] + 0x32E);
-                    n[0][1] = -*(s16*)(rr[0] + 0x330);
-                    n[0][2] = -*(s16*)(rr[0] + 0x332);
+                    n[0][0] = -n[0][0];
+                    n[0][1] = -n[0][1];
+                    n[0][2] = -n[0][2];
                 }
                 n[1][0] = *(s16*)(rr[1] + 0x32E);
                 n[1][1] = *(s16*)(rr[1] + 0x330);
                 n[1][2] = *(s16*)(rr[1] + 0x332);
                 if (b1) {
-                    n[1][0] = -*(s16*)(rr[1] + 0x32E);
-                    n[1][1] = -*(s16*)(rr[1] + 0x330);
-                    n[1][2] = -*(s16*)(rr[1] + 0x332);
+                    n[1][0] = -n[1][0];
+                    n[1][1] = -n[1][1];
+                    n[1][2] = -n[1][2];
                 }
             } else {
                 Vec3_AddScaled((s32*)(rr[0] + 0x1C8), (s32*)(rr[1] + 0x1C8),
@@ -18276,10 +18276,10 @@ void Rider_PoseOnBike(Racer* r) {
         ky0 = -0xA666;
         q = *(u8**)(((u8*)r->rider) + 0x358);
     } else {
-        q = ((u8*)r->rider);
         kx = -0x41;
         ky1 = -0x1DC36;
         kz = 0x1120;
+        q = ((u8*)r->rider);
         ky0 = -0xA666;
     }
     if (r->unk228 & 0x10000) {
@@ -21677,8 +21677,8 @@ s32 func_80096818(u8* r, s32 dt) {
             if (((*(ObjSlotInfo**)(r + 0x43C))->unk1 & 0xF) != 2) {
                 goto skip;
             }
-            D_8005B2EC += dt;
             fin = (u8)((*(ObjSlotInfo**)(r + 0x43C))->place + 4) < 2;
+            D_8005B2EC += dt;
             if (D_8005B2EC > 20000 && !fin && *(u32*)(r + 0xB4) > 0x11) {
                 Sfx_StartAmbient(1);
             }
@@ -22206,8 +22206,8 @@ void Racer_HitWall(Racer* r, s32 dt) {
         }
         if (hit || face) {
             r->unk228 |= 2;
-            f = r->unk228;
             r->u260.mdl.path[6] = nrm[0];
+            f = r->unk228;
             r->u260.mdl.path[7] = nrm[1];
             r->u260.mdl.path[8] = nrm[2];
             r->speed = 0;
@@ -23207,10 +23207,10 @@ void Traffic_Step(s32 dt) {
                 *(s16*)(e + 0x1BE) = -*(s16*)(e + 0x1BE);
                 *(s16*)(e + 0x1C4) = -*(s16*)(e + 0x1C4);
                 *(s16*)(e + 0x1B0) = -*(s16*)(e + 0x1B0);
-                *(s16*)(e + 0x1BC) = -*(s16*)(e + 0x1BC);
                 *(s16*)(e + 0x1C0) = -*(s16*)(e + 0x1C0);
                 *(s16*)(e + 0x1B4) = -*(s16*)(e + 0x1B4);
                 *(s16*)(e + 0x1B2) = -*(s16*)(e + 0x1B2);
+                *(s16*)(e + 0x1BC) = -*(s16*)(e + 0x1BC);
             }
             *(s16*)(e + 0x1B6) = *(s16*)(seg + 8);
             *(s16*)(e + 0x1B8) = *(s16*)(seg + 0xA);
@@ -36069,8 +36069,8 @@ void func_800BADB8(u8* r, HitHist* h) {
             *(u32*)(r + 0x234) &= ~0x200;
         }
         if (!(*(u32*)(r + 0x234) & 0x80000)) {
-            *(s32*)(r + 0x398) = 0;
             *(s32*)(r + 0x394) = k;
+            *(s32*)(r + 0x398) = 0;
             *(u32*)(r + 0x234) &= ~0x80000;
         }
     }
@@ -42748,8 +42748,8 @@ void func_800CAAF0(u8* r) {
         if (!(*(u32*)(r + 0x228) & 0x40000000)) {
             done = Model_StepAnim(r);
             if (done) {
-                r[0x235] &= ~4;
                 *(s32*)(r + 0x1E0) = cfg[r[0x236]].speed;
+                r[0x235] &= ~4;
                 k = 0;
                 if (*(u16*)(r + 0x220) == 0x33 || *(u16*)(r + 0x220) == 0x2D || *(u16*)(r + 0x220) == 0x3D ||
                     *(u16*)(r + 0x220) == 0x3E || *(u16*)(r + 0x220) == 0x44 || *(u16*)(r + 0x220) == 0x39 ||

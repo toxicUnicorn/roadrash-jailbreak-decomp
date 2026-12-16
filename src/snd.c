@@ -615,8 +615,8 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
             h = 0;
         } else {
             c->pitch = p->pitch;
-            c->volL = l;
             c->volR = r;
+            c->volL = l;
             SpuSetReverbVoice(0, 1 << c->voice);
         }
     }

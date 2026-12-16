@@ -1768,9 +1768,9 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
                 return 0;
             }
         }
+        at->list = l;
         seg = &l->segs[e->seg];
         node = &l->nodes[seg->first];
-        at->list = l;
         at->route = e;
         at->seg = seg;
         at->node = node;
@@ -2995,8 +2995,8 @@ s32 TrkSlot_Release(s32 id, s32 side) {
             }
             return 6;
         }
-        e->id = -1;
         e->buf[0] = 0;
+        e->id = -1;
         e->buf[1] = 0;
         D_8005B320--;
         if (i >= D_8005B31C && D_8005B31C != -1) {
