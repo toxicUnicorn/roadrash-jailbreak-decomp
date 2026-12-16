@@ -3,7 +3,7 @@
 **Decompilation:** 1530 of 1720 game functions match the original byte for byte (58.0% of the code bytes).
 Every other function already has equivalent C under `#ifdef NON_MATCHING`, checked against the original assembly,
 so the whole game builds from C. See the table in [README.md](README.md#decompilation-status).
-Those drafts keep getting closer to the original: on 2026-12-16 100 of the 189 got fewer differing instructions
+Those drafts keep getting closer to the original: on 2026-12-16 100 of the 190 got fewer differing instructions
 (34,633 in all drafts, down from 37,099).
 
 **PC port 0.2-alpha (Windows):** menus, movies, saves, sound and races at 60 fps work; keyboard and gamepads
