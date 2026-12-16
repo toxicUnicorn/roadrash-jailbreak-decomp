@@ -899,6 +899,7 @@ void func_80027540(TrackObj* o, s32 a, s32 b) {
     if (i == -1) {
         return;
     }
+    j = 0;
     o->flags = (o->flags & 0x3FFFFFFF) | (((o->flags >> 30) + 1) << 30);
     e = &gTrackObjNodes[i];
     e->kind = 4;
@@ -916,7 +917,6 @@ void func_80027540(TrackObj* o, s32 a, s32 b) {
     e->unk6C = b;
     e->unk64 = gGameState->frame;
     e->unk6D = 4;
-    j = 0;
     for (k = 1; k < 5; k++) {
         e->unk68[j] = k;
         j++;

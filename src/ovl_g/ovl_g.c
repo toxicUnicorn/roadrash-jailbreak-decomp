@@ -8604,7 +8604,7 @@ void Ai_Steer(Racer* r, s32 dt) {
     u32 b20;
     s32 spd;
     s32 lim;
-    s32 active;
+    s32 active = 1;
     s32 steer;
     s32 k;
     s32 d[3];
@@ -8628,7 +8628,6 @@ void Ai_Steer(Racer* r, s32 dt) {
     } else {
         lim = r->unk1E8;
     }
-    active = 1;
     if (rev != 0) {
         d[0] = r->unk370[0] - r->unk1F8[0];
         d[1] = r->unk370[1] - r->unk1F8[1];
