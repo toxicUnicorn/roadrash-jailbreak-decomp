@@ -9991,26 +9991,26 @@ void Racers_UpdatePhysics(s32 dt) {
         }
         R32(0x2FC) = R32(0x2F8) + R32(0x2F0);
         R32(0x2EC) = Fix_MulInl(P32(0xC), R32(0x2E0));
-        if (!(RU32(0x230) & 0x20)) {
+        if (RU32(0x230) & 0x20) {
+            k = RS16(0x212);
+            if (k < 0) {
+                k = 0x23C361;
+            } else if (k >= 0xF0B) {
+                k = 0x1AD288;
+            } else {
+                k = Fix_MulInl(((k * 0x1000) / 0xF0A) * 0x10, -0x8F0D9) + 0x23C361;
+            }
+            if (R32(0x240) > k && !hv) {
+                RU32(0x234) |= 0x80;
+            } else {
+                RU32(0x234) &= ~0x80;
+            }
+        } else {
             f = RU32(0x234);
             if (!(RU32(0x230) & 0x40)) {
                 f &= ~0x80;
             }
             RU32(0x234) = f;
-        } else {
-            k = RS16(0x212);
-            if (k < 0) {
-                k = 0x23C361;
-            } else if (k < 0xF0B) {
-                k = Fix_MulInl(((k * 0x1000) / 0xF0A) * 0x10, -0x8F0D9) + 0x23C361;
-            } else {
-                k = 0x1AD288;
-            }
-            if (R32(0x240) <= k || hv) {
-                RU32(0x234) &= ~0x80;
-            } else {
-                RU32(0x234) |= 0x80;
-            }
         }
         x = Fix_MulInl(R32(0x2EC), RECIP2(P32(0x10)));
         brk = 0;
@@ -10031,7 +10031,18 @@ void Racers_UpdatePhysics(s32 dt) {
     FOR_RACERS(n) {
         r = (u8*)RACER_FROM_NODE(n);
         k = R32(0x2D0);
-        if (k == 0) {
+        if (k != 0) {
+            if (k > 0) {
+                k -= dt;
+                R32(0x2D0) = k;
+                if (k < 0) {
+                    k = 0;
+                }
+                R32(0x2D0) = k;
+            }
+            R32(0x254) = 0;
+            R32(0x24C) = 0;
+        } else {
             gas = (RU32(0x230) >> 27) & 1;
             ai = (RU32(0x230) >> 20) & 1;
             p = *(u8**)(r + 0x22C);
@@ -10042,19 +10053,15 @@ void Racers_UpdatePhysics(s32 dt) {
                     acc = D_800CE540[*(u16*)(r + 0xAC)][0];
                     acc = acc < 0 ? -Fix_MulInl(R32(0x250), acc) : -Fix_MulInl(R32(0x258), acc);
                 }
-            } else if (!(RU32(0x234) & 0x80000)) {
+            } else if (RU32(0x234) & 0x80000) {
+                acc = -R32(0x258);
+            } else {
                 acc = R32(0x394);
                 m = 0x7FFF0000;
                 if (acc > 0) {
                     m = acc + FIX_DIV_SIGNED(R32(0x398) - R32(0x244), (R32(0x258) - R32(0x2F8)) * 2);
                 }
-                if (m < 0x20001) {
-                    acc = 0;
-                    if (m < 1) {
-                        RU32(0x234) |= 0x80000;
-                        acc = -R32(0x258);
-                    }
-                } else {
+                if (m >= 0x20001) {
                     v = R32(0x2FC);
                     d = SDivInl(R32(0x39C) - R32(0x240), dt) - v;
                     if (d < 0) {
@@ -10068,9 +10075,13 @@ void Racers_UpdatePhysics(s32 dt) {
                             acc = d;
                         }
                     }
+                } else {
+                    acc = 0;
+                    if (m < 1) {
+                        RU32(0x234) |= 0x80000;
+                        acc = -R32(0x258);
+                    }
                 }
-            } else {
-                acc = -R32(0x258);
             }
             brkv = 0;
             thr = 0;
@@ -10099,9 +10110,7 @@ void Racers_UpdatePhysics(s32 dt) {
                     RU32(0x230) |= 0x60;
                 }
                 RU32(0x230) &= ~2;
-            } else if (acc == 0) {
-                RU32(0x230) &= ~0x42;
-            } else {
+            } else if (acc != 0) {
                 f = RU32(0x230);
                 R32(0x254) = 0;
                 RU32(0x230) = f & ~0x40;
@@ -10120,6 +10129,8 @@ void Racers_UpdatePhysics(s32 dt) {
                 } else {
                     RU32(0x230) |= 3;
                 }
+            } else {
+                RU32(0x230) &= ~0x42;
             }
             up = (RU32(0x230) >> 1) & 1;
             bk = (RU32(0x230) >> 6) & 1;
@@ -10183,9 +10194,18 @@ void Racers_UpdatePhysics(s32 dt) {
                     }
                 }
             }
-            if (ai == 0) {
+            if (ai != 0) {
+                R32(0x24C) = thr;
+                R32(0x254) = brkv;
+            } else {
                 c = 0;
-                if (up == 0) {
+                if (up != 0) {
+                    v = Fix_MulInl(Fix_MulInl(P32(0x154), R32(0x250)), dt) + R32(0x24C);
+                    if (gas && R32(0x24C) <= thr) {
+                        c = thr < v;
+                    }
+                    v += -c & (thr - v);
+                } else {
                     v = R32(0x24C) - Fix_MulInl(Fix_MulInl(P32(0x158), R32(0x250)), dt);
                     if (gas && v < thr) {
                         c = !(R32(0x24C) < thr);
@@ -10195,16 +10215,16 @@ void Racers_UpdatePhysics(s32 dt) {
                     if (v < 0) {
                         v = 0;
                     }
-                } else {
-                    v = Fix_MulInl(Fix_MulInl(P32(0x154), R32(0x250)), dt) + R32(0x24C);
-                    if (gas && R32(0x24C) <= thr) {
-                        c = thr < v;
-                    }
-                    v += -c & (thr - v);
                 }
                 R32(0x24C) = v;
                 c = 0;
-                if (bk == 0) {
+                if (bk != 0) {
+                    v = Fix_MulInl(Fix_MulInl(P32(0x15C), R32(0x258)), dt) + R32(0x254);
+                    if (gas && R32(0x254) <= brkv) {
+                        c = brkv < v;
+                    }
+                    v += -c & (brkv - v);
+                } else {
                     v = R32(0x254) - Fix_MulInl(Fix_MulInl(P32(0x160), R32(0x258)), dt);
                     if (gas && v < brkv) {
                         c = !(R32(0x254) < brkv);
@@ -10214,17 +10234,8 @@ void Racers_UpdatePhysics(s32 dt) {
                     if (v < 0) {
                         v = 0;
                     }
-                } else {
-                    v = Fix_MulInl(Fix_MulInl(P32(0x15C), R32(0x258)), dt) + R32(0x254);
-                    if (gas && R32(0x254) <= brkv) {
-                        c = brkv < v;
-                    }
-                    v += -c & (brkv - v);
                 }
                 R32(0x254) = v;
-            } else {
-                R32(0x24C) = thr;
-                R32(0x254) = brkv;
             }
             R32(0x2B8) = R32(0x1E0) == 0 ? 0 : -bk & 0xFFFF0000;
             R32(0x2BC) = R32(0x1E0) == 0 ? 0 : -up & 0xFFFF0000;
@@ -10239,17 +10250,6 @@ void Racers_UpdatePhysics(s32 dt) {
             } else {
                 R32(0x254) = 0;
             }
-        } else {
-            if (k > 0) {
-                k -= dt;
-                R32(0x2D0) = k;
-                if (k < 0) {
-                    k = 0;
-                }
-                R32(0x2D0) = k;
-            }
-            R32(0x254) = 0;
-            R32(0x24C) = 0;
         }
     }
 
@@ -10284,18 +10284,20 @@ void Racers_UpdatePhysics(s32 dt) {
             }
             m = Fix_Mul64(R32(0x28C), P32(0xC0));
             m = Fix_Mul64(m, m);
-            if (R32(0x2BC) == 0) {
-                d = Fix_Mul64(v, P32(0xC4));
-                R32(0x2B8) = Fix_Mul64(m + Fix_Mul64(d, d), inv);
-            } else {
+            if (R32(0x2BC) != 0) {
                 d = Fix_Mul64(k, P32(0xC8));
                 R32(0x2BC) = Fix_Mul64(m + Fix_Mul64(d, d), inv);
+            } else {
+                d = Fix_Mul64(v, P32(0xC4));
+                R32(0x2B8) = Fix_Mul64(m + Fix_Mul64(d, d), inv);
             }
         }
         x = ABS(R32(0x28C));
         acc = FIX_DIV_SIGNED(Fix_Mul64(gr, R32(0x2E0)), P32(0xC0));
         acc -= x;
-        if (R32(0x268) < 0x2CAF) {
+        if (R32(0x268) >= 0x2CAF) {
+            sl = 0x10000;
+        } else {
             sl = 0xFFFF0000;
             if (R32(0x268) > -0x2CAF) {
                 if (R32(0x240) == 0) {
@@ -10303,15 +10305,7 @@ void Racers_UpdatePhysics(s32 dt) {
                 } else {
                     sl = Fix_MulInl(R32(0x24C) - R32(0x254) + R32(0x2F0),
                                     Fix_MulInl(SINCOS((u32)(R32(0x27C) * 0xA3) >> 14, 1), P32(0x10)));
-                    if (sl < 1) {
-                        if (sl < 0) {
-                            if (R32(0x2EC) < 1) {
-                                sl = Fix_Div(-sl, -R32(0x2EC));
-                            } else {
-                                sl = -Fix_Div(-sl, R32(0x2EC));
-                            }
-                        }
-                    } else {
+                    if (sl >= 1) {
                         d = Fix_MulInl(P32(0x8), R32(0x2E0));
                         if (d < 1) {
                             sl = -Fix_Div(sl, -d);
@@ -10321,11 +10315,17 @@ void Racers_UpdatePhysics(s32 dt) {
                         if (sl < 0x10000) {
                             RU32(0x234) &= ~0x100;
                         }
+                    } else {
+                        if (sl < 0) {
+                            if (R32(0x2EC) >= 1) {
+                                sl = -Fix_Div(-sl, R32(0x2EC));
+                            } else {
+                                sl = Fix_Div(-sl, -R32(0x2EC));
+                            }
+                        }
                     }
                 }
             }
-        } else {
-            sl = 0x10000;
         }
         k = 0;
         if (R32(0x268) >= 0 || (RU32(0x234) & 0x200000)) {
@@ -10354,16 +10354,16 @@ void Racers_UpdatePhysics(s32 dt) {
             R32(0x2C4) = ABS(ang - t);
             R32(0x2B0) = t;
             R32(0x2AC) = 0;
-            if (neg ? R32(0x2A4) < t : R32(0x2A4) > t) {
+            if (!(neg ? R32(0x2A4) < t : R32(0x2A4) > t)) {
+                R32(0x2A8) = 0;
+            } else {
                 v = 0x9D087 - R32(0x2E0);
                 R32(0x2A8) = (-neg & (v << 1)) - v;
-            } else {
-                R32(0x2A8) = 0;
             }
-            if (R32(0x240) == 0 || ABS(ang) < 0x16572) {
-                R32(0x2E8) = 0;
-            } else {
+            if (R32(0x240) != 0 && ABS(ang) >= 0x16572) {
                 R32(0x2E8) = Fix_MulInl(0x9D087 - R32(0x2E0), 0x8000);
+            } else {
+                R32(0x2E8) = 0;
             }
             v = R32(0x2E8);
             m = 0;
