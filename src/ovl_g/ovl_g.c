@@ -19390,6 +19390,8 @@ void Bike_LoseRider(Racer* m) {
                         t = Vec3_DotS((s16*)(r + 0x334), (s16*)(*(u8**)(r + 0x154) + 0xE));
                         if (ABS(t) > 0xDDB1) {
                             x = Rand_Next() % 100;
+                            // x < 0x14 is unreachable here (x >= 0x32), so k is 0 or 2: kept as in the original
+                            // x < 0x14 тут недосяжне (x >= 0x32), тож k буває 0 чи 2: лишено як в оригіналі
                             k = x < 0x32 ? 0 : x < 0x14 ? 1 : 2;
                         } else {
                             k = 0;
