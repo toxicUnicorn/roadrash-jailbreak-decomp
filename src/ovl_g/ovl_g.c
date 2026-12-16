@@ -7627,7 +7627,7 @@ typedef struct {
 // Quad_SubdivideGT4
 // Звірено з asm 2026-12-14: логіка збігається.
 void Model_HighlightFace(u8* o) {
-    s32 zb;
+    s32 z23;
     s32 np;
     s32 g;
     s32 n;
@@ -7703,8 +7703,8 @@ void Model_HighlightFace(u8* o) {
         SubVtx* v;
         u16* vi;
 
-        zb = Max_I(VTX_Z(SP_Q->v[2]), VTX_Z(SP_Q->v[3]));
-        z = Max_I(Max_I(z, VTX_Z(SP_Q->v[1])), zb);
+        z23 = Max_I(VTX_Z(SP_Q->v[2]), VTX_Z(SP_Q->v[3]));
+        z = Max_I(Max_I(z, VTX_Z(SP_Q->v[1])), z23);
         k = Otz_FromZ(z);
         vi = SP_Q->v;
         v = SUB_VTX;

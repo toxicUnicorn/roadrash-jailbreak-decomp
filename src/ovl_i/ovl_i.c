@@ -5898,7 +5898,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl);
 void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id);
 
 void Race_SpawnRacers(u8* rec, s32 has) {
-    s32 spf;
+    u32 plFlags;
     s32* cfg = (s32*)rec;
     Spawn12 tmp;
     Spawn12 sp[18];
@@ -6053,8 +6053,8 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     for (i = 0; i < n; i++) {
         v = sp[i].slot;
         sp[i].slot = 0;
-        spf = ((gGameState->numPlayers == 2 && i == 1) << 3) | (i == 0);
-        r = Racer_Spawn(&sp[i].pos, tbl, v, &used, spf);
+        plFlags = ((gGameState->numPlayers == 2 && i == 1) << 3) | (i == 0);
+        r = Racer_Spawn(&sp[i].pos, tbl, v, &used, plFlags);
         k = 0;
         if (*(u16*)(r + 0xAC) < gGameState->numPlayers || ((*(u8**)(r + 0x43C))[1] & 0xF) != 2) {
             k = 1;
