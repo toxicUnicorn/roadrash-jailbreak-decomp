@@ -62,8 +62,9 @@ def symaddr(m):
 
 def nrm(x):
     """One instruction in canonical form (or None). / Одна інструкція в канонічному вигляді (або None)."""
+    x = re.sub(r'/\*.*?\*/', '', x)
     x = re.sub(r'\s+', ' ', x.split('#')[0]).strip()
-    if not x:
+    if not x or x == 'nop':
         return None
     x = re.sub(r'\$([a-z][a-z0-9]*)\b', lambda m: '$%d' % REG[m.group(1)] if m.group(1) in REG else m.group(0), x)
     x = re.sub(r'0x[0-9A-Fa-f]+', lambda m: str(int(m.group(0), 16)), x)
@@ -106,6 +107,12 @@ def nrm(x):
     args = re.sub(r'%lo\(([\w+]+)\)\(\$1\)', r'\1', args)
     args = re.sub(r'%(hi|lo)\(([\w+]+)\)', r'\2', args)
     args = re.sub(r'\b([A-Za-z_]\w*)(\+(\d+))?\b', symaddr, args)
+    # Store to an absolute address: `sw $r,N` (macro) ↔ `sw $r,lo($1)` (after the skipped `lui $1,hi`)
+    # Запис за абсолютною адресою: `sw $r,N` (макрос) ↔ `sw $r,lo($1)` (після пропущеного `lui $1,hi`)
+    m = re.match(r'^(\$\d+),(-?\d+)$', args)
+    if op in ('sw', 'sh', 'sb', 'swl', 'swr') and m:
+        lo = int(m.group(2)) & 0xFFFF
+        args = '%s,%d($1)' % (m.group(1), lo - 0x10000 if lo >= 0x8000 else lo)
     return op + ' ' + args
 
 
