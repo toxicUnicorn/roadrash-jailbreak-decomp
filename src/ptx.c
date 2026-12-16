@@ -1582,10 +1582,7 @@ s32 Ptx_UpdateSectionModels(s32 g) {
     if (D_8005B518 == NULL) {
         D_8005B568[g] = D_8005B578[g] = PtxGrp_ListReady(D_800D9B80[g].ids, g);
     }
-    r = gRacers[g];
-    if (r->model->u25C.animClass - 3 < 2) {
-        r = r->model;
-    }
+    r = gRacers[g]->model->u25C.animClass - 3 < 2 ? gRacers[g]->model : gRacers[g];
     if ((r->route.key >> 16) == 0) {
         id = r->route.key & 0xFFFF;
         pos = ((Fixed*)&r->route.pos)->i;

@@ -5253,10 +5253,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     b = (((u8*)r->unk43C))[1];
     lane = b & 0xF;
     same = lane + (-same & (2 - lane));
-    n = 2 - ((0x1112222 >> ((b >> 4) * -4 + 32)) & 0xF);
-    if (same > 1) {
-        n = 0;
-    }
+    n = same > 1 ? 0 : 2 - ((0x1112222 >> ((b >> 4) * -4 + 32)) & 0xF);
     m->state = Model_ApplyVariant(m, 1, same * 9 + n * 3 + gGameState->difficulty, 1);
     func_80012FC8(m, 0);
     func_80012838(r, m, 2, 0);
@@ -5972,10 +5969,7 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     if (fl & 8) {
         lim = v << 1;
     }
-    cnt = n;
-    if (n <= lim) {
-        cnt = lim;
-    }
+    cnt = n <= lim ? lim : n;
     if (fl & 8) {
         x = v == 1 ? -1 : 0;
         m = x & 2;

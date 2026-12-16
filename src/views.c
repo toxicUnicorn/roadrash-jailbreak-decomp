@@ -718,7 +718,11 @@ void Pad_Poll(void) {
             if (mask[j]) {
                 if (p->ent[j].timer <= 0) {
                     p->ent[j].timer = p->time;
-                    p->ent[j].pressed = p->ent[j].since < 11 ? 2 : 1;
+                    if (p->ent[j].since < 11) {
+                        p->ent[j].pressed = 2;
+                    } else {
+                        p->ent[j].pressed = 1;
+                    }
                     p->ent[j].since = 0;
                     p->ent[j].held = 0;
                     p->ent[j].firstRep = 1;
