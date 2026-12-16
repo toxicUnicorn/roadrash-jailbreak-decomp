@@ -1493,6 +1493,7 @@ void func_80019D9C(void) {
 // 2026-12-13 (wave 4): v in a block for the volume clamp — z is no longer copied on entry (ALIGNED 58 → 49); remaining:
 // GCC places the Fix_Atan2 arguments before the clamp, 127 — in a2 instead of a0 (2 extra instructions); t/d in the
 // role of v, z = -z separately, v -= … — 49…64
+// 2026-12-16: the Doppler cosine via Trig_CosInl(…) >> 8 (lh + sra 4, as in the original): vt 49 -> 44
 // Volume, pan and pitch (Doppler effect) of a sound from point (x, z) for listener i; (x2, z2) — the same point in the
 // previous frame, compared against the listener's previous position. pitch may be NULL
 // Checked against asm 2026-12-14: logic matches.
@@ -1501,6 +1502,7 @@ void func_80019D9C(void) {
 // 2026-12-13 (хвиля 4): v у блоці для обмеження гучності — z більше не копіюється на вході (ALIGNED 58 → 49); лишилось:
 // аргументи Fix_Atan2 GCC ставить до обмеження, 127 — в a2 замість a0 (2 інструкції зайві); t/d у ролі v, z = -z
 // окремо, v -= … — 49…64
+// 2026-12-16: косинус для Доплера через Trig_CosInl(…) >> 8 (lh + sra 4, як в оригіналі): vt 49 -> 44
 // Гучність, панорама й висота (ефект Доплера) звуку з точки (x, z) для слухача i; (x2, z2) — та сама точка в
 // попередньому кадрі, порівнюється з попередньою позицією слухача. pitch може бути NULL
 // Звірено з asm 2026-12-14: логіка збігається.
@@ -1567,7 +1569,7 @@ void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pi
         t2 = b2 + (b2 >> 1);
         d2 = a2 - (a2 >> 5) - (a2 >> 7) + (t2 >> 2) + (t2 >> 6);
         a2 = Fix_Atan2(x3, -z3);
-        d2 = (d2 >> 8) * (((s16*)gSinCosTbl)[(((a2 - ang) & 0xFFF) << 1) | 1] >> 4);
+        d2 = (d2 >> 8) * (Trig_CosInl(a2 - ang) >> 8);
         t2 = d2 + 0x2000000;
         if (t2 > 0) {
             *pitch = Fix_Div(0x2000000, t2);
