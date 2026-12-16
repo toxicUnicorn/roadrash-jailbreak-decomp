@@ -1292,9 +1292,9 @@ void ModelVar_LoadTim(void* buf) {
     case 6:
         e = (u8*)&gVramLayout[np - 1];
         r.x = (e[0x12] & 0xF) << 6;
+        r.y = e[0x11] + ((e[0x12] & 0x10) << 4);
         r.w = 0x40;
         r.h = 0xC0;
-        r.y = e[0x11] + ((e[0x12] & 0x10) << 4);
         v = &gModelVarTbl.fixed[1];
         v->key = p[0x10];
         v->tpage = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;

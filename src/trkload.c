@@ -566,11 +566,11 @@ end:
         node = &l->nodes[seg->first];
         *x = 1;
     }
+    nx->at[0].unk10 = at->unk10;
     nx->at[0].list = l;
     nx->at[0].route = r;
     nx->at[0].seg = seg;
     nx->at[0].node = node;
-    nx->at[0].unk10 = at->unk10;
     nx->at[0].unk14 = at->unk14;
     nx->at[0].grp = NULL;
     nx->at[0].item = NULL;
@@ -1774,11 +1774,11 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
         node = &l->nodes[seg->first];
         at->route = e;
         at->node = node;
+        d = p->pos - e->start;
         at->unk14 = 0;
         at->unk10 = 0;
         at->grp = NULL;
         at->item = NULL;
-        d = p->pos - e->start;
         if (d < 0) {
             d = 0;
         }

@@ -454,7 +454,6 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
             D_8005B528 = dot2;
         }
         r = RECIP_SIGNED(D_8005B528);
-        xx = a.x * l.x;
         yy = a.y * l.y;
         zz = a.z * l.z;
         sc = Fix16_MulInl(Fix16_MulInl(d[2], a.z << 4) + (Fix16_MulInl(d[1], a.y << 4) + Fix16_MulInl(d[0], a.x << 4)), r);
@@ -463,6 +462,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         D_800D7FA8.m[0][0] = ((yy << 4) >> 16) + ((zz << 4) >> 16);
         D_800D7FA8.m[0][1] = -((l.x * a.y) >> 12);
         D_800D7FA8.m[0][2] = -((l.x * a.z) >> 12);
+        xx = a.x * l.x;
         D_800D7FA8.m[1][0] = -((l.y * a.x) >> 12);
         D_800D7FA8.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
         D_800D7FA8.m[1][2] = -((l.y * a.z) >> 12);
