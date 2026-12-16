@@ -843,6 +843,9 @@ static inline s32 Pad_Held(PadCtl* p, s32 k) {
 // Раз на кадр: забирає стан контролерів, перемикає режим гри (пауза, вихід) і переводить
 // кнопки кожного гравця в прапорці гонщика (unk230), моделі (unk228) і вібрацію
 // Звірено з asm 2026-12-14: логіка збігається.
+#ifdef PC_PORT
+static u8 sPortNitro[4]; // MODERN: a nitro asked for, bit 4 not yet taken / MODERN: нітро запитано, біт 4 ще не забрано
+#endif
 void Pad_Frame(void) {
     PadCtl* p;
     Racer* r;
@@ -883,6 +886,19 @@ void Pad_Frame(void) {
             e->timer = t;
         }
     }
+#ifdef PC_PORT
+    // MODERN (port/src/input_pc.c) sends the buttons of the default digital layout, row 0, whichever the player
+    // chose in the game's options; gPads is a copy made each frame, so the choice itself stays in gPadsLive
+    // MODERN (port/src/input_pc.c) надсилає кнопки типової цифрової розкладки, рядка 0, хоч би яку гравець вибрав
+    // у налаштуваннях гри; gPads — копія, зроблена на кожному кадрі, тож сам вибір лишається в gPadsLive
+    if (Port_ControlsGet() == CONTROLS_MODERN) {
+        for (i = 0; i < n; i++) {
+            if (gPads[i].layoutId <= 3 && PsyX_Pad_GetController(i) != NULL) { // a pad, not the keyboard / пад, не клавіатура
+                Pad_SetLayout(&gPads[i], 0);
+            }
+        }
+    }
+#endif
     if (gGameState->mode == 2) {
         ExitCriticalSection();
         return;
@@ -1055,6 +1071,26 @@ void Pad_Frame(void) {
                         if (c && p->ent[p->layout[4]].pressed > 1) {
                             set |= 0x400;
                         }
+#ifdef PC_PORT
+                        // MODERN controls (port/src/input_pc.c): L3, the pad's A, with the throttle held starts the
+                        // nitro as Down with a second throttle press does (bit 4). Bit 8, Down's, stays while A is
+                        // held and until the race code has taken bit 4, or a late bit 4 alone would be a wheelie
+                        // Керування MODERN (port/src/input_pc.c): L3, тобто A на паді, за утримуваного газу вмикає
+                        // нітро, як Down із другим натисканням газу (біт 4). Біт 8 від Down тримається, поки A
+                        // утримується і поки код гонки не забрав біт 4, інакше пізній біт 4 сам дав би віллі
+                        if (Port_ControlsGet() == CONTROLS_MODERN) {
+                            if (!(r->unk230 & 4)) {
+                                sPortNitro[i] = 0;
+                            }
+                            if (p->ent[PADK_L3].pressed > 0 && r->nitros > 0 && p->ent[p->layout[3]].timer > 0) {
+                                set |= 4;
+                                sPortNitro[i] = 1;
+                            }
+                            if (sPortNitro[i] || p->ent[PADK_L3].timer > 0) {
+                                c = 1;
+                            }
+                        }
+#endif
                     }
                     if (!c) {
                         clr |= 8;

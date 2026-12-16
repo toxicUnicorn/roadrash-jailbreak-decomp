@@ -65,6 +65,20 @@ void Port_Log(const char* msg); // writes one line to rrj.log / пише оди�
 // ---- gpu_pc.c: кінець кадру (показ іншого буфера)
 void Port_FrameShown(double presentSeconds);
 
+// ---- input_pc.c: gamepad control schemes (the settings menu chooses one; rrj.ini, section [input])
+// ---- input_pc.c: схеми керування геймпадом (вибирає меню налаштувань; rrj.ini, розділ [input])
+enum { CONTROLS_CLASSIC, CONTROLS_MODERN, CONTROLS_COUNT };
+struct _SDL_GameController; // SDL_GameController, without including SDL here / без підключення SDL тут
+int Port_ControlsGet(void); // CONTROLS_*
+void Port_ControlsSet(int scheme);
+// called by the patched PsyCross for the pad in each slot: 1 — *buttons holds what the game sees (MODERN in a race,
+// or after a mapping change while a button is held)
+// викликає PsyCross із латкою для пада в кожному слоті: 1 — у *buttons те, що бачить гра (MODERN під час гонки
+// або після зміни відображення, поки утримують кнопку)
+int Port_PadRemap(int slot, struct _SDL_GameController* pad, unsigned short* buttons);
+struct _SDL_GameController* PsyX_Pad_GetController(int slot); // patched PsyCross: the pad in a slot / PsyCross із латкою: пад у слоті
+void Port_ControlsHint(char lines[4][40]); // the settings menu's hint, with the button names of the pad / підказка меню налаштувань із назвами кнопок пада
+
 // ---- video_pc.c: window, aspect ratio, resolution and the settings menu (Esc, Select+Start)
 // ---- video_pc.c: вікно, співвідношення сторін, роздільність і меню налаштувань (Esc, Select+Start)
 void Port_VideoInit(int* width, int* height); // before PsyX_Initialise: the window size from rrj.ini / до PsyX_Initialise: розмір вікна з rrj.ini
@@ -72,6 +86,7 @@ void Port_VideoStart(void); // after PsyX_Initialise: full screen if set / пі�
 void Port_MenuCheck(void); // game thread, between frames: runs the menu if it was asked for / потік гри, між кадрами: відкриває меню, якщо його викликали
 // called by the patched PsyCross / їх викликає PsyCross із латкою
 void Port_MenuRequest(void);
+int Port_MenuOpen(void); // 1 while the settings menu runs / 1, поки працює меню налаштувань
 void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
 void Port_DrawOverlay(int drawW, int drawH);
 // widescreen: the game's visibility tests and its HUD (PC_PORT blocks) / широкий екран: перевірки видимості гри та її HUD (блоки PC_PORT)

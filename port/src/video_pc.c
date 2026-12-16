@@ -31,7 +31,8 @@ static int sMenuVisible;  // the menu is drawn / меню видно
 static int sMenuClose;
 static int sSel;          // the selected item / вибраний пункт
 
-enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
+#define ITEM_LAST_SETTING ITEM_CONTROLS // items up to it change with Left/Right / пункти до нього міняються Left/Right
 
 static SDL_Window* Window(void) {
     return SDL_GL_GetCurrentWindow(); // the game thread owns the OpenGL context / контекстом OpenGL володіє потік гри
@@ -456,6 +457,9 @@ static void Change(int item, int dir) {
         sAspect = (sAspect + ASPECT_COUNT + dir) % ASPECT_COUNT;
         SaveSettings();
         break;
+    case ITEM_CONTROLS:
+        Port_ControlsSet((Port_ControlsGet() + CONTROLS_COUNT + dir) % CONTROLS_COUNT);
+        break;
     }
 }
 
@@ -478,6 +482,12 @@ static void Move(int dir) {
     sSel = (sSel + ITEM_COUNT + dir) % ITEM_COUNT;
 }
 
+// Whether the settings menu runs (PsyCross turns the motors off meanwhile)
+// Чи працює меню налаштувань (PsyCross тим часом вимикає мотори)
+int Port_MenuOpen(void) {
+    return sMenuOpen;
+}
+
 void Port_MenuRequest(void) {
     if (!sMenuOpen) sMenuRequest = 1;
 }
@@ -493,7 +503,7 @@ static void StickInput(int axis, int value) {
     if (dir == 0) return;
     if (axis == SDL_CONTROLLER_AXIS_LEFTY) {
         Move(dir);
-    } else if (sSel <= ITEM_ASPECT) {
+    } else if (sSel <= ITEM_LAST_SETTING) {
         Change(sSel, dir);
     }
 }
@@ -529,8 +539,8 @@ int Port_EventHook(SDL_Event* e) {
         switch (k) {
         case SDL_SCANCODE_UP: Move(-1); break;
         case SDL_SCANCODE_DOWN: Move(1); break;
-        case SDL_SCANCODE_LEFT: if (sSel <= ITEM_ASPECT) Change(sSel, -1); break;
-        case SDL_SCANCODE_RIGHT: if (sSel <= ITEM_ASPECT) Change(sSel, 1); break;
+        case SDL_SCANCODE_LEFT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, -1); break;
+        case SDL_SCANCODE_RIGHT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, 1); break;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:
         case SDL_SCANCODE_SPACE:
@@ -549,8 +559,8 @@ int Port_EventHook(SDL_Event* e) {
         switch (e->cbutton.button) {
         case SDL_CONTROLLER_BUTTON_DPAD_UP: Move(-1); break;
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: Move(1); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: if (sSel <= ITEM_ASPECT) Change(sSel, -1); break;
-        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (sSel <= ITEM_ASPECT) Change(sSel, 1); break;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, -1); break;
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, 1); break;
         case SDL_CONTROLLER_BUTTON_A: Activate(); break; // the bottom button (Cross) / нижня кнопка (Хрестик)
         case SDL_CONTROLLER_BUTTON_B:
         case SDL_CONTROLLER_BUTTON_START:
@@ -627,7 +637,7 @@ void Port_MenuCheck(void) {
 // ---------------------------------------------------------------- drawing / малювання
 
 #define PANEL_W 288
-#define PANEL_H 132
+#define PANEL_H 196
 #define RGBA(r, g, b) ((unsigned)(r) | ((unsigned)(g) << 8) | ((unsigned)(b) << 16) | 0xFF000000u)
 
 static unsigned sPanel[PANEL_W * PANEL_H];
@@ -687,6 +697,9 @@ static void ItemValue(int item, char* out, int size) {
     case ITEM_ASPECT:
         snprintf(out, size, "%s", kAspectName[sAspect]);
         break;
+    case ITEM_CONTROLS:
+        snprintf(out, size, "%s", Port_ControlsGet() == CONTROLS_MODERN ? "MODERN" : "CLASSIC");
+        break;
     default:
         out[0] = 0;
         break;
@@ -695,7 +708,8 @@ static void ItemValue(int item, char* out, int size) {
 
 // Called by GR_SwapWindow after the picture is in the window / Викликає GR_SwapWindow, коли картинка вже у вікні
 void Port_DrawOverlay(int drawW, int drawH) {
-    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "RESUME", "QUIT GAME"};
+    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "CONTROLS",
+                                                          "RESUME", "QUIT GAME"};
     const unsigned bg = RGBA(16, 16, 24), border = RGBA(150, 150, 170), bar = RGBA(120, 20, 20);
     const unsigned text = RGBA(200, 200, 200), hi = RGBA(255, 220, 60);
     int i, scale;
@@ -715,6 +729,11 @@ void Port_DrawOverlay(int drawW, int drawH) {
             snprintf(line, sizeof(line), i == sSel ? "< %s >" : "  %s", v);
             Text(136, y, line, c);
         }
+    }
+    if (sSel == ITEM_CONTROLS) { // what the scheme does in a race / що схема робить у гонці
+        char h[4][40];
+        Port_ControlsHint(h);
+        for (i = 0; i < 4; i++) Text((PANEL_W - (int)strlen(h[i]) * 8) / 2, PANEL_H - 68 + i * 12, h[i], text);
     }
     Text((PANEL_W - 19 * 8) / 2, PANEL_H - 16, "ESC / START: RESUME", border);
 

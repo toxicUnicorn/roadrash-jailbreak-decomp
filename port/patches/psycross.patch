@@ -74,7 +74,7 @@ index 35f76d9..8a0ff0c 100644
  extern void AddPrim(void *ot, void *p);
  extern void AddPrims(void *ot, void *p0, void *p1);
 diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
-index 4bf765e..0780a3a 100644
+index 4bf765e..54b11e2 100644
 --- a/src/PsyX_main.cpp
 +++ b/src/PsyX_main.cpp
 @@ -1,3 +1,5 @@
@@ -156,7 +156,7 @@ index 4bf765e..0780a3a 100644
  
  	if (!g_logStream)
  		eprinterr("Error - cannot create log file '%s'\n", appLogFilename);
-@@ -638,6 +668,19 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+@@ -638,6 +668,20 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
  	SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
  #endif
  	
@@ -165,18 +165,19 @@ index 4bf765e..0780a3a 100644
 +	SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 +	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "1");
 +	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "1");
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1"); // RRJ PC: SDL keeps Sony pads over Bluetooth still without these
++	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
 +	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_SWITCH, "1");
 +	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 +	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-+	// RRJ PC: with an Xbox pad the RawInput and Windows.Gaming.Input drivers could hold the game thread while the
-+	// window had the focus (a frozen start); Xbox pads go through XInput instead
++	// RRJ PC: with an Xbox pad the RawInput driver could hold the game thread while the window had the focus (a
++	// frozen start), so it stays off. Windows.Gaming.Input stays on: an Xbox pad over Bluetooth rumbles only through it
 +	SDL_SetHint(SDL_HINT_JOYSTICK_RAWINPUT, "0");
-+	SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
 +
  	if (SDL_Init(SDL_INIT_VIDEO) != 0)
  	{
  		eprinterr("Failed to initialise SDL\n");
-@@ -698,11 +741,17 @@ void PsyX_Exit();
+@@ -698,11 +742,17 @@ void PsyX_Exit();
  int g_activeKeyboardControllers = 0x1;
  int g_altKeyState = 0;
  
@@ -194,7 +195,7 @@ index 4bf765e..0780a3a 100644
  		switch (event.type)
  		{
  			case SDL_CONTROLLERDEVICEADDED:
-@@ -718,8 +767,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -718,8 +768,7 @@ void PsyX_Sys_DoPollEvent()
  				switch (event.window.event)
  				{
  				case SDL_WINDOWEVENT_RESIZED:
@@ -204,7 +205,7 @@ index 4bf765e..0780a3a 100644
  					GR_ResetDevice();
  					break;
  				case SDL_WINDOWEVENT_CLOSE:
-@@ -742,15 +790,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -742,15 +791,7 @@ void PsyX_Sys_DoPollEvent()
  				}
  				else if (nKey == SDL_SCANCODE_RETURN)
  				{
@@ -221,7 +222,7 @@ index 4bf765e..0780a3a 100644
  					break;
  				}
  
-@@ -817,7 +857,9 @@ char PsyX_BeginScene()
+@@ -817,7 +858,9 @@ char PsyX_BeginScene()
  
  	GR_BeginScene();
  
@@ -232,7 +233,7 @@ index 4bf765e..0780a3a 100644
  	{
  		const RECT16 clipenv = activeDrawEnv.clip;
  		const u_char r = activeDrawEnv.r0;
-@@ -847,6 +889,7 @@ void PsyX_EndScene()
+@@ -847,6 +890,7 @@ void PsyX_EndScene()
  
  	assert(begin_scene_flag);
  	begin_scene_flag = 0;
@@ -240,7 +241,7 @@ index 4bf765e..0780a3a 100644
  
  #if USE_PGXP
  	PGXP_ClearCache();
-@@ -854,6 +897,14 @@ void PsyX_EndScene()
+@@ -854,6 +898,14 @@ void PsyX_EndScene()
  
  	GR_EndScene();
  	
@@ -255,7 +256,7 @@ index 4bf765e..0780a3a 100644
  	GR_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
  
  	GR_SwapWindow();
-@@ -861,6 +912,27 @@ void PsyX_EndScene()
+@@ -861,6 +913,27 @@ void PsyX_EndScene()
  	SDL_Delay(0);
  }
  
@@ -283,7 +284,7 @@ index 4bf765e..0780a3a 100644
  // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
  void PsyX_ShowScreen24(int x, int y, int w, int h)
  {
-@@ -877,6 +949,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+@@ -877,6 +950,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
  }
  
  #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -292,7 +293,7 @@ index 4bf765e..0780a3a 100644
  void PsyX_TakeScreenshot()
  {
  	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
-@@ -889,7 +963,18 @@ void PsyX_TakeScreenshot()
+@@ -889,7 +964,18 @@ void PsyX_TakeScreenshot()
  
  	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
  
@@ -312,7 +313,7 @@ index 4bf765e..0780a3a 100644
  	SDL_FreeSurface(surface);
  
  	free(pixels);
-@@ -953,6 +1038,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -953,6 +1039,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  			g_cfg_bilinearFiltering ^= 1;
  			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
  			break;
@@ -320,7 +321,7 @@ index 4bf765e..0780a3a 100644
  		case SDL_SCANCODE_F4:
  
  			g_activeKeyboardControllers++;
-@@ -969,6 +1055,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -969,6 +1056,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  		case SDL_SCANCODE_F6:
  			g_cfg_pgxpZBuffer ^= 1;
  			break;
@@ -328,7 +329,7 @@ index 4bf765e..0780a3a 100644
  		}
  	}
  }
-@@ -1031,6 +1118,9 @@ void PsyX_WaitForTimestep(int count)
+@@ -1031,6 +1119,9 @@ void PsyX_WaitForTimestep(int count)
  			emscripten_sleep(0);
  #endif
  			vbl = PsyX_Sys_GetVBlankCount();
@@ -804,7 +805,7 @@ index a9d42f0..cca5d18 100644
  
  #if USE_PGXP
 diff --git a/src/pad/PsyX_pad.cpp b/src/pad/PsyX_pad.cpp
-index d073549..51f1bb7 100644
+index d073549..d1ff57a 100644
 --- a/src/pad/PsyX_pad.cpp
 +++ b/src/pad/PsyX_pad.cpp
 @@ -15,6 +15,7 @@ extern int g_padCommEnable;
@@ -815,16 +816,26 @@ index d073549..51f1bb7 100644
  	SDL_GameController* gc;
  
  	u_char*				padData;
-@@ -27,6 +28,8 @@ PsyXController			g_controllers[MAX_CONTROLLERS];
+@@ -27,6 +28,18 @@ PsyXController			g_controllers[MAX_CONTROLLERS];
  const u_char*			g_sdlKeyboardState = NULL;
  
  u_short PsyX_Pad_UpdateKeyboardInput();
 +extern "C" u_short PsyX_ForcedButtons(void);
 +extern "C" void Port_MenuRequest(void);
++extern "C" int Port_PadRemap(int slot, SDL_GameController* pad, unsigned short* buttons); // RRJ PC: port/include/port.h
++extern "C" void Port_Log(const char* msg);
++extern "C" int Port_MenuOpen(void);
++
++// RRJ PC: the motor table the game gave PadSetAct; libpad reads it on every poll, and the game changes the values
++// in it later (Pad_SetVibrationA/B), so PsyX_Pad_InternalPadUpdates sends it again each time
++static unsigned char* g_actTable[MAX_CONTROLLERS];
++static int g_actLen[MAX_CONTROLLERS];
++static void PsyX_Pad_Rumble(int slot, Uint16 freq_low, Uint16 freq_high, const unsigned char* table, int len);
++
  void	PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad);
  
  // Initializes SDL controllers
-@@ -105,6 +108,9 @@ void PsyX_Pad_OpenController(Sint32 deviceId, int slot)
+@@ -105,6 +118,9 @@ void PsyX_Pad_OpenController(Sint32 deviceId, int slot)
  		// assign device id automatically
  		if (controller->deviceId == -1)
  			controller->deviceId = deviceId;
@@ -834,7 +845,7 @@ index d073549..51f1bb7 100644
  	}
  }
  
-@@ -150,19 +156,17 @@ void PsyX_Pad_Event_ControllerAdded(Sint32 deviceId)
+@@ -150,19 +166,17 @@ void PsyX_Pad_Event_ControllerAdded(Sint32 deviceId)
  	int i;
  	PsyXController* controller;
  
@@ -858,7 +869,7 @@ index d073549..51f1bb7 100644
  			PsyX_Pad_OpenController(deviceId, i);
  			break;
  		}
-@@ -182,9 +186,10 @@ void PsyX_Pad_Event_ControllerRemoved(Sint32 deviceId)
+@@ -182,9 +196,10 @@ void PsyX_Pad_Event_ControllerRemoved(Sint32 deviceId)
  	{
  		controller = &g_controllers[i];
  
@@ -870,12 +881,21 @@ index d073549..51f1bb7 100644
  		}
  	}
  }
-@@ -212,27 +217,16 @@ void PsyX_Pad_InternalPadUpdates()
+@@ -210,29 +225,25 @@ void PsyX_Pad_InternalPadUpdates()
  
- 			ushort test = *(u_short*)pad->buttons;
+ 			PsyX_Pad_UpdateGameControllerInput(controller->gc, pad);
+ 
+-			ushort test = *(u_short*)pad->buttons;
++			// RRJ PC: the motors follow the game's table (see g_actTable); the port's menu stops the game, so the
++			// motors are off while it is open
++			if (Port_MenuOpen())
++				PsyX_Pad_Rumble(i, 0, 0, NULL, 0);
++			else if (g_actTable[i])
++				PsyX_Pad_Vibrate(0, i, g_actTable[i], g_actLen[i]);
  
 -			// In order to switch From/To analog user has to use left gamepad stick
--
++			ushort test = *(u_short*)pad->buttons;
+ 
  			// Select + Start pressed
 +			// RRJ PC: opens the port's settings menu (the game reads only the digital pad, so there is no analog
 +			// mode to switch); the game does not see the two buttons
@@ -902,7 +922,29 @@ index d073549..51f1bb7 100644
  				controller->switchingAnalog = true;
  			}
  			else
-@@ -352,6 +346,12 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
+@@ -295,6 +306,21 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
+ 		return;
+ 	}
+ 
++	// RRJ PC: the MODERN control scheme maps the pad itself while a race runs (port/src/input_pc.c)
++	int slot = 0;
++	while (slot < MAX_CONTROLLERS && g_controllers[slot].gc != cont)
++		slot++;
++	if (Port_PadRemap(slot < MAX_CONTROLLERS ? slot : -1, cont, &ret))
++	{
++		pad->analog[0] = 127;
++		pad->analog[1] = 127;
++		pad->analog[2] = 127;
++		pad->analog[3] = 127;
++
++		*(u_short*)pad->buttons = ret;
++		return;
++	}
++
+ 	// TODOL separate mapping for Pad 2
+ 	const PsyXControllerMapping& mapping = g_cfg_controllerMapping;
+ 
+@@ -352,6 +378,12 @@ void PsyX_Pad_UpdateGameControllerInput(SDL_GameController* cont, LPPADRAW pad)
  	rightX = GetControllerButtonState(cont, mapping.gc_axis_right_x);
  	rightY = GetControllerButtonState(cont, mapping.gc_axis_right_y);
  
@@ -915,7 +957,7 @@ index d073549..51f1bb7 100644
  	*(u_short*)pad->buttons = ret;
  
  	// map to range
-@@ -421,6 +421,9 @@ u_short PsyX_Pad_UpdateKeyboardInput()
+@@ -421,6 +453,9 @@ u_short PsyX_Pad_UpdateKeyboardInput()
  	if (g_sdlKeyboardState[mapping.kc_start])//START
  		ret &= ~0x8;
  
@@ -925,27 +967,85 @@ index d073549..51f1bb7 100644
  	return ret;
  }
  
-@@ -456,5 +459,21 @@ void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
- 	if (freq_high != 0 && freq_high < 4096)
- 		freq_high = 4096;
+@@ -439,22 +474,73 @@ int PsyX_Pad_GetStatus(int mtap, int slot)
+ 	return 0;
+ }
  
-+	// RRJ PC: the game sets the motors every frame; each SDL rumble call is a HID write that can block for
-+	// milliseconds (Xbox pads over Bluetooth), so it is sent only when it changes, and renewed while it lasts
+-void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
++// RRJ PC: sends the motor speeds to pad slot. Each SDL rumble call is a HID write that can block for milliseconds
++// (Xbox pads over Bluetooth), and the game changes the big motor almost every frame (by the speed), so a change goes
++// out at most every 50 ms (turning off at once) and an unchanged rumble is renewed every 150 ms. table/len — the
++// game's values, for the log
++static void PsyX_Pad_Rumble(int slot, Uint16 freq_low, Uint16 freq_high, const unsigned char* table, int len)
+ {
 +	static Uint16 s_low[MAX_CONTROLLERS], s_high[MAX_CONTROLLERS];
 +	static Uint32 s_sent[MAX_CONTROLLERS];
++	static int s_logged;
+ 	PsyXController* controller = &g_controllers[slot];
 +	const Uint32 now = SDL_GetTicks();
++	const int same = freq_low == s_low[slot] && freq_high == s_high[slot];
++	const int off = freq_low == 0 && freq_high == 0;
 +
-+	if (slot < 0 || slot >= MAX_CONTROLLERS || !controller->gc)
++	if (!controller->gc)
 +		return;
 +
-+	if (freq_low == s_low[slot] && freq_high == s_high[slot] &&
-+		((freq_low == 0 && freq_high == 0) || now - s_sent[slot] < 150))
++	if (same && (off || now - s_sent[slot] < 150))
 +		return;
++
++	if (!same && !off && now - s_sent[slot] < 50)
++		return;
++
++	// the first changes go to rrj.log, to see what the game asks for and whether the pad takes it
++	const int failed = SDL_GameControllerRumble(controller->gc, freq_low, freq_high, 200) != 0;
++
++	if (s_logged < 40 && (!same || failed))
++	{
++		char msg[256];
++		SDL_snprintf(msg, sizeof(msg), "rumble pad %d '%s': game %d/%d, sent %u/%u, has rumble %d%s%s", slot + 1,
++			SDL_GameControllerName(controller->gc), table && len > 0 ? table[0] : 0, table && len > 1 ? table[1] : 0,
++			freq_low, freq_high, SDL_GameControllerHasRumble(controller->gc), failed ? ", error: " : "",
++			failed ? SDL_GetError() : "");
++		Port_Log(msg);
++		s_logged++;
++	}
 +
 +	s_low[slot] = freq_low;
 +	s_high[slot] = freq_high;
 +	s_sent[slot] = now;
- 	SDL_GameControllerRumble(controller->gc, freq_low, freq_high, 200);
++}
++
++void PsyX_Pad_Vibrate(int mtap, int slot, unsigned char* table, int len)
++{
++	if (slot < 0 || slot >= MAX_CONTROLLERS)
++		return;
++
++	g_actTable[slot] = table;
++	g_actLen[slot] = len;
+ 
+ 	if (len == 0)
+ 		return;
+ 
+-	Uint16 freq_high	= table[0] * 255;
+-	Uint16 freq_low		= len > 1 ? table[1] * 255 : 0;
++	// RRJ PC: act[0] is the DualShock's small motor, which is only on or off (the game sets 1); act[1] is the big
++	// motor's strength 0..255. SDL takes the big (low frequency) motor first.
++	Uint16 freq_high	= table[0] ? 0xFFFF : 0;
++	Uint16 freq_low		= len > 1 ? table[1] * 257 : 0;
+ 
+ 	// apply minimal shake
+ 	if(freq_low != 0 && freq_low < 4096)
+ 		freq_low = 4096;
+ 
+-	if (freq_high != 0 && freq_high < 4096)
+-		freq_high = 4096;
++	PsyX_Pad_Rumble(slot, freq_low, freq_high, table, len);
++}
+ 
+-	SDL_GameControllerRumble(controller->gc, freq_low, freq_high, 200);
++// RRJ PC: the SDL pad in slot (the settings menu names its buttons); NULL if none
++extern "C" SDL_GameController* PsyX_Pad_GetController(int slot)
++{
++	return slot >= 0 && slot < MAX_CONTROLLERS ? g_controllers[slot].gc : NULL;
  }
 \ No newline at end of file
 diff --git a/src/psx/LIBGPU.C b/src/psx/LIBGPU.C

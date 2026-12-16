@@ -41,7 +41,7 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 - **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
   picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
 - **settings menu** (Esc, or Select+Start on a gamepad): window or full screen, resolution, aspect ratio (4:3,
-  16:9, fit window); Alt+Enter switches full screen;
+  16:9, fit window), control scheme (classic or modern); Alt+Enter switches full screen;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
   hot-plugging at any time.
 
@@ -52,6 +52,8 @@ This is an alpha, so expect bugs.
 - The settings menu: Esc on the keyboard or Select+Start on a gamepad. Display (window / full screen), resolution
   (the window size, or in full screen the resolution the picture is drawn at), aspect ratio (4:3, 16:9, fit window).
   The game is paused while the menu is open. Settings are saved in `rrj.ini`.
+- Two control schemes for gamepads: Classic (the original layout) and Modern (stick steering, triggers for the
+  throttle and the brake, nitro on A).
 - The picture is no longer stretched: a maximized or resized window shows it with black bars.
 - Widescreen 16:9: races show more at the sides; the HUD, the pause menu and the loading window are not stretched.
   The far-away city panorama is still drawn for a 4:3 view only, so it may end before the edges of the screen.
@@ -76,7 +78,14 @@ remembered.
 | Esc | settings menu | Alt+Enter | full screen |
 
 Gamepads use button positions (the bottom face button is Cross); the left stick also works as the D-pad. Select+Start
-opens the settings menu.
+opens the settings menu. Two control schemes for gamepads, chosen in the settings menu (it lists the buttons under the
+names of the pad you have):
+
+- **Classic** (the default): the original PlayStation layout. The D-pad steers, Cross is the throttle, Square the
+  brake; Down and a quick second throttle press start the nitro.
+- **Modern**, in races: the left stick steers, the right trigger is the throttle, the left trigger the brake, the
+  bumpers punch, B kicks, X changes the weapon, Y taunts, the right stick click looks back, and A with the throttle
+  held starts the nitro. In the menus the pad works as in Classic, so A confirms.
 
 **Your files** are in `Documents\My Games\Road Rash Jailbreak`: `memcard1.mcd` (saves), `rrj.ini` (the chosen
 image and the video settings), `rrj.log` (log of the last run), `Screenshots`.
