@@ -2514,10 +2514,10 @@ void Pano_Init(void) {
     m->prev = -1;
     m->unk20 = 1;
     x = ((PanoOrg*)&D_8005B390)->v;
-    m->unk4 = -1;
+    m->unk18 = 0;
     m->cur = 0;
     m->unk14 = 0;
-    m->unk18 = 0;
+    m->unk4 = -1;
     m->numSlots = 0;
     m->loX = x;
     m->seg = -1;
