@@ -18248,6 +18248,8 @@ void Racer_SnapToModel(Racer* r, s32* out) {
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches.
+// 2026-12-16: the speed as one ternary `<= 0x4FFFF ? 0x50000 : x`: vt 65 -> 24; remaining: the d delay slot fill and
+// the b = q + 0x1F8 base before the subtraction
 // Places rider r relative to bike q (r+0x254 or, with bit 0x20 in 0x23C, its trailer 0x358) by animation frame 0x21C:
 // offsets kx/ky/kz in q's basis (with 0x10000 in 0x228, from q+0xB8/0x1F8 and a basis copy, otherwise ky interpolated
 // over the animation time), direction 0x1C2 = −0x1B6, speed 0x1E0 = max(q->0x1E0, 0x50000).
@@ -18257,6 +18259,8 @@ void Racer_SnapToModel(Racer* r, s32* out) {
 // 2026-12-13: b via block variable p = q + 0x1F8 (if: p − 0x50, else p): d becomes speculative in the slot, as in the
 // original, but p − 0x50 still folds into q + 0xB8 and the s-registers are worse: 143; b = …1F8; if (…) b -= 0x50: 143
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: швидкість одним тернарним виразом `<= 0x4FFFF ? 0x50000 : x`: vt 65 -> 24; лишилось: заповнення слота
+// затримки d і база b = q + 0x1F8 до віднімання
 // Ставить вершника r відносно мотоцикла q (r+0x254 або, з бітом 0x20 у 0x23C, його причіп 0x358) за кадром анімації
 // 0x21C: зміщення kx/ky/kz у базисі q (з 0x10000 у 0x228 — від q+0xB8/0x1F8 і копія базису, інакше інтерполяція ky за
 // часом анімації), напрямок 0x1C2 = −0x1B6, швидкість 0x1E0 = max(q->0x1E0, 0x50000).
@@ -18318,11 +18322,7 @@ void Rider_PoseOnBike(Racer* r) {
     r->rot[3][0] = -r->rot[3][0];
     r->rot[3][1] = -r->rot[3][1];
     r->rot[3][2] = -r->rot[3][2];
-    if (*(s32*)(q + 0x1E0) > 0x4FFFF) {
-        r->speed = *(s32*)(q + 0x1E0);
-    } else {
-        r->speed = 0x50000;
-    }
+    r->speed = *(s32*)(q + 0x1E0) <= 0x4FFFF ? 0x50000 : *(s32*)(q + 0x1E0);
 }
 #else
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Rider_PoseOnBike);
