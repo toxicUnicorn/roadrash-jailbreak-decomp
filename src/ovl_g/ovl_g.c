@@ -8764,6 +8764,9 @@ void Racer_LeanFromSteer(Racer* r);
 // Racer_Steer; at the end Racer_LeanFromSteer. Depends on dt.
 // Checked against asm 2026-12-14: the logic matches.
 // 2026-12-16: the partner pad index as r->unkAC + (players < 2 ? 1 : 2) (unkAC is read once): vt 36 -> 34
+// 2026-12-16 (2): rev split into `>> 27` and `&= 1`: 16. The original tests players >= 2 first (fall-through is
+// id + 2 in the id register, id + 1 goes to another register in the bne slot, `* 0xC0` twice); forms tried with an
+// id variable (ternaries of the index, of the element, of the pointer, if/else, id += 2): 16-37
 // 2026-12-13 (хвиля 6): 46 → 40 (вирівняно) — Ai_Steer бере (r, dt) (в оригіналі a1 = dt у слоті затримки jal), індекс
 // gPads як numPlayers < 2 ? id + 1 : id + 2. Лишилося: оригінал завантажує id один раз до перевірки (id у змінній —
 // 44), регістри f13 (a1) і free (a2) навпаки, порядок rev/busy/запису 0x230 на початку; fl для 0x300/0x42 — 42, знак
@@ -8773,6 +8776,9 @@ void Racer_LeanFromSteer(Racer* r);
 // зменшення повороту вдвічі; інакше Racer_Steer; наприкінці Racer_LeanFromSteer. Залежить від dt.
 // Звірено з asm 2026-12-14: логіка збігається.
 // 2026-12-16: індекс пульта партнера як r->unkAC + (гравців < 2 ? 1 : 2) (unkAC читається один раз): vt 36 -> 34
+// 2026-12-16 (2): rev розбито на `>> 27` і `&= 1`: 16. Оригінал спершу перевіряє гравців >= 2 (без переходу — id + 2
+// у регістрі id, id + 1 — в іншому регістрі в слоті bne, `* 0xC0` двічі); пробувано зі змінною id (тернарні для
+// індексу, елемента, покажчика, if/else, id += 2): 16–37
 void Racers_UpdateSteer(u8* head, s32 dt) {
     u8* n;
     u8* r;
