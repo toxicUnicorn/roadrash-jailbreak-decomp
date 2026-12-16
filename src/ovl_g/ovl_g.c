@@ -3214,7 +3214,8 @@ void Pano_Draw(void) {
     w->b = w->a + gPanoState->count[w->col];
     k = ((u32)(w->col * 0x94F) >> 6) & 0xFFF;
     cnt = w->b - (w->a - 1);
-    out = (s32*)w->bufA + w->a;
+    out = (s32*)w->bufA;
+    out += w->a;
     v0.vx = ((s16*)gSinCosTbl)[k * 2];
     v0.vy = w->a * 0x117 - 0x8B8;
     v0.vz = ((s16*)gSinCosTbl)[k * 2 + 1];
@@ -3780,8 +3781,10 @@ s32 Pano_UploadStrips(void) {
                 D_800CCD70.y = gPanoState->hiY;
                 sh = 6;
                 lim = PANO_COL(gPanoState->hiX);
-                bits = gPanoState->bits + 8 + i * 2;
-                out = (u8*)gPanoState->out + gPanoState->acc[i];
+                bits = gPanoState->bits + 8;
+                bits += i * 2;
+                out = (u8*)gPanoState->out;
+                out += gPanoState->acc[i];
                 while (((*bits >> sh) & 3) == 0) {
                     sh -= 2;
                     if (sh < 0) {
@@ -3789,7 +3792,8 @@ s32 Pano_UploadStrips(void) {
                         bits++;
                     }
                 }
-                hdr = gPanoState->unk3E4 + 0x48 + gPanoState->total[i] * 8;
+                hdr = gPanoState->unk3E4 + 0x48;
+                hdr += gPanoState->total[i] * 8;
                 for (; k != 0; k--) {
                     if (++gPanoState->unk2E > gPanoState->nTiles - 1) {
                         gPanoState->unk2E = 0;
@@ -3880,7 +3884,8 @@ s32 Pano_UploadStrips(void) {
                 D_800CCD70.x = gPanoState->loX;
                 D_800CCD70.y = gPanoState->loY;
                 sh = 0;
-                bits = gPanoState->bits + i * 2 + 9;
+                bits = gPanoState->bits + i * 2;
+                bits += 9;
                 out = (u8*)gPanoState->out + gPanoState->acc[i] + (k - 1) * 0x200;
                 while (((*bits >> sh) & 3) == 0) {
                     sh += 2;
@@ -15416,7 +15421,8 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
         }
         ride = 0;
         c->animStart &= ~(crash << 25);
-        b25 = ((u32)c->animStart >> 25) & 1;
+        b25 = (u32)c->animStart >> 25;
+        b25 &= 1;
         if ((*(u32*)(r + 0x238) & 0x100) && ((*(u32*)(m + 0x228) & 0x18) || *(s16*)(m + 0x220) == 0)) {
             ride = 1;
         }
@@ -15432,8 +15438,10 @@ void Camera_FollowRacer(Racer* c, s32 dt) {
             c->animStart &= ~0x20000000;
         }
         near = 0;
-        rev = ((u32)c->animStart >> 15) & 1;
-        keep = ((u32)c->animStart >> 17) & 1;
+        rev = (u32)c->animStart >> 15;
+        rev &= 1;
+        keep = (u32)c->animStart >> 17;
+        keep &= 1;
         if (*(u32*)(m + 0x25C) < 3 || ride != 0 || rev != 0) {
             near = 1;
         }
@@ -16893,7 +16901,8 @@ s32 Grid_FindNearest(u8* p, s32 mask) {
     bestd = 0x7FFF0000;
     pos = (s32*)(p + 0xC);
     id = *(u16*)p;
-    gx = ((pos[0] - D_800CCF98[0]) >> 21) + 11;
+    gx = (pos[0] - D_800CCF98[0]) >> 21;
+    gx += 11;
     gz = ((pos[2] - D_800CCFA0[0]) >> 21) + 11;
     if (gGameState->numPlayers != 1) {
         if ((u32)gx < 24 && (u32)gz < 24) {
@@ -16944,7 +16953,8 @@ found:
                             break;
                         default:
                             list = gRacerList;
-                            o = (u8*)list[t].first + (e & 0x1F) * list[t].stride + D_800CCA68[t - 2];
+                            o = (u8*)list[t].first + (e & 0x1F) * list[t].stride;
+                            o += D_800CCA68[t - 2];
                             oid = *(u16*)o;
                             if (oid == id) {
                                 continue;
@@ -16959,7 +16969,8 @@ found:
                     if (dx < lo) {
                         lo = dx;
                     }
-                    d = dx + dz - lo / 2;
+                    d = dx + dz;
+                    d -= lo / 2;
                     if (d < bestd) {
                         bestd = d;
                         best = oid;
@@ -19576,7 +19587,8 @@ void Racer_UpdateKnockdown(Racer* r) {
     roll = 0;
     yaw = 0;
     r->unk1E8 = 0;
-    rev = (r->unk228 >> 27) & 1;
+    rev = r->unk228 >> 27;
+    rev &= 1;
     r->unk244 = gEnvTuning.brakeDrag;
     tbl = (s16*)gSinCosTbl;
     switch (r->anim) {
@@ -31428,7 +31440,8 @@ s32 func_800AF3B0(Racer* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp) {
     }
     isT12 = (u32)(type - 1) < 2;
     lock = 0;
-    held = (r->unk234 >> 15) & 1;
+    held = r->unk234 >> 15;
+    held &= 1;
     wasA = ((u8*)r->markNode) == h;
     wasB = ((u8*)r->unk340) == h;
     if (held) {

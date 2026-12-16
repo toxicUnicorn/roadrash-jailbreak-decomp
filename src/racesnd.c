@@ -1371,7 +1371,8 @@ void EngineSnd_VSyncUpdate(void) {
             e->unk60 = ((r - e->unk64) * e->unk68 >= 0) ? e->unk64 : e->unk60;
             if (e->started) {
                 vol = e->unk70;
-                turbo = (e->racer->unk234 >> 9) & 1;
+                turbo = e->racer->unk234 >> 9;
+                turbo &= 1;
                 p.pan = e->unk74;
                 r = e->unk30;
                 p.pitch = r + (-turbo & (r >> 2));
