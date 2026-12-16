@@ -13675,7 +13675,7 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
     s32 b3;
     s32 sw;
     s32 go;
-    s32 hit = -1;
+    s32 hit;
     s32 both = 0;
     s32 big;
     s32 i;
@@ -13708,6 +13708,7 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
         dir[i] = (s16*)(rr[i] + 0x360);
         spd[i] = (s32*)(rr[i] + 0x35C);
     }
+    hit = -1;
     go = 1;
     if (a->unkAC < gGameState->numPlayers) {
         both = b->unkAC < gGameState->numPlayers;
@@ -27696,7 +27697,6 @@ void Coll_Step(s32 dt) {
     u16 id;
     s16 nv[3];
 
-    p = NULL;
     D_800CCE38 = dt;
     for (i = 0; i < 0x30; i++) {
         ((u32*)D_800CD0B0[i])[0] = 0x80808080;
@@ -27713,6 +27713,7 @@ void Coll_Step(s32 dt) {
         D_800CCFA0[1] = *(s32*)((u8*)gPlayer2Racer + 0xC0) + 0xF0000;
     }
 
+    p = NULL;
     cnt = 0;
     for (g = 6; g >= 0; g--, k = 4) {
         l = &gRacerList[g];
@@ -37190,6 +37191,7 @@ s32 func_800BD4D4(u8* r) {
     u8* o;
 
     rr = NULL;
+    grp = 7;
     res = 0;
     if (r == NULL) {
         return 0;
@@ -37204,8 +37206,8 @@ s32 func_800BD4D4(u8* r) {
     dist = Fix_MulInl(*(s32*)(r + 0x1E0) + 0x141DDD, 0x20000);
     n = 16;
     Grid_QueryRadius(ids, &n, r + 0xB8, dist, 0x49, *(u16*)(r + 0xAC));
+    f = 0;
     best = 0xE0;
-    grp = 7;
     if (n != 0) {
         r[0x3A0] &= ~1;
         if (!(*(u32*)(r + 0x184) & 1)) {
@@ -37226,7 +37228,6 @@ s32 func_800BD4D4(u8* r) {
         }
     }
     h = (HitHist*)&r[(s8)r[0x3B2] * 8 + 0x3BC] - 1;
-    f = 0;
     if (best == 0xE0) {
         if (h == NULL || h->type != 3) {
             return 0;
