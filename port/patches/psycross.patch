@@ -1,8 +1,20 @@
 diff --git a/include/PsyX/PsyX_render.h b/include/PsyX/PsyX_render.h
-index 2908050..d21bf7b 100644
+index 2908050..225c10f 100644
 --- a/include/PsyX/PsyX_render.h
 +++ b/include/PsyX/PsyX_render.h
-@@ -189,6 +189,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
+@@ -125,7 +125,10 @@ typedef struct
+ 	float		x, y, page, clut;
+ 	float		z, scr_h, ofsX, ofsY;
+ #else
+-	short		x, y, page, clut;
++	// RRJ PC: float x, y and w: the port's "wobble fix" gives the vertices of the 3D their exact (sub-pixel) place
++	// and depth, w = 0 means 1 (2D, or the fix is off)
++	float		x, y, page, clut;
++	float		w;
+ #endif
+ 
+ 	u_char		u, v, bright, dither;
+@@ -189,6 +192,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
  
  extern void			GR_StoreFrameBuffer(int x, int y, int w, int h);
  extern void			GR_ShowVRAM24(int x, int y, int w, int h);
@@ -11,7 +23,7 @@ index 2908050..d21bf7b 100644
  extern void			GR_UpdateVRAM();
  extern void			GR_ReadFramebufferDataToVRAM();
  
-@@ -209,6 +211,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
+@@ -209,6 +214,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
  extern void			GR_SetViewPort(int x, int y, int width, int height);
  extern void			GR_SetTexture(TextureID texture, TexFormat texFormat);
  extern void			GR_SetOverrideTextureSize(int width, int height);
@@ -19,6 +31,50 @@ index 2908050..d21bf7b 100644
  extern void			GR_SetWireframe(int enable);
  
  extern void			GR_DestroyTexture(TextureID texture);
+diff --git a/include/psx/inline_c.h b/include/psx/inline_c.h
+index 2fe0c0b..73a862c 100644
+--- a/include/psx/inline_c.h
++++ b/include/psx/inline_c.h
+@@ -568,26 +568,33 @@ extern int doCOP2(int op);
+ 
+ #else
+ 
++// RRJ PC: each store also tells the "wobble fix" which projected vertex went where (PsyX_GTE.cpp)
++#ifdef __cplusplus
++extern "C" void Prec_Store(void* addr, int slot);
++#else
++void Prec_Store(void* addr, int slot);
++#endif
++
+ // swc2 14
+ #define gte_stsxy( r0 ) \
+-	{	*(uint*)((char*)(r0)) = MFC2(14);}
++	{	*(uint*)((char*)(r0)) = MFC2(14); Prec_Store((void*)(r0), 2);}
+ 
+ // mfc2 12-14
+ #define gte_stsxy3( r0, r1, r2 )	\
+-	{	*(uint*)((char*)(r0)) = MFC2(12);\
+-		*(uint*)((char*)(r1)) = MFC2(13);\
+-		*(uint*)((char*)(r2)) = MFC2(14);}
++	{	*(uint*)((char*)(r0)) = MFC2(12); Prec_Store((void*)(r0), 0);\
++		*(uint*)((char*)(r1)) = MFC2(13); Prec_Store((void*)(r1), 1);\
++		*(uint*)((char*)(r2)) = MFC2(14); Prec_Store((void*)(r2), 2);}
+ 
+ // swc2 14
+ #define gte_stsxy2( r0 ) gte_stsxy(r0)
+ 
+ // swc2 13
+ #define gte_stsxy1( r0 ) \
+-	{	*(uint*)((char*)(r0)) = MFC2(13);}
++	{	*(uint*)((char*)(r0)) = MFC2(13); Prec_Store((void*)(r0), 1);}
+ 
+ // swc2 12
+ #define gte_stsxy0( r0 ) \
+-	{	*(uint*)((char*)(r0)) = MFC2(12);}
++	{	*(uint*)((char*)(r0)) = MFC2(12); Prec_Store((void*)(r0), 0);}
+ 
+ #endif // USE_PGXP
+ 
 diff --git a/include/psx/libapi.h b/include/psx/libapi.h
 index 9408cc3..8d807b7 100644
 --- a/include/psx/libapi.h
@@ -340,7 +396,7 @@ index 4bf765e..54b11e2 100644
  		while (vbl - swapLastVbl < count);
  
 diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
-index 0081875..3c49003 100644
+index 0081875..2070da6 100644
 --- a/src/gpu/PsyX_GPU.cpp
 +++ b/src/gpu/PsyX_GPU.cpp
 @@ -86,9 +86,19 @@ void DrawEnvDimensions(T& width, T& height)
@@ -364,7 +420,63 @@ index 0081875..3c49003 100644
  	{
  		// also make offset in draw dimensions range to prevent flicker
  		const int x = activeDispEnv.disp.x;
-@@ -701,6 +711,8 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -214,6 +224,33 @@ inline void ApplyVertexPGXP(GrVertex* v, VERTTYPE* p, float ofsX, float ofsY, us
+ #endif
+ }
+ 
++#if !USE_PGXP
++// RRJ PC: the "wobble fix" (PsyX_GTE.cpp): the exact vertices are looked up by the address of each primitive vertex.
++// All or nothing, as in DuckStation: when every vertex is known the polygon gets their exact places and depths
++// (perspective textures), else it stays exactly as on the PS1, so no polygon mixes exact and integer corners
++extern "C" int g_gtePrecise;
++extern "C" int Prec_Get(const void* addr, float* x, float* y, float* w);
++
++static void ApplyPrecise(GrVertex* vertex, VERTTYPE** p, int n, float ofsX, float ofsY)
++{
++	if (!g_gtePrecise)
++		return;
++
++	float x[4], y[4], w[4];
++	for (int i = 0; i < n; i++)
++	{
++		if (!Prec_Get(p[i], &x[i], &y[i], &w[i]))
++			return;
++	}
++	for (int i = 0; i < n; i++)
++	{
++		vertex[i].x = x[i] + ofsX;
++		vertex[i].y = y[i] + ofsY;
++		vertex[i].w = w[i];
++	}
++}
++#endif
++
+ void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2, ushort gteidx)
+ {
+ 	assert(p0);
+@@ -237,6 +274,10 @@ void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE*
+ 	ApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -2);
+ 	ApplyVertexPGXP(&vertex[1], p1, ofsX, ofsY, gteidx, -1);
+ 	ApplyVertexPGXP(&vertex[2], p2, ofsX, ofsY, gteidx, 0);
++#if !USE_PGXP
++	VERTTYPE* p[3] = { p0, p1, p2 };
++	ApplyPrecise(vertex, p, 3, ofsX, ofsY);
++#endif
+ 
+ 	ScreenCoordsToEmulator(vertex, 3);
+ }
+@@ -269,6 +310,10 @@ void MakeVertexQuad(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2,
+ 	ApplyVertexPGXP(&vertex[1], p1, ofsX, ofsY, gteidx, -2);
+ 	ApplyVertexPGXP(&vertex[2], p2, ofsX, ofsY, gteidx, -1);
+ 	ApplyVertexPGXP(&vertex[3], p3, ofsX, ofsY, gteidx, 0);
++#if !USE_PGXP
++	VERTTYPE* p[4] = { p0, p1, p2, p3 };
++	ApplyPrecise(vertex, p, 4, ofsX, ofsY);
++#endif
+ 
+ 	ScreenCoordsToEmulator(vertex, 4);
+ }
+@@ -701,6 +746,8 @@ static void AddSplit(bool semiTrans, bool textured)
  		curSplit.drawenv.clip.w == activeDrawEnv.clip.w &&
  		curSplit.drawenv.clip.h == activeDrawEnv.clip.h &&
  		curSplit.drawenv.dfe == activeDrawEnv.dfe &&
@@ -373,7 +485,7 @@ index 0081875..3c49003 100644
  		curSplit.debugText == currentSplitDebugText)
  	{
  		return;
-@@ -724,8 +736,12 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -724,8 +771,12 @@ static void AddSplit(bool semiTrans, bool textured)
  	split.debugText = currentSplitDebugText;
  	split.isMove = false;
  
@@ -388,7 +500,7 @@ index 0081875..3c49003 100644
  
  	split.startVertex = g_vertexIndex;
  	split.numVerts = 0;
-@@ -734,6 +750,16 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -734,6 +785,16 @@ static void AddSplit(bool semiTrans, bool textured)
  // A copy of what is drawn so far. Returns false if the source is not on the screen being drawn
  static bool AddMoveSplit(const RECT16& rect, int x, int y)
  {
@@ -405,7 +517,7 @@ index 0081875..3c49003 100644
  	const RECT16& screen = activeDispEnv.disp;
  
  	if (!activeDrawEnv.dfe ||
-@@ -780,10 +806,22 @@ void DrawSplit(const GPUDrawSplit& split)
+@@ -780,10 +841,22 @@ void DrawSplit(const GPUDrawSplit& split)
  
  	if (split.texFormat == TF_32_BIT_RGBA)
  		GR_SetOverrideTextureSize(split.drawenv.tw.w, split.drawenv.tw.h);
@@ -429,7 +541,19 @@ index 0081875..3c49003 100644
  
  	GR_SetBlendMode(split.blendMode);
  
-@@ -838,9 +876,81 @@ void DrawAllSplits()
+@@ -817,9 +890,9 @@ void DrawAllSplits()
+ 			eprintf("U: %.2f V: %.2f\n", (float)vert->u, (float)vert->v);
+ 			eprintf("TP: %d CLT: %d\n", (int)vert->page, (int)vert->clut);
+ #else
+-			eprintf("X: %d Y: %d\n", vert->x, vert->y);
++			eprintf("X: %.2f Y: %.2f\n", (float)vert->x, (float)vert->y);
+ 			eprintf("U: %d V: %d\n", vert->u, vert->v);
+-			eprintf("TP: %d CLT: %d\n", vert->page, vert->clut);
++			eprintf("TP: %d CLT: %d\n", (int)vert->page, (int)vert->clut);
+ #endif
+ 			
+ 			eprintf("==========================================\n");
+@@ -838,9 +911,81 @@ void DrawAllSplits()
  	ClearSplits();
  }
  
@@ -511,7 +635,7 @@ index 0081875..3c49003 100644
  void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  {
  	if (!p)
-@@ -856,7 +966,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -856,7 +1001,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  		// force PGXP off
  		polyTag->pgxp_index = 0xFFFF;
  #endif
@@ -520,7 +644,7 @@ index 0081875..3c49003 100644
  
  		GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
  		lastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;
-@@ -864,29 +974,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -864,29 +1009,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  	else
  	{
  		// walk OT_TAG linked list
@@ -534,9 +658,8 @@ index 0081875..3c49003 100644
  				if (tagLength > 32)
  				{
 -					eprinterr("got invalid tag length %d, code %d\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code);
-+					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
- 				}
- 
+-				}
+-
 -				uintptr_t currentPacket = basePacket;
 -				const uintptr_t endPacket = basePacket + (tagLength + P_LEN) * sizeof(u_int);
 -				int primLength = 0;
@@ -544,8 +667,9 @@ index 0081875..3c49003 100644
 -				{
 -					primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(currentPacket));
 -					currentPacket += (primLength + P_LEN) * sizeof(u_int);
--				}
--
++					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
+ 				}
+ 
 -				if (currentPacket != endPacket)
 -				{
 -					eprinterr("did not output valid primitive or ptag length is not valid (diff=%d)\n", endPacket-currentPacket);
@@ -554,7 +678,7 @@ index 0081875..3c49003 100644
  			}
  
  			GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
-@@ -948,84 +1047,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
+@@ -948,84 +1082,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
  #endif
  		return 3;
  	}
@@ -657,7 +781,7 @@ index 0081875..3c49003 100644
  			unsigned char* c0 = &poly->r0;
  			unsigned char* c1 = c0;
  
-@@ -1043,27 +1089,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
+@@ -1043,27 +1124,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
  #endif
  		}
  
@@ -686,7 +810,7 @@ index 0081875..3c49003 100644
  	}
  	}
  	return 0;
-@@ -1330,7 +1356,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
+@@ -1330,7 +1391,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
  	const bool shadeTexOn = (polyTag->code & 1) == 0;
  	const bool semiTrans = (polyTag->code & 2);
  
@@ -696,7 +820,7 @@ index 0081875..3c49003 100644
  	{
  	case 0x60:
  	{
-@@ -1480,11 +1507,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1480,11 +1542,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  {
  	const u_int* codePtr = (u_int*)&polyTag->pad0;
  	int processedLongs = 0;
@@ -715,7 +839,7 @@ index 0081875..3c49003 100644
  		switch (primSubType)
  		{
  		case 0x1:
-@@ -1531,7 +1564,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1531,7 +1599,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  		}
  		case 0x6:
  		{
@@ -730,7 +854,7 @@ index 0081875..3c49003 100644
  			//MaskSetOR = (*cb & 1) ? 0x8000 : 0x0000;
  			//MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
  			break;
-@@ -1633,6 +1672,22 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1633,6 +1707,22 @@ int ParsePrimitive(P_TAG* polyTag)
  		// TILE and SPRT
  		primLength = ProcessTileAndSprt(polyTag);
  		break;
@@ -753,7 +877,7 @@ index 0081875..3c49003 100644
  	case 0xA0:
  		// DR_LOAD
  		{
-@@ -1647,7 +1702,7 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1647,7 +1737,7 @@ int ParsePrimitive(P_TAG* polyTag)
  
  			// FIXME: is there othercommands?
  		}
@@ -776,10 +900,19 @@ index 07c5512..9de1f19 100644
  extern void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive);
  
 diff --git a/src/gte/PsyX_GTE.cpp b/src/gte/PsyX_GTE.cpp
-index a9d42f0..cca5d18 100644
+index a9d42f0..2404a3a 100644
 --- a/src/gte/PsyX_GTE.cpp
 +++ b/src/gte/PsyX_GTE.cpp
-@@ -375,6 +375,12 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
+@@ -4,6 +4,8 @@
+ 
+ #include "psx/libgte.h"
+ #include "psx/gtereg.h"
++#include <stdint.h>
++#include <stdio.h>
+ 
+ #include <math.h>
+ 
+@@ -375,6 +377,165 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
  
  #endif // USE_PGXP
  
@@ -789,21 +922,225 @@ index a9d42f0..cca5d18 100644
 +extern "C" unsigned int g_gteProjections;
 +unsigned int g_gteProjections;
 +
++// RRJ PC: the "wobble fix" (port menu), done as DuckStation's PGXP does it: by memory address. Every vertex the GTE
++// projects keeps its exact (sub-pixel, unclamped) screen X, Y and its depth in a FIFO beside SXY0..2. When the game
++// stores SXY to memory (gte_stsxy*, port/include/gte_pc.h and psx/inline_c.h), Prec_Store remembers that exact vertex
++// for the address, with the 32-bit word stored there; when the game copies the word on into a primitive, PREC_COPY
++// (include/common.h) carries the record along. The GPU then asks for the address of each primitive vertex
++// (Prec_Get): the record counts only if the word there is still the one it was made for. So a rider in front of the
++// road on the same pixel is no trouble (another address), and every polygon sharing a vertex gets the very same
++// numbers (no seams). A generation is one ordering table (DrawOTag ends it); records live for 3 of them
++extern "C" int g_gtePrecise;
++int g_gtePrecise = 0;
++
++struct PrecVertex
++{
++	float x, y, w;
++	int valid;
++};
++
++static PrecVertex s_precFifo[3]; // beside SXY0..SXY2
++
++#define PREC_BITS	20
++#define PREC_PROBE	16
++
++struct PrecRecord
++{
++	uintptr_t addr;
++	unsigned int value, gen;
++	float x, y, w;
++};
++
++static PrecRecord s_prec[1 << PREC_BITS];
++static unsigned int s_precGen = 4;
++
++static inline unsigned int PrecSlot(uintptr_t addr)
++{
++	return (unsigned int)(((unsigned long long)(addr >> 2) * 0x9E3779B97F4A7C15ull) >> (64 - PREC_BITS));
++}
++
++static inline int PrecLive(const PrecRecord* r)
++{
++	return r->addr != 0 && r->gen + 3 > s_precGen;
++}
++
++extern "C" void GTE_PreciseNextFrame(void)
++{
++	s_precGen++;
++}
++
++// MTC2 into SXY0..2 (or a push into SXYP): that slot no longer holds a projected vertex (psx/INLINE_C.C)
++extern "C" void GTE_PrecInvalidate(int reg)
++{
++	if (reg >= 12 && reg <= 14)
++		s_precFifo[reg - 12].valid = 0;
++	else if (reg == 15)
++	{
++		s_precFifo[0] = s_precFifo[1];
++		s_precFifo[1] = s_precFifo[2];
++		s_precFifo[2].valid = 0;
++	}
++}
++
++static void PrecPut(uintptr_t addr, unsigned int value, float x, float y, float w)
++{
++	unsigned int slot = PrecSlot(addr);
++	PrecRecord* free = NULL;
++	for (int i = 0; i < PREC_PROBE; i++, slot = (slot + 1) & ((1 << PREC_BITS) - 1))
++	{
++		PrecRecord* r = &s_prec[slot];
++		if (r->addr == addr)
++		{
++			free = r;
++			break;
++		}
++		if (r->addr == 0)
++		{
++			if (!free)
++				free = r;
++			break; // no record lies past an empty slot
++		}
++		if (!free && !PrecLive(r))
++			free = r;
++	}
++	if (!free)
++		return;
++	free->addr = addr;
++	free->value = value;
++	free->gen = s_precGen;
++	free->x = x;
++	free->y = y;
++	free->w = w;
++}
++
++static PrecRecord* PrecFind(uintptr_t addr)
++{
++	unsigned int slot = PrecSlot(addr);
++	for (int i = 0; i < PREC_PROBE; i++, slot = (slot + 1) & ((1 << PREC_BITS) - 1))
++	{
++		PrecRecord* r = &s_prec[slot];
++		if (r->addr == addr)
++			return PrecLive(r) ? r : NULL;
++		if (r->addr == 0)
++			return NULL;
++	}
++	return NULL;
++}
++
++static void PrecDrop(uintptr_t addr)
++{
++	PrecRecord* r = PrecFind(addr);
++	if (r)
++		r->gen = 0; // dead, but its slot keeps the probe chain going
++}
++
++// the game stored SXY<slot> at addr (after the store)
++extern "C" void Prec_Store(void* addr, int slot)
++{
++	if (!g_gtePrecise)
++		return;
++	const PrecVertex* v = &s_precFifo[slot];
++	if (!v->valid)
++	{
++		PrecDrop((uintptr_t)addr);
++		return;
++	}
++	PrecPut((uintptr_t)addr, *(unsigned int*)addr, v->x, v->y, v->w);
++}
++
++// the game copied the SXY word at src to dst (after the copy)
++extern "C" void Prec_Copy(void* dst, const void* src)
++{
++	if (!g_gtePrecise)
++		return;
++	const PrecRecord* r = PrecFind((uintptr_t)src);
++	if (!r || r->value != *(const unsigned int*)src)
++	{
++		PrecDrop((uintptr_t)dst);
++		return;
++	}
++	const PrecRecord c = *r;
++	PrecPut((uintptr_t)dst, *(unsigned int*)dst, c.x, c.y, c.w);
++}
++
++// 1 and the exact vertex if the SXY word at addr is a projected one
++extern "C" int Prec_Get(const void* addr, float* x, float* y, float* w)
++{
++	const PrecRecord* r = PrecFind((uintptr_t)addr);
++	if (!r || r->value != *(const unsigned int*)addr)
++		return 0;
++	*x = r->x;
++	*y = r->y;
++	*w = r->w;
++	return 1;
++}
++
  int GTE_RotTransPers(int idx, int lm)
  {
  	int h_over_sz3;
-@@ -392,7 +398,10 @@ int GTE_RotTransPers(int idx, int lm)
+@@ -392,9 +553,40 @@ int GTE_RotTransPers(int idx, int lm)
  	h_over_sz3 = Lm_E(gte_divide(C2_H, C2_SZ3));
  	C2_SXY0 = C2_SXY1;
  	C2_SXY1 = C2_SXY2;
 -	C2_SX2 = Lm_G1(F((long long)C2_OFX + ((long long)C2_IR1 * h_over_sz3)) >> 16);
+-	C2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);
+-
 +	// RRJ PC: widescreen: X is pulled towards the centre by g_gteWideScale / 4096 (3/4 for 16:9), and the frame is
 +	// shown that much wider, so the 3D keeps its shape and more of the sides is seen (port/src/video_pc.c)
 +	g_gteProjections++;
-+	C2_SX2 = Lm_G1(F((long long)C2_OFX + (((long long)C2_IR1 * h_over_sz3) * g_gteWideScale >> 12)) >> 16);
- 	C2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);
- 
++	// RRJ PC: the port's draw distance shows objects deeper than the 16-bit SZ: there, and wherever IR1/IR2 saturate in
++	// front of the camera, the screen position comes from the unclamped MAC1-3 in 64 bits (the PS1 would clamp SZ to
++	// 0xFFFF and IR to 0x7FFF and put a far object up in the sky); SZ itself stays clamped for the ordering table
++	int farProj = 0;
++	if ((m_mac3 >> 12) > 0xFFFF ||
++		(C2_MAC3 > (C2_H >> 1) && (C2_MAC1 > 0x7FFF || C2_MAC1 < -0x8000 || C2_MAC2 > 0x7FFF || C2_MAC2 < -0x8000)))
++	{
++		farProj = 1;
++		long long sx = (((long long)C2_MAC1 * C2_H) << 16) / C2_MAC3;
++		long long sy = (((long long)C2_MAC2 * C2_H) << 16) / C2_MAC3;
++		C2_SX2 = Lm_G1(F((long long)C2_OFX + (sx * g_gteWideScale >> 12)) >> 16);
++		C2_SY2 = Lm_G2(F((long long)C2_OFY + sy) >> 16);
++	}
++	else
++	{
++		C2_SX2 = Lm_G1(F((long long)C2_OFX + (((long long)C2_IR1 * h_over_sz3) * g_gteWideScale >> 12)) >> 16);
++		C2_SY2 = Lm_G2(F((long long)C2_OFY + ((long long)C2_IR2 * h_over_sz3)) >> 16);
++	}
++	// RRJ PC: the exact vertex beside SXY2 (see Prec_Store); with lm = 1 too, MAC does not depend on it. A vertex
++	// behind the camera (MAC3 < 0) counts as well: with w = MAC3 the renderer's clip coordinates (x * w, y * w, w) are
++	// the true homogeneous ones, so GL cuts a polygon reaching past the camera at the right place
++	s_precFifo[0] = s_precFifo[1];
++	s_precFifo[1] = s_precFifo[2];
++	s_precFifo[2].valid = g_gtePrecise && C2_MAC3 != 0;
++	if (s_precFifo[2].valid)
++	{
++		const double hz = (double)C2_H / (double)C2_MAC3;
++		s_precFifo[2].x = (float)(C2_OFX / 65536.0 + (double)C2_MAC1 * hz * g_gteWideScale / 4096.0);
++		s_precFifo[2].y = (float)(C2_OFY / 65536.0 + (double)C2_MAC2 * hz);
++		s_precFifo[2].w = (float)C2_MAC3;
++	}
  #if USE_PGXP
+ 	// perform the same but in floating point
+ 	double fMAC1 = (/*int44*/(double)((float)C2_TRX * 4096.0f) + ((float)C2_R11 * (float)VX(idx)) + ((float)C2_R12 * (float)VY(idx)) + ((float)C2_R13 * (float)VZ(idx)));
+@@ -414,8 +606,16 @@ int GTE_RotTransPers(int idx, int lm)
+ 	temp.pz = fMAC3 * one_by_v * g_pgxpZScale + g_pgxpZOffset;
+ 
+ 	// calculate projected values for cache
+-	temp.x = (double(C2_OFX) + double(float(C2_IR1) * float(h_over_sz3))) / float(1 << 16);
+-	temp.y = (double(C2_OFY) + double(float(C2_IR2) * float(h_over_sz3))) / float(1 << 16);
++	if (farProj) // RRJ PC: as SX2/SY2 above, so the cache lookup still finds the vertex
++	{
++		temp.x = (double(C2_OFX) + double(C2_MAC1) * double(C2_H) * 65536.0 / double(C2_MAC3)) / float(1 << 16);
++		temp.y = (double(C2_OFY) + double(C2_MAC2) * double(C2_H) * 65536.0 / double(C2_MAC3)) / float(1 << 16);
++	}
++	else
++	{
++		temp.x = (double(C2_OFX) + double(float(C2_IR1) * float(h_over_sz3))) / float(1 << 16);
++		temp.y = (double(C2_OFY) + double(float(C2_IR2) * float(h_over_sz3))) / float(1 << 16);
++	}
+ 	temp.z = float(max(C2_SZ3, C2_H / 2)) / float(1 << 16);
+ 
+ 	g_FP_SXYZ2 = temp;
 diff --git a/src/pad/PsyX_pad.cpp b/src/pad/PsyX_pad.cpp
 index d073549..d1ff57a 100644
 --- a/src/pad/PsyX_pad.cpp
@@ -1048,8 +1385,31 @@ index d073549..d1ff57a 100644
 +	return slot >= 0 && slot < MAX_CONTROLLERS ? g_controllers[slot].gc : NULL;
  }
 \ No newline at end of file
+diff --git a/src/psx/INLINE_C.C b/src/psx/INLINE_C.C
+index 5769c74..98cace9 100644
+--- a/src/psx/INLINE_C.C
++++ b/src/psx/INLINE_C.C
+@@ -72,7 +72,10 @@ int MFC2_S(int reg)
+ 	return gteRegs.CP2D.p[reg].sd;
+ }
+ 
++void GTE_PrecInvalidate(int reg); // RRJ PC: PsyX_GTE.cpp
++
+ void MTC2(unsigned int value, int reg) {
++	GTE_PrecInvalidate(reg); // RRJ PC: a loaded SXY is not a projected vertex
+ 	switch (reg) {
+ 	case 15:
+ 		C2_SXY0 = C2_SXY1;
+@@ -98,6 +101,7 @@ void MTC2(unsigned int value, int reg) {
+ }
+ 
+ void MTC2_S(int value, int reg) {
++	GTE_PrecInvalidate(reg); // RRJ PC: as in MTC2
+ 	switch (reg) {
+ 	case 15:
+ 		C2_SXY0 = C2_SXY1;
 diff --git a/src/psx/LIBGPU.C b/src/psx/LIBGPU.C
-index cb8483a..1e1a9ae 100644
+index cb8483a..54d4c5b 100644
 --- a/src/psx/LIBGPU.C
 +++ b/src/psx/LIBGPU.C
 @@ -25,6 +25,8 @@ void(*drawsync_callback)(void) = NULL;
@@ -1138,9 +1498,20 @@ index cb8483a..1e1a9ae 100644
  }
  
  DRAWENV* SetDefDrawEnv(DRAWENV* env, int x, int y, int w, int h)//(F)
-@@ -448,7 +469,8 @@ void DrawOTag(u_long* p)
+@@ -428,6 +449,8 @@ void DrawOTagEnv(u_long* p, DRAWENV* env)
+ 	DrawOTag(p);
+ }
+ 
++void GTE_PreciseNextFrame(void); // RRJ PC: PsyX_GTE.cpp
++
+ void DrawOTag(u_long* p)
+ {
+ 	do
+@@ -447,8 +470,10 @@ void DrawOTag(u_long* p)
+ 		//	ClearImage(&activeDrawEnv.clip, activeDrawEnv.r0, activeDrawEnv.g0, activeDrawEnv.b0);
  
  		ParsePrimitivesLinkedList(p, 0);
++		GTE_PreciseNextFrame(); // RRJ PC: the vertices projected for this list are drawn (PsyX_GTE.cpp)
  
 -		DrawAllSplits();
 +		if (SplitsNearlyFull())
@@ -1148,7 +1519,7 @@ index cb8483a..1e1a9ae 100644
  	} while (g_dbg_emulatorPaused);
  }
   
-@@ -516,6 +538,15 @@ void SetLineF3(LINE_F3* p)
+@@ -516,6 +541,15 @@ void SetLineF3(LINE_F3* p)
  	setLineF3(p);
  }
  
@@ -1165,7 +1536,7 @@ index cb8483a..1e1a9ae 100644
  {
  	RECT16 pos;
 diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
-index 8d7c35b..c756807 100644
+index 8d7c35b..30148bb 100644
 --- a/src/render/PsyX_render.cpp
 +++ b/src/render/PsyX_render.cpp
 @@ -73,6 +73,15 @@ TextureID g_lastBoundTexture = -1;
@@ -1241,7 +1612,32 @@ index 8d7c35b..c756807 100644
  #endif
  
  #if defined(RENDERER_OGL) || (OGLES_VERSION == 3)
-@@ -943,6 +961,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+@@ -668,8 +686,12 @@ const char* gpu_shader_32_rgba =
+ 		"	vec4 fragPosition = (a_zw.y > 100.0 ? ofsMat * (Projection3D * vec4((a_position.xy + geom_ofs) * vec2(1.0,-1.0) * a_zw.y, a_zw.x, 1.0)) : (Projection * vec4(a_position.xy, 0.5, 1.0)));\n" \
+ 		"	gl_Position = fragPosition;\n"
+ #else
++// RRJ PC: the whole position times the vertex depth w: the same place on screen, but GL then interpolates the
++// texture coordinates with perspective (the "wobble fix"; w = 0 for 2D and with the fix off means 1; w < 0 is a
++// vertex behind the camera, which GL clipping handles). No near plane of its own: the scale of w (MAC3) differs
++// between the game's projection paths, so one fixed limit would cut away whole models
+ #	define GTE_PERSPECTIVE_CORRECTION \
+-		"	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\n"
++		"	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0) * (a_zw.x != 0.0 ? a_zw.x : 1.0);\n"
+ #endif
+ 
+ #define GTE_VERTEX_SHADER \
+@@ -861,9 +883,7 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
+ 	glBindAttribLocation(program, a_texcoord, "a_texcoord");
+ 	glBindAttribLocation(program, a_color, "a_color");
+ 
+-#if USE_PGXP
+-	glBindAttribLocation(program, a_zw, "a_zw");
+-#endif
++	glBindAttribLocation(program, a_zw, "a_zw"); // RRJ PC: also without PGXP (the vertex depth w)
+ 
+ 	glLinkProgram(program);
+ 	if(GR_Shader_CheckProgramStatus(program) == 0)
+@@ -943,6 +963,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
  	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
  	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
  	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
@@ -1249,7 +1645,7 @@ index 8d7c35b..c756807 100644
  #if USE_PGXP
  	sh->projection3DLoc = glGetUniformLocation(sh->shader, "Projection3D");
  #endif
-@@ -974,6 +993,70 @@ void GR_InitRG8LUT()
+@@ -974,6 +995,70 @@ void GR_InitRG8LUT()
  	}
  }
  
@@ -1320,7 +1716,7 @@ index 8d7c35b..c756807 100644
  int GR_InitialisePSX()
  {
  	SDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));
-@@ -986,6 +1069,8 @@ int GR_InitialisePSX()
+@@ -986,6 +1071,8 @@ int GR_InitialisePSX()
  	glEnable(GL_STENCIL_TEST);
  	glBlendColor(0.5f, 0.5f, 0.5f, 0.25f);
  
@@ -1329,7 +1725,7 @@ index 8d7c35b..c756807 100644
  	// gen framebuffer
  	{
  		memset(&g_glFramebufferPBO, 0, sizeof(g_glFramebufferPBO));
-@@ -1014,7 +1099,7 @@ int GR_InitialisePSX()
+@@ -1014,7 +1101,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1338,7 +1734,7 @@ index 8d7c35b..c756807 100644
  		}
  	}
  
-@@ -1045,7 +1130,7 @@ int GR_InitialisePSX()
+@@ -1045,7 +1132,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1347,7 +1743,7 @@ index 8d7c35b..c756807 100644
  		}
  	}
  
-@@ -1080,7 +1165,7 @@ int GR_InitialisePSX()
+@@ -1080,7 +1167,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1356,7 +1752,7 @@ index 8d7c35b..c756807 100644
  		}
  	}
  
-@@ -1266,6 +1351,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1266,6 +1353,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_4.texLoc;
  		lutLoc = g_gpu_shader_4.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1364,7 +1760,7 @@ index 8d7c35b..c756807 100644
  		break;
  	case TF_8_BIT:
  		GR_SetShader(g_gpu_shader_8.shader);
-@@ -1275,6 +1361,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1275,6 +1363,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_8.texLoc;
  		lutLoc = g_gpu_shader_8.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1372,7 +1768,7 @@ index 8d7c35b..c756807 100644
  		break;
  	case TF_16_BIT:
  		GR_SetShader(g_gpu_shader_16.shader);
-@@ -1284,6 +1371,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1284,6 +1373,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_16.texLoc;
  		lutLoc = g_gpu_shader_16.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1380,7 +1776,7 @@ index 8d7c35b..c756807 100644
  		break;
  	case TF_32_BIT_RGBA:
  		GR_SetShader(g_gpu_shader_32_rgba.shader);
-@@ -1293,6 +1381,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1293,6 +1383,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_32_rgba.texLoc;
  		lutLoc = -1;
  		u_texelSizeLoc = g_gpu_shader_32_rgba.texelSizeLoc;
@@ -1388,7 +1784,7 @@ index 8d7c35b..c756807 100644
  		break;
  	}
  
-@@ -1326,6 +1415,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1326,6 +1417,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  	g_lastBoundTexture = texture;
  }
  
@@ -1404,7 +1800,7 @@ index 8d7c35b..c756807 100644
  void GR_SetOverrideTextureSize(int width, int height)
  {
  	if(u_texelSizeLoc == -1)
-@@ -1360,8 +1458,14 @@ static void DropScreenMove(int x, int y, int w, int h)
+@@ -1360,8 +1460,14 @@ static void DropScreenMove(int x, int y, int w, int h)
  #endif
  }
  
@@ -1419,7 +1815,7 @@ index 8d7c35b..c756807 100644
  	vram_need_update = 1;
  	DropScreenMove(x, y, w, h);
  
-@@ -1387,7 +1491,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
+@@ -1387,7 +1493,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
  
  void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
  {
@@ -1430,7 +1826,7 @@ index 8d7c35b..c756807 100644
  
  #if USE_OPENGL
  	glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
-@@ -1449,9 +1555,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
+@@ -1449,9 +1557,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
  		{
  			uint c = *data_src++;
  
@@ -1444,7 +1840,7 @@ index 8d7c35b..c756807 100644
  			//u_char a = ((c >> 24) & 0x1F);
  
  			int a = r == g == b == 0 ? 0 : 1;
-@@ -1597,12 +1705,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
+@@ -1597,12 +1707,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
  								GL_COLOR_BUFFER_BIT, GL_NEAREST);
  
  			// done, unbind
@@ -1460,7 +1856,7 @@ index 8d7c35b..c756807 100644
  		// copy rendering results to VRAM texture
  		{
  			// reat the texture
-@@ -1644,7 +1752,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1644,7 +1754,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  	// before drawing set source and target
  	{
  		// setup draw and read framebuffers
@@ -1469,7 +1865,7 @@ index 8d7c35b..c756807 100644
  		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glBlitFramebuffer);
  
  		// the texture has only the screen, not all of VRAM
-@@ -1668,12 +1776,12 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1668,12 +1778,12 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  
  		
  		// done, unbind
@@ -1485,7 +1881,7 @@ index 8d7c35b..c756807 100644
  	glFlush();
  #endif
  
-@@ -1773,7 +1881,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1773,7 +1883,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	// the scissor would cut the copy too; each split sets its own
  	GR_SetScissorState(0);
  
@@ -1494,7 +1890,7 @@ index 8d7c35b..c756807 100644
  	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_moveFramebuffer);
  
  	if (resize)
-@@ -1789,7 +1897,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1789,7 +1899,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
  	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
  
@@ -1503,7 +1899,7 @@ index 8d7c35b..c756807 100644
  
  	s_movePending = 1;
  #else
-@@ -1799,6 +1907,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1799,6 +1909,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  
  void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
  {
@@ -1512,7 +1908,7 @@ index 8d7c35b..c756807 100644
  	vram_need_update = 1;
  	DropScreenMove(dst_x, dst_y, w, h);
  
-@@ -1812,6 +1922,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
+@@ -1812,6 +1924,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
  		stride = VRAM_WIDTH;
  	}
  
@@ -1529,7 +1925,7 @@ index 8d7c35b..c756807 100644
  	src += x + y * stride;
  
  	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
-@@ -1836,6 +1956,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
+@@ -1836,6 +1958,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
  	}
  }
  
@@ -1556,7 +1952,7 @@ index 8d7c35b..c756807 100644
  void GR_UpdateVRAM()
  {
  	FinishScreenMove();
-@@ -1862,7 +2002,21 @@ void GR_UpdateVRAM()
+@@ -1862,7 +2004,21 @@ void GR_UpdateVRAM()
  }
  
  // Draws a 24 bit display (DISPENV.isrgb24) to the window; x is in 16 bit pixels, w in 24 bit ones. w 0: black
@@ -1578,7 +1974,7 @@ index 8d7c35b..c756807 100644
  {
  	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
  	framebuffer_need_update = 0;
-@@ -1877,8 +2031,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1877,8 +2033,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  	static GLuint s_framebuffer = 0;
  	static u_char s_pixels[VRAM_WIDTH * VRAM_HEIGHT * 4];
  
@@ -1590,7 +1986,7 @@ index 8d7c35b..c756807 100644
  
  	if (h > VRAM_HEIGHT - y)
  		h = VRAM_HEIGHT - y;
-@@ -1894,9 +2050,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1894,9 +2052,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  		for (int j = 0; j < w; j++)
  		{
@@ -1613,7 +2009,7 @@ index 8d7c35b..c756807 100644
  			*dst++ = 255;
  		}
  	}
-@@ -1923,25 +2089,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1923,25 +2091,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_framebuffer);
  	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture, 0);
@@ -1710,7 +2106,7 @@ index 8d7c35b..c756807 100644
  void GR_EnableDepth(int enable)
  {
  	if (g_PreviousDepthMode == enable)
-@@ -2059,6 +2294,9 @@ void GR_BindVertexBuffer()
+@@ -2059,6 +2296,9 @@ void GR_BindVertexBuffer()
  {
  #if USE_OPENGL
  	glBindVertexArray(g_glVertexArray[g_curVertexBuffer]);
@@ -1720,3 +2116,15 @@ index 8d7c35b..c756807 100644
  
  	glEnableVertexAttribArray(a_position);
  	glEnableVertexAttribArray(a_texcoord);
+@@ -2071,7 +2311,10 @@ void GR_BindVertexBuffer()
+ 
+ 	glEnableVertexAttribArray(a_zw);
+ #else
+-	glVertexAttribPointer(a_position, 4, GL_SHORT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->x);
++	// RRJ PC: float position and the vertex depth w (the "wobble fix")
++	glVertexAttribPointer(a_position, 4, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->x);
++	glVertexAttribPointer(a_zw, 1, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->w);
++	glEnableVertexAttribArray(a_zw);
+ #endif
+ 	glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->u);
+ 	glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex*)NULL)->r);

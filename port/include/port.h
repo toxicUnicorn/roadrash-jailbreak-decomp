@@ -85,6 +85,10 @@ void Port_ControlsHint(char lines[4][40]); // the settings menu's hint, with the
 // стика, *pedal — курки (нижче центру газ, вище — гальмо); 0 — керування лишається цифровим (інша схема, немає
 // пада або повертає хрестовина)
 int Port_PadAnalog(int slot, int* steer, int* pedal);
+int Port_Autopilot(void); // RRJ_AUTOPILOT set: the game's AI rides player 1's bike (tests) / задано RRJ_AUTOPILOT: мотоцикл гравця 1 веде ШІ гри (тести)
+// main_pc.c: the port's bigger primitive buffer and its size in 60-byte blocks; NULL — use the game's own (Disp_Init)
+// main_pc.c: більший буфер примітивів порту і його розмір у 60-байтових блоках; NULL — брати власний буфер гри (Disp_Init)
+void* Port_PrimBuffer(unsigned* blocks);
 // src/views.c: 1 — Pad_Frame put the stick and the triggers into D_800CE540 for this pad, so the race takes the
 // steering and the throttle from there, as for an analog pad (Racers_UpdateSteer)
 // src/views.c: 1 — Pad_Frame поклав стик і курки в D_800CE540 для цього пада, тож гонка бере звідти кермо й газ,
@@ -99,6 +103,8 @@ void Port_MenuCheck(void); // game thread, between frames: runs the menu if it w
 // called by the patched PsyCross / їх викликає PsyCross із латкою
 void Port_MenuRequest(void);
 int Port_MenuOpen(void); // 1 while the settings menu runs / 1, поки працює меню налаштувань
+int Port_DrawDistance(void); // the draw distance, % of the original (100 — CLASSIC) / дальність промальовування, % від оригінальної (100 — CLASSIC)
+int Port_WobbleFix(void); // video_pc.c: 1 — the WOBBLE FIX menu item is on / 1 — пункт меню WOBBLE FIX увімкнено
 void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
 void Port_DrawOverlay(int drawW, int drawH);
 // widescreen: the game's visibility tests and its HUD (PC_PORT blocks) / широкий екран: перевірки видимості гри та її HUD (блоки PC_PORT)

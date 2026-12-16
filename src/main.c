@@ -146,6 +146,13 @@ void Race_Start(void) {
         gPlayer1Racer->unk230 |= 0x8000000;
         func_80012764(0);
     }
+#ifdef PC_PORT
+    // RRJ_AUTOPILOT (tests): the game's AI rides player 1's bike, as in the demo above
+    // RRJ_AUTOPILOT (тести): мотоцикл гравця 1 веде ШІ гри, як у демо вище
+    if (Port_Autopilot()) {
+        gPlayer1Racer->unk230 |= 0x8000000;
+    }
+#endif
     EngineSnd_InitPlayers();
     if (gGameState->numPlayers == 1) {
         while (D_800CD670.unk24 == 2) {

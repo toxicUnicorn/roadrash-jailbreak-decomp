@@ -112,6 +112,7 @@ void func_8001034C(u32* m, s32 n, u32* v, u8* out, u32* sxy, u8* fl) {
         doCOP2(0x0180001);
         z = (s32)MFC2(27);
         sxy[i] = MFC2(14);
+        Prec_Store(&sxy[i], 2); // the "wobble fix" (gte_pc.h) / «wobble fix» (gte_pc.h)
         *(s32*)(out + i * 16 + 8) = z;
         x = (s16)sxy[i];
         y = (s32)sxy[i] >> 16;
@@ -135,6 +136,7 @@ void func_800104C8(u32* m, s32 n, u32* v, u8* out, u32* sxy) {
         MTC2(v[i * 2 + 1], 1);
         doCOP2(0x0180001);
         sxy[i] = MFC2(14);
+        Prec_Store(&sxy[i], 2); // the "wobble fix" (gte_pc.h) / «wobble fix» (gte_pc.h)
         *(s32*)(out + i * 16 + 8) = (s32)MFC2(27);
     }
 }

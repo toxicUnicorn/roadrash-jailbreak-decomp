@@ -4,6 +4,15 @@
 #include "cddir.h"
 #include "gamestate.h"
 #include "inline_c.h"
+#ifdef PC_PORT
+// the port's draw distance (Ptx_PortAddFarSections): bit s — gPtxSlots entry s is a far section added to player g's
+// list (the list gets sorted, so the position does not tell)
+// дальність промальовування порту (Ptx_PortAddFarSections): біт s — запис gPtxSlots s є дальньою ділянкою, доданою до
+// списку гравця g (список сортується, тож позиція цього не скаже)
+static u32 gPtxPortFar[2];
+static s32 Ptx_PortInVram(PtxSlot* e, s32 g);
+static s32 Ptx_PortInVram0(PtxSlot* e, s32 g);
+#endif
 
 s32 D_8005AEE4;
 s32 D_8005AEE8;
@@ -190,6 +199,47 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     s32 slot;
     s32 idx;
 
+#ifdef PC_PORT
+    s32 farPos[12];
+    s32 farId[12];
+    s32 nFar = 0;
+    s32 roadId[12];
+    u32 roadBits[12];
+    s32 nRoad = 0;
+
+    // the far sections of the draw distance (Ptx_PortAddFarSections) leave the list while the game places its own
+    // sections' textures, so they neither load nor hold VRAM; then those whose textures are already in VRAM come
+    // back, without the detailed road layer
+    // дальні ділянки дальності промальовування (Ptx_PortAddFarSections) виходять зі списку, поки гра розміщує текстури
+    // власних ділянок, тож нічого не завантажують і не тримають VRAM; потім повертаються ті, чиї текстури вже у VRAM,
+    // без детального шару дороги
+    for (i = 0; i < D_8005B568[g]; i++) {
+        id = D_800D9B80[g].ids[i];
+        if (id != -1 && ((gPtxPortFar[g] >> id) & 1)) {
+            farPos[nFar] = i;
+            farId[nFar++] = id;
+            D_800D9B80[g].ids[i] = -1;
+        }
+    }
+    // the road surface past the game's four nearest sections (Ptx_CalcVisibility) is set aside the same way, so it
+    // holds no VRAM while the four place theirs; it comes back below if its textures are already there
+    // полотно дороги після чотирьох найближчих ділянок гри (Ptx_CalcVisibility) так само відкладаємо, щоб воно не
+    // тримало VRAM, поки чотири розміщують свої текстури; нижче повертається, якщо його текстури вже там
+    for (i = 0; i < D_8005B568[g]; i++) {
+        id = D_800D9B80[g].ids[i];
+        if (id == -1 || !(gPtxSlots[id].unk38 & 0x22222222)) {
+            continue;
+        }
+        if (cnt < 4) {
+            cnt++;
+        } else if (nRoad < 12) {
+            roadId[nRoad] = id;
+            roadBits[nRoad++] = gPtxSlots[id].unk38 & 0x22222222;
+            gPtxSlots[id].unk38 &= 0xDDDDDDDD;
+        }
+    }
+    cnt = 0;
+#endif
     for (i = 0; i < D_8005B568[g]; i++) {
         id = D_800D9B80[g].ids[i];
         v = (Unk36614*)&gPtxSlots[id].unk4;
@@ -231,6 +281,21 @@ s32 PtxGrp_UpdateSlots(s32 g) {
             }
         }
     }
+#ifdef PC_PORT
+    for (i = 0; i < nRoad; i++) {
+        if (Ptx_PortInVram0(&gPtxSlots[roadId[i]], g)) {
+            gPtxSlots[roadId[i]].unk38 |= roadBits[i];
+        }
+    }
+    for (i = 0; i < nFar; i++) {
+        if (Ptx_PortInVram(&gPtxSlots[farId[i]], g)) {
+            if (!Ptx_PortInVram0(&gPtxSlots[farId[i]], g)) {
+                gPtxSlots[farId[i]].unk38 &= 0xDDDDDDDD; // its road textures are not in VRAM / текстур дороги немає у VRAM
+            }
+            D_800D9B80[g].ids[farPos[i]] = farId[i];
+        }
+    }
+#endif
     return 1;
 }
 #else
@@ -450,6 +515,11 @@ u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
 
     if (which == 0) {
         for (i = 0; i < n; i++) {
+#ifdef PC_PORT
+            if (list[i] == -1) { // a hole in the list: the original reads gPtxSlots[-1] / діра в списку: оригінал читає gPtxSlots[-1]
+                continue;
+            }
+#endif
             for (j = 0; j < 2; j++) {
                 if (id == gPtxSlots[list[i]].unk50[j] && (gPtxSlots[list[i]].unk38 & 0x22222222)) {
                     return 1;
@@ -458,6 +528,11 @@ u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
         }
     } else {
         for (i = 0; i < n; i++) {
+#ifdef PC_PORT
+            if (list[i] == -1) {
+                continue;
+            }
+#endif
             for (j = 0; j < 2; j++) {
                 if (id == gPtxSlots[list[i]].unk58[j]) {
                     return 1;
@@ -1342,7 +1417,18 @@ void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
                 if (r == 0) {
                     func_80036614(v, k, 0);
                 } else {
+#ifdef PC_PORT
+                    // the draw distance: the road surface (the detailed layer off[7]) is asked for that much farther and
+                    // for more than four sections; PtxGrp_UpdateSlots gives it to those past the game's four only when
+                    // their road textures are already in VRAM
+                    // дальність промальовування: полотно дороги (детальний шар off[7]) запитуємо настільки ж далі й для
+                    // більш ніж чотирьох ділянок; PtxGrp_UpdateSlots дає його тим, що після чотирьох гри, лише коли
+                    // їхні текстури дороги вже у VRAM
+                    if ((*(PtxHdr**)v)->off[7] != 0 && d2 < lim * Port_DrawDistance() / 100 &&
+                        (cnt < 4 || Port_DrawDistance() > 100)) {
+#else
                     if ((*(PtxHdr**)v)->off[7] != 0 && d2 < lim && cnt < 4) {
+#endif
                         flag = 1;
                         if (r == 1 || d1 < 0x800) {
                             func_80036614(v, k, 7);
@@ -1549,6 +1635,99 @@ s32 D_8005B570; // total entries in the two lists / разом записів у
 s32 D_8005B574; // count in D_800D9B68 / кількість у D_800D9B68
 extern s32 D_800D9B68[6]; // keys of models not yet among the ready gPtxSlots entries / ключі моделей, яких ще нема серед готових записів gPtxSlots
 
+#ifdef PC_PORT
+u8 func_800363F0(PtxSlot* p);
+
+// The draw distance (port's settings menu): the sections the next route sections (ReplayJump) see, ahead in the
+// direction of motion, join player g's list when they are already loaded; 1.5× — one more route section, 2× — two,
+// and so on. The CD streaming does not learn about them (D_800D9B68 stays as it was), so nothing extra is loaded, and
+// PtxGrp_UpdateSlots draws one only if its textures are already in VRAM (gPtxPortFar marks them)
+// Дальність промальовування (меню налаштувань порту): ділянки, які бачать наступні ділянки маршруту (ReplayJump)
+// попереду за напрямком руху, додаються до списку гравця g, якщо вже завантажені; 1.5× — ще одна ділянка маршруту,
+// 2× — дві і так далі. Потокове читання з CD про них не знає (D_800D9B68 не змінюється), тож зайвого не завантажується,
+// а PtxGrp_UpdateSlots малює таку ділянку, лише коли її текстури вже у VRAM (їх позначає gPtxPortFar)
+static void Ptx_PortAddFarSections(s32 g) {
+    Racer* r = gRacers[g]->model->u25C.animClass - 3 < 2 ? gRacers[g]->model : gRacers[g];
+    ReplayJump* first;
+    ReplayJump* z;
+    s32 steps = (Port_DrawDistance() - 100 + 49) / 50;
+    s32 dir = r->route.dir < 0 ? -1 : 1;
+    s32 j;
+    s32 i;
+    s32 m;
+    u32 k;
+    u32 key;
+    s32 s;
+
+    gPtxPortFar[g] = 0;
+    if (steps <= 0 || D_8005B518 == NULL || D_8005B508[g] == NULL) {
+        return;
+    }
+    first = (ReplayJump*)D_8005B518[D_8005B508[g]->range.id];
+    for (j = 1; j <= steps; j++) {
+        z = D_8005B508[g] + dir * j;
+        if (z < first || z->range.id != D_8005B508[g]->range.id) {
+            break;
+        }
+        for (i = 0; i < 6 && D_8005B568[g] < 12; i++) {
+            k = z->keys[i];
+            if (k == 0xFFFF) {
+                break;
+            }
+            key = ((k & 0x8000) << 16) | ((k & 0x7C00) << 13) | (k & 0x3FF);
+            s = Ptx_FindSlot(key & 0x0FFFFFFF, g);
+            if (s == -1 || gPtxSlots[s].unk8 == -1 || gPtxSlots[s].unk4 == 0 || !func_800363F0(&gPtxSlots[s])) {
+                continue;
+            }
+            for (m = 0; m < D_8005B568[g] && D_800D9B80[g].ids[m] != s; m++) {
+            }
+            if (m == D_8005B568[g]) {
+                D_800D9B80[g].ids[D_8005B568[g]++] = s;
+                gPtxPortFar[g] |= 1u << s;
+            }
+        }
+    }
+}
+
+// Whether the road surface textures of a section (kind 0, unk50) are all in VRAM already, without loading
+// Чи всі текстури полотна дороги ділянки (вид 0, unk50) вже у VRAM, без завантаження
+static s32 Ptx_PortInVram0(PtxSlot* e, s32 g) {
+    s32 i;
+    s32 j;
+
+    for (i = 0; i < 2; i++) {
+        if (e->unk50[i] == -1) {
+            continue;
+        }
+        for (j = 0; j < D_8005AEE4 && e->unk50[i] != D_800D7710[g][j].key; j++) {
+        }
+        if (j == D_8005AEE4) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Whether the textures of a section are all in VRAM already (kind 1, as Ptx_EnsureInVram checks), without loading
+// Чи всі текстури ділянки вже у VRAM (вид 1, як перевіряє Ptx_EnsureInVram), без завантаження
+static s32 Ptx_PortInVram(PtxSlot* e, s32 g) {
+    s32 i;
+    s32 j;
+
+    for (i = 0; i < 2; i++) {
+        if (e->unk58[i] == -1) {
+            continue;
+        }
+        for (j = 0; j < D_8005AEE8 && e->unk58[i] != D_800D76D0[g][j].key; j++) {
+        }
+        if (j == D_8005AEE8) {
+            return 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 // Whether position pos of route id lies in segment e (e is passed by value)
 // Чи лежить позиція pos маршруту id у відрізку e (e передається за значенням)
 static inline s32 Ent6_Has(u32 id, s32 pos, Ent6 e) {
@@ -1581,6 +1760,9 @@ s32 Ptx_UpdateSectionModels(s32 g) {
 
     if (D_8005B518 == NULL) {
         D_8005B568[g] = D_8005B578[g] = PtxGrp_ListReady(D_800D9B80[g].ids, g);
+#ifdef PC_PORT
+        gPtxPortFar[g] = 0; // a new list without far sections / новий список без дальніх ділянок
+#endif
     }
     r = gRacers[g]->model->u25C.animClass - 3 < 2 ? gRacers[g]->model : gRacers[g];
     if ((r->route.key >> 16) == 0) {
@@ -1643,6 +1825,9 @@ found:
             }
         }
     }
+#ifdef PC_PORT
+    Ptx_PortAddFarSections(g);
+#endif
     D_8005B578[g] = D_8005B568[g];
     n = D_8005B568[g];
     D_8005B570 = n + D_8005B574;

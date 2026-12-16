@@ -62,6 +62,23 @@ are kept in `rrj.ini`, section `[video]` (`port/src/video_pc.c`). PsyCross draws
 its own and `GR_SwapWindow` fits it into the window with black bars, so a resized or maximized window keeps the
 picture's shape.
 
+DRAW DISTANCE (`[video] drawdist`, % of the original: 100 is CLASSIC, the slider goes to 400) scales the object
+visibility limit (`Obj_IsVisible`), the LOD thresholds (`func_800667C4`, by the square of the factor) and the road
+(`Ptx_PortAddFarSections` adds ready sections ahead to the draw list; the road surface layer is drawn past the four
+nearest sections when its textures are already in VRAM). Far objects lie deeper than the GTE's 16-bit SZ: the
+patched `GTE_RotTransPers` then projects from the unclamped MAC1-3 (else they were put up in the sky), and
+`Obj_PortProject` / `Cam_WorldToView` halve offsets that do not fit s16. The primitive buffer is 4 MB at
+0x80400000 (`Port_PrimBuffer`) instead of the game's 120 KB.
+
+WOBBLE FIX (`[video] wobblefix`) is PGXP done the way DuckStation does it, by memory address: the GTE keeps the exact
+(sub-pixel, unclamped) X, Y and depth of every projected vertex beside SXY0..2; `gte_stsxy*` records it for the
+address it is stored to (`Prec_Store`), the game's copies of the SXY words on into primitives carry it along
+(`PREC_COPY`, `include/common.h`, empty on PS1), and PsyCross looks each primitive vertex up by its address, valid
+only while the word there is unchanged (`Prec_Get`). A polygon gets the exact places and depths only when all its
+vertices are known (as DuckStation does, so no seams), and the vertex shader multiplies the position by the depth,
+so GL interpolates the texture with perspective. The subdivision midpoints of near faces are no longer pushed
+across their edges (that hid whole-pixel cracks and made the near road edge wave).
+
 The menu also picks the gamepad control scheme, kept in `[input] controls=classic|modern` (`port/src/input_pc.c`).
 Classic leaves the pad to PsyCross. Modern, while a race runs, maps the SDL pad to PlayStation buttons itself
 (`Port_PadRemap`, called by the patched PsyCross): the triggers become Cross and Square (with hysteresis), A becomes
@@ -83,7 +100,9 @@ poll; an Xbox Elite 2 over Bluetooth did not vibrate in testing, through SDL or 
 | `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval |
 | `RRJ_PROF=<s>` | sampling profiler starting at second N, writes `port/build_scan/prof.txt` |
 | `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds) |
+| `RRJ_AUTOPILOT=1` | the game's AI rides player 1's bike in races, as in the demo (it uses the "finished" flag, so race results are not meaningful) |
 | `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |
+| `RRJ_BURST=<s>,<n>,<ms>` | from second s writes n screenshots `burst_NNN.bmp`, one every ms milliseconds |
 | `RRJ_STATELOG` | game mode changes |
 | `RRJ_CDLOG`, `RRJ_SPULOG`, `RRJ_CARDLOG` | CD, SPU, memory card logs |
 | `RRJ_MOVELOG`, `RRJ_OFFLOG` | PsyCross MoveImage and off-screen drawing logs |

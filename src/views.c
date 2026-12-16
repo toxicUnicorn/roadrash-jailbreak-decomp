@@ -476,9 +476,25 @@ void Disp_Init(void) {
     SetDispMask(1);
     func_8001BDEC();
     DrawSync(0);
+#ifdef PC_PORT
+    // the port's bigger buffer (Port_PrimBuffer) for the draw distance / більший буфер порту (Port_PrimBuffer) для
+    // дальності промальовування
+    {
+        unsigned n;
+
+        p = Port_PrimBuffer(&n);
+        if (p == NULL) {
+            n = D_8005AD84[gGameState->numPlayers - 1];
+            p = Mem_Alloc(n * 60, 0);
+        }
+        gDisp->unkF0 = (u32)p;
+        p += n * 60 - 60;
+    }
+#else
     p = Mem_Alloc(D_8005AD84[gGameState->numPlayers - 1] * 60, 0);
     gDisp->unkF0 = (u32)p;
     p += D_8005AD84[gGameState->numPlayers - 1] * 60 - 60;
+#endif
     gPrimLast = (u8*)PHYS_ADDR((u32)p);
     gPrimFrameStart[0] = (u8*)PHYS_ADDR(gDisp->unkF0);
     gDisp->primNext = gPrimFrameStart[1] = (u8*)PHYS_ADDR(gDisp->unkF0);
@@ -487,7 +503,15 @@ void Disp_Init(void) {
 
 void func_8001C178(void) {
     if (gDisp->unkF0 != 0) {
+#ifdef PC_PORT
+        unsigned n;
+
+        if ((void*)gDisp->unkF0 != Port_PrimBuffer(&n)) { // the port's buffer is not from the heap / буфер порту не з купи
+            Mem_Free((void*)gDisp->unkF0);
+        }
+#else
         Mem_Free((void*)gDisp->unkF0);
+#endif
     }
 }
 

@@ -2,6 +2,7 @@
 // costs nothing in a normal run (see port/README.md for the variables).
 // ПК-порт: діагностика для розробників. Усе тут вимкнено, доки його не ввімкне змінна середовища, тож у
 // звичайному запуску воно нічого не коштує (змінні — у port/README.md).
+#include <SDL.h>
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,36 @@ static void BmpHeader(FILE* f, int w, int h) {
     *(unsigned short*)(hdr + 26) = 1;
     *(unsigned short*)(hdr + 28) = 24;
     fwrite(hdr, 1, 54, f);
+}
+
+// What the window actually shows: the whole OpenGL front buffer (its size in pixels, which a Windows display scale
+// makes larger than the window's size), into the BMP file name
+// Те, що насправді показує вікно: увесь передній буфер OpenGL (його розмір у пікселях, який масштаб екрана Windows
+// робить більшим за розмір вікна), у файл BMP name
+static void ScreenShot(const char* name) {
+    extern void __stdcall glReadBuffer(unsigned int);
+    extern void __stdcall glReadPixels(int, int, int, int, unsigned int, unsigned int, void*);
+    extern void __stdcall glPixelStorei(unsigned int, int);
+    int w = 640, h = 480;
+    unsigned char* rgb;
+    FILE* f;
+
+    if (SDL_GL_GetCurrentWindow() != NULL) SDL_GL_GetDrawableSize(SDL_GL_GetCurrentWindow(), &w, &h);
+    w &= ~3; // BMP rows without padding / рядки BMP без вирівнювання
+    rgb = (unsigned char*)malloc((size_t)w * h * 3);
+    if (rgb == NULL) {
+        return;
+    }
+    glReadBuffer(0x0404);                          // GL_FRONT
+    glPixelStorei(0x0D05, 1);                      // GL_PACK_ALIGNMENT
+    glReadPixels(0, 0, w, h, 0x80E0, 0x1401, rgb); // GL_BGR, GL_UNSIGNED_BYTE
+    f = fopen(name, "wb");
+    if (f != NULL) {
+        BmpHeader(f, w, h);
+        fwrite(rgb, 1, (size_t)w * h * 3, f);
+        fclose(f);
+    }
+    free(rgb);
 }
 
 // RRJ_SHOT="4,9,16": at each of these seconds after start, writes the whole VRAM (1024×512, 15-bit) to
@@ -62,24 +93,8 @@ static void DumpVram(int sec) {
     fclose(f);
     fprintf(stderr, "VRAM snapshot: %s\n", name);
 
-    // then what the window actually shows: the OpenGL front buffer, 640×480
-    // далі — те, що насправді показує вікно: передній буфер OpenGL, 640×480
-    {
-        static unsigned char rgb[640 * 480 * 3];
-        extern void __stdcall glReadBuffer(unsigned int);
-        extern void __stdcall glReadPixels(int, int, int, int, unsigned int, unsigned int, void*);
-        extern void __stdcall glPixelStorei(unsigned int, int);
-        glReadBuffer(0x0404);                              // GL_FRONT
-        glPixelStorei(0x0D05, 1);                          // GL_PACK_ALIGNMENT
-        glReadPixels(0, 0, 640, 480, 0x80E0, 0x1401, rgb); // GL_BGR, GL_UNSIGNED_BYTE
-        snprintf(name, sizeof(name), "%s\\screen_%d.bmp", gPortDataDir, sec);
-        f = fopen(name, "wb");
-        if (f != NULL) {
-            BmpHeader(f, 640, 480);
-            fwrite(rgb, 1, sizeof(rgb), f);
-            fclose(f);
-        }
-    }
+    snprintf(name, sizeof(name), "%s\\screen_%d.bmp", gPortDataDir, sec);
+    ScreenShot(name);
 }
 
 // Takes the RRJ_SHOT screenshots when their time comes; called from VSync and Port_Idle (on the game thread)
@@ -96,6 +111,24 @@ void Port_ShotCheck(void) {
         DumpVram(next);
         shots = strchr(shots, ',');
         next = shots ? atoi(++shots) : -1;
+    }
+    // RRJ_BURST="sec,count,ms": count screenshots burst_<n>.bmp, ms apart, from second sec (to see motion)
+    // RRJ_BURST="сек,кількість,мс": count знімків burst_<n>.bmp з кроком ms мс, починаючи із секунди sec (щоб побачити рух)
+    {
+        static int sBurst = -2, sCount, sStep, sDone;
+        static double sNext;
+        if (sBurst == -2) {
+            const char* b = getenv("RRJ_BURST");
+            sBurst = -1;
+            if (b != NULL && sscanf(b, "%d,%d,%d", &sBurst, &sCount, &sStep) != 3) sBurst = -1;
+            sNext = sBurst;
+        }
+        if (sBurst >= 0 && sDone < sCount && PortClock_Seconds() >= sNext) {
+            char name[MAX_PATH];
+            snprintf(name, sizeof(name), "%s\\burst_%03d.bmp", gPortDataDir, sDone++);
+            ScreenShot(name);
+            sNext = PortClock_Seconds() + sStep / 1000.0;
+        }
     }
 }
 

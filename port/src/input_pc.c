@@ -237,6 +237,10 @@ int Port_PadAnalog(int slot, int* steer, int* pedal) {
     return 1;
 }
 
+int Port_Autopilot(void) {
+    return SDL_getenv("RRJ_AUTOPILOT") != NULL;
+}
+
 // Button names of player 1's pad, by position (SDL keeps A at the bottom on every pad)
 // Назви кнопок пада гравця 1 за положенням (SDL тримає A внизу на будь-якому паді)
 enum { NAME_RT, NAME_LT, NAME_LB, NAME_RB, NAME_A, NAME_B, NAME_X, NAME_Y, NAME_COUNT };

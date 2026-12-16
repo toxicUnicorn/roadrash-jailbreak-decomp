@@ -557,6 +557,15 @@ static int LoadExe(const char* path, const char* image) {
 extern unsigned int D_8005AC98, D_8005AC9C; // RAM top, stack size (PsyQ start) / верх RAM, розмір стека (start PsyQ)
 extern unsigned int gHeapBase, gHeapSize;
 
+#define PRIMBUF_ADDR 0x80400000u
+#define PRIMBUF_SIZE 0x400000u
+static void* sPrimBuf;
+
+void* Port_PrimBuffer(unsigned* blocks) {
+    *blocks = PRIMBUF_SIZE / 60; // in 60-byte blocks, as D_8005AD84 / у 60-байтових блоках, як D_8005AD84
+    return sPrimBuf;
+}
+
 static void PsyQ_Start(void) {
     unsigned int top = D_8005AC98 - 8;
     unsigned int base = EXE_BSS_END & 0x1FFFFFFF;
@@ -676,6 +685,14 @@ int main(int argc, char** argv) {
     // заповнена нулями: гра місцями сама опитує апаратні регістри, а оскільки біт зайнятості DMA читається як 0,
     // такі очікування закінчуються одразу
     spad = VirtualAlloc((void*)0x1F800000u, 0x3000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    // A bigger primitive buffer than the PS1's 120 KB, past the 2 MB of RAM (Port_PrimBuffer): the draw distance
+    // draws more and more detailed models in a frame. The ordering table keeps 24-bit addresses, so it still reaches
+    // there; if the addresses are taken, the game keeps its own buffer
+    // Більший буфер примітивів, ніж 120 КБ на PS1, за межами 2 МБ RAM (Port_PrimBuffer): дальність промальовування
+    // малює за кадр більше й детальніших моделей. Таблиця впорядкування зберігає 24-бітні адреси, тож дістає й туди;
+    // якщо ці адреси зайняті, гра лишається з власним буфером
+    sPrimBuf = VirtualAlloc((void*)PRIMBUF_ADDR, PRIMBUF_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    fprintf(stderr, "primitive buffer: %s\n", sPrimBuf ? "4 MB at 0x80400000" : "the game's own");
 
     if (ram == NULL || spad == NULL) {
         fprintf(stderr, "failed to allocate PS1 memory (ram=%p spad=%p)\n", ram, spad);

@@ -41,7 +41,11 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 - **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
   picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
 - **settings menu** (Esc, or Select+Start on a gamepad): window or full screen, resolution, aspect ratio (4:3,
-  16:9, fit window), control scheme (classic or modern); Alt+Enter switches full screen;
+  16:9, fit window), draw distance, wobble fix, control scheme (classic or modern); Alt+Enter switches full screen;
+- **draw distance** up to 4× the original: cars, riders, the road and the roadside are drawn farther ahead, and models
+  keep their detailed versions farther away;
+- **wobble fix**: textures with correct perspective and 3D without the PS1's whole-pixel jitter (like PGXP in
+  emulators), switchable;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
   hot-plugging at any time.
 
@@ -54,6 +58,10 @@ This is an alpha, so expect bugs.
   The game is paused while the menu is open. Settings are saved in `rrj.ini`.
 - Two control schemes for gamepads: Classic (the original layout) and Modern (analog stick steering and
   triggers for the throttle and the brake, nitro on A).
+- Draw distance (CLASSIC or a slider up to 4.00X): cars, riders, the road surface and roadside objects appear
+  farther ahead, detailed models are kept farther away.
+- Wobble fix (OFF/ON): perspective-correct textures and sub-pixel 3D vertices, so the road markings and walls no
+  longer bend and float.
 - The picture is no longer stretched: a maximized or resized window shows it with black bars.
 - Widescreen 16:9: races show more at the sides; the HUD, the pause menu and the loading window are not stretched.
   The far-away city panorama is still drawn for a 4:3 view only, so it may end before the edges of the screen.

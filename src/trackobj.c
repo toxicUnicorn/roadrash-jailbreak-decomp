@@ -236,12 +236,16 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     ot[otz] = (u32)p;
                     p[1] = col | 0x2C000000;
                     p[2] = *p0;
+                    PREC_COPY(&p[2], p0);
                     p[4] = *p1;
+                    PREC_COPY(&p[4], p1);
                     p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[5] = ((w & 0xFFFF) + clut) | tpage;
                     p[6] = *p3;
+                    PREC_COPY(&p[6], p3);
                     ((u16*)p)[0xE] = poly[5] + clut;
                     p[8] = *p2;
+                    PREC_COPY(&p[8], p2);
                     ((u16*)p)[0x12] = poly[4] + clut;
                     p += 10;
                 } else {
@@ -252,12 +256,16 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     p[7] = VTX_COL(ext, poly[9]);
                     p[10] = VTX_COL(ext, poly[8]);
                     p[2] = *p0;
+                    PREC_COPY(&p[2], p0);
                     p[5] = *p1;
+                    PREC_COPY(&p[5], p1);
                     p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[6] = ((w & 0xFFFF) + clut) | tpage;
                     p[8] = *p3;
+                    PREC_COPY(&p[8], p3);
                     ((u16*)p)[0x12] = poly[5] + clut;
                     p[11] = *p2;
+                    PREC_COPY(&p[11], p2);
                     ((u16*)p)[0x18] = poly[4] + clut;
                     p += 13;
                 }
@@ -270,10 +278,13 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     ot[otz] = (u32)p;
                     p[1] = col | 0x24000000;
                     p[2] = *p0;
+                    PREC_COPY(&p[2], p0);
                     p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[4] = *p1;
+                    PREC_COPY(&p[4], p1);
                     p[5] = ((w & 0xFFFF) + clut) | tpage;
                     p[6] = *p2;
+                    PREC_COPY(&p[6], p2);
                     ((u16*)p)[0xE] = poly[4] + clut;
                     p += 8;
                 } else {
@@ -283,10 +294,13 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     p[4] = VTX_COL(ext, poly[7]);
                     p[7] = VTX_COL(ext, poly[8]);
                     p[2] = *p0;
+                    PREC_COPY(&p[2], p0);
                     p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
                     p[5] = *p1;
+                    PREC_COPY(&p[5], p1);
                     p[6] = ((w & 0xFFFF) + clut) | tpage;
                     p[8] = *p2;
+                    PREC_COPY(&p[8], p2);
                     ((u16*)p)[0x12] = poly[4] + clut;
                     p += 10;
                 }
@@ -512,11 +526,15 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         p[2] = 0xE6000003;
         gDisp->primNext = (u8*)(p + 9);
         p[4] = *(u32*)0x1F800230;
+        PREC_COPY(&p[4], 0x1F800230);
         p[3] = gSceneLight.shadowCol | 0x2A000000;
         p[5] = *(u32*)0x1F800234;
+        PREC_COPY(&p[5], 0x1F800234);
         p[6] = *(u32*)0x1F80023C;
+        PREC_COPY(&p[6], 0x1F80023C);
         p[8] = 0xE6000000;
         p[7] = *(u32*)0x1F800238;
+        PREC_COPY(&p[7], 0x1F800238);
         p[0] = (p[0] & 0xFF000000) | (ot[otz] & 0xFFFFFF);
         ot[otz] = (ot[otz] & 0xFF000000) | ((u32)p & 0xFFFFFF);
     }
@@ -1471,9 +1489,31 @@ void Cam_WorldToView(s32* a, SVec16* out, s32 b) {
     Mat m;
 
     memset(tr, 0, sizeof(tr));
+#ifdef PC_PORT
+    // the draw distance (port's settings menu) shows objects farther than an s16 offset holds: a far point moves
+    // along its own ray from the camera until it fits, so it stays at the same place on the screen
+    // дальність промальовування (меню налаштувань порту) показує об'єкти далі, ніж вміщує зсув s16: далека точка
+    // посувається вздовж свого променя від камери, доки не влізе, тож лишається на тому самому місці екрана
+    {
+        s32 d[3];
+
+        d[0] = a[0] - gCams[b]->posK[0];
+        d[1] = a[1] - gCams[b]->posK[1];
+        d[2] = a[2] - gCams[b]->posK[2];
+        while (d[0] > 0x7FFF || d[0] < -0x8000 || d[1] > 0x7FFF || d[1] < -0x8000 || d[2] > 0x7FFF || d[2] < -0x8000) {
+            d[0] >>= 1;
+            d[1] >>= 1;
+            d[2] >>= 1;
+        }
+        v.x = d[0];
+        v.y = d[1];
+        v.z = d[2];
+    }
+#else
     v.x = a[0] - gCams[b]->posK[0];
     v.y = a[1] - gCams[b]->posK[1];
     v.z = a[2] - gCams[b]->posK[2];
+#endif
     gte_SetRotMatrix(&gCams[b]->view);
     gte_SetTransVector(tr);
     gte_ldv0(&v);

@@ -31,8 +31,20 @@ static int sMenuVisible;  // the menu is drawn / меню видно
 static int sMenuClose;
 static int sSel;          // the selected item / вибраний пункт
 
-enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_WOBBLE, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
 #define ITEM_LAST_SETTING ITEM_CONTROLS // items up to it change with Left/Right / пункти до нього міняються Left/Right
+
+// Draw distance, % of the original: step 0 — CLASSIC (the game as it was), the others — MODERN with a slider
+// Дальність промальовування, % від оригінальної: крок 0 — CLASSIC (гра як була), решта — MODERN із повзунком
+static const int kDrawDist[] = {100, 125, 150, 175, 200, 250, 300, 350, 400};
+#define DRAWDIST_STEPS ((int)(sizeof(kDrawDist) / sizeof(kDrawDist[0])))
+static int sDrawDist; // the step in kDrawDist / крок у kDrawDist
+
+// WOBBLE FIX: the 3D vertices at their exact place and textures with perspective, as PGXP in emulators (PsyCross,
+// g_gtePrecise); off — the PS1 look (whole pixels, affine textures)
+// WOBBLE FIX: вершини 3D на точному місці, текстури з перспективою, як PGXP в емуляторах (PsyCross, g_gtePrecise);
+// вимкнено — вигляд PS1 (цілі пікселі, афінні текстури)
+extern int g_gtePrecise;
 
 static SDL_Window* Window(void) {
     return SDL_GL_GetCurrentWindow(); // the game thread owns the OpenGL context / контекстом OpenGL володіє потік гри
@@ -60,6 +72,8 @@ static void SaveSettings(void) {
         IniSetInt("width", sWinW);
         IniSetInt("height", sWinH);
     }
+    IniSetInt("drawdist", kDrawDist[sDrawDist]);
+    IniSetInt("wobblefix", g_gtePrecise);
     IniSetInt("fullscreen_width", sFsW);
     IniSetInt("fullscreen_height", sFsH);
 }
@@ -71,6 +85,14 @@ void Port_VideoInit(int* width, int* height) {
     int i;
 
     sFullscreen = IniInt("fullscreen", 0) != 0;
+    sDrawDist = 0;
+    {
+        int dd = IniInt("drawdist", 100);
+        for (i = 0; i < DRAWDIST_STEPS; i++) {
+            if (kDrawDist[i] <= dd) sDrawDist = i; // the nearest step not above / найближчий крок, не більший
+        }
+    }
+    g_gtePrecise = IniInt("wobblefix", 0) != 0;
     Plat_IniGet("video", "aspect", kAspectIni[ASPECT_4_3], v, sizeof(v));
     sAspect = ASPECT_4_3;
     for (i = 0; i < ASPECT_COUNT; i++) {
@@ -457,10 +479,28 @@ static void Change(int item, int dir) {
         sAspect = (sAspect + ASPECT_COUNT + dir) % ASPECT_COUNT;
         SaveSettings();
         break;
+    case ITEM_DRAWDIST:
+        sDrawDist += dir; // a slider: it stops at the ends / повзунок: на краях зупиняється
+        if (sDrawDist < 0) sDrawDist = 0;
+        if (sDrawDist >= DRAWDIST_STEPS) sDrawDist = DRAWDIST_STEPS - 1;
+        SaveSettings();
+        break;
+    case ITEM_WOBBLE:
+        g_gtePrecise = !g_gtePrecise;
+        SaveSettings();
+        break;
     case ITEM_CONTROLS:
         Port_ControlsSet((Port_ControlsGet() + CONTROLS_COUNT + dir) % CONTROLS_COUNT);
         break;
     }
+}
+
+int Port_DrawDistance(void) {
+    return kDrawDist[sDrawDist];
+}
+
+int Port_WobbleFix(void) {
+    return g_gtePrecise;
 }
 
 static void Activate(void) {
@@ -637,7 +677,7 @@ void Port_MenuCheck(void) {
 // ---------------------------------------------------------------- drawing / малювання
 
 #define PANEL_W 288
-#define PANEL_H 196
+#define PANEL_H 216
 #define RGBA(r, g, b) ((unsigned)(r) | ((unsigned)(g) << 8) | ((unsigned)(b) << 16) | 0xFF000000u)
 
 static unsigned sPanel[PANEL_W * PANEL_H];
@@ -697,6 +737,20 @@ static void ItemValue(int item, char* out, int size) {
     case ITEM_ASPECT:
         snprintf(out, size, "%s", kAspectName[sAspect]);
         break;
+    case ITEM_DRAWDIST:
+        if (sDrawDist == 0) {
+            snprintf(out, size, "CLASSIC");
+        } else { // a bar of DRAWDIST_STEPS - 1 cells and the distance / смуга з DRAWDIST_STEPS - 1 клітинок і дальність
+            char bar[16];
+            int i;
+            for (i = 1; i < DRAWDIST_STEPS && i < (int)sizeof(bar); i++) bar[i - 1] = i <= sDrawDist ? '#' : '-';
+            bar[i - 1] = 0;
+            snprintf(out, size, "%s %d.%02dX", bar, kDrawDist[sDrawDist] / 100, kDrawDist[sDrawDist] % 100);
+        }
+        break;
+    case ITEM_WOBBLE:
+        snprintf(out, size, "%s", g_gtePrecise ? "ON" : "OFF");
+        break;
     case ITEM_CONTROLS:
         snprintf(out, size, "%s", Port_ControlsGet() == CONTROLS_MODERN ? "MODERN" : "CLASSIC");
         break;
@@ -708,8 +762,8 @@ static void ItemValue(int item, char* out, int size) {
 
 // Called by GR_SwapWindow after the picture is in the window / Викликає GR_SwapWindow, коли картинка вже у вікні
 void Port_DrawOverlay(int drawW, int drawH) {
-    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "CONTROLS",
-                                                          "RESUME", "QUIT GAME"};
+    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "DRAW DISTANCE",
+                                                          "WOBBLE FIX", "CONTROLS", "RESUME", "QUIT GAME"};
     const unsigned bg = RGBA(16, 16, 24), border = RGBA(150, 150, 170), bar = RGBA(120, 20, 20);
     const unsigned text = RGBA(200, 200, 200), hi = RGBA(255, 220, 60);
     int i, scale;

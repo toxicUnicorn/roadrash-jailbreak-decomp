@@ -34,8 +34,13 @@ extern int doCOP2(int op);
 #define gte_rtv0() doCOP2(0x0486012)
 #define gte_rtir() doCOP2(0x049E012)
 
-#define gte_stsxy(r0) (GTE_W(r0, 0) = MFC2(14))
-#define gte_stsxy3(r0, r1, r2) (GTE_W(r0, 0) = MFC2(12), GTE_W(r1, 0) = MFC2(13), GTE_W(r2, 0) = MFC2(14))
+// Each SXY store also tells the "wobble fix" which projected vertex went where (PsyCross PsyX_GTE.cpp, Prec_Store)
+// Кожен запис SXY ще й повідомляє «wobble fix», яка спроєктована вершина куди пішла (PsyCross PsyX_GTE.cpp, Prec_Store)
+extern void Prec_Store(void* addr, int slot);
+#define gte_stsxy(r0) (GTE_W(r0, 0) = MFC2(14), Prec_Store((void*)(r0), 2))
+#define gte_stsxy3(r0, r1, r2)                                                                           \
+    (GTE_W(r0, 0) = MFC2(12), Prec_Store((void*)(r0), 0), GTE_W(r1, 0) = MFC2(13), Prec_Store((void*)(r1), 1), \
+     GTE_W(r2, 0) = MFC2(14), Prec_Store((void*)(r2), 2))
 #define gte_stotz(r0) (GTE_W(r0, 0) = MFC2(7))
 #define gte_stlvnl(r0) (GTE_W(r0, 0) = MFC2(25), GTE_W(r0, 4) = MFC2(26), GTE_W(r0, 8) = MFC2(27))
 #define gte_stflg(r0) (GTE_W(r0, 0) = CFC2(31))

@@ -2879,12 +2879,16 @@ void Bg_DrawLayer(s32 i) {
             prim[0] = *ot | 0x09000000;
             prim[1] = 0x2F000000;
             prim[2] = xy[k ^ 4];
+            PREC_COPY(&prim[2], &xy[k ^ 4]);
             prim[3] = e[0];
             prim[4] = xy[k];
+            PREC_COPY(&prim[4], &xy[k]);
             prim[5] = e[1];
             prim[6] = xy[(k ^ 4) + 1];
+            PREC_COPY(&prim[6], &xy[(k ^ 4) + 1]);
             prim[7] = ((u16*)e)[5];
             prim[8] = xy[k + 1];
+            PREC_COPY(&prim[8], &xy[k + 1]);
             prim[9] = e[2];
             *ot = (u32)prim;
             prim += 10;
@@ -3275,12 +3279,16 @@ void Pano_Draw(void) {
                 w->tag = (u32)prim;
                 prim[1] = gSceneLight.fxCol | 0x2C000000;
                 prim[2] = *sa++;
+                PREC_COPY(&prim[2], sa - 1);
                 prim[3] = e0;
                 prim[4] = *sb++;
+                PREC_COPY(&prim[4], sb - 1);
                 prim[5] = e1;
                 prim[6] = *sa;
+                PREC_COPY(&prim[6], sa);
                 prim[7] = e2 >> 16;
                 prim[8] = *sb;
+                PREC_COPY(&prim[8], sb);
                 prim[9] = e2;
                 prim += 10;
                 if (idx >= w->lim) {
@@ -4266,6 +4274,15 @@ void func_800667C4(Racer* r, s32 n) {
     do {
 
         x = *(s32*)((u8*)r + 0x2C + i * 4);
+#ifdef PC_PORT
+        // the draw distance (port's settings menu): the detailed models hold farther, by the square of the setting (the
+        // game keeps its most detailed model only to 384 and has the coarsest from 1280 on, while it shows objects to
+        // 7680, so a plain factor leaves the far ones coarse)
+        // дальність промальовування (меню налаштувань порту): детальні моделі тримаються далі, у квадрат налаштування
+        // разів (гра тримає найдетальнішу модель лише до 384, а з 1280 бере найгрубшу, хоча показує об'єкти до 7680,
+        // тож простий множник лишає далекі грубими)
+        x = (s32)((long long)x * 10000 / ((long long)Port_DrawDistance() * Port_DrawDistance()));
+#endif
         if (r->unk64 != NULL) {
             k = *(s8*)((u8*)r + 0xA + i);
             if (k < (((u8*)r->sets))[4] - 1 && (r->unk64)[k * 2] < x) {
@@ -4777,6 +4794,36 @@ extern s32 D_800CC6A4[];
 // 1 << k у o+9, копію матриці в o+0x88 і, якщо o+0x34 нуль, стає в список (*(u8**)&D_8005B280)
 // Звірено з asm 2026-12-14: виправлено перевірку піраміди видимості — r теж зсувається на sh: r = (out[2] + r) >> sh і
 // r = out[2] >> sh для виду 3 (було без зсуву).
+#ifdef PC_PORT
+// The draw distance (port's settings menu) shows objects farther than the GTE's 16-bit input holds: the offset dd
+// from the camera is halved until it fits, turned by m and doubled back as many times, or a far car wraps around
+// and is drawn up in the sky
+// Дальність промальовування (меню налаштувань порту) показує об'єкти далі, ніж вміщує 16-бітний вхід GTE: зсув dd
+// від камери ділимо навпіл, доки не влізе, повертаємо матрицею m і стільки ж разів подвоюємо назад, інакше зсув
+// далекої машини переповнюється, і вона малюється високо в небі
+static void Obj_PortProject(s32* dd, s16* d, Mat* m, s32* out) {
+    s32 e = 0;
+
+    while (dd[0] > 0x7FFF || dd[0] < -0x8000 || dd[1] > 0x7FFF || dd[1] < -0x8000 || dd[2] > 0x7FFF ||
+           dd[2] < -0x8000) {
+        dd[0] >>= 1;
+        dd[1] >>= 1;
+        dd[2] >>= 1;
+        e++;
+    }
+    d[0] = dd[0];
+    d[1] = dd[1];
+    d[2] = dd[2];
+    gte_SetRotMatrix(m);
+    gte_ldv0(d);
+    gte_rtv0();
+    gte_stlvnl(out);
+    out[0] <<= e;
+    out[1] <<= e;
+    out[2] <<= e;
+}
+#endif
+
 s32 Obj_IsVisible(u8* o, s32 k) {
     s16 d[4];
     s16 sv[4];
@@ -4808,6 +4855,18 @@ s32 Obj_IsVisible(u8* o, s32 k) {
         gte_CopyMatrix(o + 0x88, o + 0x68);
         if (kind != 5) {
             sh = 10 - (fl >> 12);
+#ifdef PC_PORT
+            // a part of a far object (draw distance): the same 16-bit limit as below (Obj_PortProject)
+            // частина далекого об'єкта (дальність промальовування): та сама 16-бітна межа, що й нижче (Obj_PortProject)
+            {
+                s32 dd[3];
+
+                dd[0] = *(s32*)(o + 0xC) - (gCams[k]->pos[0] >> sh);
+                dd[1] = *(s32*)(o + 0x10) - (gCams[k]->pos[1] >> sh);
+                dd[2] = *(s32*)(o + 0x14) - (gCams[k]->pos[2] >> sh);
+                Obj_PortProject(dd, d, view, out);
+            }
+#else
             d[0] = *(s32*)(o + 0xC) - (gCams[k]->pos[0] >> sh);
             d[1] = *(s32*)(o + 0x10) - (gCams[k]->pos[1] >> sh);
             d[2] = *(s32*)(o + 0x14) - (gCams[k]->pos[2] >> sh);
@@ -4815,6 +4874,7 @@ s32 Obj_IsVisible(u8* o, s32 k) {
             gte_ldv0(d);
             gte_rtv0();
             gte_stlvnl(out);
+#endif
         } else {
             out[0] = *(s32*)(o + 0x9C);
             out[1] = *(s32*)(o + 0xA0);
@@ -4828,11 +4888,24 @@ s32 Obj_IsVisible(u8* o, s32 k) {
     {
         s32 lim = D_800CC6A4[kind];
         s32 dist = *(s32*)(o + 0x2C + k * 4);
-        s32 far = lim < dist;
+        s32 far;
+
+#ifdef PC_PORT
+        // the draw distance (port's settings menu): objects and racers vanish that much farther; their depth past the
+        // GTE's 16-bit range is handled by the patched PsyCross (GTE_RotTransPers) and Obj_PortProject
+        // дальність промальовування (меню налаштувань порту): об'єкти й гонщики зникають настільки ж далі; їхню
+        // глибину понад 16-бітний діапазон GTE враховують PsyCross із латкою (GTE_RotTransPers) і Obj_PortProject
+        lim = lim * Port_DrawDistance() / 100;
+#endif
+        far = lim < dist;
 
         if (kind == 6) {
             if (*(s8*)(o + 8) == 0) {
+#ifdef PC_PORT
+                far = D_800CC6A4[kind] + 32000 < dist; // already far: not scaled / і так далеко: не масштабуємо
+#else
                 far = lim + 32000 < dist;
+#endif
             } else {
                 far = lim < dist;
             }
@@ -4902,6 +4975,15 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                 m = MSTK + 1;
                 MSTK = m;
                 gte_CopyMatrix(m, view);
+#ifdef PC_PORT
+                {
+                    s32 dd[3];
+                    dd[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
+                    dd[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
+                    dd[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
+                    Obj_PortProject(dd, d, m, out);
+                }
+#else
                 d[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
                 d[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
                 d[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
@@ -4909,9 +4991,22 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                 gte_ldv0(d);
                 gte_rtv0();
                 gte_stlvnl(out);
+#endif
             } else {
                 Mat* m;
 
+#ifdef PC_PORT
+                {
+                    s32 dd[3];
+                    dd[0] = (*(s32*)(o + 0xB8) - gCams[k]->pos[0]) >> 10;
+                    dd[1] = (*(s32*)(o + 0xBC) - gCams[k]->pos[1]) >> 10;
+                    m = MSTK + 1;
+                    dd[2] = (*(s32*)(o + 0xC0) - gCams[k]->pos[2]) >> 10;
+                    MSTK = m;
+                    gte_CopyMatrix(m, view);
+                    Obj_PortProject(dd, d, m, out);
+                }
+#else
                 d[0] = (*(s32*)(o + 0xB8) - gCams[k]->pos[0]) >> 10;
                 d[1] = (*(s32*)(o + 0xBC) - gCams[k]->pos[1]) >> 10;
                 m = MSTK + 1;
@@ -4922,6 +5017,7 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                 gte_ldv0(d);
                 gte_rtv0();
                 gte_stlvnl(out);
+#endif
                 out[0] <<= sh;
                 out[1] <<= sh;
                 out[2] <<= sh;
@@ -5434,12 +5530,15 @@ static inline void Prim_AddGT3(SubVtx* a, SubVtx* b, SubVtx* c) {
     p = *(u32**)0x1F800020;
     p[1] = (a->c.rgb & 0xFFFFFF) | 0x34000000;
     p[2] = a->sxy;
+    PREC_COPY(&p[2], &a->sxy);
     p[3] = a->uv | *(u32*)0x1F800034;
     p[4] = b->c.rgb & 0xFFFFFF;
     p[5] = b->sxy;
+    PREC_COPY(&p[5], &b->sxy);
     p[6] = b->uv | *(u32*)0x1F800038;
     p[7] = c->c.rgb & 0xFFFFFF;
     p[8] = c->sxy;
+    PREC_COPY(&p[8], &c->sxy);
     *(u32**)0x1F800028 = p;
     p[9] = c->uv;
     *(u32**)0x1F800020 = p + 10;
@@ -5500,8 +5599,13 @@ void TriGT_Subdivide(s32 n, u32 tri, s32 depth) {
         ay = ABS(dy);
         oy = (((z * 2) & (dx >> 31)) - z) & ((ay - ax * 2) >> 31);
         ox = (z + (-(z * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
-        d->y += oy;
-        d->x += ox;
+#ifdef PC_PORT
+        if (!Port_WobbleFix()) // exact vertices leave no cracks to hide (see Quad_SubdivideGT4Road) / точні вершини не лишають щілин (див. Quad_SubdivideGT4Road)
+#endif
+        {
+            d->y += oy;
+            d->x += ox;
+        }
         gte_ldtr(d->x >> 5, d->y >> 5, d->z >> 5);
         gte_rtps_b();
         gte_stsxy(&d->sxy);
@@ -5545,16 +5649,20 @@ static inline void Prim_AddGT4(SubVtx* a, SubVtx* b, SubVtx* d, SubVtx* c) {
     p = *(u32**)0x1F800020;
     p[1] = (a->c.rgb & 0xFFFFFF) | 0x3C000000;
     p[2] = a->sxy;
+    PREC_COPY(&p[2], &a->sxy);
     p[3] = a->uv | *(u32*)0x1F800034;
     p[4] = b->c.rgb & 0xFFFFFF;
     p[5] = b->sxy;
+    PREC_COPY(&p[5], &b->sxy);
     p[6] = b->uv | *(u32*)0x1F800038;
     p[7] = d->c.rgb & 0xFFFFFF;
     p[8] = d->sxy;
+    PREC_COPY(&p[8], &d->sxy);
     p[9] = d->uv;
     p[10] = c->c.rgb & 0xFFFFFF;
     *(u32**)0x1F800028 = p;
     p[11] = c->sxy;
+    PREC_COPY(&p[11], &c->sxy);
     *(u32**)0x1F800020 = p + 13;
     p[12] = c->uv;
 }
@@ -5654,8 +5762,19 @@ void Quad_SubdivideGT4(s32 n, u32 ids, s32 depth) {
             ax = ABS(dx);
             ay = ABS(dy);
             h = (z + 0x80) >> 8;
-            mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
-            mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
+#ifdef PC_PORT
+            // The midpoint is pushed a little across the edge to hide the cracks of whole-pixel drawing; the push
+            // follows the edge's slope on screen and jumps as the camera moves, so with the port's "wobble fix"
+            // (exact vertices, no cracks) the near road's edge would wave: there it is left on the edge
+            // Середину трохи зсунуто впоперек ребра, щоб сховати щілини малювання цілими пікселями; зсув залежить від
+            // нахилу ребра на екрані й перескакує, коли камера рухається, тож із «wobble fix» порту (точні вершини, щілин
+            // немає) край близької дороги хвилювався б: там середина лишається на ребрі
+            if (!Port_WobbleFix())
+#endif
+            {
+                mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
+                mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
+            }
         }
         gte_ldtr(mid->x >> 5, mid->y >> 5, mid->z >> 5);
         gte_rtps_b();
@@ -5774,8 +5893,19 @@ void Quad_SubdivideGT4Road(s32 n, u32 ids, s32 depth) {
             ax = ABS(dx);
             ay = ABS(dy);
             h = (z + 0x40) >> 8;
-            mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
-            mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
+#ifdef PC_PORT
+            // The midpoint is pushed a little across the edge to hide the cracks of whole-pixel drawing; the push
+            // follows the edge's slope on screen and jumps as the camera moves, so with the port's "wobble fix"
+            // (exact vertices, no cracks) the near road's edge would wave: there it is left on the edge
+            // Середину трохи зсунуто впоперек ребра, щоб сховати щілини малювання цілими пікселями; зсув залежить від
+            // нахилу ребра на екрані й перескакує, коли камера рухається, тож із «wobble fix» порту (точні вершини, щілин
+            // немає) край близької дороги хвилювався б: там середина лишається на ребрі
+            if (!Port_WobbleFix())
+#endif
+            {
+                mid->y += (((h * 2) & (dx >> 31)) - h) & ((ay - ax * 2) >> 31);
+                mid->x += (h + (-(h * 2) & (dy >> 31))) & ((ax - ay * 2) >> 31);
+            }
         }
         gte_ldtr(mid->x >> 5, mid->y >> 5, mid->z >> 5);
         gte_rtps_b();
@@ -5828,10 +5958,14 @@ static inline void Prim_AddF4(u32 color, SubVtx* a, SubVtx* b, SubVtx* d, SubVtx
     p = *(u32**)0x1F800020;
     p[1] = color | 0x28000000;
     p[2] = a->sxy;
+    PREC_COPY(&p[2], &a->sxy);
     p[3] = b->sxy;
+    PREC_COPY(&p[3], &b->sxy);
     p[4] = d->sxy;
+    PREC_COPY(&p[4], &d->sxy);
     *(u32**)0x1F800028 = p;
     p[5] = c->sxy;
+    PREC_COPY(&p[5], &c->sxy);
     *(u32**)0x1F800020 = p + 6;
 }
 
@@ -6109,11 +6243,14 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
             p[4] = *(u32*)0x1F800040;
             p[3] = SXY(SP_W48 >> 16);
+            PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
             p[5] = VCOL(SP_W4C & 0xFFFF);
             p[7] = *(u32*)0x1F800044;
             p[6] = SXY(SP_W4C & 0xFFFF);
+            PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
             p[8] = VCOL(SP_W4C >> 16);
             p[9] = SXY(SP_W4C >> 16);
+            PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
             p[11] = 0xE2000000;
             SP_PRIM = p + 12;
             p[10] = SP_W48 & 0xFFFF;
@@ -6187,17 +6324,21 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
             p[4] = *(u32*)0x1F800040;
             p[3] = SXY(SP_W4C & 0xFFFF);
+            PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
             p[5] = VCOL(SP_W4C >> 16);
             p[7] = *(u32*)0x1F800044;
             p[6] = SXY(SP_W4C >> 16);
+            PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
             p[8] = VCOL(SP_W50 >> 16);
             p[9] = SXY(SP_W50 >> 16);
+            PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
             p[10] = SP_W48 >> 16;
             p[11] = VCOL(SP_W50 & 0xFFFF);
             p[13] = SP_W48;
             SP_PRIM = p + 15;
             p[14] = 0xE2000000;
             p[12] = SXY(SP_W50 & 0xFFFF);
+            PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
             D_800CCE2C[k] = (u32)p;
         }
     }
@@ -6375,11 +6516,14 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
             p[4] = *(u32*)0x1F800040;
             p[3] = SXY(SP_W48 >> 16);
+            PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
             p[5] = VCOL(SP_W4C & 0xFFFF);
             p[7] = *(u32*)0x1F800044;
             p[6] = SXY(SP_W4C & 0xFFFF);
+            PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
             p[8] = VCOL(SP_W4C >> 16);
             p[9] = SXY(SP_W4C >> 16);
+            PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
             p[11] = 0xE2000000;
             SP_PRIM = p + 12;
             D_800CCE2C[k] = (u32)p;
@@ -6454,17 +6598,21 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
             p[4] = *(u32*)0x1F800040;
             p[3] = SXY(SP_W4C & 0xFFFF);
+            PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
             p[5] = VCOL(SP_W4C >> 16);
             p[7] = *(u32*)0x1F800044;
             p[6] = SXY(SP_W4C >> 16);
+            PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
             p[8] = VCOL(SP_W50 >> 16);
             p[9] = SXY(SP_W50 >> 16);
+            PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
             p[10] = SP_W48 >> 16;
             p[11] = VCOL(SP_W50 & 0xFFFF);
             p[13] = SP_W48;
             SP_PRIM = p + 15;
             p[14] = 0xE2000000;
             p[12] = SXY(SP_W50 & 0xFFFF);
+            PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
             D_800CCE2C[k] = (u32)p;
         }
     }
@@ -6592,11 +6740,14 @@ void Faces_DrawGouraud(u8* o, s32 i) {
         p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = SXY(SP_W48 >> 16);
+        PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
         p[5] = VCOL(SP_W4C & 0xFFFF);
         p[7] = *(u32*)0x1F800044;
         p[6] = SXY(SP_W4C & 0xFFFF);
+        PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
         p[8] = VCOL(SP_W4C >> 16);
         p[9] = SXY(SP_W4C >> 16);
+        PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
         p[11] = 0xE2000000;
         SP_PRIM = p + 12;
         p[10] = SP_W48 & 0xFFFF;
@@ -6644,16 +6795,20 @@ void Faces_DrawGouraud(u8* o, s32 i) {
         p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = SXY(SP_W4C & 0xFFFF);
+        PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
         p[5] = VCOL(SP_W4C >> 16);
         p[7] = *(u32*)0x1F800044;
         p[6] = SXY(SP_W4C >> 16);
+        PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
         p[8] = VCOL(SP_W50 >> 16);
         p[9] = SXY(SP_W50 >> 16);
+        PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
         p[10] = SP_W48 >> 16;
         p[11] = VCOL(SP_W50 & 0xFFFF);
         p[13] = SP_W48;
         p[14] = 0xE2000000;
         p[12] = SXY(SP_W50 & 0xFFFF);
+        PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
         D_800CCE2C[Otz_FromZ(z)] = (u32)SP_PRIM;
         SP_PRIM += 15;
     }
@@ -6761,12 +6916,15 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
         p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x24000000;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[0]];
+        PREC_COPY(&p[3], &((u32*)gVertSxy)[SP_FACE->v[0]]);
         p[6] = *(u32*)0x1F800044;
         p[5] = ((u32*)gVertSxy)[SP_FACE->v[1]];
+        PREC_COPY(&p[5], &((u32*)gVertSxy)[SP_FACE->v[1]]);
         *(u32**)0x1F800020 = p + 10;
         p[8] = *(u16*)0x1F800048;
         p[9] = 0xE2000000;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[2]];
+        PREC_COPY(&p[7], &((u32*)gVertSxy)[SP_FACE->v[2]]);
         D_800CCE2C[k] = (u32)p;
         p[4] = *(u32*)0x1F800040;
     }
@@ -6815,13 +6973,17 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
         p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x2C000000;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[1]];
+        PREC_COPY(&p[3], &((u32*)gVertSxy)[SP_FACE->v[1]]);
         p[6] = *(u32*)0x1F800044;
         p[5] = ((u32*)gVertSxy)[SP_FACE->v[2]];
+        PREC_COPY(&p[5], &((u32*)gVertSxy)[SP_FACE->v[2]]);
         p[4] = *(u32*)0x1F800040;
         p[8] = *(u16*)0x1F80004A;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[4]];
+        PREC_COPY(&p[7], &((u32*)gVertSxy)[SP_FACE->v[4]]);
         p[10] = *(u16*)0x1F800048;
         p[9] = ((u32*)gVertSxy)[SP_FACE->v[3]];
+        PREC_COPY(&p[9], &((u32*)gVertSxy)[SP_FACE->v[3]]);
         p[11] = 0xE2000000;
         *(u32**)0x1F800020 = p + 12;
         D_800CCE2C[k] = (u32)p;
@@ -6925,10 +7087,13 @@ void Faces_DrawTextured(u8* o, s32 i) {
         p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
         p[2] = pal[*(u8*)0x1F80003E] | 0x24000000;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[2]];
+        PREC_COPY(&p[7], &((u32*)gVertSxy)[SP_FACE->v[2]]);
         p[4] = *(u32*)0x1F800040;
         p[6] = *(u32*)0x1F800044;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[0]];
+        PREC_COPY(&p[3], &((u32*)gVertSxy)[SP_FACE->v[0]]);
         p[5] = ((u32*)gVertSxy)[SP_FACE->v[1]];
+        PREC_COPY(&p[5], &((u32*)gVertSxy)[SP_FACE->v[1]]);
         *(u32**)0x1F800020 = p + 10;
         p[8] = *(u16*)0x1F800048;
         p[9] = 0xE2000000;
@@ -6975,13 +7140,17 @@ void Faces_DrawTextured(u8* o, s32 i) {
         p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
         p[2] = pal[*(u8*)0x1F80003E] | 0x2C000000;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[4]];
+        PREC_COPY(&p[7], &((u32*)gVertSxy)[SP_FACE->v[4]]);
         p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[1]];
+        PREC_COPY(&p[3], &((u32*)gVertSxy)[SP_FACE->v[1]]);
         p[6] = *(u32*)0x1F800044;
         p[5] = ((u32*)gVertSxy)[SP_FACE->v[2]];
+        PREC_COPY(&p[5], &((u32*)gVertSxy)[SP_FACE->v[2]]);
         p[8] = *(u16*)0x1F80004A;
         p[10] = *(u16*)0x1F800048;
         p[9] = ((u32*)gVertSxy)[SP_FACE->v[3]];
+        PREC_COPY(&p[9], &((u32*)gVertSxy)[SP_FACE->v[3]]);
         p[11] = 0xE2000000;
         *(u32**)0x1F800020 = p + 12;
         D_800CCE2C[k] = (u32)p;
@@ -7084,10 +7253,14 @@ static inline void Road_Mark(s32 z, u32 col) {
         *D_1F800020 = (u32)D_1F800028 | 0x05000000;
         D_1F800020[1] = col | 0x28000000;
         D_1F800020[2] = SUB_VTX[0].sxy;
+        PREC_COPY(&D_1F800020[2], &SUB_VTX[0].sxy);
         D_1F800020[3] = SUB_VTX[1].sxy;
+        PREC_COPY(&D_1F800020[3], &SUB_VTX[1].sxy);
         D_1F800028 = D_1F800020;
         D_1F800020[4] = SUB_VTX[2].sxy;
+        PREC_COPY(&D_1F800020[4], &SUB_VTX[2].sxy);
         D_1F800020[5] = SUB_VTX[3].sxy;
+        PREC_COPY(&D_1F800020[5], &SUB_VTX[3].sxy);
         D_1F800020 += 6;
     }
 }
@@ -7166,15 +7339,19 @@ void Road_DrawFacesClip(u8* ob, s32 g) {
                 D_1F800020[1] = VCOL(SP_R->v[0]) | 0x3C000000;
                 D_1F800020[3] = SP_R->uv0;
                 D_1F800020[2] = SXY(SP_R->v[0]);
+                PREC_COPY(&D_1F800020[2], &SXY(SP_R->v[0]));
                 D_1F800020[4] = VCOL(SP_R->v[1]);
                 D_1F800020[6] = SP_R->uv1;
                 D_1F800020[5] = SXY(SP_R->v[1]);
+                PREC_COPY(&D_1F800020[5], &SXY(SP_R->v[1]));
                 D_1F800020[7] = VCOL(SP_R->v[3]);
                 D_1F800020[8] = SXY(SP_R->v[3]);
+                PREC_COPY(&D_1F800020[8], &SXY(SP_R->v[3]));
                 D_1F800020[9] = SP_R->uv3;
                 D_1F800020[10] = VCOL(SP_R->v[2]);
                 D_1F800020[12] = SP_R->uv2;
                 D_1F800020[11] = SXY(SP_R->v[2]);
+                PREC_COPY(&D_1F800020[11], &SXY(SP_R->v[2]));
                 D_800CCE2C[k] = (u32)p;
                 D_1F800020 += 13;
             } else {
@@ -7282,6 +7459,7 @@ void Road_DrawFacesClip(u8* ob, s32 g) {
                     uv = &D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
                     for (i = 0; i < 4; i++) {
                         SUB_VTX[i] = v[j + i];
+                        PREC_COPY(&SUB_VTX[i].sxy, &v[j + i].sxy);
                         SUB_VTX[i].uv = *uv;
                         uv += 2;
                     }
@@ -7422,15 +7600,19 @@ void Road_DrawFaces(u8* ob, s32 g) {
             D_1F800020[1] = VCOL(SP_R->v[0]) | 0x3C000000;
             D_1F800020[3] = SP_R->uv0;
             D_1F800020[2] = SXY(SP_R->v[0]);
+            PREC_COPY(&D_1F800020[2], &SXY(SP_R->v[0]));
             D_1F800020[4] = VCOL(SP_R->v[1]);
             D_1F800020[6] = SP_R->uv1;
             D_1F800020[5] = SXY(SP_R->v[1]);
+            PREC_COPY(&D_1F800020[5], &SXY(SP_R->v[1]));
             D_1F800020[7] = VCOL(SP_R->v[3]);
             D_1F800020[8] = SXY(SP_R->v[3]);
+            PREC_COPY(&D_1F800020[8], &SXY(SP_R->v[3]));
             D_1F800020[9] = SP_R->uv3;
             D_1F800020[10] = VCOL(SP_R->v[2]);
             D_1F800020[12] = SP_R->uv2;
             D_1F800020[11] = SXY(SP_R->v[2]);
+            PREC_COPY(&D_1F800020[11], &SXY(SP_R->v[2]));
             D_800CCE2C[k] = (u32)p;
             D_1F800020 += 13;
         } else {
@@ -7537,6 +7719,7 @@ void Road_DrawFaces(u8* ob, s32 g) {
                 uv = &D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
                 for (i = 0; i < 4; i++) {
                     SUB_VTX[i] = v[j + i];
+                    PREC_COPY(&SUB_VTX[i].sxy, &v[j + i].sxy);
                     SUB_VTX[i].uv = *uv;
                     uv += 2;
                 }
@@ -7688,15 +7871,19 @@ void Model_HighlightFace(u8* o) {
         p[1] = VCOL(SP_Q->v[0]) | 0x3C000000;
         p[3] = *(u32*)0x1F800040;
         p[2] = SXY(SP_Q->v[0]);
+        PREC_COPY(&p[2], &SXY(SP_Q->v[0]));
         p[4] = VCOL(SP_Q->v[1]);
         p[6] = *(u32*)0x1F800044;
         p[5] = SXY(SP_Q->v[1]);
+        PREC_COPY(&p[5], &SXY(SP_Q->v[1]));
         p[7] = VCOL(SP_Q->v[3]);
         p[8] = SXY(SP_Q->v[3]);
+        PREC_COPY(&p[8], &SXY(SP_Q->v[3]));
         p[9] = *(u16*)0x1F80004A;
         p[10] = VCOL(SP_Q->v[2]);
         p[12] = *(u16*)0x1F800048;
         p[11] = SXY(SP_Q->v[2]);
+        PREC_COPY(&p[11], &SXY(SP_Q->v[2]));
         (*(u32**)((u8*)gDisp + 0x108))[k] = (u32)p;
         D_1F800020 = p + 13;
     } else {
