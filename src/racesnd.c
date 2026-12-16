@@ -1559,7 +1559,7 @@ void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pi
         s32 t2;
         s32 d2;
 
-        a2 = ABS(x3);
+        a2 = ABS_BR(x3);
         b2 = ABS(z3);
         if (a2 < b2) {
             t2 = a2;

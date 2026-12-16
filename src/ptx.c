@@ -1193,7 +1193,7 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
         x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
         x *= 21;
         near = (z < -0x280) << 2;
-        z = ABS(z);
+        z = ABS_BR(z);
         c = near;
         if (z < x) {
             c = near | 2;

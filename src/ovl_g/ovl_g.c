@@ -28486,7 +28486,7 @@ u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8** verts, s32* org, u32* ca
                         dx = d[0] - mx;
                         dz = d[2] - (v[i][2] + v[i + 1][2]) / 2;
                         dx = ABS(dx);
-                        dz = ABS(dz);
+                        dz = ABS_BR(dz);
                         if (dx < dz) {
                             t = dx;
                             dx = dz;
@@ -37433,7 +37433,7 @@ have:
     } else if (*(s32*)(r + 0x28C) > 0x477) {
         a -= s;
     }
-    aa = ABS(a);
+    aa = ABS_BR(a);
     ab = ABS(b);
     if (aa < ab) {
         if ((a >= 0) != (b < 0) && *(s32*)(r + 0x130) * 3 < aa) {

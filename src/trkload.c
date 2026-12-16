@@ -2284,6 +2284,12 @@ void Track_UpdateDists(void) {
 // Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
 // 2026-12-16: d і l у s1/s2 навпаки; дубль `d = l->unk4` в обох гілках перевірки count (чи ранній вихід з дублем)
 // дає 6, але це штучний код, тому не взято
+// 2026-12-16 (later): ABS_BR at the finish mark gives 4, though the original computes this ABS without a branch and
+// shares the `>> 4` with the def path (sra s1,v0,4). With plain ABS, `d = …; d >>= 4;` after both dir branches gives 7
+// (only the pre-shift value is a separate v0 in the original); a separate variable there brings the l/r swap back.
+// 2026-12-16 (пізніше): ABS_BR біля позначки фінішу дає 4, хоча оригінал рахує цей ABS без розгалуження й ділить
+// `>> 4` зі шляхом def (sra s1,v0,4). Зі звичайним ABS `d = …; d >>= 4;` після обох гілок dir дає 7 (лише значення до
+// зсуву в оригіналі окремо у v0); окрема змінна там повертає обмін l/r.
 s32 Racer_TrackDist(RacerSub* p) {
     RoutePos* r = &p->route;
     Ent120* l = p->unk100;
@@ -2343,7 +2349,7 @@ s32 Racer_TrackDist(RacerSub* p) {
             if ((q->dir > 0 && r->pos >= q->pos) || (q->dir < 0 && r->pos <= q->pos)) {
                 d = 0;
             } else {
-                d = ABS(-r->pos + D_800D6170.finish->pos) >> 4;
+                d = ABS_BR(-r->pos + D_800D6170.finish->pos) >> 4;
             }
         } else {
             e = Route_FindDir(l, (u16)r->key);
