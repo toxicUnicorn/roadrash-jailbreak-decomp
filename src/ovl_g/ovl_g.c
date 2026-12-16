@@ -9107,7 +9107,7 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
         if (r->u260.bike.unk268 != 0 || fly) {
             r->unk248 = Fix_Mul64(r->unk248, *(s32*)(m + 0x138));
             t = Fix_Mul64(*(s32*)(m + 0xE8), *(s32*)(m + 0x138));
-            lim = ABS(w);
+            lim = ABS_BR(w);
             if (lim < t) {
                 lim = t;
             }
@@ -10343,7 +10343,7 @@ void Racers_UpdatePhysics(s32 dt) {
             }
             v = R32(0x2E8);
             m = 0;
-            if (ABS(R32(0x1E8)) < v) {
+            if (ABS_BR(R32(0x1E8)) < v) {
                 m = -1;
             }
             R32(0x2E8) = m & (R32(0x2B0) < 0 ? v : -v);

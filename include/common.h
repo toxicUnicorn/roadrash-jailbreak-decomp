@@ -119,6 +119,10 @@ int abs(int x);
 // Модуль без розгалужень, як в оригіналі: (s + x) ^ s, де s — знак x
 #define ABS(x) ((((x) >> 31) + (x)) ^ ((x) >> 31))
 
+// Absolute value with a branch (bgez + negu): some original functions compute it this way instead of ABS
+// Модуль із розгалуженням (bgez + negu): деякі функції оригіналу рахують його так, а не через ABS
+#define ABS_BR(x) ((x) < 0 ? -(x) : (x))
+
 // Clamp v to the range 0..hi without branches
 // Обмеження v до діапазону 0..hi без розгалужень
 static inline s32 Clamp0(s32 v, s32 hi) {
