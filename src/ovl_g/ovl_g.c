@@ -10899,7 +10899,7 @@ top: {
                 if (!sel && *(s32*)(r + 0x26C) < 0 && *(s32*)(r + 0x268) <= 0) {
                     goto next;
                 }
-                if (!sel && *(u32*)(m + 0x25C) >= 2 && ABS(*(s32*)(r + 0x28C)) != 0x1921F) {
+                if (!sel && *(u32*)(m + 0x25C) >= 2 && ABS_BR(*(s32*)(r + 0x28C)) != 0x1921F) {
                     s32 t;
                     s32 k;
                     s32 d;
@@ -12976,7 +12976,7 @@ void Racer_MoveOnPlane(Racer* r) {
                 x = n[0];
                 y = n[1];
                 z = n[2];
-                lz = ABS(x);
+                lz = ABS_BR(x);
                 a = ABS(y);
                 if (lz <= a) {
                     lz = a;
@@ -13521,9 +13521,9 @@ s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b
                         r->u260.bike.unk284 &= -k;
                         q = *(s32*)(((u8*)r->unk22C) + 0xE4);
                         r->u260.bike.unk284 = CLAMP_LOHI(r->u260.bike.unk284, -q, q);
-                        q = Fix_Mul64(ABS(r->u260.bike.unk284) - ABS(r->u260.bike.unk27C), t);
+                        q = Fix_Mul64(ABS(r->u260.bike.unk284) - ABS_BR(r->u260.bike.unk27C), t);
                         r->u260.bike.unk280 = q;
-                        q = ABS(q);
+                        q = ABS_BR(q);
                         q = q > 0x10000 ? q : 0x10000;
                         r->u260.bike.unk280 = q;
                         r->u260.bike.unk280 = r->u260.bike.unk27C < r->u260.bike.unk284 ? q : -q;
@@ -20114,7 +20114,7 @@ void Rider_MountStep(Racer* r, s32 dt) {
             if (*(s32*)(o + 0x28) != 0 || o[0x27] >= 0xF8) {
                 s = *(u8**)((u8*)gPlayer1Racer + 0x354);
                 hi = ABS((*(s32*)(b + 0xB8) - *(s32*)(s + 0xB8)) >> 16);
-                lo = ABS((*(s32*)(b + 0xC0) - *(s32*)(s + 0xC0)) >> 16);
+                lo = ABS_BR((*(s32*)(b + 0xC0) - *(s32*)(s + 0xC0)) >> 16);
                 if (hi < lo) {
                     t = hi;
                     hi = lo;
@@ -23248,7 +23248,7 @@ void Traffic_Step(s32 dt) {
                 rate = FIX_DIV_SIGNED(*(s32*)(e + 0x1E0), 0xA0000);
             }
             maxd = Fix_Mul64(dt, rate);
-            t = want - ABS(cur);
+            t = want - ABS_BR(cur);
             t = ABS(t);
             if (t > maxd) {
                 t = maxd;
