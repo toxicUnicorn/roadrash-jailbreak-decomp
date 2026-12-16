@@ -10331,9 +10331,9 @@ s32 MemCard_DrawMessage(u8* a, u8* b, u32 k) {
     p->f4 = 0x1E1414;
     p->f8 = r.x - 10;
     p->fC = r.x + r.w + 10;
-    p->fE = r.y + (r.h - 0x14) + 6;
     gFonts[gMenuFontSlots[0]].clut = 0;
     ot = (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 0x14));
+    p->fE = r.y + (r.h - 0x14) + 6;
     RODATA_PAD(); // in the original TU 4 more zero bytes follow the strings / у TU оригіналу після рядків ще 4 нульові байти
     switch (k) {
         case 0:

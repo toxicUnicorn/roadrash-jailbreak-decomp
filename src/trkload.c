@@ -1770,9 +1770,9 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
         }
         at->list = l;
         seg = &l->segs[e->seg];
+        at->seg = seg;
         node = &l->nodes[seg->first];
         at->route = e;
-        at->seg = seg;
         at->node = node;
         at->unk14 = 0;
         at->unk10 = 0;

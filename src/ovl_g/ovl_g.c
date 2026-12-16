@@ -8475,8 +8475,8 @@ s32 Racer_PadSteerInput(Racer* r, s32 dt) {
         }
         *(u32*)(o + 0x230) = fl & ~clr;
     } else {
-        on = 0;
         ax = 0;
+        on = 0;
     }
     fl = *(u32*)(o + 0x230);
     if (fl & 0x100) {
@@ -10785,8 +10785,8 @@ top: {
         if (fl1 && ((*(u32*)(r + 0x238) & 0x2000) || Vec3_DotS((s16*)(r + 0x334), v) >= 0)) {
             if (sel) {
                 s32 px = v[0] << 4;
-                s32 pz = v[2] << 4;
                 s32 py = *(s16*)(r + 0x1C4) << 4;
+                s32 pz = v[2] << 4;
                 s32 q = Fix_Mul64(px, px) + Fix_Mul64(pz, pz);
 
                 if (q < 6) {
@@ -12795,8 +12795,8 @@ void Racer_Move(Racer* r, s32 dt) {
             st = r->u238.flags;
             air = st >> 14 & 1;
             r->x = r->unk1F8[0] + *(s32*)((u8*)r + 0x31C);
-            r->y = r->unk1F8[1] + *(s32*)((u8*)r + 0x320);
             r->z = r->unk1F8[2] + *(s32*)((u8*)r + 0x324);
+            r->y = r->unk1F8[1] + *(s32*)((u8*)r + 0x320);
             if (((st & 0x1F) || (r->unk234 & 0x3400)) && !air) {
                 steer = 1;
             }
@@ -18283,9 +18283,9 @@ void Rider_PoseOnBike(Racer* r) {
         ky0 = -0xA666;
     }
     if (r->unk228 & 0x10000) {
-        kz = 0;
         ky1 = -0x29999;
         d = (s16*)(q + 0x204);
+        kz = 0;
         if (*(u32*)(q + 0x238) & 0x600) {
             b = (s32*)(q + 0x1F8) - 0x50;
         } else {
@@ -20280,9 +20280,9 @@ void Rider_MountStep(Racer* r, s32 dt) {
                 *(s16*)(b + 0x210) = *(s16*)(*(u8**)(b + 0x154) + 2);
                 *(s16*)(b + 0x212) = *(s16*)(*(u8**)(b + 0x154) + 4);
                 *(s16*)(b + 0x214) = *(s16*)(*(u8**)(b + 0x154) + 6);
-                *(s16*)(b + 0x214) = -*(s16*)(b + 0x214);
                 *(s16*)(b + 0x210) = -*(s16*)(b + 0x210);
                 *(s16*)(b + 0x212) = -*(s16*)(b + 0x212);
+                *(s16*)(b + 0x214) = -*(s16*)(b + 0x214);
                 *(s32*)(b + 0x1D0) = 0;
                 *(s32*)(b + 0x1CC) = 0;
                 *(s32*)(b + 0x1C8) = 0;
@@ -20812,12 +20812,12 @@ found:
             }
             if (*(s32*)(o + 0x168) == *(s32*)(r + 0x168) && (*(s32*)(r + 0x16C) ^ *(s32*)(o + 0x16C)) < 0) {
                 *(s16*)(r + 0x1BC) = -*(s16*)(r + 0x1BC);
-                *(s16*)(r + 0x1C0) = -*(s16*)(r + 0x1C0);
                 *(s16*)(r + 0x1BE) = -*(s16*)(r + 0x1BE);
                 *(s16*)(r + 0x1B2) = -*(s16*)(r + 0x1B2);
                 *(s16*)(r + 0x1B0) = -*(s16*)(r + 0x1B0);
                 *(s32*)(r + 0x16C) = -*(s32*)(r + 0x16C);
                 *(s16*)(r + 0x1B4) = -*(s16*)(r + 0x1B4);
+                *(s16*)(r + 0x1C0) = -*(s16*)(r + 0x1C0);
             }
         }
         if (mode & 0x10) {
@@ -21666,8 +21666,8 @@ s32 func_80096818(u8* r, s32 dt) {
                 goto skip;
             }
             D_800D6198[*(u16*)(r + 0xAC)].unk74 = gGameState->frame;
-            D_8005B2EC = 0;
             D_800D6198[*(u16*)(r + 0xAC)].unk6C = 0;
+            D_8005B2EC = 0;
             if (*(u16*)(r + *(s8*)(r + 0x3B2) * 8 + 0x3B4) > 2) {
                 D_8005AD48 = (D_8005AD48 & ~2) | 4;
                 return 0;
@@ -29658,8 +29658,8 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
         Obj_Translate(q, (u8*)v, 0);
     }
     da = Fix_Mul64(step, ra);
-    it = 0;
     rb = *(s32*)(q + 0x1E0) - Fix_Mul64(Vec3_DotS((s16*)(q + 0x1C2), (s16*)(r + 0x1C2)), *(s32*)(r + 0x1E0));
+    it = 0;
     db = Fix_Mul64(step, rb);
     while (go) {
         i = 0;
@@ -39002,8 +39002,8 @@ s32 func_800C17B0(u8* r, Racer* o, u32 k, u32 f) {
             }
             m->inst->flags |= 0x80;
         }
-        res = 1;
         func_800C4550(anim, (Racer*)MOTO(o), ((k & ~0xF) ^ 0x100) | 0x10);
+        res = 1;
     }
     if ((f & 1)
         && (*(u16*)(r + 0xAC) < gGameState->numPlayers || (*(s32*)(r + 0x440) == 0 && !(MOTO(r)[0x23C] & 0x40)))
@@ -42909,8 +42909,8 @@ void func_800CB304(s32 dt) {
         if (*(u16*)(r + 0xAC) != 0) {
             if (*(s16*)(r + 0x140) != 0) {
                 *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
-                *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
                 *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
+                *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
                 if (*(u32*)(r + 0x228) & 0x20000000) {
                     if (*(u32*)(r + 0x228) & 0x40000000) {
                         Vec3_AddScaled((s32*)(r + 0xB8), (s32*)(r + 0x1C8), dt, (s32*)(r + 0xB8));
