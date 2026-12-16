@@ -1938,9 +1938,9 @@ s32 Dash_LoadLayout(char* name) {
         for (s = h; s < h + 110; s++) {
             n = Str_ParseCsvInts(p, (s16*)out);
             s->x = out[0];
+            s->y = out[1];
             s->img = -1;
             s->flip = 0;
-            s->y = out[1];
             if (out[4] == 0) {
                 s->img = out[2];
             }

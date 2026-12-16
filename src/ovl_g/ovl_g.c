@@ -4886,8 +4886,8 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                         gte_stlvnl(t);
                     }
                     pos[0] += t[0];
-                    pos[2] += t[2];
                     pos[1] += t[1];
+                    pos[2] += t[2];
                     *(s32*)(o + 0xC) += t[0] >> sh;
                     *(s32*)(o + 0x10) += t[1] >> sh;
                     *(s32*)(o + 0x14) += t[2] >> sh;
@@ -10955,8 +10955,8 @@ top: {
                 *(s32*)(r + 0x26C) &= mk;
                 *(s32*)(r + 0x2B0) = 0;
                 *(s32*)(r + 0x2A4) = 0;
-                *(s32*)(r + 0x270) &= mk;
                 *(s32*)(r + 0x268) &= mk;
+                *(s32*)(r + 0x270) &= mk;
                 if (fl1) {
                     s32 c;
 
@@ -19549,8 +19549,8 @@ void Racer_UpdateKnockdown(Racer* r) {
     roll = 0;
     yaw = 0;
     r->unk1E8 = 0;
-    r->unk244 = gEnvTuning.brakeDrag;
     rev = (r->unk228 >> 27) & 1;
+    r->unk244 = gEnvTuning.brakeDrag;
     tbl = (s16*)gSinCosTbl;
     switch (r->anim) {
     case 0x26:
@@ -21689,8 +21689,8 @@ s32 func_80096818(u8* r, s32 dt) {
                     if ((*(ObjSlotInfo**)(r + 0x43C))->place == 0xFC) {
                         k = 0;
                     }
-                    Sfx_StartAmbient(k);
                     D_8005AD48 |= 0x10;
+                    Sfx_StartAmbient(k);
                     return 0;
                 }
                 D_8005AD48 |= 8;
@@ -41429,8 +41429,8 @@ void Results_DrawVersus(void) {
         b = D_8005B544[0x8E];
         sprintf(buf, fmt2p, a, gGameState->arrestQuota, c, gGameState->arrestQuota, b, min, sec, cs);
         if (!D_800CCC10) {
-            D_800CCC10 = 1;
             D_800CCC14 = Rand_Next() % 6;
+            D_800CCC10 = 1;
         }
         sprintf(buf2, fmtS, D_8005B544[0x8F + D_800CCC14]);
         r.y = 0x65;
