@@ -7872,14 +7872,12 @@ void Quat_Mul(s16* a, s16* b, s16* out) {
 }
 
 #ifdef NON_MATCHING
-// Mat_ToQuat (G): 6 difference blocks — m and q must be in s1/s4 (ours s0/s3), and the original shifts the SquareRoot12
-// result in place in v0, while GCC copies it to another register; the rest matches
+// Mat_ToQuat (G): the original shifts the SquareRoot12 result in place in v0, while GCC copies it to another register
 // Quaternion q (x, y, z, w; 2.14) from rotation matrix m (s16[3][3], 4.12)
 // Checked against asm 2026-12-14: the logic matches.
 // 2026-12-16: typed parameters m/q instead of void* copies: m and q now in s1/s4 as in the original, vt 74 -> 30;
 // remaining: the SquareRoot12 result is copied out of v0
-// Mat_ToQuat (G): 6 блоків розбіжностей — m і q мають бути в s1/s4 (у нас s0/s3), а результат SquareRoot12 оригінал
-// зсуває на місці у v0, тоді як GCC копіює його в інший регістр; решта збігається
+// Mat_ToQuat (G): результат SquareRoot12 оригінал зсуває на місці у v0, тоді як GCC копіює його в інший регістр
 // Кватерніон q (x, y, z, w; 2.14) з матриці повороту m (s16[3][3], 4.12)
 // Звірено з asm 2026-12-14: логіка збігається.
 // 2026-12-16: типізовані параметри m/q замість копій void*: m і q тепер у s1/s4, як в оригіналі, vt 74 -> 30;
@@ -26779,7 +26777,7 @@ u8* func_800A2630(u8* a, s32 b) {
         *(s16*)(s + 0x1C4) = *(s16*)(s + 0x1BE);
         *(s16*)(s + 0x1C6) = *(s16*)(s + 0x1C0);
         func_8003DF54((Obj1F0*)s, 1, -1);
-        Mat_ToQuat((void*)(s + 0x1B0), (void*)(s + 0x230));
+        Mat_ToQuat((s16(*)[3])(s + 0x1B0), (s16*)(s + 0x230));
         return s;
     }
     return NULL;
@@ -28600,7 +28598,8 @@ s32 IdSet_Contains(u16 a, u32 m) {
 // 0x104) in the loop; because of this 12 pseudos cross calls, and r/lim/maxd stay on the stack. Index gPlayers[i] for
 // rot (i u32/s32/u16): loop reduces i*0x46C to off, rot is not reduced (92); everything via i: rot[2] = rot[0] + 12 as
 // one giv, pos is a giv too; variables fwd/side at the start of the body: 71, also without reduction
-// 2026-12-16: rot[0] through gPlayers[i].rot[0] (rot[2] and pos through off): vt 39 -> 30; the original still spills a, ours keeps it in s5
+// 2026-12-16: rot[0] through gPlayers[i].rot[0] (rot[2] and pos through off): vt 39 -> 30; the original still spills a,
+// ours keeps it in s5
 // Звірено з asm 2026-12-14: логіка збігається.
 // Чи стоїть об'єкт a перед кимось із гравців: для кожного гравця відстань до площини rot[2] у (0x8000, maxd) і |бічна|
 // до rot[0] < lim. Відстані (>> 10) пише в a+0x2C[i], результат кешує в 0x140 (біт 8 — пораховано, біт 4 — так).
@@ -28611,7 +28610,8 @@ s32 IdSet_Contains(u16 a, u32 m) {
 // циклі; через це 12 pseudo перетинають виклики, і r/lim/maxd лишаються на стеку. Індекс gPlayers[i] для rot (i
 // u32/s32/u16) — loop зводить i*0x46C до off, rot не редукуються (92); усе через i — rot[2] = rot[0] + 12 одним giv,
 // pos теж giv; змінні fwd/side на початку тіла — 71, теж без редукції
-// 2026-12-16: rot[0] через gPlayers[i].rot[0] (rot[2] і pos через off): vt 39 -> 30; оригінал і далі вивантажує a на стек, у нас він у s5
+// 2026-12-16: rot[0] через gPlayers[i].rot[0] (rot[2] і pos через off): vt 39 -> 30; оригінал і далі вивантажує a на
+// стек, у нас він у s5
 s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
     u8* r = (u8*)a;
     s32 off = 0;
@@ -33076,7 +33076,7 @@ void Racer_ReorientAfterHit(Racer* r, s16* b, s16* c, s16* d, s32 e) {
     Vec3S_RotatePair(m[0], m[2], Rand_Next() % 682 - 0x155);
     r->unk250 |= 0x200;
     Vec3S_RotatePair(m[1], m[2], -k);
-    Mat_ToQuat((void*)m, (void*)((u8*)r + 0x23C));
+    Mat_ToQuat(m, (s16*)((u8*)r + 0x23C));
     r->unk250 &= ~0x40;
     if (((*(s16*)((u8*)r + 0x23C) * *(s16*)((u8*)r + 0x230) + *(s16*)((u8*)r + 0x23E) * *(s16*)((u8*)r + 0x232) +
           *(s16*)((u8*)r + 0x240) * *(s16*)((u8*)r + 0x234) + *(s16*)((u8*)r + 0x242) * *(s16*)((u8*)r + 0x236)) >> 14 << 2) < 0) {

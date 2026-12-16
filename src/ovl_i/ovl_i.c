@@ -2929,17 +2929,18 @@ void Font_Upload(s8 k) {
 // only uploaded to VRAM and freed), otherwise the whole file; show — whether to upload to VRAM (Font_Upload or
 // func_80066188 in mode 2). Computes the largest glyph width and height. Returns the slot number (-1 — none/error, 0 —
 // file not found without split). Render: font in VRAM.
-// Checked against asm 2026-12-14: logic matches.
-// Matched 2026-12-16: the Mem_Alloc failure closes the file and returns itself instead of goto fail, so CSE no
-// longer knows buf == v0 and rereads it from the stack, as the original does.
+// Matched 2026-12-16: every read/allocation failure closes the file and returns -1 on the spot (no shared goto fail),
+// so CSE no longer knows buf == v0 and rereads it from the stack, as the original does. As in the original, a failed
+// read leaks buf (and img): the PC port may want to free them.
 // FontFile (структура нижче): заголовок файлу шрифту (0x20 байтів)
 // Призначення: завантажує шрифт name (шлях D_8005B744 з каталогом D_80052478) у вільний із 4 слотів gFonts (спершу
 // наступний за D_8005B540): split ≠ 0 — заголовок і таблиця гліфів окремо від зображення (зображення лише
 // вивантажується у VRAM і звільняється), інакше файл цілком; show — чи вивантажувати у VRAM (Font_Upload або
 // func_80066188 у режимі 2). Рахує найбільші ширину й висоту гліфа. Повертає номер слота (-1 — немає/помилка, 0 — файл
 // не знайдено без split). Рендер: шрифт у VRAM.
-// Збіг 2026-12-16: невдача Mem_Alloc сама закриває файл і повертає -1 замість goto fail, тож CSE не знає, що
-// buf == v0, і перечитує його зі стеку, як оригінал.
+// Збіг 2026-12-16: кожна невдача читання чи виділення одразу закриває файл і повертає -1 (без спільного goto fail),
+// тож CSE не знає, що buf == v0, і перечитує його зі стеку, як оригінал. Як і в оригіналі, невдале читання лишає buf
+// (та img) невивільненими: у ПК-порті їх варто звільнити.
 typedef struct {
     /* 0x00 */ u8 pad0[4];
     /* 0x04 */ s32 size; // file size / розмір файлу
@@ -2992,7 +2993,8 @@ s8 Font_Load(char* name, s32 show, s32 split) {
             return -1;
         }
         if (File_ReadUnaligned(fd, (u8*)&hdr, 0x20, 0) != 0x20) {
-            goto fail;
+            File_CloseFd(fd);
+            return -1;
         }
         m = hdr.hdrSize;
         n = hdr.size - m;
@@ -3004,13 +3006,14 @@ s8 Font_Load(char* name, s32 show, s32 split) {
         *buf = hdr;
         size = m - 0x20;
         if (File_ReadUnaligned(fd, (u8*)buf + 0x20, size, 0) != size) {
-            goto fail;
+            File_CloseFd(fd);
+            return -1;
         }
         if ((img = Mem_Alloc(n, 1)) == NULL) {
-            goto fail;
+            File_CloseFd(fd);
+            return -1;
         }
         if (File_ReadUnaligned(fd, img, n, 0) != n) {
-        fail:
             File_CloseFd(fd);
             return -1;
         }

@@ -88,6 +88,8 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
             v = *vals++;
             len = D_800528A0[i].len;
             n = 1 << (13 - len);
+            // == D_800528A0[i].code (VlcCode is 4 bytes, code at offset 2)
+            // == D_800528A0[i].code (VlcCode — 4 байти, code на зміщенні 2)
             base = ((u16*)D_800528A0)[i * 2 + 1] >> 3;
             for (j = 0; j < n; j++) {
                 a[base | j] = len;
@@ -100,6 +102,8 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
             v = *vals++;
             len = D_80052A20[i].len;
             n = 1 << (9 - len);
+            // == D_80052A20[i].code (VlcCode is 4 bytes, code at offset 2)
+            // == D_80052A20[i].code (VlcCode — 4 байти, code на зміщенні 2)
             base = ((u16*)D_80052A20)[i * 2 + 1] >> 7;
             for (j = 0; j < n; j++) {
                 a[base | j] = len;

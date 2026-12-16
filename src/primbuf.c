@@ -411,7 +411,8 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268** tbl, s32 g) {
     // u of the cell: (clut page + VRAM page) * 64 + x of the column, in 16-pixel units
     // u клітинки: (сторінка палітри + сторінка VRAM) * 64 + x стовпця, в одиницях по 16 пікселів
     t->uv = ((c->y + t->cell / c->cols) << 6) |
-            ((((((k & 0xF) + (gVramLayout[n].slot[g].page & 0xF)) << 6) + (c->x + t->cell % c->cols * c->w)) >> 4) & 0x3F);
+            ((((((k & 0xF) + (gVramLayout[n].slot[g].page & 0xF)) << 6) +
+               (c->x + t->cell % c->cols * c->w)) >> 4) & 0x3F);
 }
 #else
 INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromThreshold);
