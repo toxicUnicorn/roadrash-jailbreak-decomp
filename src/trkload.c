@@ -596,7 +596,7 @@ Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x);
 // Звірено з asm 2026-12-14: виправлено — оригінал викликає RouteGrp_BackRoutes (усі три виклики), а не
 // RouteGrp_FwdRoutes, як у Route_StepFwd.
 s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
-    RouteNode* node = NULL;
+    RouteNode* node;
     s32 n = 0;
     s32 k = -1;
     Ent20List* l = at->list;
@@ -616,6 +616,7 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     s32 i;
     s32 idx;
 
+    node = NULL;
     if (orig->idx != 0) {
         node = orig - 1;
         r = NULL;

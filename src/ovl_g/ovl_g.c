@@ -909,11 +909,11 @@ void Model_ApplyAnimFrame(u8* p) {
     AnimChan* b;
     u8* o = *(u8**)p;
     u8* s;
-    s32 t = 0;
+    s32 t;
     s32 u;
     s16 dx = 0;
     s16 dy = 0;
-    u32 kind = 0;
+    u32 kind;
     s16 v[4];
     s16 q[4];
     s32 w[4];
@@ -929,9 +929,11 @@ void Model_ApplyAnimFrame(u8* p) {
     if (!(fl & 0x40)) {
         mask = *(u32*)(p + 0x6E0);
     }
+    t = 0;
     if (*(u32*)(p + 0x24) & 4) {
         t = (*(s32*)(p + 0x20) << 16) / *(s32*)(p + 0x18);
     }
+    kind = 0;
     if (((*(u32*)(o + 0x24) >> 18) & 1) == 1 && *(s32*)(o + 0x34) != 0) {
         dx = 0x47C;
         dy = 10;
@@ -13673,8 +13675,8 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
     s32 b3;
     s32 sw;
     s32 go;
-    s32 hit;
-    s32 both;
+    s32 hit = -1;
+    s32 both = 0;
     s32 big;
     s32 i;
     s32 j;
@@ -13707,12 +13709,10 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
         spd[i] = (s32*)(rr[i] + 0x35C);
     }
     go = 1;
-    both = 0;
     if (a->unkAC < gGameState->numPlayers) {
         both = b->unkAC < gGameState->numPlayers;
     }
     x = a->u238.flags & 0x200;
-    hit = -1;
     if (x == 0) {
         if (b->u238.flags & 0x200) {
             goto knock;
@@ -19526,7 +19526,7 @@ void Racer_UpdateKnockdown(Racer* r) {
     s32 roll;
     u32 alt;
     u8* o;
-    u32 fl;
+    u32 fl = 1;
     s32 yaw;
     u32 rev;
     u32 anim;
@@ -19545,7 +19545,6 @@ void Racer_UpdateKnockdown(Racer* r) {
     } else {
         o = ((u8*)r->rider);
     }
-    fl = 1;
     spd = 10;
     roll = 0;
     yaw = 0;
@@ -27690,7 +27689,7 @@ void Coll_Step(s32 dt) {
     s32 g;
     s32 i;
     s32 j;
-    s32 k;
+    s32 k = 1;
     s32 cnt;
     s32 a;
     s32 b;
@@ -27715,7 +27714,6 @@ void Coll_Step(s32 dt) {
     }
 
     cnt = 0;
-    k = 1;
     for (g = 6; g >= 0; g--, k = 4) {
         l = &gRacerList[g];
         if (*l->count == 0) {
@@ -28607,7 +28605,7 @@ s32 IdSet_Contains(u16 a, u32 m) {
 // стек, у нас він у s5
 s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
     u8* r = (u8*)a;
-    s32 off = 0;
+    s32 off;
     u32 i = 0;
     s32 res = 0;
     s32 d;
@@ -28616,6 +28614,7 @@ s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
         return (*(u16*)(r + 0x140) >> 2) & 1;
     }
     *(s32*)(r + 0x30) = 0x7FFFFFFF;
+    off = 0;
     do {
         d = Plane_SignedDist(r + 0xB8, (u8*)&gPlayers->rot[2] + off, (u8*)&gPlayers->pos + off);
         if (d > 0x8000 && d < maxd) {
@@ -34418,10 +34417,10 @@ s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* fa
     s8 in[8];
     s32 best[8];
     s8 faces[8];
-    s32 idx = 0x606600;
+    s32 idx;
     u32 sgn = 0x2EDF31;
     s32 lim = 0x800;
-    s32 cnt = 0;
+    s32 cnt;
     s32 i;
     u32 j;
     s32 s;
@@ -34430,6 +34429,8 @@ s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* fa
     s32 k;
     s32 b;
 
+    idx = 0x606600;
+    cnt = 0;
     for (i = 0; i < 8; i++) {
         for (j = 0; j < 6; j++) {
             if (!((mask >> j) & 1)) {
@@ -37166,7 +37167,7 @@ s32 func_800BD4D4(u8* r) {
     s32 dir[2];
     s32 mv[3];
     s32 p[4];
-    u32 f = 0;
+    u32 f;
     s32 n;
     s32 k;
     u16 best;
@@ -37223,6 +37224,7 @@ s32 func_800BD4D4(u8* r) {
         }
     }
     h = (HitHist*)&r[(s8)r[0x3B2] * 8 + 0x3BC] - 1;
+    f = 0;
     if (best == 0xE0) {
         if (h == NULL || h->type != 3) {
             return 0;
@@ -41822,7 +41824,7 @@ void Race_PlaceStartObjects(s32 a);
 s32 func_800C8D4C(void) {
     Racer* r;
     s32 off = D_8005ADF0.unk0 << 16;
-    s32 res = 0;
+    s32 res;
     s32 n;
     s32 st;
     u8 kind;
@@ -41831,6 +41833,7 @@ s32 func_800C8D4C(void) {
     s16 q[2];
 
     switch (gGameState->unk39) {
+    res = 0;
     case 1:
         PW(0x2C0) = 0;
         gPlayer1Racer->unk234 &= ~0x200;
