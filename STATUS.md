@@ -1,6 +1,6 @@
 # Status
 
-**Decompilation:** 1524 of 1720 game functions match the original byte for byte (57.7% of the code bytes).
+**Decompilation:** 1529 of 1720 game functions match the original byte for byte (57.9% of the code bytes).
 Every other function already has equivalent C under `#ifdef NON_MATCHING`, checked against the original assembly,
 so the whole game builds from C. See the table in [README.md](README.md#decompilation-status).
 
