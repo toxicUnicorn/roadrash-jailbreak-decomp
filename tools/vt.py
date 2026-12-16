@@ -150,7 +150,12 @@ def fold_lui(out):
                 skip = True
                 continue
         res.append(x)
-    return res
+    # A %lo(sym) offset left after a shared lui: `@ADDR($r)` ↔ the number `lo($r)` in the original
+    # Зсув %lo(sym) після спільного lui: `@ADDR($r)` ↔ число `lo($r)` в оригіналі
+    def lo(m):
+        v = int(m.group(1), 16) & 0xFFFF
+        return '%d(%s)' % (v - 0x10000 if v >= 0x8000 else v, m.group(2))
+    return [re.sub(r'@([0-9A-F]+)\((\$\d+)\)', lo, x) for x in res]
 
 
 def target(func):
