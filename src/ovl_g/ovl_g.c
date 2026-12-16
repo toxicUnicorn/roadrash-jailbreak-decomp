@@ -10377,9 +10377,9 @@ void Racers_UpdatePhysics(s32 dt) {
                     RU32(0x234) = (f & ~4) | 0x10;
                     Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), R32(0x134), (s32*)(r + 0x310));
                 }
+                c = 0;
                 d = FIX_DIV_SIGNED(R32(0x24C), R32(0x2BC));
                 RU32(0x234) |= 8;
-                c = 0;
                 if (R32(0x2FC) < -d && air) {
                     c = -small;
                 }
@@ -12289,11 +12289,11 @@ void Racers_UpdateMotion(s32 dt) {
                             }
                         }
                         if (RS16(0x1C4) < lim || lim != RS16(0x1C4)) {
-                            k = lim << 4;
                             RS16(0x1C4) = lim;
                             w[0] = RS16(0x1C2) << 4;
                             w[2] = RS16(0x1C6) << 4;
                             d = Fix_Mul64(w[0], w[0]) + Fix_Mul64(w[2], w[2]);
+                            k = lim << 4;
                             if (d < 6) {
                                 w[0] = 0;
                                 w[2] = 0x28F;
@@ -27782,9 +27782,9 @@ full:
     D_800CCF70[0] = D_800CCF78[0];
     D_800CCF70[1] = D_800CCF78[1];
     D_800CCF78[0] = 1;
+    D_800CCF78[1] = 0;
     D_800CCF80 = 0;
     D_800CCF90 = 0;
-    D_800CCF78[1] = 0;
     Mem_Set32(D_800CCF88, 0, 8);
 
     // Racer vs racer
@@ -33389,6 +33389,7 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                 if (*(s16*)(e + 2) != pk) {
                     g |= 0x200;
                 }
+                pk = *(u16*)(e + 2);
                 nrm[0] = *(s16*)(e + 0x20);
                 nrm[1] = *(s16*)(e + 0x22);
                 nrm[2] = *(s16*)(e + 0x24);
@@ -33398,7 +33399,6 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                 q[0] = *(s32*)(e + 0x14);
                 q[1] = *(s32*)(e + 0x18);
                 q[2] = *(s32*)(e + 0x1C);
-                pk = *(u16*)(e + 2);
                 w = *(u32*)(e + 4);
                 if (ABS(nrm[1]) > 0x40) {
                     nrm[1] = 0;
