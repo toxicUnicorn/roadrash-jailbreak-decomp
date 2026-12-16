@@ -618,7 +618,8 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
 
     node = NULL;
     if (orig->idx != 0) {
-        node = orig - 1;
+        node = orig;
+        node -= 1;
         st = 1;
         r = NULL;
         goto end;
@@ -1327,7 +1328,8 @@ void Route_ChooseFork(Unk36614* p) {
                     if (dx < dz) {
                         mn = dx;
                     }
-                    dist = dx + dz - mn / 2;
+                    dist = dx + dz;
+                    dist -= mn / 2;
                 }
                 if (bestDist == 0xFFFF0000 || dist < bestDist) {
                     best = e;

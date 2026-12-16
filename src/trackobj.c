@@ -146,7 +146,8 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     tex = (u8*)&gModelVars[FLD(o, s16, 0x4A)];
     if ((fl >> 10) & 1) {
         if (!((fl >> 11) & 1)) {
-            idx = (fl >> 12) & 0x3F;
+            idx = fl >> 12;
+            idx &= 0x3F;
         } else {
             d = 0;
             if (kind == 2) {

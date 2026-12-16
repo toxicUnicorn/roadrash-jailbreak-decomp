@@ -5107,7 +5107,8 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     *(u8**)((u8*)m + 0x254) = r;
     *(u8**)((u8*)r + 0x354) = m;
     if (fl & 9) {
-        slot = (fl >> 3) & 1;
+        slot = fl >> 3;
+        slot &= 1;
         t = gGameState->unk48[slot] / 9;
         if (t == 2) {
             who = 0x1A;
@@ -5523,8 +5524,7 @@ s32 Racer_NameStrId(Racer* r) {
         }
     } else if ((s->unk1 & 0xF) == 2) {
         a = Rand_Next() & 7;
-        v = gGameState->difficulty;
-        v = CLAMP0(v, 2);
+        v = CLAMP0(gGameState->difficulty, 2);
         res = (u8)(v * 8 + 0x42 + a);
     } else {
         m = gGameState->raceMode;

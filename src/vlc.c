@@ -175,10 +175,12 @@ ac:
         VLC_SKIP(8);
         c = buf >> 23;
         lp = lenB + c;
-        vp = valB + c;
+        vp = valB;
+        vp += c;
     } else {
         lp = lenA + c;
-        vp = valA + c;
+        vp = valA;
+        vp += c;
     }
     v = *vp;
     n = *lp;
@@ -192,7 +194,8 @@ ac:
         goto dc;
     }
     *dst++ = buf >> 16;
-    buf = (buf << 16) | (*src++ << bits);
+    buf = buf << 16;
+    buf |= *src++ << bits;
     goto ac;
 end:
     n = (s32)dst - (s32)start - 4;

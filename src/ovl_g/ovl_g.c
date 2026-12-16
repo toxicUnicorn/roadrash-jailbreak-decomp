@@ -1026,7 +1026,8 @@ void Model_ApplyAnimFrame(u8* p) {
         } else {
             a = *(s32*)(*(u8**)(o + 0x254) + 0x28C);
         }
-        ang = ((a * 0x28C) >> 16) & 0xFFF;
+        ang = (a * 0x28C) >> 16;
+        ang &= 0xFFF;
         m.m[0][0] = ((s16*)gSinCosTbl)[ang * 2 + 1];
         m.m[0][1] = ((s16*)gSinCosTbl)[ang * 2];
         m.m[0][2] = 0;
@@ -1571,7 +1572,8 @@ void Hud_DrawItemCount(u32* ot, u8* p, u8* st, u8* r, s32 i, s32 skip) {
         if (n < 6) {
             w = *(u16*)(p + 0x88);
             half = (n >> 1) * w;
-            x = *(u16*)(p + 0xCC) - half;
+            x = *(u16*)(p + 0xCC);
+            x -= half;
             x0 = *(u16*)(p + 0x84) - half;
             x1 = x0 + w * n - 1;
             y = *(u16*)(p + 0xCE);
@@ -8451,7 +8453,8 @@ s32 Racer_PadSteerInput(Racer* r, s32 dt) {
         fl &= ~0x300;
     }
     *(u32*)(o + 0x230) = fl;
-    an = (fl >> 20) & 1;
+    an = fl >> 20;
+    an &= 1;
     if (an) {
         on = an;
         ax = D_800CE540[r->unkAC + (gGameState->numPlayers < 2 ? on : on * 2)][1];
@@ -8622,8 +8625,10 @@ void Ai_Steer(Racer* r, s32 dt) {
     s32 lat;
 
     m = ((u8*)r->unk22C);
-    rev = (F230 >> 27) & 1;
-    b20 = (F230 >> 20) & 1;
+    rev = F230 >> 27;
+    rev &= 1;
+    b20 = F230 >> 20;
+    b20 &= 1;
     spd = Select01((r->u238.flags & 0x600) != 0, r->speed, r->unk240);
     if (*(s32*)((u8*)r + 0x358) != 0) {
         lim = *(s32*)(((u8*)r->unk358) + 0x1E8);
@@ -8784,7 +8789,8 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
 
     for (n = *(u8**)(head + 4); n != head; n = *(u8**)(n + 4)) {
         r = (u8*)RACER_FROM_NODE(n);
-        rev = (*(u32*)(r + 0x230) >> 27) & 1;
+        rev = *(u32*)(r + 0x230) >> 27;
+        rev &= 1;
         busy = (*(u32*)(r + 0x238) & 0x600) != 0;
         *(u32*)(r + 0x230) &= ~0x100000;
         if (*(u16*)(r + 0xAC) < gGameState->numPlayers && !rev) {
@@ -8806,7 +8812,8 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
             continue;
         }
         if (*(s32*)(r + 0x2D0) == 0) {
-            f13 = (*(u32*)(r + 0x230) >> 13) & 1;
+            f13 = *(u32*)(r + 0x230) >> 13;
+            f13 &= 1;
             if (rev && f13) {
                 m = *(u8**)(r + 0x22C);
                 if (*(u32*)(r + 0x230) & 0x4000) {
@@ -9860,7 +9867,8 @@ void Racers_UpdatePhysics(s32 dt) {
                     v = 0;
                 }
             } else {
-                v = *(u16*)(r + 0x3B0) - d;
+                v = *(u16*)(r + 0x3B0);
+                v -= d;
                 if (k - d < 1) {
                     c = *(u16*)(r + (*(s8*)(r + 0x3B2) - 1) * 8 + 0x3BC);
                     if (c == 3 || (c == 4 && k == 1) || c - 5 < 0xD) {
@@ -9928,7 +9936,8 @@ void Racers_UpdatePhysics(s32 dt) {
                     (lim <= a && ((R32(0x2A4) < 0 && (RU32(0x230) & 0x100)) || (R32(0x2A4) > 0 && (RU32(0x230) & 0x200))))) {
                     k = 0x20;
                 }
-                x = RU32(0x238) | 0x800 | (k + 0x20);
+                x = RU32(0x238) | 0x800;
+                x |= k + 0x20;
             }
             RU32(0x238) = x;
             k = R32(0x240);
@@ -10271,7 +10280,8 @@ void Racers_UpdatePhysics(s32 dt) {
             }
         }
         x = ABS(R32(0x28C));
-        acc = FIX_DIV_SIGNED(Fix_Mul64(gr, R32(0x2E0)), P32(0xC0)) - x;
+        acc = FIX_DIV_SIGNED(Fix_Mul64(gr, R32(0x2E0)), P32(0xC0));
+        acc -= x;
         if (R32(0x268) < 0x2CAF) {
             sl = 0xFFFF0000;
             if (R32(0x268) > -0x2CAF) {
@@ -11829,7 +11839,8 @@ void Racers_UpdateMotion(s32 dt) {
                 }
             }
             if ((RU32(0x234) & 0x18000) == 0x8000) {
-                sk = (RU32(0x238) >> 10) & 1;
+                sk = RU32(0x238) >> 10;
+                sk &= 1;
                 if (R32(0x340) != 0) {
                     if ((RU32(0x234) & 0x20000) && sk == 0) {
                         func_80084BE8(r, 1);
@@ -12002,7 +12013,8 @@ void Racers_UpdateMotion(s32 dt) {
     FOR_LIST(n, D_8005B350) {
         r = (u8*)RACER_FROM_NODE(n);
         o = *(u8**)(r + 0x354);
-        twin = (*(u8*)(o + 0x23C) >> 4) & 1;
+        twin = *(u8*)(o + 0x23C) >> 4;
+        twin &= 1;
         if (RU32(0x238) & 0x100) {
             if (*(s16*)(o + 0x220) == 0 && ModelEv_IsDone(*(u8**)(o + 0x21C)) == 0) {
                 // Fall-off-bike animation: angle by animation frame
@@ -12793,7 +12805,8 @@ void Racer_Move(Racer* r, s32 dt) {
             }
             steer = 0;
             st = r->u238.flags;
-            air = st >> 14 & 1;
+            air = st >> 14;
+            air &= 1;
             r->x = r->unk1F8[0] + *(s32*)((u8*)r + 0x31C);
             r->z = r->unk1F8[2] + *(s32*)((u8*)r + 0x324);
             r->y = r->unk1F8[1] + *(s32*)((u8*)r + 0x320);
@@ -15948,7 +15961,8 @@ void Camera_Step(void* p, s32 dt) {
                 }
             } else if (RU32(0x228) & 7) {
                 if (gGameState->raceMode != 0x2C || gGameState->unk39 < 4) {
-                    upd = (RU32(0x228) >> 5) & 1;
+                    upd = RU32(0x228) >> 5;
+                    upd &= 1;
                 }
             } else {
                 if (*(u16*)sg < d) {
@@ -16209,7 +16223,8 @@ void Camera_Step(void* p, s32 dt) {
                 o[0] = 0;
                 o[2] = R32(0x278);
             } else {
-                a = ((u32)(R32(0x270) * 0xA3) >> 14) & 0xFFF;
+                a = (u32)(R32(0x270) * 0xA3) >> 14;
+                a &= 0xFFF;
                 o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
                 o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
             }
@@ -16236,7 +16251,8 @@ void Camera_Step(void* p, s32 dt) {
             st = R32(0x21C);
             R32(0x2A0) = 0;
             R32(0x27C) = 0;
-            side = RU32(0x224) & 1;
+            side = RU32(0x224);
+            side &= 1;
             if ((RU32(0x224) & 0x800000) && (*(u32*)(tgt + 0x184) & 1) && *(s32*)(tgt + 0x1E0) >= 0x23C37) {
                 n = ((GetRCnt(0xF2000002) & 0xFF) * 0x1010101) >> 24;
                 a = *(s32*)(tgt + 0x1E0);
@@ -16325,7 +16341,8 @@ void Camera_Step(void* p, s32 dt) {
                     o[0] = 0;
                     o[2] = R32(0x278);
                 } else {
-                    a = ((u32)(R32(0x270) * 0xA3) >> 14) & 0xFFF;
+                    a = (u32)(R32(0x270) * 0xA3) >> 14;
+                    a &= 0xFFF;
                     o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
                     o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
                 }
@@ -16355,7 +16372,8 @@ void Camera_Step(void* p, s32 dt) {
             o[0] = 0;
             o[2] = R32(0x29C);
         } else {
-            a = ((u32)(R32(0x270) * 0xA3) >> 14) & 0xFFF;
+            a = (u32)(R32(0x270) * 0xA3) >> 14;
+            a &= 0xFFF;
             o[0] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 0));
             o[2] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 1));
         }
@@ -16385,7 +16403,8 @@ void Camera_Step(void* p, s32 dt) {
                 RU32(0x224) |= 4;
                 PATH_INIT();
             } else {
-                a = ((u32)(KEY[0][0][0] * 0xA3) >> 14) & 0xFFF;
+                a = (u32)(KEY[0][0][0] * 0xA3) >> 14;
+                a &= 0xFFF;
                 Vec3S_Combine(tgt + 0x1C2, tgt + 0x32E, r + 0xB8, Fix_Mul64(KEY[0][2][0], Trig_SinCosInl(a, 1)),
                               Fix_Mul64(KEY[0][2][0], Trig_SinCosInl(a, 0)));
                 Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(tgt + 0x20A), KEY[0][1][0], (s32*)(r + 0xB8));
@@ -16758,7 +16777,8 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
                 }
                 switch (kind) {
                 case 0:
-                    p = (u8*)gRacerTbl + (u16)info * 0x448;
+                    p = (u8*)gRacerTbl;
+                    p += (u16)info * 0x448;
                     if (*(u16*)(p + 0xAC) == self || Grid_Dist(*(s32*)(p + 0xB8), *(s32*)(p + 0xC0), pos) > r) {
                         continue;
                     }
@@ -20319,7 +20339,8 @@ void Rider_MountStep(Racer* r, s32 dt) {
         if (far || ((r->unk230 & 0x2000000) && len < 3)) {
             *(u32*)(b + 0x228) |= 0x1000800;
         } else {
-            wt = (*(u32*)(b + 0x228) >> 20) & 1;
+            wt = *(u32*)(b + 0x228) >> 20;
+            wt &= 1;
             if (wt) {
                 *(s32*)(b + 0x258) -= dt;
                 if (*(s32*)(b + 0x258) <= 0) {
@@ -27843,7 +27864,8 @@ full:
                 a = 1;
             }
             id = *(u16*)(r + 0xAC);
-            range = D_800CCA8C[g] + (-a & 0xA0000);
+            range = D_800CCA8C[g];
+            range += -a & 0xA0000;
             switch (g) {
             case 0:
                 GRID_FIND4(p, id)
@@ -28268,7 +28290,8 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
         return (seg << 14) | (c0 & 0xFFF) | 0xFF000000;
     }
     ok = 0;
-    cur = (e >> 24) & 0x7F;
+    cur = e >> 24;
+    cur &= 0x7F;
     sg[0] = 2;
     lane = (e >> 12) & 3;
     lim = 0;
@@ -28302,7 +28325,8 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
         maxz = -0x3FFF0000;
         minz = 0x3FFF0000;
         sel = !(tbl[cur] < (res & 0xFFFF));
-        j = tbl[cur] - (-sel & 0xFFFF & res);
+        j = tbl[cur];
+        j -= -sel & 0xFFFF & res;
         ix = (u16*)(base + 0xE + (j + (-sel & ((res & 0xFFFF) - j))) * 0x14 + (-sel & (j * 0xC + 1)) * 2);
         nv = sel + 3;
         p = q[0];
@@ -29694,7 +29718,8 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
             if (ABS(rel) < dep) {
                 x = Fix_Mul64(*(s32*)(p + 0x12C), *(s32*)(o + 0x1D4) - *(s32*)(p + 0x1D4));
                 y = Fix_Mul64(*(s32*)(p + 0x128), *(s32*)(o + 0x1DC) - *(s32*)(p + 0x1DC));
-                rel = x + y;
+                rel = x;
+                rel += y;
                 side = func_800B71AC(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
             } else {
                 rel = d;
@@ -33002,7 +33027,8 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
             *(u16*)(r + 0x242) = 0x8000;
             a = Rand_Next() % 45752 - 22876;
             b = Rand_Next() % 45752 - 22876;
-            k = Rand_Next() % 9831 + 0xCCCC;
+            k = Rand_Next() % 9831;
+            k += 0xCCCC;
             *(s32*)(r + 0x220) = a * 2;
             *(s32*)(r + 0x228) = b * 2;
             *(s32*)(r + 0x1E8) = Fix_Mul64(*(s32*)(r + 0x1E8), k);
@@ -33284,7 +33310,8 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
             }
         }
         step = 1;
-        e0 = *(u8**)(trk + 0x60) + idx * 0x28;
+        e0 = *(u8**)(trk + 0x60);
+        e0 += idx * 0x28;
         nx = e0 + nEdge * 0x28 - 0x28;
         cur = e0;
         k1 = Plane_SignedDist(e0 + 8, ((u8*)r->at.node) + 2, ((u8*)r->at.node) + 0x14);
@@ -33301,7 +33328,8 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
         nx = NULL;
         j = 0;
         if ((s32)nEdge > 0) {
-            cn = cur + 0x20;
+            cn = cur;
+            cn += 0x20;
             stp = step * 0x28;
             do {
                 if ((*(u16*)(cur + 2) & 0xF) == 0 || (*(u16*)(cur + 2) & 0xF) > 8) {
@@ -34039,9 +34067,12 @@ s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8*
     s32 hi;
 
     dx = c0[0] - a[0];
-    dy = c0[1] - a[1];
-    dz = c0[2] - a[2];
-    ua = Fix_MulInl(dx, u[0] << 4) + Fix_MulInl(dy, u[1] << 4) + Fix_MulInl(dz, u[2] << 4);
+    dy = c0[1];
+    dy -= a[1];
+    dz = c0[2];
+    dz -= a[2];
+    ua = Fix_MulInl(dx, u[0] << 4) + Fix_MulInl(dy, u[1] << 4);
+    ua += Fix_MulInl(dz, u[2] << 4);
     va = Fix_MulInl(dx, v[0] << 4) + Fix_MulInl(dy, v[1] << 4) + Fix_MulInl(dz, v[2] << 4);
     dx = c0[0] - b[0];
     dy = c0[1] - b[1];
@@ -35051,7 +35082,8 @@ void func_800B8018(s32 dt) {
                     u32 k = D_800D38C8[j];
 
                     if (k != *(u16*)(r + 0xAC) && k != 0x1F) {
-                        o = (u8*)gRacerTbl + k * 0x448;
+                        o = (u8*)gRacerTbl;
+                        o += k * 0x448;
                         if (Racer_CanReachPoint(o + 0xAC, (Racer*)r)) {
                             lvl = p->unk10[j];
                             best = k;
@@ -35599,7 +35631,8 @@ s32 func_800B9958(u8* r) {
             }
             if (fl & 2) {
                 dir = *(s32*)(r + 0x16C);
-                d = pos - (D_80053174[gGameState->unk39].pos << 16);
+                d = pos;
+                d -= D_80053174[gGameState->unk39].pos << 16;
                 if ((dir ^ D_8005B2E8) >= 0 && (dir ^ d) >= 0) {
                     gGameState->unk39++;
                     fin = func_800C8D4C();
@@ -37458,7 +37491,8 @@ have:
         }
     }
     if (!(h->unk6 & 0x8000)) {
-        f = (f & ~AV_FLIP) | ((r[0x3A0] >> 2) & 1);
+        f = f & ~AV_FLIP;
+        f |= (r[0x3A0] >> 2) & 1;
     }
     if (f & AV_SAME) {
         s32 lim = s + w + *(s32*)(r + 0x130);
@@ -39793,7 +39827,8 @@ u16 func_800C37B0(Racer* r, u16 id) {
         p[i + 1] = D_800CCBBC[off + i + 1];
     }
     p[D_800CCBBC[off] + 1] = r->anim;
-    n = D_800CCBBC[off] + 2;
+    n = D_800CCBBC[off];
+    n += 2;
     for (k = 0; k < n - 2; k++) {
         r->u260.mdl.path[k] = p[k];
     }
@@ -42089,7 +42124,8 @@ void Race_PlaceStartObjects(s32 k) {
                         mk = -1;
                     }
                     if (side == 0) {
-                        side = mk & 1;
+                        side = mk;
+                        side &= 1;
                     } else {
                         side = ~mk & side;
                     }
