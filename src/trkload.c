@@ -2426,10 +2426,16 @@ Unk39A08* func_8003B9A8(s32 a, s32 b) {
 // branches do not merge the node computation. Did not help: declaration order, *(found + i), u32 i, pointer at++.
 // Permuter (9 min) — only hacks
 // Checked against asm 2026-12-14: the logic matches.
+// 2026-12-16: node index as a ternary on k (k = seg->first first): vt 62 -> 27, and found[i] now gets its own offset
+// giv as in the original; remaining: the original adjusts k with an if and multiplies once after the join (that form
+// loses the found[i] giv again — 62)
 // Route_FindKindAts (trkload, відновлено 2026-10-29 зі старої чернетки): 33 — в оригіналі адреса found[i] зведена до
 // окремого зсуву (s6 += 4, ще один s-регістр і кадр 72), у нас sll щоразу; гілки e->unk6 не зливають обчислення node.
 // Не допомогли: порядок оголошень, *(found + i), u32 i, вказівник at++. Permuter (9 хв) — лише хаки
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-16: індекс node тернарним виразом від k (спершу k = seg->first): vt 62 -> 27, і found[i] тепер має
+// власний giv зсуву, як в оригіналі; лишилось: оригінал поправляє k через if і множить один раз після злиття (у такій
+// формі giv для found[i] знову зникає — 62)
 s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
     Ent12* found[4];
     s32 n = 0;
@@ -2463,17 +2469,11 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
                 seg = &l->segs[route->seg + r->unk4];
                 if (e->unk6 > 0) {
                     k = seg->first;
-                    if (r->kind <= 0) {
-                        k = k - 1 + seg->count;
-                    }
-                    node = &l->nodes[k];
+                    node = &l->nodes[r->kind > 0 ? k : k - 1 + seg->count];
                     dirs[i] = r->kind;
                 } else {
                     k = seg->first;
-                    if (r->kind > 0) {
-                        k = k - 1 + seg->count;
-                    }
-                    node = &l->nodes[k];
+                    node = &l->nodes[r->kind <= 0 ? k : k - 1 + seg->count];
                     dirs[i] = -r->kind;
                 }
                 at[i].unk14 = 0;
