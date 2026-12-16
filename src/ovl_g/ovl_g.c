@@ -3244,8 +3244,8 @@ void Pano_Draw(void) {
         if (w->b < w->nb) {
             w->hi = w->nb;
         }
-        out = (s32*)w->bufB + w->lo;
         k = ((u32)(w->col * 0x94F) >> 6) & 0xFFF;
+        out = (s32*)w->bufB + w->lo;
         cnt = w->hi - (w->lo - 1);
         v1.vx = ((s16*)gSinCosTbl)[k * 2];
         v1.vy = w->lo * 0x117 - 0x8B8;
@@ -12819,8 +12819,8 @@ void Racer_Move(Racer* r, s32 dt) {
             air = st >> 14;
             air &= 1;
             r->x = r->unk1F8[0] + *(s32*)((u8*)r + 0x31C);
-            r->z = r->unk1F8[2] + *(s32*)((u8*)r + 0x324);
             r->y = r->unk1F8[1] + *(s32*)((u8*)r + 0x320);
+            r->z = r->unk1F8[2] + *(s32*)((u8*)r + 0x324);
             if (((st & 0x1F) || (r->unk234 & 0x3400)) && !air) {
                 steer = 1;
             }
@@ -20362,8 +20362,8 @@ void Rider_MountStep(Racer* r, s32 dt) {
             if (wt) {
                 *(s32*)(b + 0x258) -= dt;
                 if (*(s32*)(b + 0x258) <= 0) {
-                    wt = 0;
                     *(u32*)(b + 0x228) &= ~0x100000;
+                    wt = 0;
                 } else {
                     *(u32*)(b + 0x228) |= 0x100;
                 }
