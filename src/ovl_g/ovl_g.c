@@ -634,7 +634,6 @@ void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
     AnimChan* b;
 
     ma = 0;
-    mb = 0;
     out->unk4 = 10;
     o = *(u8**)p;
     kind = 0;
@@ -721,6 +720,7 @@ void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
         }
     }
     c = func_8005C39C(p, id);
+    mb = 0;
     v[0] = ch[0].val;
     fl = e[2].flags;
     v[1] = ch[1].val;
@@ -28237,6 +28237,7 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
     d[0] = pos[0] - org[0];
     d[1] = pos[1] - org[1];
     same = ((c0 ^ e) & 0xFFF) == 0;
+    tries = 0;
     d[2] = pos[2] - org[2];
     seg = (-same & (((e >> 14) & 0x3FF) + 1)) - 1;
     tbl = (u8*)gPtxSlots[c0 & 0x3F].unk4->off[4];
@@ -28269,6 +28270,7 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
     cur = (e >> 24) & 0x7F;
     sg[0] = 2;
     lane = (e >> 12) & 3;
+    lim = 0;
     sg[2] = tbl[1] + 4;
     sg[1] = tbl[1] + 1;
     j = sg[2] + tbl[sg[2] - 1];
@@ -28286,14 +28288,12 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
         cur = sg[lane * 2 + (step < 0)];
     }
     last = sg[lane * 2 + (step < 0 ? 2 - (fl & 2) : step)];
-    lim = 0;
     if (dl == 1) {
         lim = (fl & 1) + 1;
     }
     while (lim != 0 && sg[lim * 2] > sg[lim * 2 + 1]) {
         lim--;
     }
-    tries = 0;
     cnt = sg[1] + sg[3] - sg[2] + (-(fl & 1) & (sg[5] - (c0 & 0xFF) + 1));
     do {
         minx = 0x3FFF0000;

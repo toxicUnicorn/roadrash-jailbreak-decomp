@@ -5903,7 +5903,7 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     Spawn12 sp[18];
     u8 tbl[0x800];
     u32 used;
-    s32 n;
+    s32 n = 0;
     s32 lim;
     s32 cnt;
     s32 big;
@@ -5941,7 +5941,6 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     Level_LoadPh(D_8005B248);
     D_8005AD40 = (1 << (k - gGameState->numPlayers)) - 1;
     Level_LoadBi(tbl, 0x800);
-    n = 0;
     D_8005AD40 |= k << 24;
     if (has) {
         n = *cfg++;
