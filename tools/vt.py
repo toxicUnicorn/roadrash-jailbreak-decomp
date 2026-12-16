@@ -135,6 +135,13 @@ def fold_lui(out):
                 res.append(nx.replace(sym + '(' + r + ')', sym))
                 skip = True
                 continue
+            # Absolute address (e.g. the scratchpad 0x1F800000): `lui rX,N` + `lw rX,M(rX)` -> `lw rX,ADDR`
+            # Абсолютна адреса (напр. scratchpad 0x1F800000): `lui rX,N` + `lw rX,M(rX)` -> `lw rX,ADDR`
+            m = re.match(r'(l\w+) (\$\d+),(-?\d+)\((\$\d+)\)$', nx)
+            if re.fullmatch(r'-?\d+', sym) and m and not nx.startswith('li ') and m.group(2) == r == m.group(4):
+                res.append('%s %s,%d' % (m.group(1), r, ((int(sym) << 16) + int(m.group(3))) & 0xFFFFFFFF))
+                skip = True
+                continue
         res.append(x)
     return res
 
