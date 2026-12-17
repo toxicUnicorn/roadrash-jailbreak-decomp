@@ -701,7 +701,7 @@ void MemCard_Start(void) {
 
     *(volatile s32*)(m + 0x8F4) = 0;
     *(volatile s32*)(m + 0x8F8) = 0;
-    *(u8* volatile*)(m + 0x910) = NULL;
+    *(u8* P32 volatile*)(m + 0x910) = NULL;
     *(volatile s32*)(m + 0x8FC) = c;
     *(volatile s32*)(m + 0x900) = -2;
     *(volatile s32*)(m + 0x904) = 0;
@@ -8597,7 +8597,7 @@ s32 MenuScreen_Video(MenuScreen* m) {
             if (g->flags & 1) {
                 return 0;
             }
-            sprintf(path, D_8005BF84, D_8008973C[*(s32*)s]);
+            sprintf(path, D_8005BF84, (char*)D_8008973C[*(s32*)s]);
             fd = File_OpenOnDevice(path, 0);
             g->strmFd = fd;
             if (fd >= 0) {
@@ -9790,7 +9790,7 @@ s32 Stream_Open(u8* p) {
     if (g->flags & 1) {
         return 0;
     }
-    sprintf(path, D_8005BF84, D_8008973C[*(s32*)p]);
+    sprintf(path, D_8005BF84, (char*)D_8008973C[*(s32*)p]);
     fd = File_OpenOnDevice(path, 0);
     g->strmFd = fd;
     if (fd >= 0) {
@@ -10563,7 +10563,7 @@ s32 SaveSlot_Draw(u8* p, s32 type) {
                     r.x = *(u16*)p + 0xDC;
                     Font_DrawStrId(gMenuFontSlots[0], id, &r, font, col, *(u16*)(p + 0xA));
                 }
-                sprintf(buf, D_8005C338, ((u8*)t)[0x11], D_8005B544[1], n);
+                sprintf(buf, D_8005C338, ((u8*)t)[0x11], (char*)D_8005B544[1], n);
                 r.x = *(u16*)p + 0x154;
                 Font_DrawStr(gMenuFontSlots[0], buf, &r, font, col, *(u16*)(p + 0xA));
             }
@@ -11036,7 +11036,7 @@ s32 MenuItem_DrawQualify(u8* m, u8* p) {
             n = 6;
             break;
         }
-        sprintf(buf, D_8005C338, gSave.qualified, D_8005B544[1], n);
+        sprintf(buf, D_8005C338, gSave.qualified, (char*)D_8005B544[1], n);
         Font_DrawStr(gMenuFontSlots[0], buf, &r, (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4)), *(s32*)(s + 0xC), *(u16*)(s + 0xA));
     }
     return ret;

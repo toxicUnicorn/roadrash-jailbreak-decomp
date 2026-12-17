@@ -5,7 +5,7 @@ symbol addresses from its map files.
 
 ```sh
 bash port/setup.sh   # third-party code into port/third_party (not in git) and ~/rrdec-tools
-bash port/build.sh   # → port/build-win32/rrj.exe + SDL2.dll
+bash port/build.sh   # → port/build-win32/rrj.exe + SDL2.dll (RRJ_ARCH=x86_64: the 64-bit build in port/build-win64)
 bash port/run.sh 20  # (Git Bash on Windows) run for 20 s, log in port/build_scan/run.log
 ```
 
@@ -17,7 +17,8 @@ bash port/run.sh 20  # (Git Bash on Windows) run for 20 s, log in port/build_sca
 3. the llvm-mingw toolchain into `~/rrdec-tools`.
 
 `build.sh` builds the game's C into `libgame.a` (`build_game.sh` + `game.mk`: incremental, parallel, header
-dependencies tracked), then PsyCross and `rrj.exe` with CMake. `-DRRJ_DEBUG_WRAPS=ON` (pass it through
+dependencies tracked), then PsyCross and `rrj.exe` with CMake. `RRJ_ARCH` picks the target: `i686` (default) or
+`x86_64`. `-DRRJ_DEBUG_WRAPS=ON` (pass it through
 `CMAKE_ARGS` or run CMake yourself) links the GPU/MDEC logging wrappers for `RRJ_GPULOG` and `RRJ_MDECLOG`.
 
 ## How it works
@@ -26,7 +27,13 @@ dependencies tracked), then PsyCross and `rrj.exe` with CMake. `-DRRJ_DEBUG_WRAP
   0x1F800000..0x1F802FFF. The EXE's data is copied from `SLUS_010.53` read out of the disc image; the game loads
   its overlays from the image itself through the port's CD drive.
 - Data symbols keep their absolute PS1 addresses (`gen_syms.py` from the matching build's map files);
-  `asmfilter.py` removes their definitions from clang's assembly output.
+  `irfilter.py` turns their definitions in clang's LLVM IR (before optimization) into external declarations
+  with the alignment their PS1 address really has.
+- 64-bit builds (x64 Windows, Switch): every pointer stored in PS1 memory is 4 bytes wide, as on the PS1. Such
+  pointers are marked `P32` in the game code (clang's `__ptr32 __uptr`, `-fms-extensions`; empty on the PS1 and in
+  the 32-bit build), so the structures keep their layout; calls through them go via `PCALL`. Everything they point
+  to must lie below 4 GB: the exe is linked at 0x10000000. `port/tools/check_p32.py` lists PS1-data pointer
+  variables that lack `P32`.
 - Accesses through NULL + offset (PS1 kernel RAM) are caught by the exception handler in `main_pc.c`, checked
   against the decoded instruction and executed at 0x80000000 + address (only for code inside `rrj.exe`).
 - The port's own PsyQ parts replace PsyCross's: libcd (`cd_pc.c`, the drive as a thread), libapi (`api_pc.c`: RCnt

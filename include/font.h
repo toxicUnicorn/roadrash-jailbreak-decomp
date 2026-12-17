@@ -50,6 +50,8 @@ u16 Clut_Upload(u16* clut, s32 x0, s32 y);
 void Font_Free(s32 i);
 void func_8002CA5C(void);
 void Font_DrawStrIdAt(s32 a, s32 i, s16 x, s16 y, u32* e, s32 f);
+void Font_DrawStrId(s32 font, s32 i, Rect16* r, u32* e, s32 f, u32 align);
+void Font_DrawStr(s32 font, char* s, Rect16* r, u32* e, s32 f, u32 align);
 s32 Font_StrIdWidth(s32 a, s32 i);
 u8* Font_FindGlyph(u8 c, Font* f, u8* tbl);
 

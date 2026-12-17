@@ -174,25 +174,25 @@ void Port_TraceMode(const char* tag) {
 static HANDLE sMainThread;
 static DWORD WINAPI Watchdog(LPVOID arg) {
     int period = (int)(INT_PTR)arg;
-    unsigned int chain[25];
+    size_t chain[25];
     int i, n;
 
     for (;;) {
         CONTEXT c;
-        unsigned int* bp;
+        size_t* bp;
         Sleep(period * 1000);
         SuspendThread(sMainThread);
         c.ContextFlags = CONTEXT_CONTROL;
         GetThreadContext(sMainThread, &c);
-        chain[0] = c.Eip;
-        bp = (unsigned int*)c.Ebp;
-        for (n = 1; n < 25 && bp != NULL && !IsBadReadPtr(bp, 8); n++) {
+        chain[0] = CTX_IP(&c);
+        bp = (size_t*)CTX_BP(&c);
+        for (n = 1; n < 25 && bp != NULL && !IsBadReadPtr(bp, 2 * sizeof(size_t)); n++) {
             chain[n] = bp[1];
-            bp = (unsigned int*)bp[0];
+            bp = (size_t*)bp[0];
         }
         ResumeThread(sMainThread);
         fprintf(stderr, "stack:");
-        for (i = 0; i < n; i++) fprintf(stderr, " %08X", chain[i]);
+        for (i = 0; i < n; i++) fprintf(stderr, " %08llX", (unsigned long long)chain[i]);
         fprintf(stderr, "\n");
         fflush(stderr);
     }
@@ -204,7 +204,8 @@ static DWORD WINAPI Watchdog(LPVOID arg) {
 // RRJ_PROF=t0: починаючи із секунди t0, протягом 5 с зчитує EIP потоку гри (з частотою ~1 кГц) і записує 40
 // найчастіших адрес у port/build_scan/prof.txt
 static DWORD WINAPI ProfThread(LPVOID arg) {
-    static unsigned addr[8192], cnt[8192];
+    static size_t addr[8192];
+    static unsigned cnt[8192];
     int nAddr = 0, i, j, total = 0;
     double t0 = atof(getenv("RRJ_PROF"));
     HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, gPortGameThread);
@@ -216,23 +217,23 @@ static DWORD WINAPI ProfThread(LPVOID arg) {
         c.ContextFlags = CONTEXT_CONTROL;
         SuspendThread(th);
         if (GetThreadContext(th, &c)) {
-            unsigned a = (unsigned)c.Eip;
-            static unsigned lo, hi;
+            size_t a = CTX_IP(&c);
+            static size_t lo, hi;
             if (!lo) {
                 unsigned char* m = (unsigned char*)GetModuleHandle(NULL);
                 IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
-                lo = (unsigned)(uintptr_t)m; hi = lo + nt->OptionalHeader.SizeOfImage;
+                lo = (size_t)m; hi = lo + nt->OptionalHeader.SizeOfImage;
             }
             // the sample is inside a system DLL: take instead the first return address along the EBP chain that
             // lies in the exe
             // семпл потрапив у системну DLL: беремо натомість першу адресу повернення в ланцюжку EBP, яка
             // лежить в exe
             if (a < lo || a >= hi) {
-                unsigned* fp = (unsigned*)(uintptr_t)c.Ebp;
+                size_t* fp = (size_t*)CTX_BP(&c);
                 int k;
-                for (k = 0; k < 24 && fp && !IsBadReadPtr(fp, 8); k++) {
-                    if (fp[1] >= lo && fp[1] < hi) { a = fp[1] | 0; break; }
-                    fp = (unsigned*)(uintptr_t)fp[0];
+                for (k = 0; k < 24 && fp && !IsBadReadPtr(fp, 2 * sizeof(size_t)); k++) {
+                    if (fp[1] >= lo && fp[1] < hi) { a = fp[1]; break; }
+                    fp = (size_t*)fp[0];
                 }
             }
             for (i = 0; i < nAddr && addr[i] != a; i++) {}
@@ -249,7 +250,7 @@ static DWORD WINAPI ProfThread(LPVOID arg) {
         int best = -1;
         for (i = 0; i < nAddr; i++) if (cnt[i] && (best < 0 || cnt[i] > cnt[best])) best = i;
         if (best < 0) break;
-        fprintf(f, "%u %08X\n", cnt[best], addr[best]);
+        fprintf(f, "%u %08llX\n", cnt[best], (unsigned long long)addr[best]);
         cnt[best] = 0;
     }
     fprintf(f, "total %d\n", total);

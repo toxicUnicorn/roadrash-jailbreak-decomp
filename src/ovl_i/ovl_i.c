@@ -371,8 +371,8 @@ s32 Models_LoadForLevel(s32 a) {
     if (gGameState->raceMode == 0x2C) {
         a = gGameState->unk48[0] < 9 ? 3 : 4;
     }
-    sprintf(geo, "%s%s%s", D_80052450, D_8006B4A4[a], D_8005B630);
-    sprintf(tex, "%s%s%s", D_80052450, D_8006B4A4[a], D_8005B638);
+    sprintf(geo, "%s%s%s", D_80052450, (char*)D_8006B4A4[a], D_8005B630);
+    sprintf(tex, "%s%s%s", D_80052450, (char*)D_8006B4A4[a], D_8005B638);
     r = Models_Load(geo, tex);
     if (r != 0) {
         return r;
@@ -434,7 +434,7 @@ s32 RaceModels_Load(s32 n) {
         Models_Load(buf, buf2);
         return ok;
     }
-    sprintf(buf, "%s%s%s%s%s", D_80052450, "car", num, D_8006B4B8[np - 1], D_8005B630);
+    sprintf(buf, "%s%s%s%s%s", D_80052450, "car", num, (char*)D_8006B4B8[np - 1], D_8005B630);
     if (Models_Load(buf, 0) == 0) {
         ok++;
     }

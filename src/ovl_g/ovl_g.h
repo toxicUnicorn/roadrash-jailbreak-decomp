@@ -212,4 +212,10 @@ typedef struct Ev12 {
     s32 f;
 } Ev12;
 
+// Prototypes the 64-bit port needs: without them a P32 argument would be passed as 4 bytes to a callee that
+// reads 8 (calls with no prototype in scope)
+// Прототипи, потрібні 64-бітному порту: без них аргумент P32 передавався б 4 байтами функції, що читає 8
+// (виклики без прототипу в області видимості)
+#include "font.h"
+
 #endif // OVL_G_H

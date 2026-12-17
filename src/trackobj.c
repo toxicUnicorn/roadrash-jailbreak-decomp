@@ -39,6 +39,7 @@ void Model_DrawMidSprite(TrackObj* o);
 // Field at a raw offset (parts of structures that are not named yet)
 // Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
 #define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
+#define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
 
 // Scratchpad tables for recomputing depth and colours (see Model_DrawVertSprite)
 // Таблиці scratchpad для перерахунку глибини й кольорів (див. Model_DrawVertSprite)
@@ -130,9 +131,9 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
         ext = (u16*)(u32)(FLD(o->def, s32, 0x30) + 4);
     }
     if (kind == 5 && o->unk8 >= 6) {
-        r = FLD(o, u8*, 0x34);
+        r = FLDP(o, u8*, 0x34);
         if (D_8005AD4C[r[0x239]].recs[r[0x23E + r[0x23A]]].c != 0 &&
-            FLD(FLD(r, u8*, 0x21C), s32, 0x10) >= 9) {
+            FLD(FLDP(r, u8*, 0x21C), s32, 0x10) >= 9) {
             Model_DrawVertSprite(o);
         }
     }
@@ -199,7 +200,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     p = (u32*)gDisp->primNext;
     ot = gDisp->ot;
     for (part = 0; part < o->def->numBones; part++, bone++) {
-        polys = FLD(bone->part, u32*, 0x14);
+        polys = FLDP(bone->part, u32*, 0x14);
         n = polys[0];
         if ((u32)p + n * 0x34 >= gPrimEnd) {
             p = PrimBuf_Alloc(p, n * 0x34);
@@ -309,7 +310,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     }
     gDisp->primNext = (u8*)p;
     if ((fl >> 7) & 1) {
-        r = FLD(o, u8*, 0x34);
+        r = FLDP(o, u8*, 0x34);
         if (r != NULL) {
             posA = (s32*)(r + 0x1F8);
             posB = (s16*)(r + 0x20A);
@@ -347,6 +348,7 @@ INCLUDE_ASM("asm/nonmatchings/trackobj", TrackObj_Draw);
 // gte_DotLR — рядок матриці кольорів GTE (керівні регістри 16, 17) і MVMVA (0x4A45E012) для скалярного добутку
 // Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
 #define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
+#define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
 
 extern s32 D_800CCDA0;
 extern s32 D_800CCD78; // frame for which D_800D7FA8 has already been computed / кадр, для якого вже пораховано D_800D7FA8
@@ -414,7 +416,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     s32 s;
     s32 j;
 
-    list = FLD(o->def, u32*, 0x2C);
+    list = FLDP(o->def, u32*, 0x2C);
     sh = o->def->unkE >> 12;
     vtx = gVertCam;
     cnt = list[0];
@@ -488,7 +490,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     D_800CCD78--;
     gte_SetRotMatrix(&D_800D7FA8);
     gte_SetTransMatrix(&D_800D7FA8);
-    for (q = (u16*)(FLD(o->def, u32*, 0x2C) + 1); cnt != 0; cnt--, q += 4) {
+    for (q = (u16*)(FLDP(o->def, u32*, 0x2C) + 1); cnt != 0; cnt--, q += 4) {
         sv = (SVec16*)0x1F800210;
         for (j = 0; j < 4; j++, sv++) {
             v = (s32*)(vtx + q[j] * 16);

@@ -460,4 +460,11 @@ typedef struct SndRing {
     /* 0x7B7C */ volatile s32 pitch;
 } SndRing;
 
+// Prototypes the 64-bit port needs: without them a P32 argument would be passed as 4 bytes to a callee that
+// reads 8 (calls with no prototype in scope)
+// Прототипи, потрібні 64-бітному порту: без них аргумент P32 передавався б 4 байтами функції, що читає 8
+// (виклики без прототипу в області видимості)
+s32 LoadImage(Rect16* r, u32* p);
+s32 func_8006BF18(s32 a, struct MenuDesc* b, s32 i, s32 n);
+
 #endif // OVL_F_H

@@ -45,19 +45,56 @@ void Port_Break(const char* file, int line) {
 // для коду всередині rrj.exe; про будь-який інший збій (або інструкцію, яку не вдалося розібрати) звітуємо як
 // про аварійне завершення.
 
-// Prints the return addresses of the EBP frame chain (for llvm-addr2line, port/tools/a2l.sh) and ends the line
-// Друкує адреси повернення ланцюжка кадрів EBP (для llvm-addr2line, port/tools/a2l.sh) і завершує рядок
-void Port_PrintStack(unsigned long ebp, int max) {
-    unsigned int* bp = (unsigned int*)ebp;
+// Prints the return addresses of the frame-pointer chain (for llvm-addr2line, port/tools/a2l.sh) and ends the line
+// Друкує адреси повернення ланцюжка вказівників кадрів (для llvm-addr2line, port/tools/a2l.sh) і завершує рядок
+void Port_PrintStack(size_t fp, int max) {
+    size_t* bp = (size_t*)fp;
     int i;
-    for (i = 0; i < max && bp != NULL && !IsBadReadPtr(bp, 8); i++) {
-        fprintf(stderr, " %08X", bp[1]);
-        bp = (unsigned int*)bp[0];
+    for (i = 0; i < max && bp != NULL && !IsBadReadPtr(bp, 2 * sizeof(size_t)); i++) {
+        fprintf(stderr, " %08llX", (unsigned long long)bp[1]);
+        bp = (size_t*)bp[0];
     }
     fprintf(stderr, "\n");
 }
 
-static DWORD* CtxReg(CONTEXT* c, int r) {
+// Prints the call stack of a faulting context: on x64 by the unwind tables (system DLLs keep no frame-pointer
+// chain), on x86 by the EBP chain
+// Друкує стек викликів контексту зі збоєм: на x64 за таблицями розгортання (системні DLL не ведуть ланцюжка
+// вказівників кадрів), на x86 — за ланцюжком EBP
+static void PrintStackCtx(const CONTEXT* ctx, int max) {
+#ifdef _WIN64
+    CONTEXT c = *ctx;
+    int i;
+    for (i = 0; i < max && c.Rip != 0; i++) {
+        DWORD64 base;
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, NULL);
+        if (i > 0) fprintf(stderr, " %08llX", (unsigned long long)c.Rip);
+        if (f == NULL) { // a leaf function: the return address is on top of the stack / листова функція: адреса повернення на вершині стека
+            if (IsBadReadPtr((void*)c.Rsp, 8)) break;
+            c.Rip = *(DWORD64*)c.Rsp;
+            c.Rsp += 8;
+        } else {
+            void* handlerData;
+            DWORD64 establisher;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &handlerData, &establisher, NULL);
+        }
+    }
+    fprintf(stderr, "\n");
+#else
+    Port_PrintStack(ctx->Ebp, max);
+#endif
+}
+
+// a general-purpose register of the context by its x86 number (0..7; 8..15 with REX on x64)
+// регістр загального призначення з контексту за його номером у x86 (0..7; 8..15 з REX на x64)
+#ifdef _WIN64
+typedef DWORD64 Reg;
+static Reg* CtxReg(CONTEXT* c, int r) {
+    return &(&c->Rax)[r]; // Rax, Rcx, Rdx, Rbx, Rsp, Rbp, Rsi, Rdi, R8..R15 lie in this order / лежать саме в такому порядку
+}
+#else
+typedef DWORD Reg;
+static Reg* CtxReg(CONTEXT* c, int r) {
     switch (r) {
         case 0: return &c->Eax;
         case 1: return &c->Ecx;
@@ -69,39 +106,51 @@ static DWORD* CtxReg(CONTEXT* c, int r) {
         default: return &c->Edi;
     }
 }
+#endif
 
 static __thread int sFixReg = -1;
-static __thread DWORD sFixOld, sFixDelta;
+static __thread Reg sFixOld, sFixDelta;
 static volatile LONG sLowHits;
-static DWORD sExeLo, sExeHi; // address range of rrj.exe / діапазон адрес rrj.exe
+static size_t sExeLo, sExeHi; // address range of rrj.exe / діапазон адрес rrj.exe
 
 static void InitExeRange(void) {
     unsigned char* b = (unsigned char*)GetModuleHandleA(NULL);
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
-    sExeLo = (DWORD)(ULONG_PTR)b;
+    sExeLo = (size_t)b;
     sExeHi = sExeLo + nt->OptionalHeader.SizeOfImage;
 }
 
 // Decodes the memory operand of the instruction at ip: base and index registers, scale and displacement. Returns
 // 0 for instructions it does not handle: those known to have no ModRM memory operand (string ops, moffs, xlat,
-// register-only forms), 3-byte opcodes and 16-bit addressing
+// register-only forms), 3-byte opcodes, 16-bit addressing (32-bit) and RIP-relative operands (x64). *addr32 is set
+// when the address is 32 bits wide (the 0x67 prefix on x64, always on x86)
 // Розбирає операнд пам'яті інструкції за адресою ip: базовий та індексний регістри, масштаб і зміщення. Повертає
 // 0 для інструкцій, яких не обробляє: відомих інструкцій без операнда пам'яті ModRM (рядкові, moffs, xlat, форми
-// лише з регістрами), 3-байтових кодів операцій і 16-бітної адресації
-static int DecodeMem(const unsigned char* ip, int* base, int* index, int* scale, DWORD* disp) {
-    int modrm, mod, rm, op;
+// лише з регістрами), 3-байтових кодів операцій, 16-бітної адресації (32 біти) і адрес відносно RIP (x64). *addr32
+// ставимо, коли адреса 32-бітна (префікс 0x67 на x64, на x86 — завжди)
+static int DecodeMem(const unsigned char* ip, int* base, int* index, int* scale, int* disp, int* addr32) {
+    int modrm, mod, rm, op, rex = 0;
 
+    *addr32 = sizeof(void*) == 4;
     while (*ip == 0x66 || *ip == 0x67 || *ip == 0xF0 || *ip == 0xF2 || *ip == 0xF3 || *ip == 0x2E || *ip == 0x36 ||
            *ip == 0x3E || *ip == 0x26 || *ip == 0x64 || *ip == 0x65) {
-        if (*ip == 0x67) return 0; // 16-bit addressing / 16-бітна адресація
+        if (*ip == 0x67) {
+            if (sizeof(void*) == 4) return 0; // 16-bit addressing / 16-бітна адресація
+            *addr32 = 1;
+        }
         ip++;
     }
+#ifdef _WIN64
+    if ((*ip & 0xF0) == 0x40) rex = *ip++; // REX: B (bit 0) extends base/rm, X (bit 1) the index / REX: B (біт 0) розширює base/rm, X (біт 1) — індекс
+#endif
     op = *ip++;
     if (op == 0x0F) {
         op = 0x100 | *ip++;
         if (op == 0x138 || op == 0x13A) return 0;
     } else if ((op >= 0xA0 && op <= 0xA7) || (op >= 0xAA && op <= 0xAF) || op == 0xD7) {
         return 0; // moffs, string instructions, xlat / moffs, рядкові інструкції, xlat
+    } else if (op == 0xC4 || op == 0xC5 || op == 0x62) {
+        return 0; // VEX/EVEX: not emitted by our build flags / VEX/EVEX: наші прапорці збірки їх не дають
     }
     modrm = *ip++;
     mod = modrm >> 6;
@@ -113,22 +162,23 @@ static int DecodeMem(const unsigned char* ip, int* base, int* index, int* scale,
     if (rm == 4) {
         int sib = *ip++;
         *scale = sib >> 6;
-        *index = (sib >> 3) & 7;
-        *base = sib & 7;
+        *index = ((sib >> 3) & 7) | (rex & 2 ? 8 : 0);
+        *base = (sib & 7) | (rex & 1 ? 8 : 0);
         if (*index == 4) *index = -1;
-        if (*base == 5 && mod == 0) {
+        if ((sib & 7) == 5 && mod == 0) {
             *base = -1;
-            *disp = *(const DWORD*)ip;
+            *disp = *(const int*)ip;
             return 1;
         }
     } else if (rm == 5 && mod == 0) {
-        *disp = *(const DWORD*)ip;
+        if (sizeof(void*) == 8) return 0; // RIP-relative: never a low address / відносно RIP: низькою адресою не буває
+        *disp = *(const int*)ip;
         return 1;
     } else {
-        *base = rm;
+        *base = rm | (rex & 1 ? 8 : 0);
     }
-    if (mod == 1) *disp = (DWORD)(int)(signed char)*ip;
-    if (mod == 2) *disp = *(const DWORD*)ip;
+    if (mod == 1) *disp = (signed char)*ip;
+    if (mod == 2) *disp = *(const int*)ip;
     return 1;
 }
 
@@ -137,7 +187,7 @@ static LONG WINAPI LowMemHandler(EXCEPTION_POINTERS* e) {
     CONTEXT* c = e->ContextRecord;
 
     if (r->ExceptionCode == EXCEPTION_SINGLE_STEP && sFixReg >= 0) {
-        DWORD* reg = CtxReg(c, sFixReg);
+        Reg* reg = CtxReg(c, sFixReg);
         if (*reg == sFixOld + sFixDelta) {
             *reg = sFixOld;
         }
@@ -150,15 +200,16 @@ static LONG WINAPI LowMemHandler(EXCEPTION_POINTERS* e) {
     // Виправляємо лише доступ до даних із коду rrj.exe; помилку виконання (наприклад, перехід через NULL) — ні,
     // бо тоді немає інструкції, яку можна розібрати
     if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r->ExceptionInformation[1] < 0x10000 && sFixReg < 0 &&
-        r->ExceptionInformation[0] != 8 && c->Eip >= sExeLo && c->Eip < sExeHi) {
-        int base, index, scale, reg;
-        DWORD disp, ea;
+        r->ExceptionInformation[0] != 8 && CTX_IP(c) >= sExeLo && CTX_IP(c) < sExeHi) {
+        int base, index, scale, reg, disp, addr32;
+        Reg ea;
 
-        if (!DecodeMem((const unsigned char*)c->Eip, &base, &index, &scale, &disp)) {
+        if (!DecodeMem((const unsigned char*)CTX_IP(c), &base, &index, &scale, &disp, &addr32)) {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        ea = disp + (base >= 0 ? *CtxReg(c, base) : 0) + (index >= 0 ? *CtxReg(c, index) << scale : 0);
-        if (ea != (DWORD)r->ExceptionInformation[1]) {
+        ea = (Reg)(SSIZE_T)disp + (base >= 0 ? *CtxReg(c, base) : 0) + (index >= 0 ? *CtxReg(c, index) << scale : 0);
+        if (addr32) ea = (DWORD)ea;
+        if (ea != (Reg)r->ExceptionInformation[1]) {
             // the decoded address is not the faulting one: report a crash instead of guessing
             // розібрана адреса не та, що спричинила збій: звітуємо про збій, а не вгадуємо
             return EXCEPTION_CONTINUE_SEARCH;
@@ -184,9 +235,9 @@ static LONG WINAPI LowMemHandler(EXCEPTION_POINTERS* e) {
     }
     if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || r->ExceptionCode == EXCEPTION_STACK_OVERFLOW ||
         r->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION) {
-        fprintf(stderr, "EXCEPTION (thread %lu): code %08lX at %p, address %08lX\nstack: %p", GetCurrentThreadId(),
-                r->ExceptionCode, r->ExceptionAddress, (unsigned long)r->ExceptionInformation[1], r->ExceptionAddress);
-        Port_PrintStack(c->Ebp, 24);
+        fprintf(stderr, "EXCEPTION (thread %lu): code %08lX at %p, address %08llX\nstack: %p", GetCurrentThreadId(),
+                r->ExceptionCode, r->ExceptionAddress, (unsigned long long)r->ExceptionInformation[1], r->ExceptionAddress);
+        PrintStackCtx(c, 24);
         fflush(stderr);
     }
     return EXCEPTION_CONTINUE_SEARCH;
@@ -203,10 +254,10 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* e) {
 
     fprintf(stderr, "CRASH (%s): code %08lX at %p", RRJ_VERSION, r->ExceptionCode, r->ExceptionAddress);
     if (r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
-        fprintf(stderr, " (%s %08lX)", r->ExceptionInformation[0] ? "write" : "read", (unsigned long)r->ExceptionInformation[1]);
+        fprintf(stderr, " (%s %08llX)", r->ExceptionInformation[0] ? "write" : "read", (unsigned long long)r->ExceptionInformation[1]);
     }
     fprintf(stderr, "\nstack: %p", r->ExceptionAddress);
-    Port_PrintStack(e->ContextRecord->Ebp, 32);
+    PrintStackCtx(e->ContextRecord, 32);
     fflush(NULL);
     if (sLogPath[0] != 0) {
         // the output goes to rrj.log (the player started the game without a console): show where the log is — it

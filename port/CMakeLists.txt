@@ -5,7 +5,10 @@ project(rrj_pc C CXX RC)
 
 set(TP ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 set(SDL2_VER "2.32.10" CACHE STRING "SDL2 version in third_party (port/versions.env)")
-set(SDL2_DIR ${TP}/SDL2-${SDL2_VER}/i686-w64-mingw32/lib/cmake/SDL2)
+if(NOT RRJ_ARCH)
+  set(RRJ_ARCH i686)
+endif()
+set(SDL2_DIR ${TP}/SDL2-${SDL2_VER}/${RRJ_ARCH}-w64-mingw32/lib/cmake/SDL2)
 find_package(SDL2 REQUIRED CONFIG)
 option(RRJ_DEBUG_WRAPS "Link the GPU/MDEC logging wrappers (RRJ_GPULOG, RRJ_MDECLOG)" OFF)
 
@@ -44,13 +47,22 @@ target_compile_definitions(psycross PUBLIC USE_EXTENDED_PRIM_POINTERS=0 $<$<COMP
 add_executable(rrj rrj.rc src/main_pc.c src/psyq_extra.c src/cd_pc.c src/api_pc.c src/timer_pc.c src/gpu_pc.c src/spu_mix.c
   src/card_pc.c src/debug_pc.c src/plat_win32.c src/video_pc.c src/input_pc.c)
 target_include_directories(rrj PRIVATE include)
-target_compile_options(rrj PRIVATE -fno-omit-frame-pointer -g -Wall -Wextra -Wno-unused-parameter)
+target_compile_options(rrj PRIVATE -fno-omit-frame-pointer -g -Wall -Wextra -Wno-unused-parameter -fms-extensions) # -fms-extensions: __ptr32 for P32 / __ptr32 для P32
 target_link_libraries(rrj PRIVATE ${CMAKE_BINARY_DIR}/libgame.a psycross winmm comdlg32 shell32)
 # --wrap: VSync (delivers VSync "interrupts" to the game) and PutDispEnv (end of frame) are always wrapped; the
 # logging wrappers are added only with -DRRJ_DEBUG_WRAPS=ON
 # --wrap: VSync (доставляє грі «переривання» VSync) і PutDispEnv (кінець кадру) обгортаємо завжди; обгортки, що
 # пишуть у журнал, додаємо лише з -DRRJ_DEBUG_WRAPS=ON
-target_link_options(rrj PRIVATE -Wl,--large-address-aware -Wl,--subsystem,windows -Wl,--error-limit=0 -Wl,--disable-dynamicbase -Wl,--wrap=VSync -Wl,--wrap=PutDispEnv)
+if(RRJ_ARCH STREQUAL "x86_64")
+  # The game keeps 32-bit pointers (P32) to its own code and data, so the exe must lie below 4 GB: a fixed low image
+  # base, no relocation, no high-entropy ASLR for the heaps and stacks either
+  # Гра зберігає 32-бітні покажчики (P32) на власний код і дані, тож exe має лежати нижче 4 ГБ: стала низька база
+  # образу, без переміщення і без ASLR з високою ентропією для куп і стеків
+  target_link_options(rrj PRIVATE -Wl,--image-base=0x10000000 -Wl,--disable-high-entropy-va)
+else()
+  target_link_options(rrj PRIVATE -Wl,--large-address-aware)
+endif()
+target_link_options(rrj PRIVATE -Wl,--subsystem,windows -Wl,--error-limit=0 -Wl,--disable-dynamicbase -Wl,--wrap=VSync -Wl,--wrap=PutDispEnv)
 if(RRJ_DEBUG_WRAPS)
   target_compile_definitions(rrj PRIVATE RRJ_DEBUG_WRAPS)
   target_link_options(rrj PRIVATE -Wl,--wrap=LoadImage -Wl,--wrap=DrawOTag -Wl,--wrap=ClearImage -Wl,--wrap=PutDrawEnv -Wl,--wrap=DecDCTin -Wl,--wrap=DecDCTout -Wl,--wrap=DecDCToutCallback)

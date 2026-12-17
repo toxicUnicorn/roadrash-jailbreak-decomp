@@ -65,7 +65,15 @@ void Port_DeliverEvent(unsigned int desc, int spec);
 // ---- main_pc.c: запуск, тека даних гравця
 extern char gPortDataDir[260]; // Documents\My Games\Road Rash Jailbreak (MAX_PATH)
 void Port_Break(const char* file, int line);
-void Port_PrintStack(unsigned long ebp, int max); // prints the EBP frame chain to the log / друкує ланцюжок кадрів EBP у журнал
+void Port_PrintStack(size_t bp, int max); // prints the frame-pointer chain to the log / друкує ланцюжок вказівників кадрів у журнал
+// instruction and frame pointers of a Windows CONTEXT / покажчики інструкції й кадру з CONTEXT Windows
+#ifdef _WIN64
+#define CTX_IP(c) ((c)->Rip)
+#define CTX_BP(c) ((c)->Rbp)
+#else
+#define CTX_IP(c) ((c)->Eip)
+#define CTX_BP(c) ((c)->Ebp)
+#endif
 
 // ---- plat_win32.c: OS services (a port to another OS replaces that file)
 // ---- plat_win32.c: служби ОС (порт на іншу ОС замінює цей файл)

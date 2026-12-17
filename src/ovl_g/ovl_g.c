@@ -41646,7 +41646,7 @@ void Results_DrawVersus(void) {
             D_800CCC14 = Rand_Next() % 6;
             D_800CCC10 = 1;
         }
-        sprintf(buf2, fmtS, D_8005B544[0x8F + D_800CCC14]);
+        sprintf(buf2, fmtS, (char*)D_8005B544[0x8F + D_800CCC14]);
         r.y = 0x65;
         Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
         r.y = 0x74;
@@ -41923,7 +41923,7 @@ void Results_DrawSummaryRow(Rect16 r, u8 k) {
                     Font_DrawStrId(D_8005AD2C, 0x82, &r, D_8005B598, 0x14506E, 2);
                 }
             } else if (q->place == 0xF9) {
-                sprintf(buf, fmt, D_8005B544[q->unk26], D_8005B544[0x84]);
+                sprintf(buf, fmt, (char*)D_8005B544[q->unk26], (char*)D_8005B544[0x84]);
                 r.y = y + 0x2D;
                 Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
                 r.y = y + 0x3C;

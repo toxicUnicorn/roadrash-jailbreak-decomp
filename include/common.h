@@ -31,6 +31,12 @@
 // На ПК — повідомлення про збій і вихід (port/)
 #ifdef PC_PORT
 #include "port.h" // the port's interface (port/include) / інтерфейс порту (port/include)
+// PsyQ's EnterCriticalSection/ExitCriticalSection have the names of Windows functions (on x64 the names are not
+// decorated, so they would clash at link time): in the port they are PsyQ_* (port/src/psyq_extra.c)
+// EnterCriticalSection/ExitCriticalSection з PsyQ мають назви функцій Windows (на x64 назви не декоровано, тож
+// вони конфліктували б під час лінкування): у порту це PsyQ_* (port/src/psyq_extra.c)
+#define EnterCriticalSection PsyQ_EnterCriticalSection
+#define ExitCriticalSection PsyQ_ExitCriticalSection
 #define BREAK_1_7() Port_Break(__FILE__, __LINE__)
 #else
 #define BREAK_1_7() __asm__ volatile(".word 0x000101CD")
