@@ -1,4 +1,4 @@
-# PC port (Win32) on PsyCross
+# PC and Switch port on PsyCross
 
 Builds in WSL, no `sudo`. The matching build (`make`, 4×OK) must be done first: `port/gen_syms.py` takes the data
 symbol addresses from its map files.
@@ -99,6 +99,31 @@ digital, and the d-pad's Left/Right turn the analog control off while held. In M
 layout 0, whatever the game's options say. Buttons held when the mapping changes (A that confirmed RESUME, or closed
 the settings menu) are hidden from the game until released. Vibration: the game's motor table is sent to SDL on every
 poll; an Xbox Elite 2 over Bluetooth did not vibrate in testing, through SDL or Windows.Gaming.Input directly.
+
+## Nintendo Switch
+`bash port/build.sh` (without `RRJ_ARCH`) builds both the Windows exe and `port/build-switch/rrj.nro`;
+`RRJ_ARCH=aarch64` builds only the Switch. `setup.sh` unpacks devkitPro (devkitA64, libnx, SDL2, mesa) from the
+layers of the pinned `devkitpro/devkita64` Docker image into `~/rrdec-tools/devkitpro`: pkg.devkitpro.org gives files
+only to its pacman. The game's C is compiled by clang (`--target=aarch64-none-elf`, for `__ptr32`), the port and
+PsyCross by devkitA64's GCC; the port's own files reach PS1-data pointers through `PORT_PS1_PTR` (GCC has no
+`__ptr32`).
+
+On the console (Atmosphère, the homebrew menu): copy `rrj.nro` and the disc image (`.bin`, optionally `.cue`) into
+`sdmc:/switch/rrj/`. Start it with title takeover (hold R while starting a game) for the full memory. The log is
+`sdmc:/switch/rrj/rrj.log` (`rrj.prev.log` — the run before); `rrj.ini` and the memory card are there too.
+
+How it runs:
+- `rrj.nro` is a loader (`port/switch/loader.c`). hbloader maps an NRO at a random address, usually above 4 GB, but
+  the game keeps 32-bit pointers to its code and data, so the loader carries the game's NRO (`rrj_game.nro`) and
+  maps it below 4 GB the way hbloader maps NROs (a heap copy aliased with `svcMapProcessCodeMemory`). The game gets
+  hbloader's config with the heap shortened by that copy; exceptions are forwarded to it. Quitting ends the whole
+  process (`svcExitProcess`), as a console game does: the port's threads would otherwise outlive the game's code.
+- `main_switch.c` maps PS1 RAM, the scratchpad and the primitive buffer at their PS1 addresses from heap blocks,
+  finds the image (`[disc] image` in `rrj.ini`, else the largest `.bin` in the folder) and runs the game on a 1 MB
+  stack inside its own NRO (below 4 GB).
+- Accesses through NULL + offset (PS1 kernel RAM) are emulated by the exception handler (`exc_switch.c`,
+  `switch_asm.S`): the AArch64 load or store is decoded and performed at 0x80000000 + address.
+- `plat_switch.c` holds the OS services (files, precise waits on libnx condition variables, `rrj.ini`).
 
 ## Debug environment variables
 

@@ -112,7 +112,7 @@ static char* IniValue(char* line, const char* key) {
 }
 
 void Plat_IniGet(const char* section, const char* key, const char* def, char* out, int size) {
-    char path[PORT_PATH_MAX], line[512], cur[128] = "";
+    char path[PORT_PATH_MAX], line[1024], cur[128] = "";
     FILE* f;
 
     snprintf(out, size, "%s", def);
@@ -130,7 +130,7 @@ void Plat_IniGet(const char* section, const char* key, const char* def, char* ou
 }
 
 void Plat_IniSet(const char* section, const char* key, const char* value) {
-    char path[PORT_PATH_MAX], tmp[PORT_PATH_MAX], line[512], cur[128] = "";
+    char path[PORT_PATH_MAX], tmp[PORT_PATH_MAX], line[1024], cur[128] = "";
     FILE *f, *o;
     int done = 0, inSec = 0, haveSec = 0;
 
@@ -139,7 +139,7 @@ void Plat_IniSet(const char* section, const char* key, const char* value) {
     if ((o = fopen(tmp, "w")) == NULL) return;
     f = fopen(path, "r");
     while (f != NULL && fgets(line, sizeof(line), f) != NULL) {
-        char copy[512];
+        char copy[1024];
         if (IniSection(line, cur, sizeof(cur))) {
             if (inSec && !done) { // the key was not in its section: add it at the end / ключа в розділі не було: дописуємо в кінець
                 fprintf(o, "%s=%s\n", key, value);
@@ -156,7 +156,7 @@ void Plat_IniSet(const char* section, const char* key, const char* value) {
             }
         }
         fputs(line, o);
-        if (line[strlen(line) - 1] != '\n') fputc('\n', o);
+        if (line[strlen(line) - 1] != '\n' && feof(f)) fputc('\n', o); // the last line had no newline / останній рядок був без переведення
     }
     if (!done) {
         if (!haveSec) fprintf(o, "[%s]\n", section);

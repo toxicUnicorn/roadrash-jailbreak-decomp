@@ -115,17 +115,6 @@ static int MapLow(u64 addr, u64 size) {
     return 1;
 }
 
-// On exit the heap blocks come back, so that hbloader can load the next program into its heap
-// На виході блоки купи повертаються, щоб hbloader міг завантажити наступну програму у свою купу
-static void UnmapLow(void) {
-    Handle proc = envGetOwnProcessHandle();
-    while (sNumMaps > 0) {
-        LowMap* m = &sMaps[--sNumMaps];
-        svcUnmapProcessCodeMemory(proc, m->addr, (u64)m->src, m->size);
-        free(m->src);
-    }
-}
-
 // ---- finding the disc image / пошук образу диска
 
 // The largest .bin in dir and the folders right inside it (the data track is the largest file of a dump)
@@ -182,6 +171,17 @@ static void OpenLog(void) {
     }
 }
 
+// Leaving the game ends the whole process, as a console game does: the port's threads (timer, CD, memory card)
+// keep running after exit() and would run into the game's code once the loader unmapped it. Registered first, so it
+// runs after every other atexit handler
+// Вихід із гри завершує весь процес, як у звичайної гри на консолі: потоки порту (таймер, CD, карта пам'яті)
+// працюють і після exit() і натрапили б на код гри, щойно завантажувач зняв би його відображення. Реєструємо першим,
+// тож він виконується після всіх інших обробників atexit
+static void ExitProcessNow(void) {
+    fflush(NULL);
+    svcExitProcess();
+}
+
 static int RunGame(void) {
     return Game_Main();
 }
@@ -192,6 +192,7 @@ int main(int argc, char** argv) {
     (void)argc;
     (void)argv;
 
+    atexit(ExitProcessNow);
     mkdir(DATA_DIR, 0777);
     OpenLog();
     fprintf(stderr, "Road Rash: Jailbreak Switch port %s (built %s %s)\n", RRJ_VERSION, __DATE__, __TIME__);
@@ -203,7 +204,6 @@ int main(int argc, char** argv) {
     }
     gPortGameThread = SDL_ThreadID();
     Port_TimerInit();
-    atexit(UnmapLow);
     ok = MapLow(0x80000000u, 0x200000) && MapLow(0x1F800000u, 0x3000);
     fprintf(stderr, "PS1 RAM and scratchpad: %s\n", ok ? "ok" : "FAILED");
     if (!ok) {
@@ -240,6 +240,5 @@ int main(int argc, char** argv) {
     ok = Port_CallOnStack(sGameStack + sizeof(sGameStack), RunGame);
     fprintf(stderr, "game returned %d; low-memory accesses redirected: %u (last at %llX)\n", ok, gPortLowHits,
             (unsigned long long)gPortLastLowPc);
-    fflush(NULL);
-    return ok;
+    exit(ok); // through ExitProcessNow / через ExitProcessNow
 }

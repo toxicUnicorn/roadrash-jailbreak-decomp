@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
         }
     }
     sGameConfig[n] = sConfig[n]; // EndOfList (it may carry a notice text) / EndOfList (може нести текст повідомлення)
+    sGameConfig[n].Key = EntryType_EndOfList; // also when the list was longer than ours / і тоді, коли список довший за наш
 
     // the game's libnx init rewrites the thread's TLS block; the loader's own exit needs it back
     // ініціалізація libnx у грі переписує блок TLS потоку; власному виходу завантажувача він потрібен назад
