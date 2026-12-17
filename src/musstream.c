@@ -9,8 +9,8 @@ s32 D_8005B1F0;
 
 INCLUDE_RODATA("rodata/musstream", D_80010BF0);
 
-char* D_8005AE68; // names of the two music stream files / імена двох файлів музичного потоку
-char* D_8005AE6C;
+char* P32 D_8005AE68; // names of the two music stream files / імена двох файлів музичного потоку
+char* P32 D_8005AE6C;
 extern s32 D_8005B4E8;
 
 // Opens both music stream files and starts the SPU stream

@@ -7,10 +7,10 @@
 u8 gSndDisabled;
 s32 D_8005B3E0;
 s32 gSndBank;
-Unk48b* D_8005B40C;
+Unk48b* P32 D_8005B40C;
 s32 D_8005B438;
 s32 D_8005B3E8;
-Unk84* D_8005B42C;
+Unk84* P32 D_8005B42C;
 
 void Snd_SysInit(void) {
     s32 r;
@@ -461,7 +461,7 @@ typedef struct {
 // Starts sound j of player i: shifts the point by the velocity, computes volume, pan and pitch
 // Запускає звук j гравця i: зсуває точку на швидкість, рахує гучність, панораму й висоту
 void NearSnd_Start(s32 j, s32 i, s32 bank, s32 id) {
-    extern Ent44* D_8005B410[2];
+    extern Ent44* P32 D_8005B410[2];
     s32 mode = 0;
     Ent44* e = &D_8005B410[i][j];
     s32 x;
@@ -501,8 +501,8 @@ void NearSnd_Start(s32 j, s32 i, s32 bank, s32 id) {
 // Зупиняє звук j гравця i; для звуку з основної частини зупиняє й залежні від нього
 // звуки того самого власника, потім звільняє запис
 void NearSnd_Stop(s32 j, s32 i) {
-    extern Ent44* D_8005B410[2];
-    Ent44** base = &D_8005B410[i];
+    extern Ent44* P32 D_8005B410[2];
+    Ent44* P32* base = &D_8005B410[i];
     Ent44* e = *base + j;
     Ent44* o;
     s32 k;
@@ -540,7 +540,7 @@ void NearSnd_Stop(s32 j, s32 i) {
 // Shifts sound j of player i by its velocity and updates volume, pan and pitch
 // Зсуває звук j гравця i на його швидкість і оновлює гучність, панораму й висоту
 void NearSnd_Update(s32 j, s32 i) {
-    extern Ent44* D_8005B410[2];
+    extern Ent44* P32 D_8005B410[2];
     extern s32 D_8005B434; // object sounds are off / звуки об'єктів вимкнено
     Ent44* e = &D_8005B410[i][j];
     s32 st;
@@ -650,7 +650,7 @@ void func_80017CF0(s32 i, s32 snd, s32 x, s32 y) {
 typedef struct SndEv {
     /* 0x0 */ u32 time;
     /* 0x4 */ u32 info; // high byte — kind, bits 16..23 — spread, low 16 — sound id / старший байт — вид, біти 16..23 — розкид, молодші 16 — id звуку
-    /* 0x8 */ struct SndEv* next;
+    /* 0x8 */ struct SndEv* P32 next;
 } SndEv;
 
 
@@ -691,7 +691,7 @@ SndEv* func_80017DA0(s32 x, s32 z, SndEv* ev, u8 fl) {
     return ev->next;
 }
 
-extern Ent44* D_8005B410[2];
+extern Ent44* P32 D_8005B410[2];
 
 // Extra sound 0xB of racer id on top of the engine (a fall, state >= 0x12) in NearSnd channel group g: if the racer
 // already has a playing channel, does nothing; otherwise takes a free channel (in mode 0x21 — at most two occupied),
@@ -774,7 +774,7 @@ void func_80018260(void) {
 void func_800182A8(void) {
 }
 
-Ent44* D_8005B410[2];
+Ent44* P32 D_8005B410[2];
 
 void NearSnd_StartRacerB(s32 a, s32 b);
 
@@ -830,7 +830,7 @@ void func_80018440(s32 i, s32 flag) {
 }
 
 extern s32 gHazardsActive;
-extern Hazard118* gHazardObjs; // moving hazards (3) / рухомі перешкоди (3)
+extern Hazard118* P32 gHazardObjs; // moving hazards (3) / рухомі перешкоди (3)
 extern u8 D_800CD950[][0x46C];
 void Grid_QueryRadius(u16* ids, s32* n, void* p, s32 mask, s32 a, s32 b);
 
@@ -1196,7 +1196,7 @@ void Sfx_Frame(void) {
             for (k = 0; k < 2; k++) {
                 if (D_8005B40C[i].unk38[k] != 0 && --D_8005B40C[i].unk40[k] <= 0) {
                     D_8005B40C[i].unk40[k] = 0;
-                    Sfx_PlayWorld(((Racer*)D_8005B40C[i].unk38[k])->x, ((Racer*)D_8005B40C[i].unk38[k])->z,
+                    Sfx_PlayWorld(((Racer*)(u32)D_8005B40C[i].unk38[k])->x, ((Racer*)(u32)D_8005B40C[i].unk38[k])->z,
                                   D_8005B40C[i].unk30[k], 0);
                     D_8005B40C[i].unk38[k] = 0;
                     D_8005B40C[i].unk30[k] = 0;

@@ -16,7 +16,7 @@ typedef struct {
     /* 0x08 */ u32 unk8; // state: 1 — loading, 2 — ready, 3 — playing, 4 — freed / стан: 1 — завантажується, 2 — готовий, 3 — грає, 4 — звільнено
     /* 0x0C */ s32 kinds[2]; // speech kind in each half of the bank (0xFF — none) / вид репліки в кожній половині банку (0xFF — немає)
     /* 0x14 */ s32 snds[2]; // sound number for each half / номер звуку для кожної половини
-    /* 0x1C */ void* buf; // copy of the bank header / копія заголовка банку
+    /* 0x1C */ void* P32 buf; // copy of the bank header / копія заголовка банку
 } Unk6AA0;
 
 typedef struct {
@@ -44,11 +44,11 @@ typedef struct {
 } Unk48b;
 
 typedef struct {
-    /* 0x00 */ struct Racer* racer;
+    /* 0x00 */ struct Racer* P32 racer;
     /* 0x04 */ u8 started; // engine sound started / звук двигуна запущено
     /* 0x05 */ u8 pad5[3];
     /* 0x08 */ s32 bank;
-    /* 0x0C */ void* buf; // bank header (RaceSnd_Setup) / заголовок банку (RaceSnd_Setup)
+    /* 0x0C */ void* P32 buf; // bank header (RaceSnd_Setup) / заголовок банку (RaceSnd_Setup)
     /* 0x10 */ u32 unk10; // sound handles (Sfx_Play) / дескриптори звуків (Sfx_Play)
     /* 0x14 */ s32 unk14;
     /* 0x18 */ u32 unk18;
@@ -56,7 +56,7 @@ typedef struct {
     /* 0x20 */ u32 unk20;
     /* 0x24 */ s32 unk24;
     /* 0x28 */ s32 unk28;
-    /* 0x2C */ s32* unk2C; // D_800525F4 entry (5 words each) / запис D_800525F4 (по 5 слів)
+    /* 0x2C */ s32* P32 unk2C; // D_800525F4 entry (5 words each) / запис D_800525F4 (по 5 слів)
     /* 0x30 */ s32 unk30;
     /* 0x34 */ s32 unk34;
     /* 0x38 */ s32 unk38;
@@ -82,7 +82,7 @@ typedef struct {
 
 typedef struct {
     /* 0x00 */ u8 pad0[0x60];
-    /* 0x60 */ s32* unk60;
+    /* 0x60 */ s32* P32 unk60;
 } Unk1B44C;
 
 extern Unk6AA0 D_800D6AA0[];
@@ -114,8 +114,8 @@ void Spu_WaitTransfer(void);
 typedef struct {
     /* 0x00 */ u32 spuAddr;
     /* 0x04 */ s32 size;
-    /* 0x08 */ u8* buf;
-    /* 0x0C */ void (*cb)(s32 arg); // called after the transfer / викликається після пересилання
+    /* 0x08 */ u8* P32 buf;
+    /* 0x0C */ void (* P32 cb)(s32 arg); // called after the transfer / викликається після пересилання
     /* 0x10 */ s32 cbArg;
     /* 0x14 */ s32 dir; // 1 — write to SPU, otherwise read / 1 — запис у SPU, інакше читання
 } SpuXfer;
@@ -136,7 +136,7 @@ typedef struct {
 typedef struct {
     /* 0x00 */ u8 pad0[4];
     /* 0x04 */ u32 handle; // 0 — free / 0 — вільний
-    /* 0x08 */ SndSample* sample;
+    /* 0x08 */ SndSample* P32 sample;
     /* 0x0C */ u8 padC[0x10 - 0xC];
     /* 0x10 */ s32 unk10;
     /* 0x14 */ u8 pad14[0x1C - 0x14];
@@ -182,9 +182,9 @@ typedef struct {
 
 typedef struct {
     /* 0x000 */ s32 numSamples;
-    /* 0x004 */ SndSample** samples;
+    /* 0x004 */ SndSample* P32* P32 samples;
     /* 0x008 */ s32 numSlots;
-    /* 0x00C */ SndChan* chans;
+    /* 0x00C */ SndChan* P32 chans;
     /* 0x010 */ s32 unk10;
     /* 0x014 */ s32 flags;
     /* 0x018 */ s32 unk18;

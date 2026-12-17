@@ -6,12 +6,12 @@
 void VSyncCallback(void (*cb)(void));
 s32 SpuSetTransferCallback(void (*cb)(void));
 s32 D_8005B4E8;
-StreamReq* D_8005B4EC;
+StreamReq* P32 D_8005B4EC;
 s32 D_8005B4F0;
 s32 D_8005AE18;
 volatile s32 D_8005AE1C;
 volatile s32 D_8005AE20;
-char* D_8005AE2C; // stream directory / каталог потоків
+char* P32 D_8005AE2C; // stream directory / каталог потоків
 
 void func_800229B0(void) {
     if (D_8005AE18 == 0) {
@@ -167,7 +167,7 @@ s32 StrmCmd_Push(StreamReq* r) {
 
 // Takes a command from the ring queue gStrmCmds; -99 if the queue is empty
 // Бере команду з кільцевої черги gStrmCmds; -99, якщо черга порожня
-s32 StrmCmd_Pop(StreamReq** out) {
+s32 StrmCmd_Pop(StreamReq* P32* out) {
     s32 r = 0;
 
     if (gStrmCmdCount == 0) {
@@ -189,7 +189,7 @@ void Stream_ReadDone(void) {
     D_8005AE20 = 0;
     D_8005B4E8++;
     if (r->cb != NULL) {
-        r->cb(r->unkC, r->kind, r->unk14);
+        PCALL(void (*)(s32, s32, s32), r->cb)(r->unkC, r->kind, r->unk14);
     }
     Stream_NextCmd(0);
 }
@@ -256,7 +256,7 @@ s32 Strm_OpenFile(char* name) {
     return File_OpenOnDevice(path, 0);
 }
 
-extern BlkSlot* D_800D7D80[]; // slots taken for reading / слоти, захоплені під читання
+extern BlkSlot* P32 D_800D7D80[]; // slots taken for reading / слоти, захоплені під читання
 void Blk_ReadCb(s32 a, s32 b, s32 c);
 
 // Takes slots for n blocks and queues their reading from stream s (0x4000 bytes each);
@@ -274,7 +274,7 @@ s32 Strm_QueueBlocks(Strm* s, s32 n, s32 a, s32 b) {
     cnt = Blk_Alloc(D_800D7D80, n, s->unk8, a, b);
     for (i = 0; i < cnt; i++) {
         if (func_80023300(s)) {
-            func_80023358((Unk23358**)&D_800D7D80[i], cnt - i);
+            func_80023358((Unk23358* P32*)&D_800D7D80[i], cnt - i);
             return -1;
         }
         req.kind = s->unk8;
@@ -286,7 +286,7 @@ s32 Strm_QueueBlocks(Strm* s, s32 n, s32 a, s32 b) {
         req.cb = Blk_ReadCb;
         req.size = 0x4000;
         if (StrmCmd_Push(&req) == -100) {
-            func_80023358((Unk23358**)&D_800D7D80[i], cnt - i);
+            func_80023358((Unk23358* P32*)&D_800D7D80[i], cnt - i);
             return -1;
         }
         s->pos += 0x4000;
@@ -319,7 +319,7 @@ u32 func_80023300(Strm* s) {
     return s->flags & 2;
 }
 
-void func_80023358(Unk23358** list, s32 n) {
+void func_80023358(Unk23358* P32* list, s32 n) {
     s32 i;
 
     for (i = 0; i < n; i++, list++) {

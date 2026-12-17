@@ -3,7 +3,7 @@
 #include "main.h"
 #include "cddir.h"
 
-CdDirEntry* gCdDir; // directory cache / кеш каталогу
+CdDirEntry* P32 gCdDir; // directory cache / кеш каталогу
 s32 gCdDirCount; // filled entries / заповнених записів
 s32 gCdDirCapacity; // cache capacity / місткість кешу
 s32 gCdRootLba; // root directory LBA / LBA кореневого каталогу
@@ -178,17 +178,17 @@ void walkCDDirectory(s32 lba, s32 size, s32 depth, char* prefix) {
     Mem_Free(buf);
 }
 
-void (*gVSyncCb)(void); // callback the VSync handler calls every frame / колбек, який VSync-обробник викликає щокадру
+void (* P32 gVSyncCb)(void); // callback the VSync handler calls every frame / колбек, який VSync-обробник викликає щокадру
 
 void VSyncCallback(void (*cb)(void));
 
 s32 SpuSetTransferCallback(void (*cb)(void));
 
-void* (*gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
-s32 (*gSndFreeCb)(void* p);
+void* (* P32 gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
+s32 (* P32 gSndFreeCb)(void* p);
 
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
 
-void* (*gSpuStrmAllocCb)(s32 size);
+void* (* P32 gSpuStrmAllocCb)(s32 size);
 
-s32 (*gSpuStrmFreeCb)(void* p);
+s32 (* P32 gSpuStrmFreeCb)(void* p);

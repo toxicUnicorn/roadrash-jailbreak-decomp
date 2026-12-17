@@ -71,8 +71,8 @@ void PrimBuf_NextFrame(s32 near, s32 far) {
 
 s32 D_8005ADFC; // ordering table size / розмір таблиці впорядкування
 s32 D_8005AE00;
-u8* gPrimEnd;
-u8* gPrimLast;
+u8* P32 gPrimEnd;
+u8* P32 gPrimLast;
 
 // Primitive buffer overflow: draws and clears the ordering table
 // Переповнення буфера примітивів: малює й очищує таблицю впорядкування
@@ -392,7 +392,7 @@ extern TexGrid D_80053254[][22];
 // Звірено з asm 2026-12-14: логіка збігається.
 // 2026-12-16: uv одним виразом без змінної x: vt 75 -> 47; лишилось: n - 1 і ділення клітинки сплановано інакше,
 // c->y читається через lhu (оригінал лишає lh), tbl не копіюється в t0
-void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268** tbl, s32 g) {
+void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     u32 n = gGameState->numPlayers;
     s32 i = 0;
     s32 k;
@@ -456,7 +456,7 @@ typedef struct {
 // 2026-12-13 (хвиля 7): X + (u | 3), (u | 3) + X, (u | 3) | X, u = (c & 0xF) * 4 + 3, X ^ (u | 3) — 7…8 (qd); з +
 // лишається ori, але sched1 ставить його раніше й addu замість or
 // Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
-void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268** tbl, s32 g) {
+void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g) {
     s32 i;
     s32 k;
     s32 c;

@@ -4,8 +4,8 @@
 #include "cddir.h"
 #include "vlc.h"
 
-void* gVlcTblA;
-void* gVlcTblB;
+void* P32 gVlcTblA;
+void* P32 gVlcTblB;
 s32 gVlcReady;
 
 void Vlc_Init(void) {
@@ -34,7 +34,7 @@ void Vlc_Free(void) {
 
 void Vlc_Build(s32 arg) {
     if (gVlcTblA != NULL && gVlcTblB != NULL && gVlcReady != 0) {
-        Vlc_BuildTables(gVlcTblA, gVlcTblB, (u16*)arg);
+        Vlc_BuildTables(gVlcTblA, gVlcTblB, (u16*)(u32)arg);
     }
 }
 
@@ -49,8 +49,8 @@ typedef struct {
 extern VlcCode D_800528A0[96];
 extern VlcCode D_80052A20[128];
 extern u16 D_80052C20[]; // default values for the codes / типові значення для кодів
-u8* D_8005ADAC;
-u8* D_8005ADB0;
+u8* P32 D_8005ADAC;
+u8* P32 D_8005ADB0;
 
 #ifdef NON_MATCHING
 // Vlc_BuildTables (vlc, restored 2026-10-29 from an old draft): 33 structural; with the C version the data shifts

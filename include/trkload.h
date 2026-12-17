@@ -12,7 +12,7 @@ typedef struct {
     /* 0x02 */ u8 pad2[0x94 - 0x2];
     /* 0x94 */ s16 unk94;
     /* 0x96 */ u8 pad96[6];
-    /* 0x9C */ s32* unk9C; // id of the current entry / id поточного запису
+    /* 0x9C */ s32* P32 unk9C; // id of the current entry / id поточного запису
 } Unk39DFC;
 
 // BZDT entry: first BSDT entry and their count
@@ -36,26 +36,26 @@ typedef struct Obj3A9D8 {
     /* 0x024 */ u32 b10 : 22;
     /* 0x028 */ u8 pad28[0x38 - 0x28];
     /* 0x038 */ struct {
-        struct Obj3A9D8* next;
+        struct Obj3A9D8* P32 next;
         s32 pad;
     } link[2];
     /* 0x048 */ u8 pad48[0xAC - 0x48];
     /* 0x0AC */ u16 unkAC;
     /* 0x0AE */ u8 padAE[0x148 - 0xAE];
-    /* 0x148 */ Ent20List* unk148;
+    /* 0x148 */ Ent20List* P32 unk148;
     /* 0x14C */ u8 pad14C[0x158 - 0x14C];
     /* 0x158 */ s32 unk158;
     /* 0x15C */ u8 pad15C[0x1E0 - 0x15C];
     /* 0x1E0 */ s32 speed;
     /* 0x1E4 */ u8 pad1E4[0x1EC - 0x1E4];
-    /* 0x1EC */ u8* unk1EC;
-    /* 0x1F0 */ ZoneRef* unk1F0;
+    /* 0x1EC */ u8* P32 unk1EC;
+    /* 0x1F0 */ ZoneRef* P32 unk1F0;
 } Obj3A9D8;
 
 typedef struct {
     /* 0x00 */ s32 id;
     /* 0x04 */ u8 pad4[0x30 - 0x4];
-    /* 0x30 */ u8* data;
+    /* 0x30 */ u8* P32 data;
 } Unk3BD2C0;
 
 typedef struct {
@@ -65,10 +65,10 @@ typedef struct {
 } Unk3BD2C4;
 
 typedef struct Unk3BD2C {
-    /* 0x00 */ Unk3BD2C0* unk0;
-    /* 0x04 */ Unk3BD2C4* unk4;
+    /* 0x00 */ Unk3BD2C0* P32 unk0;
+    /* 0x04 */ Unk3BD2C4* P32 unk4;
     /* 0x08 */ u8 pad8[0x18 - 0x8];
-    /* 0x18 */ ItemGroup* grp;
+    /* 0x18 */ ItemGroup* P32 grp;
 } Unk3BD2C;
 
 // Track segment (0x34 bytes)
@@ -82,7 +82,7 @@ typedef struct {
 
 typedef struct {
     /* 0x00 */ u8 pad0[0x34];
-    /* 0x34 */ Seg34* segs;
+    /* 0x34 */ Seg34* P32 segs;
 } SegHdr;
 
 typedef struct {
@@ -92,10 +92,10 @@ typedef struct {
 } SegGroup;
 
 typedef struct {
-    /* 0x0 */ SegHdr* hdr;
+    /* 0x0 */ SegHdr* P32 hdr;
     /* 0x4 */ u8 pad4[4];
-    /* 0x8 */ SegGroup* grp;
-    /* 0xC */ Seg34* cur;
+    /* 0x8 */ SegGroup* P32 grp;
+    /* 0xC */ Seg34* P32 cur;
 } SegCursor;
 
 // Road half (0x80 bytes): width and, for n != 0, shoulder width

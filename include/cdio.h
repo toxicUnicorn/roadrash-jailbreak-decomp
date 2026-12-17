@@ -68,13 +68,13 @@ typedef struct {
     /* 0x04 */ s32 fd;
     /* 0x08 */ s32 pos;
     /* 0x0C */ s32 unkC;
-    /* 0x10 */ void* buf;
+    /* 0x10 */ void* P32 buf;
     /* 0x14 */ s32 unk14;
-    /* 0x18 */ void (*cb)(s32, s32, s32); // after the read / після читання
+    /* 0x18 */ void (* P32 cb)(s32, s32, s32); // after the read / після читання
     /* 0x1C */ u32 size;
 } StreamReq;
 
-s32 StrmCmd_Pop(StreamReq** out);
+s32 StrmCmd_Pop(StreamReq* P32* out);
 
 extern volatile s32 gCdBusy; // CD busy flag, cleared by the callback / зайнятість CD, скидає колбек
 
@@ -149,6 +149,6 @@ s32 Strm_OpenFile(char* name);
 u32 Strm_Tell(Strm* s);
 u32 Strm_Seek(Strm* s, u32 off);
 u32 func_80023300(Strm* s);
-void func_80023358(Unk23358** list, s32 n);
+void func_80023358(Unk23358* P32* list, s32 n);
 
 #endif // CDIO_H

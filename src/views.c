@@ -15,7 +15,7 @@ extern s32 gTickEvent; // counter 2 event / подія лічильника 2
 extern volatile s32 gTicks; // lower 16 bits of the tick counter / молодші 16 біт лічильника тиків
 extern volatile s32 gTicksHi; // gTicks overflow / переповнення gTicks
 
-SplitLayout* gCurLayout; // current layout / поточна розкладка
+SplitLayout* P32 gCurLayout; // current layout / поточна розкладка
 s32 D_8005B458;
 s32 D_8005AD8C;
 volatile s32 gLoadBarMode;
@@ -24,7 +24,7 @@ volatile s32 gLoadBarPos;
 volatile s32 gLoadBarBase;
 volatile s32 D_8005B464; // counter 0..3 that LoadBar_Draw increments each time the bar wraps to the start / лічильник 0..3, що його збільшує LoadBar_Draw щоразу, коли смуга повертається на початок
 volatile s32 D_8005B46C; // VSync counter / лічильник VSync
-Unk5B470* gDisp;
+Unk5B470* P32 gDisp;
 
 // Reads the screen layouts from Views.vi
 // Читає розкладки екрана з Views.vi
@@ -75,7 +75,7 @@ void EngineSnd_VSyncUpdate(void);
 void Pad_Poll(void);
 void LoadBar_Draw(void);
 extern s32 D_8005B588; // 1 — a frame is ready for the first DrawOTag / 1 — є готовий кадр для першого DrawOTag
-extern u32* D_8005B59C;
+extern u32* P32 D_8005B59C;
 
 // VSync handler: counts frames, swaps the buffers after drawing finishes
 // Обробник VSync: рахує кадри, після завершення малювання перемикає буфери
@@ -1305,7 +1305,7 @@ INCLUDE_ASM("asm/nonmatchings/views", Pad_Frame);
 
 
 s32 D_8005AD90; // current input device / поточний пристрій вводу
-extern s16* D_8005B558; // menu: [0] — item count, [1] — current item / меню: [0] — кількість пунктів, [1] — поточний
+extern s16* P32 D_8005B558; // menu: [0] — item count, [1] — current item / меню: [0] — кількість пунктів, [1] — поточний
 
 s32 D_8005B478; // Start is blocked in the menu (a controller is missing) / Start у меню заблоковано (бракує контролера)
 

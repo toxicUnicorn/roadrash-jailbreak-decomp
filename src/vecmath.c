@@ -6,7 +6,7 @@
 
 // Table of normalized roots (RsqrtTbl_Init)
 // Таблиця нормалізованих коренів (RsqrtTbl_Init)
-u16* D_8005B560;
+u16* P32 D_8005B560;
 
 // Here Fix_Mul64 is declared as returning s32: its callers use only v0
 // Тут Fix_Mul64 оголошено з результатом s32: функції, які її викликають, беруть лише v0
@@ -376,7 +376,7 @@ s32 Vec3_LenSq(s32* v) {
     return Fix_MulInl(v[0], v[0]) + Fix_MulInl(v[1], v[1]) + Fix_MulInl(v[2], v[2]);
 }
 
-Cam* gCams[2];
+Cam* P32 gCams[2];
 
 void func_80070F9C(s16* src, Mat* m);
 void TransposeMatrix(Mat* src, Mat* dst);

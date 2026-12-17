@@ -45,7 +45,7 @@ extern s32 D_800CCF90;
 extern u8 D_800CCF88[];
 extern u8 D_8005ADC4[];
 extern s32 D_80052F70;
-extern u32* D_8005B590[];
+extern u32* P32 D_8005B590[];
 extern u32 D_8005AD50;
 extern u8 D_800CF018[];
 extern s32 D_8005B288[];
@@ -67,7 +67,7 @@ typedef struct {
 } PairCB78;
 extern PairCB78 D_800CCB78[];
 extern char D_8005BCEC[];
-extern u32* D_8005B598;
+extern u32* P32 D_8005B598;
 extern s32 D_8005B2E8;
 extern u16 D_8005317A;
 
@@ -80,7 +80,7 @@ typedef struct {
 
 
 typedef struct {
-    Racer* a;
+    Racer* P32 a;
     s32 b;
     s32 t;
 } UnkD548b;
@@ -92,7 +92,7 @@ void Model_Reset(u8* o);
 s32 ModelEv_SkipJumps(u8* p);
 s32 func_8005C58C(u8* p, s32 dt);
 void func_8005C8F4(u8* p);
-void Model_DrawParts(s32 k, u8** p);
+void Model_DrawParts(s32 k, u8* P32* p);
 void Racers_UpdatePhysics(s32 dt);
 void Racers_UpdateMotion(s32 dt);
 void func_8008F068(s32 dt);
@@ -185,7 +185,7 @@ void RopeObj_StepTracked(struct RopeObj* r, s32 dt);
 s32 func_8009F288(u8* o, s32* keys, s32 n);
 s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode);
 void Racer_FireEvent(u8* r, u16 id, u16 c, u32 fl);
-extern Racer* D_8005AD0C[];
+extern Racer* P32 D_8005AD0C[];
 extern s32 D_80052F5C;
 extern s32 D_800530A8[];
 
@@ -195,7 +195,7 @@ extern s32 D_800530A8[];
 // (+2 — наступний вузол, -1 позначає кінець; +4 — значення)
 typedef struct {
     s32 count;
-    u8* items;
+    u8* P32 items;
     s32 len[3];
     s32 head[3];
 } Grp5CF8;

@@ -46,7 +46,7 @@ typedef struct {
     /* 0x14 */ PadKey ent[PADK_NUM];
     /* 0xAC */ u8 padAC[8];
     /* 0xB4 */ s32 layoutId; // layout number + 1 (Pad_SetLayout) / номер розкладки + 1 (Pad_SetLayout)
-    /* 0xB8 */ s32* layout; // gPadLayouts row: logical action → ent index / рядок gPadLayouts: логічна дія → індекс ent
+    /* 0xB8 */ s32* P32 layout; // gPadLayouts row: logical action → ent index / рядок gPadLayouts: логічна дія → індекс ent
     /* 0xBC */ s32 noPad; // 1 — controller did not respond / 1 — контролер не відповів
 } PadCtl;
 

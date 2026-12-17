@@ -45,13 +45,13 @@ typedef struct {
     /* 0x0F0 */ u32 unkF0;
     /* 0x0F4 */ u8 unkF4; // number of buffers in unkF8 / кількість буферів у unkF8
     /* 0x0F5 */ u8 padF5[3];
-    /* 0x0F8 */ u32* unkF8[4]; // ordering tables / таблиці впорядкування
-    /* 0x108 */ u32* ot; // ordering table / таблиця впорядкування
-    /* 0x10C */ u8* primNext; // next free byte of the primitive buffer / наступний вільний байт буфера примітивів
+    /* 0x0F8 */ u32* P32 unkF8[4]; // ordering tables / таблиці впорядкування
+    /* 0x108 */ u32* P32 ot; // ordering table / таблиця впорядкування
+    /* 0x10C */ u8* P32 primNext; // next free byte of the primitive buffer / наступний вільний байт буфера примітивів
 } Unk5B470;
 
-extern Unk5B470* gDisp;
-extern u8* gPrimEnd; // primitive buffer limit (see PrimBuf_Alloc) / межа буфера примітивів (див. PrimBuf_Alloc)
+extern Unk5B470* P32 gDisp;
+extern u8* P32 gPrimEnd; // primitive buffer limit (see PrimBuf_Alloc) / межа буфера примітивів (див. PrimBuf_Alloc)
 extern s32 D_8005ADFC; // ordering table size / розмір таблиці впорядкування
 extern s32 D_8005AE00; // index into gPrimFrameStart (see PrimBuf_Flush) / індекс у gPrimFrameStart (див. PrimBuf_Flush)
 
@@ -62,8 +62,8 @@ typedef struct {
 
 extern s32 D_800D75C0[4]; // frame (D_8005B46C) when the buffer was taken / кадр (D_8005B46C), коли буфер зайняли
 extern Unk75D0 D_800D75D0[4];
-extern u8* gPrimFrameStart[]; // start of each frame's primitives in the buffer ring / початок примітивів кожного кадру в кільці буфера
-extern u8* gPrimLast; // last block of the primitive buffer / останній блок буфера примітивів
+extern u8* P32 gPrimFrameStart[]; // start of each frame's primitives in the buffer ring / початок примітивів кожного кадру в кільці буфера
+extern u8* P32 gPrimLast; // last block of the primitive buffer / останній блок буфера примітивів
 extern volatile s32 D_8005B46C; // VSync counter / лічильник VSync
 void* PrimBuf_Alloc(void* p, s32 size);
 

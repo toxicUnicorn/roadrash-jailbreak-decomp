@@ -108,6 +108,13 @@ void Prec_Copy(void* dst, const void* src);
 #define ALIGNED(n) __attribute__((aligned(n)))
 #endif
 
+// P32: a 4-byte pointer also in a 64-bit port build (defined in port/include/port.h); empty on the PS1
+// P32: 4-байтовий покажчик і в 64-бітній збірці порту (означено в port/include/port.h); на PS1 порожній
+#ifndef P32
+#define P32
+#define PCALL(type, f) (f)
+#endif
+
 typedef signed char s8;
 typedef unsigned char u8;
 typedef signed short s16;

@@ -5,7 +5,7 @@
 
 u8 D_8005AEB8;
 s8 D_8005AEB9;
-s16* D_8005B558;
+s16* P32 D_8005B558;
 
 void func_8002D2E0(void) {
     D_8005AEB9 = 0;

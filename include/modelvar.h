@@ -12,8 +12,8 @@
 // Модель з набором варіантів: заголовок Racer та інших об'єктів до 0x68. Окремий тип, бо modelvar.c пише flags масками,
 // а код G (Racer) — бітовими полями; обидва варіанти збігаються з оригіналом
 typedef struct ModelObj {
-    /* 0x00 */ ModelDef* def;
-    /* 0x04 */ Bone* bones;
+    /* 0x00 */ ModelDef* P32 def;
+    /* 0x04 */ Bone* P32 bones;
     /* 0x08 */ s8 setIdx;
     /* 0x09 */ u8 unk9;
     /* 0x0A */ s8 unkA;
@@ -32,8 +32,8 @@ typedef struct ModelObj {
     /* 0x4A */ s16 var;
     /* 0x4C */ s32 unk4C;
     /* 0x50 */ u8 pad50[0x60 - 0x50];
-    /* 0x60 */ ModelSet* sets;
-    /* 0x64 */ u8* anim;
+    /* 0x60 */ ModelSet* P32 sets;
+    /* 0x64 */ u8* P32 anim;
 } ModelObj;
 
 // Model variant (34 entries of 0xC in gModelVarTbl)
@@ -59,7 +59,7 @@ typedef struct {
     /* 0x198 */ s32 cnt[5];
 } ModelVarTbl;
 
-extern ModelVar* gModelVars; // = gModelVarTbl.fixed: all 34 entries in a row / = gModelVarTbl.fixed: усі 34 записи підряд
+extern ModelVar* P32 gModelVars; // = gModelVarTbl.fixed: all 34 entries in a row / = gModelVarTbl.fixed: усі 34 записи підряд
 
 // modelvar.c functions called by other TUs
 // Функції modelvar.c, які викликають інші TU

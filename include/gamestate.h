@@ -21,8 +21,8 @@ typedef struct Unk13828 Unk13828;
 // Slot of a registered 'PANO' object: obj — data, verts — 4 vertices, key — identifier (Pano_SelectSlot)
 // Слот зареєстрованого об'єкта 'PANO': obj — дані, verts — 4 вершини, key — ідентифікатор (Pano_SelectSlot)
 typedef struct {
-    /* 0x0 */ Unk13828* obj;
-    /* 0x4 */ PanoVert* verts;
+    /* 0x0 */ Unk13828* P32 obj;
+    /* 0x4 */ PanoVert* P32 verts;
     /* 0x8 */ s32 key;
 } PanoSlot;
 
@@ -61,27 +61,27 @@ typedef struct {
     /* 0x0B6 */ u8 count[110];
     /* 0x124 */ s16 acc[110];
     /* 0x200 */ s16 total[110];
-    /* 0x2DC */ s32* chunk; // current compressed block (ent + 8) / поточний стиснений блок (ent + 8)
+    /* 0x2DC */ s32* P32 chunk; // current compressed block (ent + 8) / поточний стиснений блок (ent + 8)
     /* 0x2E0 */ u8 pad2E0[4];
     /* 0x2E4 */ PanoSlot slots[20];
     /* 0x3D4 */ u8 pad3D4[4];
     // 0x3D8–0x4C3: 59 pointers to block sections (seg0, bits, unk3E0, …, ent), Pano_SelectSlot fills them in sequence
     // 0x3D8–0x4C3: 59 покажчиків на розділи блоку (seg0, bits, unk3E0, …, ent), Pano_SelectSlot заповнює їх підряд
-    /* 0x3D8 */ u8* seg0;
-    /* 0x3DC */ u8* bits;
-    /* 0x3E0 */ u8* unk3E0;
-    /* 0x3E4 */ u8* unk3E4;
-    /* 0x3E8 */ u8* ent[55];
+    /* 0x3D8 */ u8* P32 seg0;
+    /* 0x3DC */ u8* P32 bits;
+    /* 0x3E0 */ u8* P32 unk3E0;
+    /* 0x3E4 */ u8* P32 unk3E4;
+    /* 0x3E8 */ u8* P32 ent[55];
     /* 0x4C4 */ u32 out[(0x3048 - 0x4C4) / 4]; // decompressed block (DecDCTout); from 0x2744 — TexUV tiles (Pano_BuildTiles) / розпакований блок (DecDCTout); з 0x2744 — плитки TexUV (Pano_BuildTiles)
 } PanoState;
-extern PanoState* gPanoState;
+extern PanoState* P32 gPanoState;
 
 typedef struct {
     /* 0x00 */ u8 pad0[8];
     /* 0x08 */ s32 unk8;
     /* 0x0C */ s32 unkC;
     /* 0x10 */ s32 unk10;
-    /* 0x14 */ u8* src;
+    /* 0x14 */ u8* P32 src;
     /* 0x18 */ s32 unk18;
     /* 0x1C */ union {
         struct {
@@ -113,7 +113,7 @@ typedef struct {
     /* 0x04 */ s32 unk4;
     /* 0x08 */ s32 unk8;
     /* 0x0C */ s32 padC;
-    /* 0x10 */ Unk13828* obj;
+    /* 0x10 */ Unk13828* P32 obj;
 } PanoInfo;
 
 typedef struct {
@@ -176,11 +176,11 @@ typedef struct {
     /* 0x24 */ union {
         s32 offsets[5];
         struct {
-            ResElem44* a0;
-            ResElem4C* a1;
-            ResElem40* a2;
-            ResElem58* a3;
-            ResElem40* a4;
+            ResElem44* P32 a0;
+            ResElem4C* P32 a1;
+            ResElem40* P32 a2;
+            ResElem58* P32 a3;
+            ResElem40* P32 a4;
         } p;
     } tbl;
 } Unk135E8Hdr;
@@ -188,20 +188,20 @@ typedef struct {
 // Part of the PtxSlot slot from 0x4: resource (PtxHdr, off[0] after loading — Unk135E8Hdr*) and id
 // Частина слота PtxSlot від 0x4: ресурс (PtxHdr, off[0] після завантаження — Unk135E8Hdr*) і id
 typedef struct {
-    /* 0x0 */ PtxHdr* res;
+    /* 0x0 */ PtxHdr* P32 res;
     /* 0x4 */ s32 id;
 } PtxRes;
 
 typedef struct Unk12838 Unk12838;
 
 typedef struct {
-    /* 0x0 */ Unk12838* obj;
+    /* 0x0 */ Unk12838* P32 obj;
     /* 0x4 */ s32 arg;
 } Unk12838Slot;
 
 struct Unk12838 {
     /* 0x00 */ u8 pad0[0x34];
-    /* 0x34 */ Unk12838* owner;
+    /* 0x34 */ Unk12838* P32 owner;
     /* 0x38 */ Unk12838Slot slots[2];
     /* 0x48 */ u8 unk48;
 };
@@ -224,7 +224,7 @@ typedef struct {
     /* 0x08 */ s32 last;
     /* 0x0C */ s32 maxIdx; // D_8005B214 − 1
     /* 0x10 */ s32 sideCount[3]; // active entries for side 0, side 1 and both (func_8008D89C) / активних записів для сторони 0, сторони 1 і обох (func_8008D89C)
-    /* 0x1C */ Unk118* items; // NULL — pool not allocated (the EXE also has a separate symbol D_800CD6C4) / NULL — пул не виділено (у EXE є й окремий символ D_800CD6C4)
+    /* 0x1C */ Unk118* P32 items; // NULL — pool not allocated (the EXE also has a separate symbol D_800CD6C4) / NULL — пул не виділено (у EXE є й окремий символ D_800CD6C4)
 } Pool118;
 extern Pool118 gPoolObj118;
 

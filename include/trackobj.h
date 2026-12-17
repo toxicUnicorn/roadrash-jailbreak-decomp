@@ -56,10 +56,10 @@ typedef struct {
     /* 0x0 */ u16 code; // first animation code of the group (func_800C4550) / перший код анімації групи (func_800C4550)
     /* 0x2 */ u8 nsteps;
     /* 0x3 */ u8 pad3;
-    /* 0x4 */ AnimStep* steps;
-    /* 0x8 */ Rec12* recs; // animation codes by phase, see func_800BF860 / коди анімацій за фазою, див. func_800BF860
+    /* 0x4 */ AnimStep* P32 steps;
+    /* 0x8 */ Rec12* P32 recs; // animation codes by phase, see func_800BF860 / коди анімацій за фазою, див. func_800BF860
 } AnimGrp;
 
-extern AnimGrp* D_8005AD4C; // animation group table (loaded by overlay I) / таблиця груп анімацій (завантажує оверлей I)
+extern AnimGrp* P32 D_8005AD4C; // animation group table (loaded by overlay I) / таблиця груп анімацій (завантажує оверлей I)
 
 #endif // TRACKOBJ_H

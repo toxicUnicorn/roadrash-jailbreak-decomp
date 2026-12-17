@@ -48,7 +48,7 @@ void Tim_Load(TIM_IMAGE* img, u32* tim) {
 
 // Reads TIM file name into buf and parses it into img; 0 — success
 // Читає TIM-файл name у buf і розбирає його в img; 0 — успіх
-s32 Tim_LoadFile(char* name, void** buf, TIM_IMAGE* img) {
+s32 Tim_LoadFile(char* name, void* P32* buf, TIM_IMAGE* img) {
     s32 size;
 
     if (File_LoadAllocOnDevice(name, gFileDevice, buf, &size, 0) < 0) {

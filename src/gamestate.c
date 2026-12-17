@@ -8,14 +8,14 @@ extern s32 D_80052390[];
 extern Unk1C D_800D43C0[];
 
 
-GameState* gGameState;
+GameState* P32 gGameState;
 u32 D_8005AD40;
-Unk1C0* D_8005B248;
+Unk1C0* P32 D_8005B248;
 s32 D_8005AD58;
 s32 D_8005AD48;
 s32 gNumRacers; // racers in gRacerTbl (Racer_Alloc) / гонщиків у gRacerTbl (Racer_Alloc)
-Racer* gRacers[2];
-PanoState* gPanoState;
+Racer* P32 gRacers[2];
+PanoState* P32 gPanoState;
 s32 gPanoDisabled;
 
 void func_80012764(s32 idx) {
@@ -395,8 +395,8 @@ void Res_CopyStateToOther(s32 id, s32 player) {
         from = func_80013204(id, player);
         to = func_80013360(id, player);
         if (from != NULL && to != NULL) {
-            src = (Unk135E8Hdr*)from->unk4->off[0];
-            dst = (Unk135E8Hdr*)to->unk4->off[0];
+            src = (Unk135E8Hdr*)(u32)from->unk4->off[0];
+            dst = (Unk135E8Hdr*)(u32)to->unk4->off[0];
             for (i = 0; i < src->counts[1]; i++) {
                 dst->tbl.p.a1[i].unk4 = src->tbl.p.a1[i].unk4;
             }
@@ -427,7 +427,7 @@ void Res_CopyStateToOther(s32 id, s32 player) {
 }
 
 void Res_RelocateOffsets(PtxRes* arg0, s32 arg1) {
-    Unk135E8Hdr* h = (Unk135E8Hdr*)arg0->res->off[0];
+    Unk135E8Hdr* h = (Unk135E8Hdr*)(u32)arg0->res->off[0];
 
     h->tbl.offsets[0] = h->counts[0] != 0 ? (s32)h + h->tbl.offsets[0] : 0;
     h->tbl.offsets[1] = h->counts[1] != 0 ? (s32)h + h->tbl.offsets[1] : 0;

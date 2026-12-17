@@ -14,7 +14,7 @@ typedef struct {
 
 typedef struct {
     /* 0x0 */ s16 count;
-    /* 0x4 */ VarPair* tbl;
+    /* 0x4 */ VarPair* P32 tbl;
 } VarPairList;
 
 extern VarPairList D_800CE560[];

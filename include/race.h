@@ -12,7 +12,7 @@
 
 extern s32 gArrestsLeft; // arrests left to meet the quota (from gGameState->arrestQuota; ≤ 0 — quota met, place 0xFD) / арештів до виконання норми (з gGameState->arrestQuota; ≤ 0 — норму виконано, місце 0xFD)
 
-extern Racer* gPlayer2Racer; // second player's racer (NULL in a single-player game) / гонщик другого гравця (NULL у грі на одного)
+extern Racer* P32 gPlayer2Racer; // second player's racer (NULL in a single-player game) / гонщик другого гравця (NULL у грі на одного)
 
 // Menu settings and career progress, jukebox, volume (Settings_InitDefault; Menu_ApplyToGame carries them into the
 // game)
@@ -68,12 +68,12 @@ typedef struct {
     /* 0x0 */ s32 cap;
     /* 0x4 */ s32 count;
     /* 0x8 */ s32 base;
-    /* 0xC */ s16* tbl;
+    /* 0xC */ s16* P32 tbl;
 } Unk4C38;
 
 extern Unk4C38 gIdMaps[];
 
-extern Racer* gRacerTbl;
+extern Racer* P32 gRacerTbl;
 
 void Racer_StepMove(Racer* r);
 
@@ -160,14 +160,14 @@ typedef struct {
     /* 0x009 */ u8 pad9[0xAC - 0x9];
     /* 0x0AC */ u16 id; // 0 — free; 0xBD + slot (Hazard_Spawn) / 0 — вільний; 0xBD + слот (Hazard_Spawn)
     /* 0x0AE */ u8 padAE[0x114 - 0xAE];
-    /* 0x114 */ Path138* path; // motion record from gHazardPathBuf / запис руху з gHazardPathBuf
+    /* 0x114 */ Path138* P32 path; // motion record from gHazardPathBuf / запис руху з gHazardPathBuf
 } Hazard118;
 
 // Pool object D_800CF660 (0x200 bytes; kind 3 in RacerSub.unk0); id ≠ 0 — busy
 // Об'єкт пулу D_800CF660 (0x200 байтів; вид 3 у RacerSub.unk0); id ≠ 0 — зайнятий
 typedef struct {
     /* 0x000 */ s32 unk0;
-    /* 0x004 */ void* buf; // 0x18 bytes (ObjPools_AllocEntryBufs); NULL — entry not prepared (Traffic_Spawn skips it) / 0x18 байтів (ObjPools_AllocEntryBufs); NULL — запис не підготовлено (Traffic_Spawn його пропускає)
+    /* 0x004 */ void* P32 buf; // 0x18 bytes (ObjPools_AllocEntryBufs); NULL — entry not prepared (Traffic_Spawn skips it) / 0x18 байтів (ObjPools_AllocEntryBufs); NULL — запис не підготовлено (Traffic_Spawn його пропускає)
     /* 0x008 */ u8 pad8[0x60 - 0x8];
     /* 0x060 */ s32 unk60;
     /* 0x064 */ u8 pad64[0xAC - 0x64];
@@ -202,7 +202,7 @@ typedef struct {
 // Об'єкт пулу gPoolObj23C (0x23C байтів, 4 штуки; вид 2 у RacerSub.unk0)
 typedef struct {
     /* 0x000 */ s32 unk0;
-    /* 0x004 */ void* buf; // 0x198 bytes (ObjPools_AllocEntryBufs) / 0x198 байтів (ObjPools_AllocEntryBufs)
+    /* 0x004 */ void* P32 buf; // 0x198 bytes (ObjPools_AllocEntryBufs) / 0x198 байтів (ObjPools_AllocEntryBufs)
     /* 0x008 */ u8 pad8[0xC - 0x8];
     /* 0x00C */ s32 unkC;
     /* 0x010 */ u8 pad10[4];
@@ -218,7 +218,7 @@ typedef struct {
     /* 0x0C4 */ u8 padC4[0x184 - 0xC4];
     /* 0x184 */ s32 unk184;
     /* 0x188 */ u8 pad188[0x21C - 0x188];
-    /* 0x21C */ ModelInst* inst; // instance from gInstPool / екземпляр із gInstPool
+    /* 0x21C */ ModelInst* P32 inst; // instance from gInstPool / екземпляр із gInstPool
     /* 0x220 */ u8 pad220[0x223 - 0x220];
     /* 0x223 */ s8 unk223;
     /* 0x224 */ u8 pad224[0x238 - 0x224];
@@ -232,13 +232,13 @@ typedef struct {
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
     /* 0x0C */ s32 numBufs;
-    /* 0x10 */ Obj23C* items; // NULL — pool not allocated / NULL — пул не виділено
+    /* 0x10 */ Obj23C* P32 items; // NULL — pool not allocated / NULL — пул не виділено
 } Pool23C;
 
 // Pool object gPoolObj254 (0x254 bytes; kind 4 in RacerSub.unk0)
 // Об'єкт пулу gPoolObj254 (0x254 байти; вид 4 у RacerSub.unk0)
 typedef struct {
-    /* 0x000 */ ModelDef* def;
+    /* 0x000 */ ModelDef* P32 def;
     /* 0x004 */ u8 pad4[0xAC - 0x4];
     /* 0x0AC */ u16 id; // 0 — free / 0 — вільний
     /* 0x0AE */ u8 padAE[0x22C - 0xAE];
@@ -253,13 +253,13 @@ typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
-    /* 0x0C */ Obj254* items;
+    /* 0x0C */ Obj254* P32 items;
 } Pool254;
 
 // Pool object gPoolObj1C4 (0x1C4 bytes; kind 5 in RacerSub.unk0)
 // Об'єкт пулу gPoolObj1C4 (0x1C4 байти; вид 5 у RacerSub.unk0)
 typedef struct {
-    /* 0x000 */ ModelDef* def; // unkE, bits 7–11 — type / unkE, біти 7–11 — тип
+    /* 0x000 */ ModelDef* P32 def; // unkE, bits 7–11 — type / unkE, біти 7–11 — тип
     /* 0x004 */ u8 pad4[0x1C0];
 } Obj1C4;
 
@@ -271,7 +271,7 @@ typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
-    /* 0x0C */ Obj1C4* items; // D_800D1818 + 0x1ED4
+    /* 0x0C */ Obj1C4* P32 items; // D_800D1818 + 0x1ED4
 } Pool1C4;
 
 extern Pool23C gPoolObj23C;

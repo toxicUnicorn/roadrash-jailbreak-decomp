@@ -87,6 +87,7 @@ extern void Prec_Store(void* addr, int slot);
 #define gte_CopyMatrix(dst, src) memcpy((void*)(dst), (const void*)(src), 0x20)
 
 #include <string.h>
+#include "port.h" // P32
 
 // Macros that the game code defines locally (ovl_g.c, trackobj.c); those definitions are under #ifndef PC_PORT
 // Макроси, які код гри означує локально (ovl_g.c, trackobj.c); ті означення стоять під #ifndef PC_PORT
@@ -115,7 +116,7 @@ extern void Prec_Store(void* addr, int slot);
 // left holding m << e)
 // 1/√x за таблицею D_8005B560, як вбудований макрос gte_InvSqrt в ovl_g.c (він змінює й s: у ньому лишається
 // m << e)
-extern unsigned short* D_8005B560;
+extern unsigned short* P32 D_8005B560;
 static inline int gte_pc_InvSqrt(int* s) {
     int sh, m, v;
     MTC2(*s, 30);

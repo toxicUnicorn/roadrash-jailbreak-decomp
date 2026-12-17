@@ -3,7 +3,7 @@
 #include "main.h"
 #include "cddir.h"
 
-void (*gVSyncCb)(void); // callback that the VSync handler calls every frame / колбек, який VSync-обробник викликає щокадру
+void (* P32 gVSyncCb)(void); // callback that the VSync handler calls every frame / колбек, який VSync-обробник викликає щокадру
 s32 gFrameParity; // toggles 0/1 every frame / перемикається 0/1 щокадру
 u8 gVSyncInstalled; // VSync handler is installed / VSync-обробник установлено
 void VSyncCallback(void (*cb)(void));
@@ -31,7 +31,7 @@ void VSync_Handler(void) {
     __asm__ volatile("sw\t$gp, gIrqSavedGp\n\tnop\n\tlui\t$gp, %hi(gSavedGp)\n\tlw\t$gp, %lo(gSavedGp)($gp)\n\tnop");
 #endif
     if (gVSyncCb != NULL) {
-        gVSyncCb();
+        PCALL(void (*)(void), gVSyncCb)();
     }
     gFrameParity = 1 - gFrameParity;
 #ifndef PC_PORT // no $gp on PC / $gp на ПК немає

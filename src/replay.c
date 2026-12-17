@@ -20,15 +20,15 @@ typedef struct {
     /* 0x00 */ u8 pad0[0xC];
     /* 0x0C */ s32 count;
     /* 0x10 */ u8 pad10[4];
-    /* 0x14 */ TocEnt* ents;
+    /* 0x14 */ TocEnt* P32 ents;
 } TocHdr;
 
 
-TocHdr* D_8005B4F8;
+TocHdr* P32 D_8005B4F8;
 s32 D_8005B4FC;
-void* D_8005AE30;
-u32* D_8005B518;
-Unk3478* gReplayCur;
+void* P32 D_8005AE30;
+u32* P32 D_8005B518;
+Unk3478* P32 gReplayCur;
 
 extern s32 D_8005B514;
 extern s32 D_8005B500;
@@ -46,7 +46,7 @@ void Replay_OpenFiles(void) {
     char name[16];
 
     sprintf(name, D_8005AE38, D_8005AE40, gGameState->numPlayers, D_8005AE48);
-    TrackData_Load((DataHdr**)&D_8005B4F8, name);
+    TrackData_Load((DataHdr* P32*)&D_8005B4F8, name);
     sprintf(name, D_8005AE38, D_8005AE40, gGameState->numPlayers, D_8005AE50);
     if (!File_LoadReloc(name)) {
         D_8005B518 = NULL;
@@ -65,7 +65,7 @@ void Replay_OpenFiles(void) {
 }
 
 void func_800235B0(s32 i, s32 v) {
-    gReplays[i].racer = (Racer*)v;
+    gReplays[i].racer = (Racer*)(u32)v;
 }
 
 // Sets route id, position pos and direction dir for all players in the replay
@@ -317,7 +317,7 @@ void Replay_OpenStream(void) {
 
 // Reads the whole stream file and converts table offsets into pointers; 1 — success
 // Читає файл потоку цілком і перетворює зміщення таблиць на вказівники; 1 — успіх
-s32 TrackData_Load(DataHdr** out, char* name) {
+s32 TrackData_Load(DataHdr* P32* out, char* name) {
     s32 fd = Strm_OpenFile(name);
     s32 size = File_SizeFd(fd);
     DataHdr* h = Mem_Alloc(size, 0);
@@ -333,7 +333,7 @@ s32 TrackData_Load(DataHdr** out, char* name) {
     return 1;
 }
 
-ReplayJump* D_8005B508[2];
+ReplayJump* P32 D_8005B508[2];
 
 // Handles the replay control requests (unk24, unk28, unk2C, unk30) and resets them
 // Обробляє запити керування повтором (unk24, unk28, unk2C, unk30) і скидає їх

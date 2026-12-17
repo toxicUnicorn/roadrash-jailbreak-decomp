@@ -8,21 +8,21 @@
 // Вільний блок купи; у зайнятому блоці перше слово — розмір, дані йдуть за ним.
 // Порт: заголовок розрахований на 32-бітні вказівники, на 64 бітах його треба розширити.
 typedef struct HeapBlock {
-    /* 0x0 */ struct HeapBlock* next;
+    /* 0x0 */ struct HeapBlock* P32 next;
     /* 0x4 */ u32 size;
 } HeapBlock;
 
 // Heap arena
 // Арена купи
 typedef struct {
-    /* 0x0 */ HeapBlock* free;
+    /* 0x0 */ HeapBlock* P32 free;
     /* 0x4 */ s32 unk4;
-    /* 0x8 */ u8* end;
-    /* 0xC */ u8* start;
+    /* 0x8 */ u8* P32 end;
+    /* 0xC */ u8* P32 start;
 } Heap;
 
 extern Heap gHeaps[];
-extern u8* gHeapBase;
+extern u8* P32 gHeapBase;
 extern u32 gHeapSize;
 
 void Heap_Init(u8* base, u32 size, s32 idx);

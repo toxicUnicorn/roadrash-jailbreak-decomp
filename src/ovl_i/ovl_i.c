@@ -11,8 +11,8 @@
 
 void func_8005BA9C(u8* p) {
     if (p[1] & 1) {
-        Mem_Free(*(void**)(p + 8));
-        Mem_Free(*(void**)(p + 4));
+        Mem_Free(*(void* P32*)(p + 8));
+        Mem_Free(*(void* P32*)(p + 4));
         p[1] = 0;
         *(s16*)(p + 2) = 0;
         *(s32*)(p + 4) = 0;
@@ -34,15 +34,15 @@ s32 func_8005BAF8(u8* p) {
 // Converts the offset in field 0x14 into a pointer from the start of p (0 — NULL)
 // Зміщення в полі 0x14 перетворює на вказівник від початку p (0 — NULL)
 void ModelHdr_RelocData(u8* p) {
-    *(u8**)(p + 0x14) = *(s32*)(p + 0x14) != 0 ? p + *(s32*)(p + 0x14) : NULL;
+    *(u8* P32*)(p + 0x14) = *(s32*)(p + 0x14) != 0 ? p + *(s32*)(p + 0x14) : NULL;
 }
 
 typedef struct {
     /* 0x0 */ u8 unk0;
     /* 0x1 */ u8 flags;
     /* 0x2 */ u16 count;
-    /* 0x4 */ u8** list;
-    /* 0x8 */ u8* buf;
+    /* 0x4 */ u8* P32* P32 list;
+    /* 0x8 */ u8* P32 buf;
 } DmHdr;
 
 // Walks the "tag, length" chunks in buf, registers each "DMD3" (func_8005BAF8) in D_8006B6A0 and copies this list into
@@ -80,7 +80,7 @@ s32 Dmd_ParseChunks(DmHdr* hdr, u8* buf, u32 size) {
 }
 
 s32 func_8005BCA0(u8* p, s32 a) {
-    func_8005BA9C((u8*)a);
+    func_8005BA9C((u8*)(u32)a);
     *(s32*)(p + 0x14) -= 1;
     return 0;
 }
@@ -89,7 +89,7 @@ s32 func_8005BCA0(u8* p, s32 a) {
 // Пул заголовків DMD: items — масив із cap записів, used — скільки з них зайнято
 typedef struct {
     /* 0x00 */ u8 pad0[0x10];
-    /* 0x10 */ DmHdr* items;
+    /* 0x10 */ DmHdr* P32 items;
     /* 0x14 */ s32 used;
     /* 0x18 */ s32 cap;
 } DmPool;
@@ -110,7 +110,7 @@ DmHdr* DmPool_Load(DmPool* pool, char* name) {
         }
     }
     buf = NULL;
-    File_LoadAllocOnDevice(name, gFileDevice, (void**)&buf, &size, 0);
+    File_LoadAllocOnDevice(name, gFileDevice, (void* P32*)&buf, &size, 0);
     Dmd_ParseChunks(h, buf, size);
     return h;
 }
@@ -289,7 +289,7 @@ s32 Model_Register(s32* cnt, u8* data, s32 size, s32 keep) {
 }
 
 s32 func_8005C298(char* name) {
-    void* buf = NULL;
+    void* P32 buf = NULL;
     s32 size;
 
     if (File_LoadAllocOnDevice(name, gFileDevice, &buf, &size, 0) < 0) {
@@ -307,7 +307,7 @@ s32 func_8005C298(char* name) {
 // Читає файл моделі name у буфер слота (gBlkTbl+0xA38); якщо це блок TCEL — обробляє його й копіює решту в нову
 // пам'ять. Реєструє модель (Model_Register) і її текстури; повертає індекс у gModelSets або -1
 s32 ModelFile_Read(char* name, s32* size) {
-    u8* buf = *(u8**)((u8*)gBlkTbl + 0xA38);
+    u8* buf = *(u8* P32*)((u8*)gBlkTbl + 0xA38);
     s32 cnt;
     s32 i;
 
@@ -344,7 +344,7 @@ extern char D_8005B638[];
 extern char D_8005B640[];
 extern char D_8005B648[];
 extern char D_80052450[];
-extern char* D_8006B4A4[];
+extern char* P32 D_8006B4A4[];
 s32 Models_Load(char* a, char* b);
 u8* func_80064034(s32 k, s32 i);
 
@@ -406,7 +406,7 @@ INCLUDE_RODATA("asm/ovl_i/nonmatchings/ovl_i", D_8005B648);
 
 extern char D_8005B630[];
 extern char D_80052450[];
-extern char* D_8006B4B8[];
+extern char* P32 D_8006B4B8[];
 
 // Race models: pedestrian ped01a.geo (when (gGameState->raceMode & 0x18) == 0), in mode 8 (except 0x2C) — only
 // carSC.geo/.tex, otherwise cars "car<n:2><suffix by player count>…". Returns the number of successful loads
@@ -511,14 +511,14 @@ s32 Models_Load(char* mdl, char* res) {
     s32 first;
 
     if (res != NULL) {
-        if (File_LoadAllocOnDevice(res, gFileDevice, (void**)&buf, &size, 0) < 0) {
+        if (File_LoadAllocOnDevice(res, gFileDevice, (void* P32*)&buf, &size, 0) < 0) {
             return -1;
         }
         Res_ParseChunks(buf, size);
         Mem_Free(buf);
     }
     if (mdl != NULL) {
-        if (File_LoadAllocOnDevice(mdl, gFileDevice, (void**)&buf, &size, 0) < 0) {
+        if (File_LoadAllocOnDevice(mdl, gFileDevice, (void* P32*)&buf, &size, 0) < 0) {
             return -1;
         }
         first = 1;
@@ -611,14 +611,14 @@ s32 ModelSet_AddPart(s32 id, u8* e, s32 k, s32 m) {
 // Same as ModelHdr_RelocData
 // Те саме, що ModelHdr_RelocData
 void ModelPart_RelocData(u8* p) {
-    *(u8**)(p + 0x14) = *(s32*)(p + 0x14) != 0 ? p + *(s32*)(p + 0x14) : NULL;
+    *(u8* P32*)(p + 0x14) = *(s32*)(p + 0x14) != 0 ? p + *(s32*)(p + 0x14) : NULL;
 }
 
 s32 ModelSet_SetPoint(s32 a, s32 v, s32 j) {
     s32 k = ModelSet_Find(a);
 
     if (k != -1) {
-        gModelSets[k].entries[j].point = (ModelPoint*)v;
+        gModelSets[k].entries[j].point = (ModelPoint*)(u32)v;
         return 0;
     }
     return -1;
@@ -709,10 +709,10 @@ void func_8005D130(u8* p) {
     *(s32*)(p + 0x4) = 0;
     *(s32*)(p + 0xC) = 0;
     *(s32*)(p + 0x8) = 0;
-    *(u8**)(p + 0x10) = D_800CF5D8;
+    *(u8* P32*)(p + 0x10) = D_800CF5D8;
     *(s32*)(p + 0x14) = 0;
     for (i = 0; i < *(s32*)(p + 0x18); i++) {
-        u8* e = *(u8**)(p + 0x10) + i * 12;
+        u8* e = *(u8* P32*)(p + 0x10) + i * 12;
 
         e[1] = 0;
         *(s16*)(e + 2) = 0;
@@ -724,17 +724,17 @@ void func_8005D130(u8* p) {
 void func_8005D1A0(u8* p, s32 n) {
     s32 i;
 
-    *(u8**)p = Mem_Alloc(n * 0x83C, 0);
-    *(u8**)(p + 4) = Mem_Alloc(n * 60, 0);
+    *(u8* P32*)p = Mem_Alloc(n * 0x83C, 0);
+    *(u8* P32*)(p + 4) = Mem_Alloc(n * 60, 0);
     *(s32*)(p + 0xC) = n;
     *(s32*)(p + 8) = 0;
     for (i = 0; i < *(s32*)(p + 0xC); i++) {
-        u8* e = *(u8**)p + i * 0x83C;
-        u8* q = *(u8**)(p + 4) + i * 60;
+        u8* e = *(u8* P32*)p + i * 0x83C;
+        u8* q = *(u8* P32*)(p + 4) + i * 60;
 
         *(s32*)(e + 0x24) = 0;
         q[1] = 5;
-        *(u8**)(e + 4) = q;
+        *(u8* P32*)(e + 4) = q;
         *(s32*)(e + 8) = 5;
         *(s32*)(e + 0x6E0) = -1;
         *(s32*)(e + 0x6DC) = 0;
@@ -751,12 +751,12 @@ void InstPool_Free(u8* o) {
 
     for (i = 0; i < *(s32*)(o + 0xC); i++) {
     }
-    Mem_Free(*(void**)o);
-    Mem_Free(*(void**)(o + 4));
-    *(void**)o = NULL;
-    *(void**)(o + 4) = NULL;
+    Mem_Free(*(void* P32*)o);
+    Mem_Free(*(void* P32*)(o + 4));
+    *(void* P32*)o = NULL;
+    *(void* P32*)(o + 4) = NULL;
     for (i = 0; i < *(s32*)(o + 0x18); i++) {
-        u8* e = *(u8**)(o + 0x10) + i * 12;
+        u8* e = *(u8* P32*)(o + 0x10) + i * 12;
 
         if (e[1] & 1) {
             func_8005BCA0(o, (s32)e);
@@ -876,7 +876,7 @@ void func_8005D610(void) {
 }
 
 void func_8005D618(u8* p) {
-    Mem_Free(*(void**)(p + 4));
+    Mem_Free(*(void* P32*)(p + 4));
 }
 
 extern s32 D_8005B568[];
@@ -1322,7 +1322,7 @@ s32 ObjTex_Load(s32 n) {
     u8* e;
     u8* t;
 
-    if (File_LoadAllocOnDevice("DATA\\g_obj01.gtp", gFileDevice, (void**)&buf, &size, 0) < 0) {
+    if (File_LoadAllocOnDevice("DATA\\g_obj01.gtp", gFileDevice, (void* P32*)&buf, &size, 0) < 0) {
         return -1;
     }
     t = (u8*)gVramLayout;
@@ -1354,8 +1354,8 @@ void Pal_Darken(u16* p, s32 k) {
     }
 }
 
-s32 Tim_LoadFile(char* name, void** buf, TIM_IMAGE* img);
-extern ModelVar* D_8005B348;
+s32 Tim_LoadFile(char* name, void* P32* buf, TIM_IMAGE* img);
+extern ModelVar* P32 D_8005B348;
 
 // Loads TIM file name into VRAM into slot cnt[0] of the page from entry n of table gVramLayout (bytes 0x39/0x3A; slots
 // 4 per column, step 60 rows) and fills model variant v[cnt[0]]: tpage, coordinates, pal = 0xFFFF; remembers it in
@@ -1366,7 +1366,7 @@ extern ModelVar* D_8005B348;
 s32 Tim_LoadToSlot(char* name, s32 n) {
     TIM_IMAGE img;
     Rect16 r;
-    void* buf;
+    void* P32 buf;
     ModelVarTbl* s = &gModelVarTbl;
     ModelVar* v = &gModelVarTbl.v[gModelVarTbl.cnt[0]];
     u8* e;
@@ -1662,7 +1662,7 @@ void Dash_LoadTex(void) {
     char name[0x80];
     Rect16 r;
     struct {
-        u8* buf; // load buffer (func_80030810) / буфер завантаження (func_80030810)
+        u8* P32 buf; // load buffer (func_80030810) / буфер завантаження (func_80030810)
         s32 size;
         s32 got; // bytes read / прочитано байтів
         s32 pad[2]; // FAKE: only for the frame size / FAKE: лише для розміру кадру
@@ -1813,7 +1813,7 @@ s32 Dash_LoadLayout(char* name) {
     HudSpr* h;
 
     size = 0;
-    if (File_LoadAllocOnDevice(name, gFileDevice, (void**)&buf, &size, 0) == 0) {
+    if (File_LoadAllocOnDevice(name, gFileDevice, (void* P32*)&buf, &size, 0) == 0) {
         return 0;
     }
     if (buf == NULL) {
@@ -2145,7 +2145,7 @@ typedef struct {
     /* 0x08 */ u8 pad8[4];
     /* 0x0C */ s32 unkC;
     /* 0x10 */ u8 pad10[4];
-    /* 0x14 */ s32* src;
+    /* 0x14 */ s32* P32 src;
     /* 0x18 */ u8 pad18[8];
     /* 0x20 */ s8 type;
     /* 0x21 */ u8 pad21;
@@ -2156,7 +2156,7 @@ extern s32 D_8005B244;
 extern s32 D_8005AD20;
 extern s32 D_800D9C40[4];
 extern s32 D_800D5F60[4];
-extern u32* D_8005B5A0[2];
+extern u32* P32 D_8005B5A0[2];
 
 // 2026-12-13 (wave 6): the original reads gGameState before the D_8005AD20 check (CSE for the first loop check); gs =
 // gGameState before the check with gs->numPlayers in the condition — 60 (gs becomes an s-register), without it — 6
@@ -2628,7 +2628,7 @@ extern char D_800524A0[];
 void ObjTex_LoadAll(s32 n) {
     TIM_IMAGE img;
     char path[0x60];
-    void* buf;
+    void* P32 buf;
     s32 k;
     s32 c;
     s32 i;
@@ -3034,7 +3034,7 @@ s8 Font_Load(char* name, s32 show, s32 split) {
         }
     } else {
         sprintf(path, D_8005B744, D_80052478, name);
-        if (File_LoadAllocOnDevice(path, gFileDevice, (void**)&buf, &size, 0) < 0) {
+        if (File_LoadAllocOnDevice(path, gFileDevice, (void* P32*)&buf, &size, 0) < 0) {
             return 0;
         }
         if (slot != -1) {
@@ -3283,7 +3283,7 @@ void Pal_LoadToVram(u16* p, u8* src) {
 
     for (i = 0, k = 7; i < 4; i++, k--) {
         off[i] += (s32)src;
-        Tim_Load(&img, (u32*)off[i]);
+        Tim_Load(&img, (u32*)(u32)off[i]);
         if (i != 3) {
             e = (VramPage*)&t[(n - 1) * 0x58 + k * 4];
             r.x = (e->page & 0xF) << 6;
@@ -3298,7 +3298,7 @@ void Pal_LoadToVram(u16* p, u8* src) {
     }
     n--;
     for (i = 0, sel = D_8006B4EC, o = off; i < 12; i++) {
-        pal = (u32*)(o[8] += (s32)src);
+        pal = (u32*)(u32)(o[8] += (s32)src);
         r.x = ((gVramLayout[n].slot[sel->slot].page & 0xF) << 6) + ((PalSlot(*)[22])D_80053254)[n][sel->slot].x +
               (s16)(i % ((PalSlot(*)[22])D_80053254)[n][sel->slot].cols) * ((PalSlot(*)[22])D_80053254)[n][sel->slot].step;
         slot = sel->slot;
@@ -3351,7 +3351,7 @@ void TexRects_Load(u16* p, u8* src) {
     for (i = 0; i < 11; i++) {
         w[i] += (s32)src;
         e = &gTexRects[i];
-        Tim_Load(&img, (u32*)w[i]);
+        Tim_Load(&img, (u32*)(u32)w[i]);
         r.x = D_8006B4C0[i].u + ((t[0x36] & 0xF) << 6);
         r.y = D_8006B4C0[i].v + (t[0x35] + ((t[0x36] & 0x10) << 4));
         r.w = img.prect->w;
@@ -3374,7 +3374,7 @@ void TexRects_Load(u16* p, u8* src) {
             r.y = ((t[0x36] & 0x10) << 4) + (*(u16*)&D_80053254[(n - 1) * 0xB0 + 0x6A] + k / D_80053254[(n - 1) * 0xB0 + 0x6C]);
             r.w = 16;
             r.h = 1;
-            LoadImage(&r, (u32*)((s32*)src)[k++ + 22]);
+            LoadImage(&r, (u32*)(u32)((s32*)src)[k++ + 22]);
             e->clut[j] = (r.y << 6) | ((r.x >> 4) & 0x3F);
         }
     }
@@ -3470,13 +3470,13 @@ void func_8006270C(u16* p, s32 a) {
     s32 v = p[1] - 4;
 
     if (!(*(u32*)((u8*)gGameState + 4) & 0x18)) {
-        Res_ParseChunks((u8*)a, v);
+        Res_ParseChunks((u8*)(u32)a, v);
     }
 }
 
 void func_80062750(u16* p, s32 a) {
     if ((*(u32*)&gGameState->raceMode & 0x18) != 8 || gGameState->raceMode == 0x2C) {
-        Res_ParseChunks((u8*)a, p[1] - 4);
+        Res_ParseChunks((u8*)(u32)a, p[1] - 4);
     }
 }
 
@@ -3502,13 +3502,13 @@ typedef struct {
     /* 0x2C */ u8 pad2C[0x48 - 0x2C];
 } Unk40C;
 
-extern Unk40C* D_8005B40C;
+extern Unk40C* P32 D_8005B40C;
 extern s32 gSndBank;
 extern s32 D_8005B420;
 extern s32 D_8005B3FC;
-extern void* D_8005B3F8;
-extern void* D_8005B418;
-extern void* D_8005B3F0;
+extern void* P32 D_8005B3F8;
+extern void* P32 D_8005B418;
+extern void* P32 D_8005B3F0;
 extern Strm D_800D6858;
 extern s32 D_8005B438;
 extern s32 D_8005B3E8;
@@ -3548,7 +3548,7 @@ void RaceSnd_Setup(void) {
     }
     if (D_8005B410[0] == 0) {
         D_8005B410[0] = (s32)Mem_Alloc(0x160, 0);
-        Mem_Set32((void*)D_8005B410[0], 0, 0x160);
+        Mem_Set32((void*)(u32)D_8005B410[0], 0, 0x160);
     }
     if (gGameState->numPlayers == 1) {
         D_8005B40C[0].unk14 = 0x40;
@@ -3562,7 +3562,7 @@ void RaceSnd_Setup(void) {
     } else {
         if (D_8005B410[1] == 0) {
             D_8005B410[1] = (s32)Mem_Alloc(0x160, 0);
-            Mem_Set32((void*)D_8005B410[1], 0, 0x160);
+            Mem_Set32((void*)(u32)D_8005B410[1], 0, 0x160);
         }
         D_8005B40C[1].unk14 = 0x7F;
         D_8005B40C[0].unk14 = 0;
@@ -3595,17 +3595,17 @@ void RaceSnd_Setup(void) {
     }
     buf = Mem_Alloc(0x40000, 0);
     if (gGameState->numPlayers == 1) {
-        gSndBank = SndBank_LoadFd(fd, h[0], (SndBank**)&D_8005B3F8, buf);
+        gSndBank = SndBank_LoadFd(fd, h[0], (SndBank* P32*)&D_8005B3F8, buf);
     } else {
-        gSndBank = SndBank_LoadFd(fd, h[1], (SndBank**)&D_8005B3F8, buf);
+        gSndBank = SndBank_LoadFd(fd, h[1], (SndBank* P32*)&D_8005B3F8, buf);
     }
-    D_8005B420 = SndBank_LoadFd(fd, h[2], (SndBank**)&D_8005B418, buf);
-    D_8005B42C[0].bank = SndBank_LoadFd(fd, h[a + 3], (SndBank**)&D_8005B42C[0].buf, buf);
+    D_8005B420 = SndBank_LoadFd(fd, h[2], (SndBank* P32*)&D_8005B418, buf);
+    D_8005B42C[0].bank = SndBank_LoadFd(fd, h[a + 3], (SndBank* P32*)&D_8005B42C[0].buf, buf);
     if (gGameState->numPlayers == 2) {
-        D_8005B42C[1].bank = SndBank_LoadFd(fd, h[b + 3], (SndBank**)&D_8005B42C[1].buf, buf);
+        D_8005B42C[1].bank = SndBank_LoadFd(fd, h[b + 3], (SndBank* P32*)&D_8005B42C[1].buf, buf);
     }
     if (gGameState->raceMode & 1) {
-        D_8005B3FC = SndBank_LoadFd(fd, h[c], (SndBank**)&D_8005B3F0, buf);
+        D_8005B3FC = SndBank_LoadFd(fd, h[c], (SndBank* P32*)&D_8005B3F0, buf);
     }
     D_800D6858.unk0 = File_OpenOnDevice("DATA\\AUDTAUNT.STR", gFileDevice);
     D_800D6858.pos = 0;
@@ -3628,7 +3628,7 @@ void RaceSnd_Setup(void) {
 
 // Reads a sound bank from the open file into buf, copies the header into *bank and waits until the SPU accepts it
 // Читає банк звуків із відкритого файлу в buf, копіює заголовок у *bank і чекає, поки SPU його прийме
-s32 SndBank_LoadFd(s32 fd, s32* h, SndBank** bank, u8* buf) {
+s32 SndBank_LoadFd(s32 fd, s32* h, SndBank* P32* bank, u8* buf) {
     s32 r = -1;
     s32 n = h[1] + h[2];
 
@@ -3675,7 +3675,7 @@ void RaceSnd_Free(void) {
             for (j = 0; j < D_8005B40C[i].n0 + D_8005B40C[i].n1; j++) {
                 NearSnd_Stop(j, i);
             }
-            Mem_Free((void*)D_8005B410[i]);
+            Mem_Free((void*)(u32)D_8005B410[i]);
             D_8005B410[i] = 0;
         }
     }
@@ -3751,7 +3751,7 @@ void RaceSnd_Free(void) {
 // (D_8005B3E4); нульові зміщення лишає нулями.
 // Звірено з asm 2026-12-14: логіка збігається.
 void AnimNoiz_Load(void) {
-    void* buf;
+    void* P32 buf;
     s32 size;
     s32 d;
     s32 e;
@@ -3759,19 +3759,19 @@ void AnimNoiz_Load(void) {
 
     if (D_8005B428 == NULL && File_LoadAllocOnDevice("DATA\\ANIMNOIZ.DAT", gFileDevice, &buf, &size, 0) > 0) {
         d = (s32)buf;
-        n = *(s32*)(d + 4);
-        D_8005B428 = (void*)d;
+        n = *(s32*)(u32)(d + 4);
+        D_8005B428 = (void*)(u32)d;
         e = D_8005B408 = d + 8;
         for (; e < d + n + 8; e += 12) {
-            if (*(s32*)(e + 8) != 0) {
-                *(s32*)(e + 8) += d;
+            if (*(s32*)(u32)(e + 8) != 0) {
+                *(s32*)(u32)(e + 8) += d;
             }
         }
-        n = *(s32*)(e + 4);
+        n = *(s32*)(u32)(e + 4);
         d = D_8005B3E4 = e + 8;
         for (; d < e + n + 8; d += 4) {
-            if (*(s32*)d != 0) {
-                *(s32*)d += (s32)D_8005B428;
+            if (*(s32*)(u32)d != 0) {
+                *(s32*)(u32)d += (s32)D_8005B428;
             }
         }
     }
@@ -3872,7 +3872,7 @@ void AnimNoiz_ResetSlot(s32 i) {
     t = &D_8005B410[i];
     d = &c[i];
     for (; j < d->n0 + d->n1; j++) {
-        *(s16*)(k + *t) = 0xE0;
+        *(s16*)(u32)(k + *t) = 0xE0;
         k += 0x2C;
     }
 }
@@ -4113,9 +4113,9 @@ void StrTbl_Load(char* name, s32 a) {
     s32 size;
 
     sprintf(path, fmt, D_80052478, name);
-    if (File_LoadAllocOnDevice(path, gFileDevice, (void**)&D_8005AE78, &size, 0) >= 0) {
-        u8* b = (u8*)D_8005AE78;
-        void** t = (void**)(b + (*(s32*)(b + 0x10) + 0x10));
+    if (File_LoadAllocOnDevice(path, gFileDevice, (void* P32*)&D_8005AE78, &size, 0) >= 0) {
+        u8* b = (u8*)(u32)D_8005AE78;
+        void* P32* t = (void* P32*)(b + (*(s32*)(b + 0x10) + 0x10));
         s32 i;
 
         for (i = 0; i < *(s32*)(b + 0x20); i++) {
@@ -4130,10 +4130,10 @@ extern s32 D_8005B588;
 extern u32 D_800D9BE0[2][2][5];
 extern u32 D_800D9C30[2][2];
 extern u32 D_800D9C50[2][12];
-extern u32* D_8005B59C;
-extern u32* D_8005B5A8;
-extern u32* D_8005B5A0[2];
-extern u32* D_8005B590[2];
+extern u32* P32 D_8005B59C;
+extern u32* P32 D_8005B5A8;
+extern u32* P32 D_8005B5A0[2];
+extern u32* P32 D_8005B590[2];
 
 // Clears the ordering tables of both frame buffers and sets the pointers to the current buffer D_8005B58C (0)
 // Очищає таблиці впорядкування обох буферів кадру й налаштовує покажчики на поточний буфер D_8005B58C (0)
@@ -4359,21 +4359,21 @@ void func_800644C8(u8* r) {
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
         return;
     }
-    if (((*(u8**)(r + 0x43C))[1] & 0xF) != 2) {
+    if (((*(u8* P32*)(r + 0x43C))[1] & 0xF) != 2) {
         return;
     }
     d = (u8*)D_800D86F0;
     d[0x13] = 1;
-    d[0xC] = (*(u8**)(r + 0x43C))[0xC];
-    d[0xD] = (*(u8**)(r + 0x43C))[0xD];
-    d[0xF] = (*(u8**)(r + 0x43C))[0xF];
-    d[0xE] = (*(u8**)(r + 0x43C))[0xE];
-    d[0x10] = (*(u8**)(r + 0x43C))[2];
-    d[0x11] = (*(u8**)(r + 0x43C))[0x3D];
-    d[0x12] = (*(u8**)(r + 0x43C))[0x24];
-    d[0x16] = (*(u8**)(r + 0x43C))[0x2E];
-    *(u16*)(d + 0x14) = *(u16*)(*(u8**)(r + 0x43C) + 0x2C);
-    *(s32*)(d + 8) = *(s32*)(*(u8**)(r + 0x22C) + 0xE0);
+    d[0xC] = (*(u8* P32*)(r + 0x43C))[0xC];
+    d[0xD] = (*(u8* P32*)(r + 0x43C))[0xD];
+    d[0xF] = (*(u8* P32*)(r + 0x43C))[0xF];
+    d[0xE] = (*(u8* P32*)(r + 0x43C))[0xE];
+    d[0x10] = (*(u8* P32*)(r + 0x43C))[2];
+    d[0x11] = (*(u8* P32*)(r + 0x43C))[0x3D];
+    d[0x12] = (*(u8* P32*)(r + 0x43C))[0x24];
+    d[0x16] = (*(u8* P32*)(r + 0x43C))[0x2E];
+    *(u16*)(d + 0x14) = *(u16*)(*(u8* P32*)(r + 0x43C) + 0x2C);
+    *(s32*)(d + 8) = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0);
     *(s32*)(d + 0x18) = 0;
 }
 
@@ -4793,7 +4793,7 @@ u8* BinTbl_LoadReloc(char* name) {
     s32 i;
 
     sprintf(buf, "%s.bin", name);
-    File_LoadAllocOnDevice(buf, gFileDevice, (void**)&data, &size, 0);
+    File_LoadAllocOnDevice(buf, gFileDevice, (void* P32*)&data, &size, 0);
     d = data;
     {
         E653* e = (E653*)d;
@@ -4933,7 +4933,7 @@ s32 Racer_PlaceOnTrack(Racer* r) {
         pos = r->at.unk10;
         D_8005B2B0 = 0;
     } else {
-        u8* t = (u8*)r->unk174[0];
+        u8* t = (u8*)(u32)r->unk174[0];
 
         pos = *(s32*)(t + 4) >> 1;
         if (D_800CF57C < 0) {
@@ -5039,9 +5039,9 @@ extern char D_80052ED0[];
 extern char D_80052EBC[];
 extern char D_80052EA8[];
 extern u8 D_8006B8A0[];
-extern Racer* D_8005B26C;
+extern Racer* P32 D_8005B26C;
 extern s32 D_8005AD40;
-extern void* D_8005B248;
+extern void* P32 D_8005B248;
 extern u8 D_800D38B0[];
 extern u8 D_800D38C8[];
 extern u32 D_8005AD48;
@@ -5104,8 +5104,8 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     if (m == NULL) {
         return NULL;
     }
-    *(u8**)((u8*)m + 0x254) = r;
-    *(u8**)((u8*)r + 0x354) = m;
+    *(u8* P32*)((u8*)m + 0x254) = r;
+    *(u8* P32*)((u8*)r + 0x354) = m;
     if (fl & 9) {
         slot = fl >> 3;
         slot &= 1;
@@ -5150,7 +5150,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     }
     D_800D38B0[r->unkAC] = slot;
     D_800D38C8[slot] = r->unkAC;
-    *(Unk48**)((u8*)r + 0x43C) = &D_800D5758[slot];
+    *(Unk48* P32*)((u8*)r + 0x43C) = &D_800D5758[slot];
     ObjSlotInfo_Setup(tbl, who, (Racer*)r);
     if ((gGameState->raceMode == 0x21 || gGameState->raceMode == 0x2C) &&
         (((ObjSlotInfo*)((u8*)r->unk43C))->unk1 & 0xF) != (gPlayer1Racer->unk43C->unk1 & 0xF)) {
@@ -5214,7 +5214,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         }
         prof = n * 9 + grp * 3 + gGameState->difficulty;
     }
-    *(u8**)((u8*)r + 0x22C) = (u8*)D_8005B248 + lane * 0x1C0;
+    *(u8* P32*)((u8*)r + 0x22C) = (u8*)D_8005B248 + lane * 0x1C0;
     if (!((1 << lane) & D_8005AD40)) {
         n = strlen(name);
         name[n] = '.';
@@ -5295,7 +5295,7 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     if (fl & 9) {
         b = (gGameState->raceMode & 1) ^ 1;
     }
-    **(u8**)((u8*)r + 0x43C) |= -b & 0x60;
+    **(u8* P32*)((u8*)r + 0x43C) |= -b & 0x60;
     if (gGameState->raceMode == 0x21 && r->unkAC < gGameState->numPlayers) {
         (((u8*)r->unk43C))[1] = ((((u8*)r->unk43C))[1] & 0xF0) | 2;
     }
@@ -5319,14 +5319,14 @@ u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             pos[0] = -pos[0];
             pos[1] = -pos[1];
         }
-        if (func_8003A700(d, tp, (u8*)r + 0x148)) {
+        if (func_8003A700((Ent20List*)(u32)d, tp, (u8*)r + 0x148)) {
             s = ((u8*)r->at.node);
             d = pos[0];
             pos[0] = d - (d >> 7) - (d >> 6);
             Vec3_AddScaledS((s32*)(s + 0x14), (s16*)(s + 0xE), r->at.unk14, (s32*)((u8*)r + 0xB8));
             Vec3_AddScaledS((s32*)((u8*)r + 0xB8), (s16*)(s + 2), pos[0], (s32*)((u8*)r + 0xB8));
             r->at.unk10 = pos[0];
-            *(u8**)((u8*)r + 0x154) = s;
+            *(u8* P32*)((u8*)r + 0x154) = s;
             r->unk140 = 1;
             r->unk1F8[0] = r->x;
             r->unk1F8[1] = r->y;
@@ -5628,7 +5628,7 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
     n->unk43C = (ObjSlotInfo*)&D_800D5758[slot];
     D_800D38B0[n->unkAC] = slot;
     D_800D38C8[slot] = n->unkAC;
-    ObjSlotInfo_Setup(a, (r->unk43C->unk1 & 0xF) + 0x14, n);
+    ObjSlotInfo_Setup((u8*)(u32)a, (r->unk43C->unk1 & 0xF) + 0x14, n);
     n->unk130 = 0x7333;
     n->unk134 = 0x8000;
     n->unk138 = 0x1CCCC;
@@ -5785,7 +5785,7 @@ extern u8 D_8005AD30;
 extern s32 D_8005B1FC;
 extern s32 D_8005AD40;
 extern s32 D_8005AD50;
-extern void* D_8005B248;
+extern void* P32 D_8005B248;
 extern u8 D_800CF018[];
 // Cleans up after the race if D_8005AD30 ≠ 0: with bit 0x20 in gGameState->raceMode (except mode 5) caps nitroStock of
 // the gPlayerRecs entry by player 1's remaining nitros, detaches the models and instances of the racers (func_8005D618,
@@ -5892,7 +5892,7 @@ typedef struct {
 } Spawn12;
 
 extern s32 D_8005B244;
-extern Racer* D_8005B26C;
+extern Racer* P32 D_8005B26C;
 extern u32 D_8005AD48;
 u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl);
 void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id);
@@ -6056,24 +6056,24 @@ void Race_SpawnRacers(u8* rec, s32 has) {
         plFlags = ((gGameState->numPlayers == 2 && i == 1) << 3) | (i == 0);
         r = Racer_Spawn(&sp[i].pos, tbl, v, &used, plFlags);
         k = 0;
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers || ((*(u8**)(r + 0x43C))[1] & 0xF) != 2) {
+        if (*(u16*)(r + 0xAC) < gGameState->numPlayers || ((*(u8* P32*)(r + 0x43C))[1] & 0xF) != 2) {
             k = 1;
         }
         D_8005B1FC += k;
         if (*(s16*)(r + 0x140) != 0) {
-            *(void**)D_8005B298[1] = r + 0x440;
-            *(void**)(r + 0x444) = D_8005B298[1];
+            *(void* P32*)D_8005B298[1] = r + 0x440;
+            *(void* P32*)(r + 0x444) = D_8005B298[1];
             D_8005B298[1] = r + 0x440;
-            *(void***)(r + 0x440) = D_8005B298;
+            *(void* P32* P32*)(r + 0x440) = D_8005B298;
         } else {
-            *(void**)D_8005B270[1] = r + 0x440;
-            *(void**)(r + 0x444) = D_8005B270[1];
+            *(void* P32*)D_8005B270[1] = r + 0x440;
+            *(void* P32*)(r + 0x444) = D_8005B270[1];
             D_8005B270[1] = r + 0x440;
-            *(void***)(r + 0x440) = D_8005B270;
+            *(void* P32* P32*)(r + 0x440) = D_8005B270;
         }
     }
     for (i = 0, r = (u8*)gRacerList[0].first; i < gNumRacers; i++, r += 0x448) {
-        (*(u8**)(r + 0x43C))[0x27] = Race_GetPlace((Racer*)r, 0);
+        (*(u8* P32*)(r + 0x43C))[0x27] = Race_GetPlace((Racer*)r, 0);
         Racer_AdjustGangAttitudes((Racer*)r);
     }
     if (gNumRacers == 0) {
@@ -6081,11 +6081,11 @@ void Race_SpawnRacers(u8* rec, s32 has) {
         for (v = 0; v < gGameState->numPlayers; v++) {
             tmp.pos = v * 0x20000;
             r = Racer_Spawn(&tmp.pos, NULL, v, &used, v == 0 ? 1 : 8);
-            *(void**)D_8005B298[1] = r + 0x440;
-            *(void**)(r + 0x444) = D_8005B298[1];
+            *(void* P32*)D_8005B298[1] = r + 0x440;
+            *(void* P32*)(r + 0x444) = D_8005B298[1];
             D_8005B298[1] = r + 0x440;
-            *(void***)(r + 0x440) = D_8005B298;
-            (*(u8**)(r + 0x43C))[0x27] = v + 1;
+            *(void* P32* P32*)(r + 0x440) = D_8005B298;
+            (*(u8* P32*)(r + 0x43C))[0x27] = v + 1;
         }
         D_8005B1FC = gGameState->numPlayers;
     }
@@ -6119,7 +6119,7 @@ INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Race_SpawnRacers);
 #endif
 
 void func_80068470(s32 a, s32 b) {
-    u8* d = (u8*)a;
+    u8* d = (u8*)(u32)a;
     u8* s;
     s32 i;
 
@@ -6181,7 +6181,7 @@ s32 func_80068614(s32 k, s32* out) {
     u8* r = (u8*)l->first;
 
     for (; n >= 0; n--) {
-        if (((*(u8**)(r + 0x43C))[1] & 0xF) == k) {
+        if (((*(u8* P32*)(r + 0x43C))[1] & 0xF) == k) {
             a++;
             if (*(s16*)(r + 0x140) != 0) {
                 b++;
@@ -6238,7 +6238,7 @@ void Escape_LoadScenes(void) {
     char path[0x18];
     s32 data[0xA0];
     s32 cnt[5];
-    void* buf;
+    void* P32 buf;
     s32 size;
     char* s;
     s32* p = NULL;
@@ -6327,7 +6327,9 @@ void func_80068A50(void) {
 extern u8 D_8005AD32;
 extern s32 D_800CF660[];
 extern u8 D_800D43C0[];
+#ifndef PORT_64 // 64-bit port: size_t is 8 bytes, the C library declares it / 64-бітний порт: size_t має 8 байтів, оголошення дає бібліотека C
 void* memset(void* p, s32 c, u32 n);
+#endif
 
 void func_80068AA4(void) {
     Rec8 rec;
@@ -6502,7 +6504,7 @@ void ObjPools_ResetAll(void) {
 extern s32 D_8005B214;
 typedef struct {
     /* 0x00 */ s32 n;
-    /* 0x04 */ void* buf;
+    /* 0x04 */ void* P32 buf;
     /* 0x08 */ s32 a[3];
     /* 0x14 */ s32 b[3];
 } Unk5CF8;
@@ -6708,7 +6710,7 @@ void Racers_InitStartSpeed(void) {
     u8* r = (u8*)l->first;
 
     for (; n >= 0; n--) {
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers && ((*(u8**)(r + 0x43C))[1] & 0xF) == 2) {
+        if (*(u16*)(r + 0xAC) < gGameState->numPlayers && ((*(u8* P32*)(r + 0x43C))[1] & 0xF) == 2) {
             *(s32*)(r + 0x39C) = D_8005B2B0 != 0 ? D_80053048[gGameState->difficulty] : 0;
         } else if (D_8005B2B0 == 0) {
             *(s32*)(r + 0x39C) = D_8005303C[gGameState->difficulty];
@@ -6747,7 +6749,7 @@ void Race_SpawnRacers(u8* rec, s32 size);
 // RCnt, передає запис функціям налаштування гонки й обнуляє лічильники
 void Race_Prepare(void) {
     u8 rec[0x124];
-    void* buf = NULL;
+    void* P32 buf = NULL;
     s32 size = 0;
     char* s;
 
@@ -6863,7 +6865,7 @@ s32 Cfg_GetNumEntries(u8* src, s32 size) {
 // (section start and length) and 1, otherwise 0
 // Шукає в тексті src розділ від «[BEGIN]» до «[END]», у якому «[RACEID]» дорівнює id: якщо знайдено — *start і *len
 // (початок і довжина розділу) та 1, інакше 0
-s32 Cfg_FindRaceSection(u8* src, s32 size, s32 id, u8** start, s32* len) {
+s32 Cfg_FindRaceSection(u8* src, s32 size, s32 id, u8* P32* start, s32* len) {
     char line[0x80];
     char key[0x80];
     s32 v;
@@ -7189,8 +7191,8 @@ s32 Grf_Load(char* dir) {
 }
 
 void func_8006A8D0(void) {
-    if (*(void**)&D_800D6170 != NULL) {
-        Mem_Free(*(void**)&D_800D6170);
+    if (*(void* P32*)&D_800D6170 != NULL) {
+        Mem_Free(*(void* P32*)&D_800D6170);
     }
 }
 
@@ -7231,7 +7233,7 @@ void func_8006A98C(void) {
 void func_8006A9B8(void) {
     TrkSlots_ResetB();
     if (D_8005B338[0] != 0) {
-        Mem_Free((void*)D_8005B338[0]);
+        Mem_Free((void*)(u32)D_8005B338[0]);
     }
 }
 
@@ -7248,7 +7250,7 @@ typedef struct {
 // IPT_, PDT_, GPDT) дають їм вказівники на дані й кількість записів. Повертає таблиці або NULL
 IdTables* Map_ParseBlocks(s32 buf, s32 size) {
     IdTables* t = NULL;
-    u8* p = (u8*)buf;
+    u8* p = (u8*)(u32)buf;
     u8* end = p + size;
     MapChunk* c;
     u32 n;
@@ -7288,7 +7290,7 @@ s32 Map_Load(char* dir) {
     s32 size;
 
     sprintf(path, "%s%d.MAP\0e\004", dir, gGameState->numPlayers);
-    if (File_LoadAllocOnDevice(path, gFileDevice, (void**)&D_8005B338[0], &size, 0) < 0) {
+    if (File_LoadAllocOnDevice(path, gFileDevice, (void* P32*)&D_8005B338[0], &size, 0) < 0) {
         BREAK_1_7(); // file not loaded / файл не завантажено
     }
     gIdTables = Map_ParseBlocks(D_8005B338[0], size);
@@ -7296,13 +7298,13 @@ s32 Map_Load(char* dir) {
 }
 
 s32 func_8006AC4C(s32 a) {
-    Map_Load((char*)a);
+    Map_Load((char*)(u32)a);
     return 1;
 }
 
 s32 func_8006AC6C(s32 a) {
     D_8005AD54 = 0;
-    Grf_Load((char*)a);
+    Grf_Load((char*)(u32)a);
     func_8006A98C();
     return (u8)func_8006AC4C(a) != 0;
 }

@@ -28,10 +28,10 @@ typedef struct Unk36614 {
     /* 0x0AE */ u8 padAE[0xB8 - 0xAE];
     /* 0x0B8 */ u8 unkB8[0x144 - 0xB8];
     /* 0x144 */ s32 unk144;
-    /* 0x148 */ struct Ent20List* unk148; // 0x148..0x168 — RouteAt, as in Obj1F0 / 0x148..0x168 — RouteAt, як в Obj1F0
-    /* 0x14C */ s16* unk14C;
-    /* 0x150 */ struct Unk150* unk150;
-    /* 0x154 */ struct RouteNode* unk154; // RouteAt.node
+    /* 0x148 */ struct Ent20List* P32 unk148; // 0x148..0x168 — RouteAt, as in Obj1F0 / 0x148..0x168 — RouteAt, як в Obj1F0
+    /* 0x14C */ s16* P32 unk14C;
+    /* 0x150 */ struct Unk150* P32 unk150;
+    /* 0x154 */ struct RouteNode* P32 unk154; // RouteAt.node
     /* 0x158 */ s32 unk158;
     /* 0x15C */ s32 unk15C;
     /* 0x160 */ u8 pad160[0x164 - 0x160];
@@ -41,7 +41,7 @@ typedef struct Unk36614 {
     /* 0x178 */ u8 pad178[0x184 - 0x178];
     /* 0x184 */ u32 flags;
     /* 0x188 */ u8 pad188[0x1AC - 0x188];
-    /* 0x1AC */ struct Ent120* unk1AC; // current route entry / поточний запис маршруту
+    /* 0x1AC */ struct Ent120* P32 unk1AC; // current route entry / поточний запис маршруту
     /* 0x1B0 */ u8 pad1B0[0x1C2 - 0x1B0];
     /* 0x1C2 */ u8 unk1C2[0x1E0 - 0x1C2];
     /* 0x1E0 */ s32 speed;
@@ -58,22 +58,22 @@ typedef struct Unk36614 {
     /* 0x23C */ u8 pad23C[0x244 - 0x23C];
     /* 0x244 */ s32 unk244;
     /* 0x248 */ u8 pad248[0x33C - 0x248];
-    /* 0x33C */ struct RouteNode* markNode; // marked route node (Route_AdvanceTo) / вузол маршруту з позначкою (Route_AdvanceTo)
-    /* 0x340 */ struct Unk340* unk340;
+    /* 0x33C */ struct RouteNode* P32 markNode; // marked route node (Route_AdvanceTo) / вузол маршруту з позначкою (Route_AdvanceTo)
+    /* 0x340 */ struct Unk340* P32 unk340;
     /* 0x344 */ u8 pad344[0x358 - 0x344];
-    /* 0x358 */ struct Unk36614* unk358; // trailer or passenger / причіп або пасажир
+    /* 0x358 */ struct Unk36614* P32 unk358; // trailer or passenger / причіп або пасажир
     /* 0x35C */ u8 pad35C[0x3B2 - 0x35C];
     /* 0x3B2 */ s8 unk3B2; // number of unk3BE entries / кількість записів unk3BE
     /* 0x3B3 */ s8 unk3B3; // remembered fork choice (Route_ChooseBranch), -1 — none / запам'ятований вибір розгалуження (Route_ChooseBranch), -1 — немає
-    /* 0x3B4 */ struct Ent12* unk3B4; // for which fork (RouteAt.unk18) / для якого розгалуження (RouteAt.unk18)
-    /* 0x3B8 */ struct Ent12* unk3B8; // RouteAt.item
+    /* 0x3B4 */ struct Ent12* P32 unk3B4; // for which fork (RouteAt.unk18) / для якого розгалуження (RouteAt.unk18)
+    /* 0x3B8 */ struct Ent12* P32 unk3B8; // RouteAt.item
     /* 0x3BC */ u8 pad3BC[0x3BE - 0x3BC];
     /* 0x3BE */ struct {
         u16 id; // racer in gRacerTbl; 0xE0 — none / гонщик у gRacerTbl; 0xE0 — немає
         u8 pad2[6];
     } unk3BE[15];
     /* 0x436 */ u8 pad436[0x43C - 0x436];
-    /* 0x43C */ ObjSlotInfo* unk43C;
+    /* 0x43C */ ObjSlotInfo* P32 unk43C;
 } Unk36614;
 
 typedef struct {
@@ -96,16 +96,16 @@ typedef struct Ent12 {
 // Таблиці записів за id
 typedef struct {
     /* 0x00 */ u8 pad0[0x1C];
-    /* 0x1C */ struct Unk39A08* tbl32;
-    /* 0x20 */ Ent8* ents;
-    /* 0x24 */ struct Ent104* tbl104;
+    /* 0x1C */ struct Unk39A08* P32 tbl32;
+    /* 0x20 */ Ent8* P32 ents;
+    /* 0x24 */ struct Ent104* P32 tbl104;
     /* 0x28 */ s16 tbl32Count;
     /* 0x2A */ s16 count;
     /* 0x2C */ s16 base;
     /* 0x2E */ u8 pad2E[2];
-    /* 0x30 */ Ent12* list;
-    /* 0x34 */ Ent12* items;
-    /* 0x38 */ Ent12* refs;
+    /* 0x30 */ Ent12* P32 list;
+    /* 0x34 */ Ent12* P32 items;
+    /* 0x38 */ Ent12* P32 refs;
     /* 0x3C */ s16 listCount;
     /* 0x3E */ s16 itemCount;
     /* 0x40 */ s16 refCount;
@@ -163,11 +163,11 @@ typedef struct {
     /* 0x10 */ s16 unk10;
     /* 0x12 */ s16 count;
     /* 0x14 */ u8 pad14[0x2C - 0x14];
-    /* 0x2C */ Ent32* ents;
-    /* 0x30 */ Seg1C* segs;
+    /* 0x2C */ Ent32* P32 ents;
+    /* 0x30 */ Seg1C* P32 segs;
     /* 0x34 */ u8 pad34[4];
-    /* 0x38 */ Link10* links;
-    /* 0x3C */ Node108* nodes;
+    /* 0x38 */ Link10* P32 links;
+    /* 0x3C */ Node108* P32 nodes;
 } Ent32Holder;
 
 typedef struct Ent24 {
@@ -198,7 +198,7 @@ typedef struct {
     /* 0x002 */ u8 pad2[0xBC - 0x2];
     /* 0x0BC */ u16 unkBC; // direction id / id напрямку
     /* 0x0BE */ u8 padBE[0x100 - 0xBE];
-    /* 0x100 */ void* unk100;
+    /* 0x100 */ void* P32 unk100;
 } Unk3AF9C;
 
 // Loaded track file slot gTrkSlots (6 of them): file id and a buffer for each side
@@ -218,7 +218,7 @@ extern TrkSlot gTrkSlots[];
 
 void Obj_InitRouteEnt(Unk3AF9C* p, Racer* e, u32 k, Racer* x);
 
-extern IdTables* gIdTables;
+extern IdTables* P32 gIdTables;
 
 void Route_ChooseFork(Unk36614* p);
 
@@ -251,24 +251,24 @@ typedef struct Ent20List {
     /* 0x1C */ s16 numMarks;
     /* 0x1E */ s16 count;
     /* 0x20 */ u8 pad20[0x2C - 0x20];
-    /* 0x2C */ struct RouteEnt* routes;
-    /* 0x30 */ struct RouteSeg* segs;
-    /* 0x34 */ struct RouteNode* nodes;
-    /* 0x38 */ struct RouteZone* zones; // section zones (Route_UpdateZone) / зони ділянок (Route_UpdateZone)
-    /* 0x3C */ struct RoadSect* blocks; // road blocks of 0x108 bytes each / блоки дороги по 0x108 байтів
-    /* 0x40 */ struct Xsai14* xsai; // XSAI block / блок XSAI
+    /* 0x2C */ struct RouteEnt* P32 routes;
+    /* 0x30 */ struct RouteSeg* P32 segs;
+    /* 0x34 */ struct RouteNode* P32 nodes;
+    /* 0x38 */ struct RouteZone* P32 zones; // section zones (Route_UpdateZone) / зони ділянок (Route_UpdateZone)
+    /* 0x3C */ struct RoadSect* P32 blocks; // road blocks of 0x108 bytes each / блоки дороги по 0x108 байтів
+    /* 0x40 */ struct Xsai14* P32 xsai; // XSAI block / блок XSAI
     /* 0x44 */ struct RouteMark {
         s16 unk0;
         s16 node; // node number from the section start / номер вузла від початку ділянки
-    }* marks;
-    /* 0x48 */ Ent20* ents;
+    }* P32 marks;
+    /* 0x48 */ Ent20* P32 ents;
     /* 0x4C */ u8 pad4C[0x4E - 0x4C];
     /* 0x4E */ s16 numEdges;
     /* 0x50 */ u8 pad50[0x5C - 0x50];
-    /* 0x5C */ struct Edge14* edges; // graph edges (Obj_FindRouteEdge) / ребра графа (Obj_FindRouteEdge)
-    /* 0x60 */ struct Bsdt28* unk60; // BSDT block / блок BSDT
-    /* 0x64 */ u8* unk64; // BZDT block / блок BZDT
-    /* 0x68 */ struct Edge18List* edgeList; // edges between Ent104 nodes (Route_FindEdge) / ребра між вузлами Ent104 (Route_FindEdge)
+    /* 0x5C */ struct Edge14* P32 edges; // graph edges (Obj_FindRouteEdge) / ребра графа (Obj_FindRouteEdge)
+    /* 0x60 */ struct Bsdt28* P32 unk60; // BSDT block / блок BSDT
+    /* 0x64 */ u8* P32 unk64; // BZDT block / блок BZDT
+    /* 0x68 */ struct Edge18List* P32 edgeList; // edges between Ent104 nodes (Route_FindEdge) / ребра між вузлами Ent104 (Route_FindEdge)
 } Ent20List;
 
 // XSAI block entry (Ent20List.xsai): a zone with two road sections and their Ent104 nodes
@@ -352,7 +352,7 @@ typedef struct {
 // Стан руху об'єкта маршрутом (Obj1F0 + 0x174)
 typedef struct {
     /* 0x00 */ s32 unk0;
-    /* 0x04 */ struct RouteZone* zone; // current route zone (Route_UpdateZone) / поточна зона маршруту (Route_UpdateZone)
+    /* 0x04 */ struct RouteZone* P32 zone; // current route zone (Route_UpdateZone) / поточна зона маршруту (Route_UpdateZone)
     /* 0x08 */ s32 unk8;
     /* 0x0C */ s32 unkC;
     /* 0x10 */ s32 flags;
@@ -376,7 +376,7 @@ typedef struct {
     /* 0x09C */ RouteAt at;
     /* 0x0BC */ RoutePos route; // pos — position along the route (22.10) / pos — позиція вздовж маршруту (22.10)
     /* 0x0C8 */ UnkEE68 trk; // route motion state (Obj1F0.trk); flags bit 7 — write the marked node to Racer.markNode (Route_AdvanceTo) / стан руху маршрутом (Obj1F0.trk); у flags біт 7 — записати вузол з позначкою в Racer.markNode (Route_AdvanceTo)
-    /* 0x100 */ Ent120* unk100;
+    /* 0x100 */ Ent120* P32 unk100;
 } RacerSub;
 
 // RacerSub part of a racer or object o (from 0xAC)
@@ -396,7 +396,7 @@ typedef struct Unk39A08 {
     /* 0x00 */ s32 id;
     /* 0x04 */ s16 kind;
     /* 0x06 */ u8 pad6[6];
-    /* 0x0C */ Ent20List* list;
+    /* 0x0C */ Ent20List* P32 list;
     /* 0x10 */ s32 unk10;
     /* 0x14 */ u8 pad14[8];
     /* 0x1C */ s32 unk1C;
@@ -418,15 +418,15 @@ typedef struct {
 
 typedef struct {
     /* 0x0 */ u8 pad0[4];
-    /* 0x4 */ UnkC520Src* src;
-    /* 0x8 */ UnkC520Val* val;
+    /* 0x4 */ UnkC520Src* P32 src;
+    /* 0x8 */ UnkC520Val* P32 val;
 } UnkC520;
 
 // Copy of the Obj1F0 + 0x148 block (object route)
 // Копія блоку Obj1F0 + 0x148 (маршрут об'єкта)
 typedef struct {
-    /* 0x00 */ s32* unk0;
-    /* 0x04 */ s16* unk4;
+    /* 0x00 */ s32* P32 unk0;
+    /* 0x04 */ s16* P32 unk4;
     /* 0x08 */ s32 unk8;
     /* 0x0C */ s32 unkC;
     /* 0x10 */ u8 pad10[0x10];
@@ -442,20 +442,20 @@ typedef struct {
     /* 0x0D8 */ u8 padD8[0x140 - 0xD8];
     /* 0x140 */ s16 unk140;
     /* 0x142 */ u8 pad142[0x148 - 0x142];
-    /* 0x148 */ Ent20List* unk148; // 0x148..0x168 — RouteAt (see RouteObj_Step) / 0x148..0x168 — RouteAt (див. RouteObj_Step)
-    /* 0x14C */ s16* unk14C;
+    /* 0x148 */ Ent20List* P32 unk148; // 0x148..0x168 — RouteAt (see RouteObj_Step) / 0x148..0x168 — RouteAt (див. RouteObj_Step)
+    /* 0x14C */ s16* P32 unk14C;
     /* 0x150 */ s32 unk150;
-    /* 0x154 */ struct RouteNode* unk154; // RouteAt.node
+    /* 0x154 */ struct RouteNode* P32 unk154; // RouteAt.node
     /* 0x158 */ u8 pad158[0x168 - 0x158];
     /* 0x168 */ u16 unk168; // start of a 12-byte block (see Route_UpdateZone) / початок 12-байтного блоку (див. Route_UpdateZone)
     /* 0x16A */ u16 unk16A; // route type: upper half of RoutePos.key at 0x168 / тип маршруту: старша половина RoutePos.key за 0x168
     /* 0x16C */ u8 pad16C[0x174 - 0x16C];
     /* 0x174 */ UnkEE68 trk;
-    /* 0x1AC */ struct Ent120* unk1AC; // current route entry / поточний запис маршруту
+    /* 0x1AC */ struct Ent120* P32 unk1AC; // current route entry / поточний запис маршруту
     /* 0x1B0 */ u8 pad1B0[0x1C2 - 0x1B0];
     /* 0x1C2 */ u8 unk1C2[0x1EC - 0x1C2];
-    /* 0x1EC */ u8* unk1EC; // unk16A != 1: pairs {first ZoneRef, count} (RouteNode.zoneRefs), -1 — not determined yet; unk16A == 1: 0x1EC..0x1F7 is Hit1EC / unk16A != 1: пари {перший ZoneRef, кількість} (RouteNode.zoneRefs), -1 — ще не визначено; unk16A == 1: 0x1EC..0x1F7 займає Hit1EC
-    /* 0x1F0 */ struct ZoneRef* unk1F0; // current ZoneRef (as Obj3A9D8.unk1F0) or, when the block is read as Hit1EC, &v (0x1F4); 0 — none, -1 — not determined yet / поточний ZoneRef (як Obj3A9D8.unk1F0) або, якщо блок читати як Hit1EC, &v (0x1F4); 0 — немає, -1 — ще не визначено
+    /* 0x1EC */ u8* P32 unk1EC; // unk16A != 1: pairs {first ZoneRef, count} (RouteNode.zoneRefs), -1 — not determined yet; unk16A == 1: 0x1EC..0x1F7 is Hit1EC / unk16A != 1: пари {перший ZoneRef, кількість} (RouteNode.zoneRefs), -1 — ще не визначено; unk16A == 1: 0x1EC..0x1F7 займає Hit1EC
+    /* 0x1F0 */ struct ZoneRef* P32 unk1F0; // current ZoneRef (as Obj3A9D8.unk1F0) or, when the block is read as Hit1EC, &v (0x1F4); 0 — none, -1 — not determined yet / поточний ZoneRef (як Obj3A9D8.unk1F0) або, якщо блок читати як Hit1EC, &v (0x1F4); 0 — немає, -1 — ще не визначено
     /* 0x1F4 */ u16 unk1F4;
     /* 0x1F6 */ u8 unk1F6;
     /* 0x1F7 */ u8 unk1F7;
@@ -471,7 +471,7 @@ typedef struct Ent104 {
 
 Ent104* func_80039AFC(s32 id);
 
-s32 Route_FindInterval(void* a, struct Ent104* b, Ent24** c, Ent24** d, s32 e);
+s32 Route_FindInterval(void* a, struct Ent104* b, Ent24* P32* c, Ent24* P32* d, s32 e);
 
 // Route entry for a track node (0x78 bytes, element of D_800D6170.ents): node id (TrackJunction), neighbor nodes links,
 // sections ids and directions dirs (Route_FindDir); the racer object's +0x1AC points to it.
@@ -504,10 +504,10 @@ typedef struct {
     /* 0x18 */ s32 chkFace; // face of part chkPart / грань частини chkPart
 } RaceMark;
 
-extern RaceMark* gActiveMark; // START or FINISH whose flag has just been loaded (sae.c); NULL — none / START чи FINISH, прапорець якого щойно завантажено (sae.c); NULL — немає
+extern RaceMark* P32 gActiveMark; // START or FINISH whose flag has just been loaded (sae.c); NULL — none / START чи FINISH, прапорець якого щойно завантажено (sae.c); NULL — немає
 
 typedef struct {
-    /* 0x00 */ s32* unk0; // block of [START], [FINISH] and section entries (func_8006A0C8) / блок записів [START], [FINISH] і ділянок (func_8006A0C8)
+    /* 0x00 */ s32* P32 unk0; // block of [START], [FINISH] and section entries (func_8006A0C8) / блок записів [START], [FINISH] і ділянок (func_8006A0C8)
     /* 0x04 */ s32 unk4; // «[RMAGIC]»
     /* 0x08 */ s16 unk8; // number of «[NUM_ENTRIES]» entries / кількість записів «[NUM_ENTRIES]»
     /* 0x0A */ s16 unkA; // «[VEHICLE_DEFAULT_DENSITY]»
@@ -515,11 +515,11 @@ typedef struct {
     /* 0x0E */ s16 unkE; // «[REACTIVE_DEFAULT_DENSITY]»
     /* 0x10 */ s16 unk10; // «[REACTIVE_DEFAULT_RATE]»
     /* 0x12 */ s16 count; // «[RACEINTS]»
-    /* 0x14 */ RaceMark* start;
-    /* 0x18 */ RaceMark* finish; // = D_800D6188
-    /* 0x1C */ u8* text; // race section text / текст розділу гонки
+    /* 0x14 */ RaceMark* P32 start;
+    /* 0x18 */ RaceMark* P32 finish; // = D_800D6188
+    /* 0x1C */ u8* P32 text; // race section text / текст розділу гонки
     /* 0x20 */ s32 textLen;
-    /* 0x24 */ Ent120* ents;
+    /* 0x24 */ Ent120* P32 ents;
 } Unk6170;
 
 extern Unk6170 D_800D6170;
@@ -527,7 +527,7 @@ extern Unk6170 D_800D6170;
 s32 func_800374D4(Unk36614* p, s32 on);
 Ent8* IdTables_Find(s32 id);
 Ent12* IdTables_FindInList(s32 id);
-s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12** out, s32 max);
+s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12* P32* out, s32 max);
 Ent12* func_80039C38(RefHolder* p);
 Ent32* func_80039C90(Ent32Holder* h, s32 x);
 Ent24* func_8003A37C(Ent104* l, s32 id);

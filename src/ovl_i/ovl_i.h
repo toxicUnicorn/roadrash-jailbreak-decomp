@@ -28,7 +28,7 @@ extern s32 D_8005AD24;
 extern s32 D_8005AD28;
 extern s32 D_8005B308;
 extern u8 D_800D83B0[];
-extern void* D_8005B428;
+extern void* P32 D_8005B428;
 extern s32 D_8005B3E4;
 extern s32 D_8005B408;
 extern s32 D_8005B598;
@@ -40,18 +40,18 @@ extern s32 D_8005B338[2];
 extern s32 D_8005AD54;
 extern u8 D_800CF588[];
 extern s32 D_8006B890;
-extern u8* D_8006B6A0[];
+extern u8* P32 D_8006B6A0[];
 extern s32 D_8005B360;
 extern s32 D_8005ACD8;
 extern s32 gPanoDisabled;
 extern u8 gSkyGrid[];
 extern u8 D_8006B51C[];
 extern u8 D_8006B5DC[];
-extern void* D_8005B298[2];
-extern void* D_8005B350[2];
-extern void* D_8005B2D8[2];
-extern void* D_8005B378[2];
-extern void* D_8005B270[2];
+extern void* P32 D_8005B298[2];
+extern void* P32 D_8005B350[2];
+extern void* P32 D_8005B2D8[2];
+extern void* P32 D_8005B378[2];
+extern void* P32 D_8005B270[2];
 extern s32 D_800CF578[4];
 
 typedef struct {
@@ -61,17 +61,17 @@ typedef struct {
 extern Unk5EE8 gSkyGridCols;
 extern u8 D_800CF5D8[];
 extern u8 D_800523D0[];
-extern Unk84* D_8005B42C;
+extern Unk84* P32 D_8005B42C;
 extern u8 D_800D81F0[];
 extern char D_8005B804[];
 extern EnvFile gEnvFile;
-extern void* D_8005B340[2];
+extern void* P32 D_8005B340[2];
 extern s32 D_8005B208[2];
 extern u8 D_800CD7B8[];
-extern MapStart* gHazardStarts;
+extern MapStart* P32 gHazardStarts;
 extern s32 gHazardsActive;
-extern Hazard118* gHazardObjs;
-extern void* D_8005B250;
+extern Hazard118* P32 gHazardObjs;
+extern void* P32 D_8005B250;
 extern u8 D_800D4CA8[];
 extern s32 D_8005B410[2];
 extern s32 D_8005B41C;
@@ -95,7 +95,7 @@ extern u8 D_8005AD31;
 typedef struct {
     s16 unk0;
     s16 unk2;
-    u8* unk4;
+    u8* P32 unk4;
 } E560;
 
 typedef struct {

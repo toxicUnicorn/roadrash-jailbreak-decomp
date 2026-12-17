@@ -7,7 +7,7 @@
 
 // Main EXE global variables
 // Глобальні змінні головного EXE
-extern GameState* gGameState;
+extern GameState* P32 gGameState;
 extern InstPool gInstPool;
 extern s32 gFileDevice;
 extern u8 gFileDevices[];
@@ -18,25 +18,25 @@ extern RacerList gRacerList[]; // object group lists (group = id >> 5; 0 — rac
 extern s32 D_800CE190[];
 extern ModelSet gModelSets[50];
 extern s32 D_8005B220;
-extern Racer* gPlayer1Racer; // first player's racer (also gRacers[0]); see Racers_AnyNegScore / гонщик першого гравця (він же gRacers[0]); див. Racers_AnyNegScore
+extern Racer* P32 gPlayer1Racer; // first player's racer (also gRacers[0]); see Racers_AnyNegScore / гонщик першого гравця (він же gRacers[0]); див. Racers_AnyNegScore
 extern UnkCD670 D_800CD670;
 extern s32 D_8005B228;
 extern s16 gVisibleCount[2];
 extern Player gPlayers[];
-extern void* gOverlayArea;
+extern void* P32 gOverlayArea;
 extern s32 D_8005B230;
 extern s32 D_8005B280;
-extern Racer* gRacers[2]; // one per player / по одному на гравця
-extern SplitLayout* gCurLayout;
+extern Racer* P32 gRacers[2]; // one per player / по одному на гравця
+extern SplitLayout* P32 gCurLayout;
 extern Unk48 D_800D5758[];
 extern SunFlare gSunFlare;
-extern Point16* D_800CD660;
+extern Point16* P32 D_800CD660;
 extern DR_TPAGE D_800CD668;
-extern DrawBuffer* D_8005B5AC;
+extern DrawBuffer* P32 D_8005B5AC;
 extern PlayerRec gPlayerRecs[]; // player entries (6 × 0x24 bytes) / записи гравців (6 × 0x24 байти)
 extern s32 D_8005B254;
 extern s32 D_800D86F0[]; // [0] value, [1] limit, [6] bit mask / [0] значення, [1] межа, [6] бітова маска
-extern struct Path138* gHazardPathBuf; // obstacle path entries per race (6 of 0x138 bytes) / записи шляхів перешкод на гонку (6 по 0x138 байтів)
+extern struct Path138* P32 gHazardPathBuf; // obstacle path entries per race (6 of 0x138 bytes) / записи шляхів перешкод на гонку (6 по 0x138 байтів)
 
 // Main EXE and PsyQ functions
 // Функції головного EXE та PsyQ

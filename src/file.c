@@ -10,8 +10,8 @@ typedef struct {
 } FileDeviceTable;
 
 s32 gFileDevice;
-FileDeviceTable* gFileDeviceTable;
-void (*gFileAsyncCb)(void); // asynchronous read callback / колбек асинхронного читання
+FileDeviceTable* P32 gFileDeviceTable;
+void (* P32 gFileAsyncCb)(void); // asynchronous read callback / колбек асинхронного читання
 s32 gFileReadDone;
 
 s32 Cd_LbaToPos(CdlLOC* loc, s32 lba);
@@ -22,8 +22,8 @@ extern char gCurDataDir[];
 // CD read state (CdReadyCallback / CdSyncCallback handlers)
 // Стан читання з CD (обробники CdReadyCallback / CdSyncCallback)
 typedef struct {
-    /* 0x00 */ void (*cb)(void); // called after all sectors are read / викликається після прочитання всіх секторів
-    /* 0x04 */ u8* buf;
+    /* 0x00 */ void (* P32 cb)(void); // called after all sectors are read / викликається після прочитання всіх секторів
+    /* 0x04 */ u8* P32 buf;
     /* 0x08 */ volatile s32 nsec; // how many sectors remain / скільки секторів лишилося
     /* 0x0C */ s32 size; // how many bytes remain / скільки байтів лишилося
     /* 0x10 */ s32 lba; // requested sector / потрібний сектор
@@ -105,7 +105,7 @@ s32 File_SeekFd(s32 fd, s32 offset, s32 whence) {
     return PSXFILE_Seek(fd, offset, whence);
 }
 
-s32 File_LoadAllocOnDevice(char* name, s32 device, void** buf, s32* size, s32 arg4) {
+s32 File_LoadAllocOnDevice(char* name, s32 device, void* P32* buf, s32* size, s32 arg4) {
     return *size = File_LoadAlloc(name, buf);
 }
 
@@ -239,7 +239,7 @@ void File_Close(u32 fd) {
 
 // Reads the whole file into a new buffer (*buf); returns the size or -1
 // Читає файл цілком у новий буфер (*buf); повертає розмір або -1
-s32 File_LoadAlloc(char* name, void** buf) {
+s32 File_LoadAlloc(char* name, void* P32* buf) {
     s32 fd = File_Open(name);
     s32 n;
 
@@ -402,7 +402,7 @@ void PSXFILE_UpdateEof(s32 fd) {
 
 void PSXFILE_AsyncDone(void) {
     if (gFileAsyncCb != NULL) {
-        gFileAsyncCb();
+        PCALL(void (*)(void), gFileAsyncCb)();
     }
 }
 
@@ -687,7 +687,7 @@ void CdRead_ReadyCb(u8 status, u8* result) {
                 gCdReader.state = 0;
                 gCdReader.lastLba = gCdReader.curLba;
                 if (gCdReader.cb != NULL) {
-                    gCdReader.cb();
+                    PCALL(void (*)(void), gCdReader.cb)();
                 }
             }
             break;

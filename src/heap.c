@@ -22,7 +22,7 @@ void Heap_Init(u8* base, u32 size, s32 idx) {
 
 void* Heap_Alloc(u32 size, s32 idx) {
     Heap* h = &gHeaps[idx];
-    HeapBlock** link = &h->free;
+    HeapBlock* P32* link = &h->free;
     HeapBlock* b = h->free;
     HeapBlock* rest;
 

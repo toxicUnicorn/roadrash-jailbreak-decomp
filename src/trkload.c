@@ -191,10 +191,10 @@ void Racer_StepMove(Racer* r) {
 // Updates the flags of all objects in the scratchpad
 // Оновлює прапорці всіх об'єктів у scratchpad
 void Obj_UpdateRouteFlags(void) {
-    Unk36614** pp;
+    Unk36614* P32* pp;
     Unk36614* o;
 
-    for (pp = (Unk36614**)0x1F800004; o = *pp, pp < *(Unk36614***)0x1F800000; pp++) {
+    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
         if (o->markNode != NULL) {
             o->flags &= ~0x80;
             o->unk234 &= ~0x4000000;
@@ -422,7 +422,7 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     Ent12* g;
     Ent12* e;
     Ent12* f;
-    Ent12* buf[4];
+    Ent12* P32 buf[4];
     s32 cnt;
     s32 i;
     s32 k;
@@ -611,7 +611,7 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     Ent12* g;
     Ent12* e;
     Ent12* f;
-    Ent12* buf[4];
+    Ent12* P32 buf[4];
     s32 cnt;
     s32 i;
     s32 idx;
@@ -1447,7 +1447,7 @@ Ent12* IdTables_FindInList(s32 id) {
 // + 1 entries end up in out (the buffer must hold max + 1)
 // Збирає в out записи групи g типу kind; -1 — переповнення; перевірка стоїть до запису, тож у out потрапляє до max + 1
 // записів (буфер має бути на max + 1)
-s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12** out, s32 max) {
+s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12* P32* out, s32 max) {
     s32 n = 0;
     s32 i;
     Ent12* e;
@@ -1504,7 +1504,7 @@ typedef struct {
     /* 0x00 */ u8 pad0[4];
     /* 0x04 */ s16 hi16; // upper half of the key / старша половина ключа
     /* 0x06 */ u8 pad6[6];
-    /* 0x0C */ Ent32Holder* holder;
+    /* 0x0C */ Ent32Holder* P32 holder;
     /* 0x10 */ u16 lo16; // lower half of the key / молодша половина ключа
     /* 0x12 */ u8 pad12[4];
     /* 0x16 */ s16 lo;
@@ -2048,11 +2048,11 @@ INCLUDE_ASM("asm/nonmatchings/trkload", func_8003A9D8);
 // Для всіх об'єктів у scratchpad: оновлює положення на трасі й ставить біт 7 у unk43C->unk0,
 // якщо об'єкт рухається проти напрямку своєї ділянки
 void Obj_UpdateRoutePosAll(void) {
-    Racer** pp;
+    Racer* P32* pp;
     Racer* o;
     TrackDirEnt* d;
 
-    for (pp = (Racer**)0x1F800004; o = *pp, pp < *(Racer***)0x1F800000; pp++) {
+    for (pp = (Racer* P32*)0x1F800004; o = *pp, pp < *(Racer* P32* P32*)0x1F800000; pp++) {
         Obj_SetRouteEnt((Unk3AF9C*)&o->unkAC, 1, 0);
         if (o->unk358 != NULL) {
             o->unk358->unk1AC = o->unk1AC;
@@ -2247,12 +2247,12 @@ TrackDirEnt* Route_FindDir(Ent120* l, s32 id) {
 // Перераховує відстань уздовж траси для всіх об'єктів; якщо об'єкт перескочив
 // через позначку кола назад, ставить біт 0 в unk43C->unk44
 void Track_UpdateDists(void) {
-    Unk36614** pp;
+    Unk36614* P32* pp;
     Unk36614* o;
     s32 prev;
     s32 lim;
 
-    for (pp = (Unk36614**)0x1F800004; o = *pp, pp < *(Unk36614***)0x1F800000; pp++) {
+    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
         prev = o->unk144;
         o->unk144 = Racer_TrackDist((RacerSub*)&o->unkAC);
         lim = 0x649581;
@@ -2450,7 +2450,7 @@ Unk39A08* func_8003B9A8(s32 a, s32 b) {
 // власний giv зсуву, як в оригіналі; лишилось: оригінал поправляє k через if і множить один раз після злиття (у такій
 // формі giv для found[i] знову зникає — 62)
 s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
-    Ent12* found[4];
+    Ent12* P32 found[4];
     s32 n = 0;
     Unk39A08* p;
     Ent20List* l;
@@ -2509,7 +2509,7 @@ INCLUDE_ASM("asm/nonmatchings/trkload", Route_FindKindAts);
 // Writes into out the unkA field of entries of type kind from the group of object id; the count or 0
 // Записує в out поле unkA записів типу kind із групи об'єкта id; кількість або 0
 s32 IdTables_CollectValsById(s32 id, s32 kind, s32* out, s32 max) {
-    Ent12* found[4];
+    Ent12* P32 found[4];
     s32 n = 0;
     Unk39A08* p;
     Ent12* g;
@@ -2540,7 +2540,7 @@ s32 IdTables_CollectValsById(s32 id, s32 kind, s32* out, s32 max) {
 // returns the data address (0x1C bytes each) or 0
 // Шукає в групі запис (kind, sub): у *val його значення з refs, у *found сам запис;
 // повертає адресу даних (по 0x1C байти) або 0
-u8* TrkGrp_FindEntry(Unk3BD2C* a, s32 kind, s32 sub, s32* val, Ent12** found) {
+u8* TrkGrp_FindEntry(Unk3BD2C* a, s32 kind, s32 sub, s32* val, Ent12* P32* found) {
     u8* res = NULL;
     s32 i;
     Ent12* e;
@@ -3081,7 +3081,7 @@ extern char D_8005AF2C[]; // "BGDT"
 extern char D_8005AF34[]; // "BSDT"
 extern char D_8005AF3C[]; // "BZDT"
 extern char D_8005AF44[]; // "NMBD"
-extern Ent20List* D_8005AD54; // first loaded track file / перший завантажений файл траси
+extern Ent20List* P32 D_8005AD54; // first loaded track file / перший завантажений файл траси
 
 // Registers track file a under id for side side and parses it. Returns 2 if id is outside the table; |result of
 // TrkSlot_Register| if that result is not positive; 0 if TrkFile_Parse failed; otherwise 1. On success, if either
@@ -3130,7 +3130,7 @@ s32 TrkFile_Parse(s32 a, u16 id) {
     if (o == NULL) {
         return 0;
     }
-    l = (Ent20List*)a;
+    l = (Ent20List*)(u32)a;
     c = (u8*)l + 0x6C;
     end = (u8*)l + 0x4000;
     for (; c < end; c += ch[1]) {
@@ -3355,7 +3355,7 @@ s32 TrkFile_LoadForPlayer(u16 id, s32 side) {
         o = func_80039A08(id);
         if (o != NULL && o->list != NULL) {
             r = gRacers[side];
-            if (!((gPlayers[side].unk148[0] != 0 && ((Ent20List*)gPlayers[side].unk148[0])->unk0 == id)
+            if (!((gPlayers[side].unk148[0] != 0 && ((Ent20List*)(u32)gPlayers[side].unk148[0])->unk0 == id)
                 || (r != NULL && r->model->u25C.animClass < 3 && r->at.list != 0 && ((Ent20List*)r->at.list)->unk0 == id)
                 || (r != NULL && (r->model->u25C.animClass == 3 || r->model->u25C.animClass == 4) && r->model->at.list != 0
                     && ((Ent20List*)r->model->at.list)->unk0 == id)
@@ -3428,8 +3428,8 @@ s32 Obj_SegmentSidesDiffer(u8* o, u8* e) {
     s32 a;
     s32 b;
 
-    d[0] = *(s16*)(*(u8**)(o + 0x154) + 0xE) << 4;
-    d[1] = *(s16*)(*(u8**)(o + 0x154) + 0x12) << 4;
+    d[0] = *(s16*)(*(u8* P32*)(o + 0x154) + 0xE) << 4;
+    d[1] = *(s16*)(*(u8* P32*)(o + 0x154) + 0x12) << 4;
     a = Fix_MulInl(d[0], *(s32*)(o + 0xB8) - *(s32*)(e + 0x14)) + Fix_MulInl(d[1], *(s32*)(o + 0xC0) - *(s32*)(e + 0x1C));
     b = Fix_MulInl(d[0], *(s32*)(o + 0xB8) - *(s32*)(e + 8)) + Fix_MulInl(d[1], *(s32*)(o + 0xC0) - *(s32*)(e + 0x10));
     return ((a ^ b) >> 31) != 0;
@@ -3538,10 +3538,10 @@ void RouteObj_Step(Obj1F0* o) {
 // Для кожного об'єкта списку в scratchpad (0x1F800000 — кінець) — RouteObj_Step (і для o->unk358); об'єкту з бітом
 // 0x800 в unk238 ставить біт 0x40 у flags
 void Obj_StepRouteAll(void) {
-    Unk36614** pp;
+    Unk36614* P32* pp;
     Unk36614* o;
 
-    for (pp = (Unk36614**)0x1F800004; o = *pp, pp < *(Unk36614***)0x1F800000; pp++) {
+    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
         RouteObj_Step((Obj1F0*)o);
         if (o->unk358 != NULL) {
             RouteObj_Step((Obj1F0*)o->unk358);
@@ -3607,8 +3607,8 @@ Edge18* Route_FindEdge(Obj1F0* o) {
     s32 r = -1;
     s32 i;
     void* t;
-    Ent24* n1;
-    Ent24* n2;
+    Ent24* P32 n1;
+    Ent24* P32 n2;
     Edge18List* l;
     Edge18* e;
 
@@ -3758,10 +3758,10 @@ u8 Obj_LocateOnRoad(Obj1F0* o, Ent104* e, UnkEE68* a, RouteAt* b, s32 c) {
     RouteAt at;
     s16 dir[3];
     RoutePos rp;
-    Ent24* n1;
-    Ent24* n2;
+    Ent24* P32 n1;
+    Ent24* P32 n2;
     s32 sgn;
-    Ent12* found;
+    Ent12* P32 found;
     s32 x;
     s32 y;
     RouteSeg* seg;
@@ -3861,7 +3861,7 @@ done:
 // the next one. hint >= 0 — a ready boundary number. a/b get the boundaries; returns the number or -1
 // Знаходить, між якими межами t лежить pos: перша межа i, від якої pos позаду (<= 0), а від наступної — попереду.
 // hint >= 0 — готовий номер межі. У a/b — межі; повертає номер або -1
-s32 Route_FindInterval(void* pos, Ent104* t, Ent24** a, Ent24** b, s32 hint) {
+s32 Route_FindInterval(void* pos, Ent104* t, Ent24* P32* a, Ent24* P32* b, s32 hint) {
     s32 d[4];
     s16 v[3];
     s32 idx = -1;
@@ -4023,7 +4023,7 @@ s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d) {
     }
     if (cur != NULL) {
         if (cur->start <= b->pos && b->pos <= cur->end && cur->block >= 0) {
-            res = (RoadSect*)c->unk0;
+            res = (RoadSect*)(u32)c->unk0;
         } else {
             cur = NULL;
         }
@@ -4089,7 +4089,7 @@ typedef struct Edge14 {
 // Obj1F0 + 0x1EC: знайдене ребро
 typedef struct {
     /* 0x0 */ s32 unk0;
-    /* 0x4 */ u16* p; // &v or NULL / &v або NULL
+    /* 0x4 */ u16* P32 p; // &v or NULL / &v або NULL
     /* 0x8 */ u16 v;
     /* 0xA */ u8 a;
     /* 0xB */ u8 b;
@@ -4106,8 +4106,8 @@ void Obj_FindRouteEdge(Obj1F0* o, s32 x) {
     s32 found = 0;
     Hit1EC* h;
     void* t;
-    Ent24* n1;
-    Ent24* n2;
+    Ent24* P32 n1;
+    Ent24* P32 n2;
     Ent20List* l;
     Edge14* e;
     s32 n;

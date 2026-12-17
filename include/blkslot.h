@@ -42,10 +42,10 @@ typedef struct {
     /* 0x00 */ s32 flags; // bit 0 — active, 0x8/0x10 — type, 0x20 — relocated, bits 12..15 — reference count / біт 0 — активний, 0x8/0x10 — тип, 0x20 — переставлено, біти 12..15 — лічильник посилань
     /* 0x04 */ s32 unk4;
     /* 0x08 */ s32 cur;
-    /* 0x0C */ u8* base;
-    /* 0x10 */ u8* buf;
-    /* 0x14 */ BlkHdr* src;
-    /* 0x18 */ u8* unk18; // end of block data / кінець даних блоку
+    /* 0x0C */ u8* P32 base;
+    /* 0x10 */ u8* P32 buf;
+    /* 0x14 */ BlkHdr* P32 src;
+    /* 0x18 */ u8* P32 unk18; // end of block data / кінець даних блоку
     /* 0x1C */ s32 dist; // distance to the route range (written by Blk_UpdateRouteDist) / відстань до діапазону маршруту (пише Blk_UpdateRouteDist)
     /* 0x20 */ s32 unk20; // read request argument / аргумент запиту читання
 } BlkSlot;
@@ -66,8 +66,8 @@ typedef struct {
     /* 0x92C */ s32 qWrite; // ring queue of new blocks: write index / кільцева черга нових блоків: індекс запису
     /* 0x930 */ s32 qRead; // read index / індекс читання
     /* 0x934 */ s32 qCount;
-    /* 0x938 */ BlkSlot* queue[64];
-    /* 0xA38 */ u8* unkA38; // load buffer (func_80030810) / буфер завантаження (func_80030810)
+    /* 0x938 */ BlkSlot* P32 queue[64];
+    /* 0xA38 */ u8* P32 unkA38; // load buffer (func_80030810) / буфер завантаження (func_80030810)
     /* 0xA3C */ s32 unkA3C;
     /* 0xA40 */ struct {
         u32 first;
@@ -77,7 +77,7 @@ typedef struct {
     /* 0xA5C */ s32 reserve; // how many free slots to keep without force / скільки вільних слотів лишати без force
 } BlkTbl;
 
-extern BlkTbl* gBlkTbl;
+extern BlkTbl* P32 gBlkTbl;
 
 extern s32 gBlkInCS;
 
@@ -92,7 +92,7 @@ s32 func_800320CC(s32 i);
 
 void Blk_MoveState(s32, s32);
 
-s32 func_80030810(u8** buf, s32* size);
+s32 func_80030810(u8* P32* buf, s32* size);
 s32 Blk_IsFree(s32 i, s32 unused);
 void func_80030B7C(s32 i, s32 j);
 void func_80030C8C(s32 i);
@@ -111,6 +111,6 @@ void Blk_ParseHeader(BlkSlot* e);
 void Blk_QueuePush(BlkSlot* e);
 BlkSlot* Blk_QueuePop(void);
 
-s32 Blk_Alloc(BlkSlot** out, u32 n, s32 kind, s32 dup, s32 arg);
+s32 Blk_Alloc(BlkSlot* P32* out, u32 n, s32 kind, s32 dup, s32 arg);
 
 #endif // BLKSLOT_H

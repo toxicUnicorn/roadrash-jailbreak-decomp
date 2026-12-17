@@ -3,8 +3,8 @@
 #include "main.h"
 #include "cddir.h"
 
-void* (*gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
-s32 (*gSndFreeCb)(void* p);
+void* (* P32 gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
+s32 (* P32 gSndFreeCb)(void* p);
 volatile s32 gSndUploadDone;
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
 
@@ -16,7 +16,7 @@ void* Snd_Alloc(s32 size) {
     s32 n;
 
     if (gSndAllocCb != NULL) {
-        p = gSndAllocCb(size);
+        p = PCALL(void* (*)(s32), gSndAllocCb)(size);
     } else {
         p = Mem_Alloc(size, 0);
     }
@@ -34,7 +34,7 @@ s32 Snd_Free(void* p) {
     s32 r = 0;
 
     if (gSndFreeCb != NULL) {
-        r = gSndFreeCb(p);
+        r = PCALL(s32 (*)(void*), gSndFreeCb)(p);
     } else {
         Mem_Free(p);
     }
@@ -222,7 +222,7 @@ s32 Snd_UploadBank(SndBank* b, s32 buf, void* cb, s32 cbArg, s32 crit) {
     }
     x.spuAddr = addr;
     x.size = size;
-    x.buf = (u8*)buf;
+    x.buf = (u8*)(u32)buf;
     x.dir = 1;
     if (cb != NULL) {
         x.cb = cb;
@@ -322,10 +322,10 @@ s32 Snd_Init(s32 tag, ...) {
 
     Snd_ResetState();
     if (KeyVal_Find((KeyVal*)&tag, 2, &v, NULL)) {
-        alloc = (void* (*)(s32))v;
+        alloc = (void* (*)(s32))(u32)v;
     }
     if (KeyVal_Find((KeyVal*)&tag, 3, &v, NULL)) {
-        free = (s32 (*)(void*))v;
+        free = (s32 (*)(void*))(u32)v;
     }
     Snd_SetAllocator(alloc, free);
     r = Snd_AllocTables((KeyVal*)&tag);
@@ -350,7 +350,7 @@ s32 Snd_UploadBank(SndBank* b, s32 buf, void* cb, s32 cbArg, s32 crit);
 // -1 — немає вільних, -2 — слот зайнятий, -3 — не вдалося завантажити в SPU
 s32 Snd_LoadBank(SndBank* b, s32 a1, s32 slot, void* cb, s32 flags, s32 arg) {
     s32 i = 0;
-    SndSample** p = gSnd.samples;
+    SndSample* P32* p = gSnd.samples;
     s32 addr;
     s32 r;
 

@@ -30,15 +30,15 @@ typedef struct {
     /* 0x1E */ u8 pad1E[2];
 } ReplayJump;
 
-extern ReplayJump* D_8005B508[2]; // current section of each player / поточна ділянка кожного гравця
-extern u32* D_8005B518; // by route id — the first section (ReplayJump*) / за id маршруту — перша ділянка (ReplayJump*)
+extern ReplayJump* P32 D_8005B508[2]; // current section of each player / поточна ділянка кожного гравця
+extern u32* P32 D_8005B518; // by route id — the first section (ReplayJump*) / за id маршруту — перша ділянка (ReplayJump*)
 
 typedef struct {
     /* 0x00 */ s32 unk0;
     /* 0x04 */ s32 unk4;
     /* 0x08 */ s32 id;
-    /* 0x0C */ u8* buf; // loaded texture data (TexCache_Save/Restore), NULL — none / завантажені дані текстури (TexCache_Save/Restore), NULL — немає
-    /* 0x10 */ u8* buf2; // lower half of the VRAM area (y + 0x80) / нижня половина області VRAM (y + 0x80)
+    /* 0x0C */ u8* P32 buf; // loaded texture data (TexCache_Save/Restore), NULL — none / завантажені дані текстури (TexCache_Save/Restore), NULL — немає
+    /* 0x10 */ u8* P32 buf2; // lower half of the VRAM area (y + 0x80) / нижня половина області VRAM (y + 0x80)
     /* 0x14 */ s32 unk14;
     /* 0x18 */ Ent6 unk18[4]; // end — id -1 (see Replay_CmpRange) / кінець — id -1 (див. Replay_CmpRange)
 } Unk9268;
@@ -67,7 +67,7 @@ typedef struct {
 // Запис повтору (файли race%d_%ld.stp), по одному на гравця
 typedef struct {
     /* 0x00 */ s32 idx;
-    /* 0x04 */ struct Racer* racer; // racer the replay follows / гонщик, за яким іде повтор
+    /* 0x04 */ struct Racer* P32 racer; // racer the replay follows / гонщик, за яким іде повтор
     /* 0x08 */ Strm strm; // replay file stream / потік файлу повтору
     /* 0x20 */ s32 unk20;
     /* 0x24 */ s32 unk24;
@@ -82,7 +82,7 @@ typedef struct {
     /* 0x48 */ s32 unk48;
     /* 0x4C */ s32 unk4C;
     /* 0x50 */ Vec3i unk50;
-    /* 0x5C */ struct TrackSeg* unk5C;
+    /* 0x5C */ struct TrackSeg* P32 unk5C;
     /* 0x60 */ s32 unk60;
     /* 0x64 */ s32 unk64;
     /* 0x68 */ s32 unk68;
@@ -118,8 +118,8 @@ typedef struct {
     /* 0x00 */ u8 pad0[8];
     /* 0x08 */ s32 unk8;
     /* 0x0C */ u8 padC[0x14 - 0xC];
-    /* 0x14 */ TrackJunction* junctions;
-    /* 0x18 */ TrackSeg* segs;
+    /* 0x14 */ TrackJunction* P32 junctions;
+    /* 0x18 */ TrackSeg* P32 segs;
 } DataHdr;
 
 extern Unk3478 gReplays[];
@@ -145,7 +145,7 @@ void func_80023C4C(void);
 void func_80023D7C(void);
 void func_80023DA4(Vec3i* v);
 void func_80023DB8(Vec3i* v);
-s32 TrackData_Load(DataHdr** out, char* name);
+s32 TrackData_Load(DataHdr* P32* out, char* name);
 void func_80024354(void);
 void Replay_Seek(s32 d);
 void func_800245B4(void);

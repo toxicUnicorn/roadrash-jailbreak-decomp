@@ -21,7 +21,7 @@ s32 DrawSync(s32 mode); // in PsyQ returns int (number of primitives in the queu
 
 // Memory card: state (0x11B8 bytes, see MemCard_StateSize) and the save file
 // Карта пам'яті: стан (0x11B8 байтів, див. MemCard_StateSize) і файл збереження
-extern u8* gMemCard; // memory card state (McState: frames, block buffer, operation step) / стан карти пам'яті (McState: кадри, буфер блоку, крок операції)
+extern u8* P32 gMemCard; // memory card state (McState: frames, block buffer, operation step) / стан карти пам'яті (McState: кадри, буфер блоку, крок операції)
 extern char D_8005B66C[];
 // Start of the card state: port (×16), state of 16 blocks (1 — file, 2 — free; see func_8005E720) and pointers to names
 // (buffers from +0xC4, see MemCard_OpenState)
@@ -30,7 +30,7 @@ extern char D_8005B66C[];
 typedef struct {
     /* 0x00 */ s32 port;
     /* 0x04 */ s32 used[16];
-    /* 0x44 */ char* names[16];
+    /* 0x44 */ char* P32 names[16];
     /* 0x84 */ u8 pad84[0x914 - 0x84];
     /* 0x914 */ s32 frame[0x20]; // card frame (128 bytes): after 0x90C, words 0 and 1 are the frame number and checksum / кадр карти (128 байтів): за 0x90C слова 0 і 1 — номер кадру й контрольна сума
 } McState;
@@ -64,7 +64,7 @@ typedef struct {
     /* 0x1BC4 */ u8 mcState[0x2D7C - 0x1BC4]; // MemCard_OpenState state / стан MemCard_OpenState
 } SaveFile;
 
-extern SaveFile* gSaveFile; // memory card state and save file image / стан карти пам'яті й образ файлу збереження
+extern SaveFile* P32 gSaveFile; // memory card state and save file image / стан карти пам'яті й образ файлу збереження
 extern s32 D_8005ACAC;
 s32 MemCard_IsBusy(void);
 void MemCard_VSyncHandler(void);
@@ -77,12 +77,12 @@ void Save_CalcChecksums(s32 i, s32* a, s32* b);
 void func_8005EA54(void);
 void Save_InitDefault(void);
 
-extern struct SndRing* gSndRing; // streaming sound state (SndRing, 0x7B80 bytes) / стан потокового звуку (SndRing, 0x7B80 байтів)
-extern u8* D_800810E8;
+extern struct SndRing* P32 gSndRing; // streaming sound state (SndRing, 0x7B80 bytes) / стан потокового звуку (SndRing, 0x7B80 байтів)
+extern u8* P32 D_800810E8;
 extern s32 D_800810EC;
 extern s32 D_800810F0;
 extern volatile s32 D_800810D4;
-extern u8* D_8009C2D0;
+extern u8* P32 D_8009C2D0;
 
 // Stream read file descriptor (entries of 0x38 in D_8009C2D4)
 // Опис файлу потокового читання (записи по 0x38 у D_8009C2D4)
@@ -96,7 +96,7 @@ typedef struct {
     /* 0x24 */ CdlLOC pos; // next read position / позиція наступного читання
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 unk2C;
-    /* 0x30 */ u8* buf; // sector ring buffer / кільцевий буфер секторів
+    /* 0x30 */ u8* P32 buf; // sector ring buffer / кільцевий буфер секторів
     /* 0x34 */ s32 unk34;
 } StrmFile;
 
@@ -117,8 +117,8 @@ typedef struct {
     /* 0x420 */ s32 unk420;
     /* 0x424 */ volatile u32 retries;
     /* 0x428 */ volatile s32 unk428;
-    /* 0x42C */ StrmFile* cur; // file data is read from / файл, з якого читають дані
-    /* 0x430 */ StrmFile* next; // file the CD is reading / файл, який читає CD
+    /* 0x42C */ StrmFile* P32 cur; // file data is read from / файл, з якого читають дані
+    /* 0x430 */ StrmFile* P32 next; // file the CD is reading / файл, який читає CD
     /* 0x434 */ s32 unk434;
     /* 0x438 */ s32 unk438;
     /* 0x43C */ s32 unk43C;
@@ -129,7 +129,7 @@ typedef struct {
     /* 0x450 */ s32 unk450;
     /* 0x454 */ s32 unk454;
     /* 0x458 */ u32 extra[0x46]; // rest of the sector (0x118 bytes) after 0x800 data bytes / решта сектора (0x118 байтів) після 0x800 байтів даних
-    /* 0x570 */ void (*unk570)(void);
+    /* 0x570 */ void (* P32 unk570)(void);
 } CdQueue;
 
 #define STRM ((CdQueue*)D_8009C2D0)
@@ -188,7 +188,7 @@ typedef struct {
     /* 0x26 */ s16 scrollY;
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 unk2C;
-    /* 0x30 */ u8* pool; // menu pool for resources with flag 0x100 (MenuRes_Load) / пул меню для ресурсів із прапорцем 0x100 (MenuRes_Load)
+    /* 0x30 */ u8* P32 pool; // menu pool for resources with flag 0x100 (MenuRes_Load) / пул меню для ресурсів із прапорцем 0x100 (MenuRes_Load)
     /* 0x34 */ u32 poolLeft;
     /* 0x38 */ s32 bars[3]; // current bar values / поточні значення смуг
     /* 0x44 */ s16 tally[22]; // results table counters ([7] and [15] are also step timers) / лічильники таблиць результатів ([7] і [15] — ще й таймери кроку)
@@ -196,14 +196,14 @@ typedef struct {
     /* 0x76 */ s8 tallyTimer;
     /* 0x77 */ u8 pad77;
     /* 0x78 */ s16 award[2]; // award line numbers (0x5F4–0x5F6) / номери реплік нагород (0x5F4–0x5F6)
-    /* 0x7C */ struct Slider* slider; // slider of the current item / повзунок поточного пункту
-    /* 0x80 */ s32* sliderOut; // where to write its value / куди записати його значення
-    /* 0x84 */ u8* curItem; // current screen item / поточний пункт екрана
-    /* 0x88 */ u8* prevItem;
+    /* 0x7C */ struct Slider* P32 slider; // slider of the current item / повзунок поточного пункту
+    /* 0x80 */ s32* P32 sliderOut; // where to write its value / куди записати його значення
+    /* 0x84 */ u8* P32 curItem; // current screen item / поточний пункт екрана
+    /* 0x88 */ u8* P32 prevItem;
     /* 0x8C */ u8 pad8C[8];
-    /* 0x94 */ struct MenuDesc* menus[4]; // [0] — menu of the current screen item (Menu_SelectForItem), [1..3] — mode menus (Menu_SelectForMode) / [0] — меню поточного пункту екрана (Menu_SelectForItem), [1..3] — меню режиму (Menu_SelectForMode)
-    /* 0xA4 */ struct MenuItem* prevMenuItem;
-    /* 0xA8 */ struct MenuItem* menuItem; // current item of menus[0] / поточний пункт menus[0]
+    /* 0x94 */ struct MenuDesc* P32 menus[4]; // [0] — menu of the current screen item (Menu_SelectForItem), [1..3] — mode menus (Menu_SelectForMode) / [0] — меню поточного пункту екрана (Menu_SelectForItem), [1..3] — меню режиму (Menu_SelectForMode)
+    /* 0xA4 */ struct MenuItem* P32 prevMenuItem;
+    /* 0xA8 */ struct MenuItem* P32 menuItem; // current item of menus[0] / поточний пункт menus[0]
     /* 0xAC */ s32 line; // line table entry / запис таблиці реплік
     /* 0xB0 */ u32 resultTag; // 300 or result tag ("LOSR", "WNNR"…) / 300 або тег результату («LOSR», «WNNR»…)
     /* 0xB4 */ s32 strmFd; // stream descriptor / дескриптор потоку
@@ -215,8 +215,8 @@ extern MenuState gMenuState;
 typedef s32 (*MenuScreenFn)(struct MenuScreen* m); // screen handler / обробник екрана
 typedef void (*MenuItemFn)(u8* m, u8* e);
 
-extern MenuScreenFn D_8009D0C0[];
-extern MenuScreenFn D_8009CFD0[];
+extern MenuScreenFn P32 D_8009D0C0[];
+extern MenuScreenFn P32 D_8009CFD0[];
 // Menu item resource (0x1C bytes)
 // Ресурс пункту меню (0x1C байти)
 typedef struct {
@@ -234,7 +234,7 @@ typedef struct MenuItem {
     /* 0x3 */ u8 mask; // available if it intersects MS->itemMask / доступний, якщо перетинається з MS->itemMask
     /* 0x4 */ u8 pad4[2];
     /* 0x6 */ s16 numRes;
-    /* 0x8 */ MenuItemRes* res;
+    /* 0x8 */ MenuItemRes* P32 res;
 } MenuItem;
 
 // Menu descriptor from table gMenuDescs
@@ -244,10 +244,10 @@ typedef struct MenuDesc {
     /* 0x1 */ s8 kind; // value kind (1 — gang, 2 — nickname…; Menu_StoreSelection) / вид значення (1 — банда, 2 — прізвисько…; Menu_StoreSelection)
     /* 0x2 */ s8 menuNo; // handler number in D_8009CC40 / номер обробника D_8009CC40
     /* 0x3 */ s8 sel;
-    /* 0x4 */ MenuItem* items;
+    /* 0x4 */ MenuItem* P32 items;
 } MenuDesc;
 
-extern struct MenuDesc* gCurMenu; // current menu / поточне меню
+extern struct MenuDesc* P32 gCurMenu; // current menu / поточне меню
 extern s8 D_800D80DE;
 extern s32 gMenuTexState[];
 extern s32 D_800A0854;
@@ -257,17 +257,17 @@ extern s32 D_800810A4;
 extern s32 D_800810A8;
 extern u8 D_800D80F4;
 extern u8 D_80053A88[];
-extern u8* D_8009CFC8;
+extern u8* P32 D_8009CFC8;
 extern s32 gMenuFontSlots[3]; // menu fonts (gFonts slots): main, [1] and [2] — subtypes 3 and 2 (MenuFont_Attach) / шрифти меню (слоти gFonts): основний, [1] і [2] — підтипи 3 і 2 (MenuFont_Attach)
 extern s32 D_800D6C0C;
 extern s32 D_8008972C;
-extern struct MenuDesc* gMenuDescs[]; // menu descriptors (MenuDesc_InitTable) / описи меню (MenuDesc_InitTable)
-extern SndBank* D_800A0860; // menu sound bank (0x13C bytes) / банк звуків меню (0x13C байтів)
+extern struct MenuDesc* P32 gMenuDescs[]; // menu descriptors (MenuDesc_InitTable) / описи меню (MenuDesc_InitTable)
+extern SndBank* P32 D_800A0860; // menu sound bank (0x13C bytes) / банк звуків меню (0x13C байтів)
 extern s32 D_800A0868;
 extern volatile s32 D_800A0858;
 extern s32 D_800A0830[];
 extern s32 D_800D6C14;
-extern u8* D_800A0870[2];
+extern u8* P32 D_800A0870[2];
 extern volatile s32 D_800A0864;
 extern s32 D_800A0878;
 extern s32 D_80052638[];
@@ -279,22 +279,22 @@ extern s32 D_800A0B00;
 extern s32 D_800A0B04;
 extern u8 D_8009CCE8[];
 extern u8 D_8009D1B0[];
-extern u8* D_8009CCE4;
+extern u8* P32 D_8009CCE4;
 extern s32 D_8009C2F0;
 extern s32 D_8009C2F4;
-extern struct MenuScreen** gMenuScreens; // menu screen table (D_800A0880) / таблиця екранів меню (D_800A0880)
-extern struct MenuScreen* gActiveScreen; // current menu screen (Menu_Step, Menu_Show) / поточний екран меню (Menu_Step, Menu_Show)
+extern struct MenuScreen* P32 * P32 gMenuScreens; // menu screen table (D_800A0880) / таблиця екранів меню (D_800A0880)
+extern struct MenuScreen* P32 gActiveScreen; // current menu screen (Menu_Step, Menu_Show) / поточний екран меню (Menu_Step, Menu_Show)
 extern s32 D_800810B8;
 extern s32 D_800810B4;
 extern s32 D_800810B0;
 extern s32 D_800810AC;
-extern u8* D_8009C2D4;
+extern u8* P32 D_8009C2D4;
 extern s32 D_8009C2D8;
 extern s32 D_8009C2DC;
-extern CdlCB D_800810E0;
-extern CdlCB D_800810E4;
+extern CdlCB P32 D_800810E0;
+extern CdlCB P32 D_800810E4;
 extern volatile s32 D_8009D4DC;
-extern u8* D_800A0970[];
+extern u8* P32 D_800A0970[];
 extern u8 gSaveFileBuf[];
 extern u8 D_80080E8C[];
 extern u8 D_8009C548[];
@@ -310,7 +310,7 @@ typedef struct {
 typedef struct {
     s32 ofs;
 } StrEnt;
-extern StrHdr* D_8005AE78;
+extern StrHdr* P32 D_8005AE78;
 extern u16 D_8005B54E;
 extern u16 D_8005B548;
 extern u16 D_8005B54A;
@@ -437,8 +437,8 @@ typedef struct SndRing {
     /* 0x0010 */ u8 data[2][0x3C00];
     /* 0x7810 */ u8 ring[0x300]; // silence: ADPCM blocks with the repeat flag (SndRing_Init) / тиша: блоки ADPCM із прапорцем повтору (SndRing_Init)
     /* 0x7B10 */ u8 pad7B10[4];
-    /* 0x7B14 */ void* volatile prevIrqCb; // previous SPU IRQ and transfer callbacks (mode 1) / попередні колбеки IRQ і передавання SPU (режим 1)
-    /* 0x7B18 */ void* volatile prevXferCb;
+    /* 0x7B14 */ void* P32 volatile prevIrqCb; // previous SPU IRQ and transfer callbacks (mode 1) / попередні колбеки IRQ і передавання SPU (режим 1)
+    /* 0x7B18 */ void* P32 volatile prevXferCb;
     /* 0x7B1C */ volatile s32 mode;
     /* 0x7B20 */ volatile s32 ticking; // 1 — func_800600F8 counts ticks / 1 — func_800600F8 рахує такти
     /* 0x7B24 */ volatile s32 playPos;
@@ -449,7 +449,7 @@ typedef struct SndRing {
     /* 0x7B44 */ volatile s32 frame; // slots written / записаних слотів
     /* 0x7B48 */ volatile s32 xfer; // 0 — free, 1 — waiting for channel 1, 2 — channel 1 being written, 3 — start / 0 — вільно, 1 — чекає канал 1, 2 — пишеться канал 1, 3 — запуск
     /* 0x7B4C */ volatile s32 advance; // after channel 1, advance pos by 0x300 / після каналу 1 зсунути pos на 0x300
-    /* 0x7B50 */ u8* volatile pendBuf; // channel 1 data / дані каналу 1
+    /* 0x7B50 */ u8* P32 volatile pendBuf; // channel 1 data / дані каналу 1
     /* 0x7B54 */ volatile s32 pendPos;
     /* 0x7B58 */ volatile s32 hasData;
     /* 0x7B5C */ volatile s32 base[2]; // SPU buffer addresses of the channels / адреси буферів SPU каналів

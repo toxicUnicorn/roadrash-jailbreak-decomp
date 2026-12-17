@@ -3,7 +3,7 @@
 #include "main.h"
 #include "cddir.h"
 
-DataHdr* D_8005AE64;
+DataHdr* P32 D_8005AE64;
 s32 D_8005AE60;
 extern char D_800D7E80[]; // stream file name / ім'я файлу потоку
 

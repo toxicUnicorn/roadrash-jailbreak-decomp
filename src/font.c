@@ -3,8 +3,8 @@
 #include "main.h"
 #include "cddir.h"
 
-void* D_8005AE78;
-void** D_8005B544;
+void* P32 D_8005AE78;
+void* P32 * P32 D_8005B544;
 
 void Font_FreeStrings(void) {
     if (D_8005AE78 != NULL) {
@@ -202,7 +202,9 @@ s32 Font_StrIdWidth(s32 a, s32 i) {
     return Font_StrWidth(a, D_8005B544[i]);
 }
 
+#ifndef PORT_64 // 64-bit port: size_t is 8 bytes, the C library declares it / 64-бітний порт: size_t має 8 байтів, оголошення дає бібліотека C
 unsigned int strlen(const char* s);
+#endif
 
 // Width of string s in font font, in pixels
 // Ширина рядка s шрифтом font у пікселях

@@ -36,7 +36,7 @@ typedef struct PtxHdr {
 
 typedef struct {
     /* 0x00 */ s32 id;
-    /* 0x04 */ PtxHdr* unk4;
+    /* 0x04 */ PtxHdr* P32 unk4;
     /* 0x08 */ s32 unk8;
     /* 0x0C */ u32 unkC;
     /* 0x10 */ Mat mat; // rotation — Cam.view, t — position relative to the camera / поворот — Cam.view, t — положення щодо камери
@@ -52,8 +52,8 @@ typedef struct {
     /* 0x4C */ s32 unk4C;
     /* 0x50 */ s32 unk50[2]; // id for which == 0 / id для which == 0
     /* 0x58 */ s32 unk58[2]; // id for which == 1 / id для which == 1
-    /* 0x60 */ Unk9268* unk60[2]; // found D_800D9268 entries for unk58 / знайдені записи D_800D9268 для unk58
-    /* 0x68 */ Unk9268* unk68[2]; // found D_800D9268 entries for unk50 / знайдені записи D_800D9268 для unk50
+    /* 0x60 */ Unk9268* P32 unk60[2]; // found D_800D9268 entries for unk58 / знайдені записи D_800D9268 для unk58
+    /* 0x68 */ Unk9268* P32 unk68[2]; // found D_800D9268 entries for unk50 / знайдені записи D_800D9268 для unk50
 } PtxSlot;
 
 void Ptx_UploadCluts(PtxSlot* e, s32 which);
@@ -75,12 +75,12 @@ extern VramSlot D_800D76D0[][4];
 // Part of PtxSlot from offset 4 (resource header and flags)
 // Частина PtxSlot від зміщення 4 (заголовок ресурсу й прапорці)
 typedef struct {
-    /* 0x0 */ PtxHdr* hdr;
+    /* 0x0 */ PtxHdr* P32 hdr;
     /* 0x4 */ s32 unk4;
     /* 0x8 */ s32 flags;
 } Unk33EA0;
 
-s32 Ptx_SetAux(PtxHdr** p, s32 v); // (*p)->off[7] = v
+s32 Ptx_SetAux(PtxHdr* P32* p, s32 v); // (*p)->off[7] = v
 s32 TexCache_DropKind1(u32 x, s32 arg);
 s32 TexCache_DropKind0(u32 x, s32 arg);
 s32 Ptx_FindSlot(s32 id, s32 g);
@@ -125,8 +125,8 @@ typedef struct {
     /* 0x6 */ u16 clut;
     /* 0x8 */ s8 dv;
 } PtxTex;
-void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268** tbl, s32 g);
-void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268** tbl, s32 g);
+void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g);
+void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g);
 
 s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused);
 

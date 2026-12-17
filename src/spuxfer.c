@@ -12,8 +12,8 @@ s32 gSpuXferBusy;
 s32 gSpuXferTail;
 s32 gSpuXferInCb;
 s32 SpuSetTransferCallback(void (*cb)(void));
-void* (*gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
-s32 (*gSndFreeCb)(void* p);
+void* (* P32 gSndAllocCb)(s32 size); // external allocator of the sound system / зовнішній алокатор звукової системи
+s32 (* P32 gSndFreeCb)(void* p);
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
 
 void Spu_InitTransfer(void) {
@@ -31,7 +31,7 @@ void Spu_QuitTransfer(void) {
     if (gSpuXferInited) {
         Spu_WaitTransfer();
         SpuSetTransferMode(gSpuXferPrevMode);
-        SpuSetTransferCallback((void (*)(void))gSpuXferPrevCb);
+        SpuSetTransferCallback((void (*)(void))(u32)gSpuXferPrevCb);
     }
     gSpuXferBusy = 0;
     gSpuXferInCb = 0;
@@ -96,7 +96,7 @@ void Spu_TransferDone(void) {
         x = gSpuXfers[gSpuXferTail];
         gSpuXferInCb = 1;
         if (x.cb != NULL) {
-            x.cb(x.cbArg);
+            PCALL(void (*)(s32), x.cb)(x.cbArg);
         }
         if (++gSpuXferTail >= 8) {
             gSpuXferTail = 0;

@@ -23,7 +23,7 @@ s32 MemCard_IsBusy(void) {
 // Card state fields: MC — volatile (BIOS event handlers change them), MCP — the 0x910 buffer pointer (not volatile)
 // Поля стану карти: MC — volatile (їх змінюють обробники BIOS-подій), MCP — покажчик буфера 0x910 (не volatile)
 #define MC(off) (*(volatile s32*)(gMemCard + (off)))
-#define MCP(off) (*(u8**)(gMemCard + (off)))
+#define MCP(off) (*(u8* P32*)(gMemCard + (off)))
 
 
 void MemCard_BeginRead(s32 a, s32 b, u8* buf, s32 d) {
@@ -343,7 +343,7 @@ s32 MemCard_OnHwError(void) {
 long _card_load(long chan);
 
 #define MC(off) (*(volatile s32*)(gMemCard + (off)))
-#define MCP(off) (*(u8**)(gMemCard + (off)))
+#define MCP(off) (*(u8* P32*)(gMemCard + (off)))
 
 s32 MemCard_OnSwIoEnd(void) {
     u32 i;
@@ -572,7 +572,7 @@ void MemCard_VSyncHandler(void) {
         _card_info(*(volatile s32*)(gMemCard + 0x8FC));
     }
     {
-        void (*fn)(void) = *(void (*volatile*)(void))(gMemCard + 0x8CC);
+        void (*fn)(void) = *(void (* P32 volatile*)(void))(gMemCard + 0x8CC);
 
         if (fn != NULL) {
             fn();
@@ -644,7 +644,7 @@ void MemCard_CloseEvents(void) {
 void func_8005DEE0(void) {
     if (*(s32*)(gMemCard + 0x8C4) == 0) {
         DisableInterrupts();
-        *(void**)(gMemCard + 0x8CC) = VSyncCallback(MemCard_VSyncHandler);
+        *(void* P32*)(gMemCard + 0x8CC) = VSyncCallback(MemCard_VSyncHandler);
         EnableInterrupts();
     }
     *(s32*)(gMemCard + 0x8C4) += 1;
@@ -653,7 +653,7 @@ void func_8005DEE0(void) {
 void func_8005DF4C(void) {
     if (--*(s32*)(gMemCard + 0x8C4) == 0) {
         DisableInterrupts();
-        VSyncCallback(*(void**)(gMemCard + 0x8CC));
+        VSyncCallback(*(void* P32*)(gMemCard + 0x8CC));
         *(s32*)(gMemCard + 0x8CC) = 0;
         EnableInterrupts();
     }
@@ -681,8 +681,8 @@ s32 MemCard_OpenState(u32 port, u8* state) {
         gMemCard = state;
         bzero(gMemCard, MemCard_StateSize());
         for (i = 0; i < 16; i++) {
-            ((u8**)(gMemCard + 0x44))[i] = gMemCard + 0xC4 + i * 0x80;
-            ((u8**)(gMemCard + 0x84))[i] = gMemCard + 0x104 + i * 0x80;
+            ((u8* P32*)(gMemCard + 0x44))[i] = gMemCard + 0xC4 + i * 0x80;
+            ((u8* P32*)(gMemCard + 0x84))[i] = gMemCard + 0x104 + i * 0x80;
         }
         m = gMemCard;
         *(s32*)m = port << 4;
@@ -737,8 +737,8 @@ s32 func_8005E140(s32 port) {
 typedef struct {
     /* 0x00 */ s32 unk0;
     /* 0x04 */ s32 status[16]; // 1 — used, 2 — free / 1 — зайнятий, 2 — вільний
-    /* 0x44 */ char* name[16];
-    /* 0x84 */ char* title[16];
+    /* 0x44 */ char* P32 name[16];
+    /* 0x84 */ char* P32 title[16];
 } McDir;
 
 #define MC_STATUS(i) (((McDir*)gMemCard)->status[i])
@@ -882,7 +882,7 @@ s32 MemCard_StartFormat(void) {
 
         *(s32*)(s + 0x998) = 1;
         *(s32*)(s + 0x99C) = 0xF;
-        *(u8**)(s + 0x910) = s + 0xA30;
+        *(u8* P32*)(s + 0x910) = s + 0xA30;
         *(s32*)(s + 0x90C) = 0;
         *(s32*)(s + 0x994) = 0;
         *(s32*)(s + 0x9A4) = 0;
@@ -1566,16 +1566,16 @@ void func_8005F9D8(void) {
     D_800810B4 = 0;
     Vlc_Free();
     if (D_800810B0 != 0) {
-        Mem_Free((void*)D_800810B0);
+        Mem_Free((void*)(u32)D_800810B0);
     }
     if (D_800810AC != 0) {
-        Mem_Free((void*)D_800810AC);
+        Mem_Free((void*)(u32)D_800810AC);
     }
     if (D_800810A8 != 0) {
-        Mem_Free((void*)D_800810A8);
+        Mem_Free((void*)(u32)D_800810A8);
     }
     if (D_800810A4 != 0) {
-        Mem_Free((void*)D_800810A4);
+        Mem_Free((void*)(u32)D_800810A4);
     }
     D_800810B0 = 0;
     D_800810AC = 0;
@@ -2093,9 +2093,9 @@ s32 SndRing_Init(s32 buf, s32 a, s32 b, s32 c, s32 d, s32 pitch, s32 mode) {
     u32 i;
 
     if (buf != 0) {
-        gSndRing = (SndRing*)buf;
-        ((SndRing*)buf)->ticking = 0;
-        bzero((void*)buf, 0x7B80);
+        gSndRing = (SndRing*)(u32)buf;
+        ((SndRing*)(u32)buf)->ticking = 0;
+        bzero((void*)(u32)buf, 0x7B80);
         func_800602BC(0);
         gSndRing->writePos = 1;
         gSndRing->hasData = 0;
@@ -2187,7 +2187,7 @@ s32 CdQueue_Push(s32 com, s32 param, s32 c) {
     q->head %= 48;
     q->count++;
     if (q->count == 1) {
-        while (CdControlF(com, (u8*)param) == 0) {
+        while (CdControlF(com, (u8*)(u32)param) == 0) {
         }
     }
     return 1;
@@ -2196,7 +2196,7 @@ s32 CdQueue_Push(s32 com, s32 param, s32 c) {
 void func_80061148(s32 a, s32 b, s32 c) {
     *(s32*)(D_8009C2D0 + 0x450) = a;
     *(s32*)(D_8009C2D0 + 0x454) = b;
-    CdQueue_PushNoIrq(6, (u8*)c, NULL);
+    CdQueue_PushNoIrq(6, (u8*)(u32)c, NULL);
 }
 
 void func_80061180(s32 a, s32 b, s32 c) {
@@ -2225,7 +2225,7 @@ void func_800611B8(s32 a, s32 b, s32 c) {
 // розбіжностей.
 // 2026-12-13: локальний StrmFile* nx = STRM->next перед хвостом — 24; `nsect - unk8 - lba` — 85
 // Звірено з asm 2026-12-14: логіка збігається.
-extern volatile u32* D_800810D8;
+extern volatile u32* P32 D_800810D8;
 
 // Stream CdReadyCallback handler
 // 2026-12-13 (2): rem via `lba = STRM->unk0` inside the expression, rem = nsect; rem -= …, StrmFile* nx in a block, w
@@ -2274,7 +2274,7 @@ void Strm_CdReadyCb(u8 status) {
         func_800611B8((s32)&STRM->next->loc, (s32)&STRM->next->pos, STRM->next->unk8);
         if (CdPosToInt((s32)&STRM->next->pos) != lba) {
             D_800810C0[2]++;
-            CdGetSector((void*)STRM->unk4, 0x200);
+            CdGetSector((void*)(u32)STRM->unk4, 0x200);
             CdDataSync(0);
             CdGetSector(STRM->extra, 0x46);
             CdDataSync(0);
@@ -2286,7 +2286,7 @@ void Strm_CdReadyCb(u8 status) {
             CdQueue_Push(0x15, (s32)&STRM->next->pos, 0);
             func_80061180(STRM->unk4, STRM->unk0, (s32)&STRM->next->pos);
         } else {
-            CdGetSector((void*)STRM->unk4, 0x200);
+            CdGetSector((void*)(u32)STRM->unk4, 0x200);
             CdDataSync(0);
             CdGetSector(STRM->extra, 0x46);
             CdDataSync(0);
@@ -2366,7 +2366,7 @@ void CdQueue_OnSync(u8 status) {
     com = q->buf[q->tail];
     param = q->buf[q->tail + 1];
     c = q->buf[q->tail + 2]; // the third word of the command is unused, but the original reads it / третє слово команди не використовується, але оригінал його читає
-    while (CdControlF(com, (u8*)param) == 0) {
+    while (CdControlF(com, (u8*)(u32)param) == 0) {
     }
 }
 
@@ -2376,25 +2376,25 @@ s32 func_80061730(void) {
     if (b != 0) {
         return b;
     }
-    *(u8**)(D_8009C2D0 + 0x430) = D_8009C2D4 + *(s32*)(D_8009C2D0 + 0x434) * 56;
+    *(u8* P32*)(D_8009C2D0 + 0x430) = D_8009C2D4 + *(s32*)(D_8009C2D0 + 0x434) * 56;
     if (*(s32*)(D_8009C2D0 + 0x42C) == 0) {
-        *(u8**)(D_8009C2D0 + 0x42C) = *(u8**)(D_8009C2D0 + 0x430);
+        *(u8* P32*)(D_8009C2D0 + 0x42C) = *(u8* P32*)(D_8009C2D0 + 0x430);
     }
     {
         u8* q = D_8009C2D0;
 
-        **(u32**)(q + 0x430) = (*(u32*)(*(u8**)(q + 0x430) + 0x10) + 0x7FF) >> 11;
-        *(s32*)(*(u8**)(q + 0x430) + 4) = 0;
-        *(s32*)(*(u8**)(q + 0x430) + 8) = 0;
-        *(s32*)(*(u8**)(q + 0x430) + 0x28) = 0;
+        **(u32* P32*)(q + 0x430) = (*(u32*)(*(u8* P32*)(q + 0x430) + 0x10) + 0x7FF) >> 11;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 4) = 0;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 8) = 0;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 0x28) = 0;
         *(s32*)(q + 0x444) = 0;
         *(s32*)(q + 0x440) = 0;
         *(s32*)(q + 0x448) = 0;
         *(s32*)(q + 0x44C) = 0;
         *(s32*)(q + 0x434) += 1;
-        *(s32*)(*(u8**)(q + 0x430) + 0x34) = 0;
-        *(s32*)(*(u8**)(q + 0x430) + 0x2C) = D_8009C2D8;
-        *(s32*)(*(u8**)(q + 0x430) + 0x30) = D_8009C2DC;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 0x34) = 0;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 0x2C) = D_8009C2D8;
+        *(s32*)(*(u8* P32*)(q + 0x430) + 0x30) = D_8009C2DC;
         *(s32*)(q + 0x43C) = 0;
     }
     return 0;
@@ -2411,23 +2411,23 @@ s32 Strm_NextBlock(void) {
         return b;
     }
     if (*(s32*)(D_8009C2D0 + 0x438) != 0) {
-        if (*(u8**)(D_8009C2D0 + 0x430) == D_8009C2D4) {
-            *(u8**)(D_8009C2D0 + 0x430) = D_8009C2D4 + 0x38;
+        if (*(u8* P32*)(D_8009C2D0 + 0x430) == D_8009C2D4) {
+            *(u8* P32*)(D_8009C2D0 + 0x430) = D_8009C2D4 + 0x38;
         } else {
-            *(u8**)(D_8009C2D0 + 0x430) = D_8009C2D4;
+            *(u8* P32*)(D_8009C2D0 + 0x430) = D_8009C2D4;
         }
-        Mem_Copy32(*(u8**)(D_8009C2D0 + 0x430), *(u8**)(D_8009C2D0 + 0x42C), 0x38);
+        Mem_Copy32(*(u8* P32*)(D_8009C2D0 + 0x430), *(u8* P32*)(D_8009C2D0 + 0x42C), 0x38);
         {
             u8* q = D_8009C2D0;
 
-            **(u32**)(q + 0x430) = (*(u32*)(*(u8**)(q + 0x430) + 0x10) + 0x7FF) >> 11;
-            *(s32*)(*(u8**)(q + 0x430) + 4) = 0;
-            *(s32*)(*(u8**)(q + 0x430) + 8) = 0;
-            *(s32*)(*(u8**)(q + 0x430) + 0x28) = 0;
+            **(u32* P32*)(q + 0x430) = (*(u32*)(*(u8* P32*)(q + 0x430) + 0x10) + 0x7FF) >> 11;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 4) = 0;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 8) = 0;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 0x28) = 0;
             *(s32*)(q + 0x434) += 1;
-            *(s32*)(*(u8**)(q + 0x430) + 0x34) = 0;
-            *(s32*)(*(u8**)(q + 0x430) + 0x2C) = D_8009C2D8;
-            *(s32*)(*(u8**)(q + 0x430) + 0x30) = D_8009C2DC;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 0x34) = 0;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 0x2C) = D_8009C2D8;
+            *(s32*)(*(u8* P32*)(q + 0x430) + 0x30) = D_8009C2DC;
             *(s32*)(q + 0x43C) = 0;
         }
     } else {
@@ -2454,7 +2454,7 @@ void Strm_Restart(void) {
 
     if (STRM->retries >= 2) {
         if (STRM->unk570 != NULL) {
-            STRM->unk570();
+            PCALL(void (*)(void), STRM->unk570)();
         }
         DisableInterrupts();
         STRM->count = 0;
@@ -2623,7 +2623,7 @@ u8* Strm_WaitData(s32* p) {
     u8* pos;
     u32 rem;
 
-    *p = Math_MinS32(*(s32*)(*(u8**)(D_8009C2D0 + 0x42C) + 0x10) - *(s32*)(*(u8**)(D_8009C2D0 + 0x42C) + 4), *p);
+    *p = Math_MinS32(*(s32*)(*(u8* P32*)(D_8009C2D0 + 0x42C) + 0x10) - *(s32*)(*(u8* P32*)(D_8009C2D0 + 0x42C) + 4), *p);
     avail = (CQ(0x448) << 11) - ((CQ(0x440) << 11) + CQ(0x444)); // the value is not needed, but the original reads the counters / значення не потрібне, але оригінал читає лічильники
     for (;;) {
         avail = (CQ(0x448) << 11) - ((CQ(0x440) << 11) + CQ(0x444));
@@ -2652,8 +2652,8 @@ u8* Strm_WaitData(s32* p) {
         spins = 0;
     }
     rem = 0x800 - CQ(0x444) + ((-1 - (u32)CQ(0x440) % D_8009C2E0 + D_8009C2E0) << 11);
-    pos = *(u8**)(*(u8**)(D_8009C2D0 + 0x42C) + 0x30) +
-          ((((u32)(CQ(0x440) + *(s32*)(*(u8**)(D_8009C2D0 + 0x42C) + 0x34)) % D_8009C2E0) << 11) + CQ(0x444));
+    pos = *(u8* P32*)(*(u8* P32*)(D_8009C2D0 + 0x42C) + 0x30) +
+          ((((u32)(CQ(0x440) + *(s32*)(*(u8* P32*)(D_8009C2D0 + 0x42C) + 0x34)) % D_8009C2E0) << 11) + CQ(0x444));
     if (rem < (u32)*p) {
         Mem_Copy32(pos - (D_8009C2E0 << 11), pos, rem);
         pos -= D_8009C2E0 << 11;
@@ -2736,8 +2736,8 @@ typedef struct {
     volatile s32 unk448;
     volatile s32 unk44C;
     u8 pad450[0x570 - 0x450];
-    void (*fn)(void); // 0x570
-    void* unk574;
+    void (* P32 fn)(void); // 0x570
+    void* P32 unk574;
     s32 unk578;
     u8 pad57C[0xC];
     u8 info[0x18]; // 0x588: copy of the file descriptor / 0x588: копія опису файлу
@@ -2755,7 +2755,7 @@ s32 Strm_Setup(s32 a, void (*fn)(void), s32 c, s32 d, s32 e) {
         s32 size;
         u8 pad8[0x10];
     } f;
-    StrmCtl* s = (StrmCtl*)a;
+    StrmCtl* s = (StrmCtl*)(u32)a;
 
     File_GetCdLoc(&f.loc, c);
     f.size = File_SizeFd(c);
@@ -2789,7 +2789,7 @@ s32 Strm_Setup(s32 a, void (*fn)(void), s32 c, s32 d, s32 e) {
 
 void func_8006239C(void) {
     if (*(s32*)(D_8009C2D0 + 0x420) != 0) {
-        CdDataCallback(*(void**)(D_8009C2D0 + 0x574));
+        CdDataCallback(*(void* P32*)(D_8009C2D0 + 0x574));
         CdReadCallback(*(s32*)(D_8009C2D0 + 0x578));
         Cd_InstallCallbacks(0);
     }
@@ -2840,8 +2840,8 @@ s32 Movie_Init(s32 a, s32 b, s32 c, s32 d, s32 e, s32 f) {
     s32 cb;
 
     if (a != 0 && b != 0 && c != 0 && d != 0 && e != 0) {
-        bzero((void*)a, 0x134);
-        D_800810E8 = (u8*)a;
+        bzero((void*)(u32)a, 0x134);
+        D_800810E8 = (u8*)(u32)a;
         DrawSync(0);
         DecDCTinSync(0);
         DecDCToutSync(0);
@@ -2899,7 +2899,7 @@ typedef struct {
 void Movie_DecodeCb(void) {
     MovieState* m;
 
-    LoadImage((Rect16*)(D_800810E8 + 0x1C), *(u32**)(D_800810E8 + 0x24));
+    LoadImage((Rect16*)(D_800810E8 + 0x1C), *(u32* P32*)(D_800810E8 + 0x24));
     m = (MovieState*)D_800810E8;
     m->cur.x += D_800810F0 * 8;
     if (m->cur.x < m->rc[m->idx].x + m->rc[m->idx].w) {
@@ -2948,7 +2948,7 @@ void Movie_DecodeFrames(AnimTex* q, s32 n) {
     for (i = 0; i < n; i++) {
         s32 dx = 0;
         s32 dy = 0;
-        u8* p = (u8*)q[i].id;
+        u8* p = (u8*)(u32)q[i].id;
         s32 x = q[i].x;
         s32 y = q[i].y;
         u8* d;
@@ -2989,7 +2989,7 @@ void Movie_DecodeFrames(AnimTex* q, s32 n) {
         switch (q[i].kind) {
         case 0:
             if (tag == 0x4D444543) {
-                Vlc_Decode((u16*)(d + 8), (u16*)MOVIE->bufs[MOVIE->page]);
+                Vlc_Decode((u16*)(d + 8), (u16*)(u32)MOVIE->bufs[MOVIE->page]);
             }
             MOVIE->page = 1 - MOVIE->page;
             break;
@@ -3013,7 +3013,7 @@ void Movie_DecodeFrames(AnimTex* q, s32 n) {
                 s32 buf = MOVIE->bufs[2];
 
                 if (tag == 0x4D444543) {
-                    Vlc_Decode((u16*)(d + 8), (u16*)buf);
+                    Vlc_Decode((u16*)(d + 8), (u16*)(u32)buf);
                 }
                 MOVIE->done = 0;
                 DecDCTin(buf, D_800810EC);
@@ -3047,7 +3047,7 @@ void Movie_DecodeFrames(AnimTex* q, s32 n) {
             DecDCTin(MOVIE->bufs[1 - MOVIE->page], D_800810EC);
             DecDCTout(MOVIE->buf, MOVIE->cur.w * MOVIE->cur.h / 2);
             if (tag == 0x4D444543) {
-                Vlc_Decode((u16*)(d + 8), (u16*)MOVIE->bufs[MOVIE->page]);
+                Vlc_Decode((u16*)(d + 8), (u16*)(u32)MOVIE->bufs[MOVIE->page]);
             }
             DecDCToutSync(0);
             k = 0;
@@ -4121,8 +4121,8 @@ void Menu_VSyncHandler(void) {
 
 typedef struct {
     /* 0x00 */ u32 flags; // bit 0 — 8-bit texture, bit 1 — 16-bit (MenuTex_Upload) / біт 0 — 8-бітна текстура, біт 1 — 16-бітна (MenuTex_Upload)
-    /* 0x04 */ u8* blk; // image block in the texture file / блок зображення у файлі текстур
-    /* 0x08 */ u8* file;
+    /* 0x04 */ u8* P32 blk; // image block in the texture file / блок зображення у файлі текстур
+    /* 0x08 */ u8* P32 file;
     /* 0x0C */ s32 id;
     /* 0x10 */ u16 x;
     /* 0x12 */ u16 y;
@@ -4174,7 +4174,7 @@ u8* TexFile_Load(char* name, char* dir, s32 up, u8* out, s32 max, u16* count) {
 
     file = NULL;
     sprintf(path, fmt, dir, name);
-    if (File_LoadAllocOnDevice(path, gFileDevice, (void**)&file, &size, 0) < 0) {
+    if (File_LoadAllocOnDevice(path, gFileDevice, (void* P32*)&file, &size, 0) < 0) {
         return NULL;
     }
     *count = *(u16*)(file + 8);
@@ -4290,7 +4290,7 @@ static inline void TexLoad_SetPos(TexLoad* d, u8* blk, s16* q, s32 mode, s32 shi
 // 0x10000000/0x20000000/0x100000
 void MenuTex_LoadFile(u8* p) {
     s32 up = *(u16*)p >> 11 & 1;
-    u8* file = *(u8**)(p + 4);
+    u8* file = *(u8* P32*)(p + 4);
     s32 k;
     s32 i;
     u8* ent;
@@ -4404,7 +4404,7 @@ void func_80065768(u8* p) {
     r.y = *(s16*)(p + 0x12);
     r.w = *(s16*)(p + 0x14);
     r.h = *(s16*)(p + 0x16);
-    LoadImage(&r, (u32*)(*(u8**)(p + 4) + 0x10));
+    LoadImage(&r, (u32*)(*(u8* P32*)(p + 4) + 0x10));
 }
 
 // Uploads image block t (0x40 — 4-bit, 0x41 — 8-bit, 0x42 — 16-bit) to VRAM at the coordinates from d
@@ -4560,7 +4560,7 @@ s8 MenuFont_Attach(u8* p) {
             }
         }
     }
-    d = *(u8**)(p + 4);
+    d = *(u8* P32*)(p + 4);
     if (slot != -1) {
         D_8005B540 = slot;
         D_8005B554 = &gFonts[slot];
@@ -4608,12 +4608,12 @@ void StrFile_Attach(u8* p) {
     StrEnt* t;
     s32 i;
 
-    D_8005AE78 = *(StrHdr**)(p + 4);
+    D_8005AE78 = *(StrHdr* P32*)(p + 4);
     t = (StrEnt*)((u8*)D_8005AE78 + (D_8005AE78->unk10 + 0x10));
     for (i = 0; i < D_8005AE78->count; i++) {
         t[i].ofs += (s32)D_8005AE78 + D_8005AE78->unk10;
     }
-    D_8005B544 = (void**)t;
+    D_8005B544 = (void* P32*)t;
 }
 
 // Image block 0x40 in a texture file: VRAM coordinates, texture page and u/v in it, upload (LoadImage); if a palette
@@ -4696,7 +4696,7 @@ void Text_DrawStrId(s32 a, s32 idx, s32 c, s16 d, s32 e, s32 f) {
 
     if (D_8005B544 != NULL) {
         str = D_8005B544[idx];
-        Text_DrawWrapped(a, str, (s16*)c, d, (u32*)e, f);
+        Text_DrawWrapped(a, str, (s16*)(u32)c, d, (u32*)(u32)e, f);
     }
 }
 
@@ -4891,7 +4891,7 @@ typedef struct MenuScreen {
     /* 0xC */ u8 otLayer[2]; // OT layers for drawing (MS->otLayer gets [0] or [1]) / шари OT для малювання (у MS->otLayer — [0] або [1])
     /* 0xE */ u8 firstPlayer; // players firstPlayer..firstPlayer + numPlayers - 1 control the screen / гравці firstPlayer..firstPlayer + numPlayers - 1 керують екраном
     /* 0xF */ u8 numPlayers;
-    /* 0x10 */ SceneElem* items;
+    /* 0x10 */ SceneElem* P32 items;
 } MenuScreen;
 
 // Current item of screen m (items[sel])
@@ -4901,8 +4901,8 @@ typedef struct MenuScreen {
 extern u8 D_800D80EB;
 extern u8 D_800D80F3;
 extern s32 gCheatFlags;
-extern MenuScreenFn D_8009CC40[];
-extern MenuScreenFn D_8009C8C0[];
+extern MenuScreenFn P32 D_8009CC40[];
+extern MenuScreenFn P32 D_8009C8C0[];
 void func_8006FED4(void);
 void Menu_SelectForItem(u16* m, u8* item);
 void Menu_ApplyModeFlags(u8* p);
@@ -4992,7 +4992,7 @@ void Menu_Step(void) {
     Menu_SelectForItem((u16*)gActiveScreen, MS->curItem);
     g = &gMenuState;
     if (g->menus[0] != NULL && D_8009CC40[g->menus[0]->menuNo] != NULL) {
-        res = D_8009CC40[g->menus[0]->menuNo]((u8*)gActiveScreen);
+        res = PCALL(MenuScreenFn, D_8009CC40[g->menus[0]->menuNo])((u8*)gActiveScreen);
     }
     func_80064B30((s32)gActiveScreen, MS->curItem);
     if (MS->iter != -1 && res == 0) {
@@ -5053,7 +5053,7 @@ void Menu_Step(void) {
     RODATA_PAD(); // in the original TU 4 more zero bytes follow the jump table / у TU оригіналу після таблиці переходів ще 4 нульові байти
 }
 
-extern u8* D_8009D3F0[];
+extern u8* P32 D_8009D3F0[];
 extern s16 D_80089C84[];
 s32 func_80078BD8(s16* list, s32 b);
 s32 func_80078E80(s16* list);
@@ -5077,13 +5077,13 @@ void Menu_Frame(void) {
             d = gMenuScreens[MS->iter];
             if (d->timer != 0) {
                 if (D_8009D0C0[MS->iter] != NULL) {
-                    D_8009D0C0[MS->iter]((u8*)d);
+                    PCALL(MenuScreenFn, D_8009D0C0[MS->iter])((u8*)d);
                 } else {
                     d->timer = 0;
                 }
             } else if (d->flags & 2) {
                 if (D_8009CFD0[MS->iter] != NULL) {
-                    D_8009CFD0[MS->iter]((u8*)d);
+                    PCALL(MenuScreenFn, D_8009CFD0[MS->iter])((u8*)d);
                 }
             } else if (d->flags & 4) {
                 d->flags &= ~4;
@@ -5111,13 +5111,13 @@ void Menu_Frame(void) {
             D_8005ACAC = 0;
         }
         if (D_8009D0C0[MS->iter] != NULL) {
-            D_8009D0C0[MS->iter]((u8*)d);
+            PCALL(MenuScreenFn, D_8009D0C0[MS->iter])((u8*)d);
         } else {
             d->timer = 0;
         }
     } else if (d->flags & 2) {
         if (D_8009CFD0[MS->iter] != NULL) {
-            D_8009CFD0[MS->iter]((u8*)d);
+            PCALL(MenuScreenFn, D_8009CFD0[MS->iter])((u8*)d);
         }
     }
 }
@@ -5136,7 +5136,7 @@ void Menu_SetupMode(s32 screen);
 // Примітка: таймер через змінну t (t = 0x7FFE; d->timer = t) — інакше loop.c виносить сталу з циклу; e — одна змінна
 // функції для трьох екранів (предок у внутрішньому циклі, next, новий поточний)
 void Menu_Goto(void) {
-    MenuScreen** tbl;
+    MenuScreen* P32* tbl;
     MenuScreen* d;
     MenuScreen* e;
     s16 k;
@@ -5214,9 +5214,9 @@ void func_8006711C(void) {
 u8* func_80067184(u8* p, s32 id, s32* idx) {
     u8* r = NULL;
 
-    if (*(u8**)(p + 0x10) != NULL) {
+    if (*(u8* P32*)(p + 0x10) != NULL) {
         for (*idx = 0; *idx < *(s16*)(p + 8); (*idx)++) {
-            u8* e = *(u8**)(p + 0x10) + *idx * 0x78;
+            u8* e = *(u8* P32*)(p + 0x10) + *idx * 0x78;
 
             if (*(s16*)(e + 8) == 0xC && *(u16*)(e + 0x12) == id) {
                 r = e;
@@ -5235,9 +5235,9 @@ u8* MenuItem_FindAvailOfType(u8* p, s32 type, s32* idx) {
     u8* r = NULL;
 
     *idx = 0;
-    if (*(u8**)(p + 0x10) != NULL) {
+    if (*(u8* P32*)(p + 0x10) != NULL) {
         for (*idx = 0; *idx < *(s16*)(p + 8); (*idx)++) {
-            u8* e = *(u8**)(p + 0x10) + *idx * 0x78;
+            u8* e = *(u8* P32*)(p + 0x10) + *idx * 0x78;
 
             if (*(s16*)(e + 8) == type &&
                 ((*(s16*)(e + 8) == 12 || *(s16*)(e + 8) == 13) || *(s16*)(e + 8) == 0x11)) {
@@ -5282,7 +5282,7 @@ u8* MenuItem_FindAvailOfType(u8* p, s32 type, s32* idx) {
 // 2026-12-13: різниця лише в блоках, де a2 і a3 обидва зайняті адресою gMenuState (menus[1], MENU(0xE)); у блоках
 // menus[2], [3], [0] той самий код збігається — шукати форму, однакову для всіх блоків, а не латку для двох — 16
 // Звірено з asm 2026-12-14: логіка збігається.
-#define CUR_ITEM(t) (*(u8**)((t) + 4) + (s8)(t)[3] * 12)
+#define CUR_ITEM(t) (*(u8* P32*)((t) + 4) + (s8)(t)[3] * 12)
 // Whether menu item it is unavailable (conditions as in Menu_FirstAvailItem); g is the gMenuState menu state
 // Чи недоступний пункт it меню (умови як у Menu_FirstAvailItem); g — стан меню gMenuState
 #define ITEM_OFF(it, g) \
@@ -5327,7 +5327,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         MenuState* g = &gMenuState;
 
         t = g->menus[1];
-        if (t != NULL && *(u8**)(t + 4) != NULL) {
+        if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
             u8* it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
@@ -5340,7 +5340,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         MenuState* g = &gMenuState;
 
         t = g->menus[2];
-        if (t != NULL && *(u8**)(t + 4) != NULL) {
+        if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
             u8* it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
@@ -5353,7 +5353,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         MenuState* g = &gMenuState;
 
         t = g->menus[3];
-        if (t != NULL && *(u8**)(t + 4) != NULL) {
+        if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
             u8* it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
@@ -5364,7 +5364,7 @@ void Menu_ValidateBeforeShow(s32 a) {
     }
     if (gSave.mode == 1) {
         t = (u8*)MENU(0xE);
-        if (t != NULL && *(u8**)(t + 4) != NULL) {
+        if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
             u8* it = CUR_ITEM(t);
             MenuState* g = &gMenuState;
 
@@ -5378,7 +5378,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         MenuState* g = &gMenuState;
 
         t = g->menus[0];
-        if (t != NULL && *(u8**)(t + 4) != NULL) {
+        if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
             u8* it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
@@ -5405,7 +5405,7 @@ void Menu_ValidateBeforeShow(s32 a) {
     scr = (u8*)gMenuScreens[MS->screen];
     cur = *(s16*)(scr + 4);
     gActiveScreen = (MenuScreen*)scr;
-    e = (u8*)(cur * 0x78 + *(s32*)(scr + 0x10));
+    e = (u8*)(u32)(cur * 0x78 + *(s32*)(scr + 0x10));
     if (!(*(u16*)(e + 8) == 0xC || *(u16*)(e + 8) == 0xD || *(s16*)(e + 8) == 0x11) ||
         ((*(u32*)e & 0x40000000) && (D_800D70E0[1] >> 4) != 8) ||
         ((*(u32*)e & 0x2000000) && D_800D7428[MS->player].unk4 != 1) ||
@@ -5424,7 +5424,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         }
     }
     t = (u8*)MENU(0x21);
-    if (t != NULL && *(u8**)(t + 4) != NULL) {
+    if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
         u8* it = CUR_ITEM(t);
         MenuState* g = &gMenuState;
 
@@ -5434,7 +5434,7 @@ void Menu_ValidateBeforeShow(s32 a) {
         }
     }
     t = (u8*)MENU(0x22);
-    if (t != NULL && *(u8**)(t + 4) != NULL) {
+    if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
         u8* it = CUR_ITEM(t);
         MenuState* g = &gMenuState;
 
@@ -5951,8 +5951,8 @@ extern s32 D_8009CAF8[];
 extern s32 D_8009C9B0[];
 extern s32 D_8009C8A8[];
 extern s32 D_8009C7B8[];
-extern MenuScreenFn D_8009C8C0[];
-extern MenuScreenFn D_8009CC40[];
+extern MenuScreenFn P32 D_8009C8C0[];
+extern MenuScreenFn P32 D_8009CC40[];
 s32 Menu_HandleItemButtons(s8* p);
 s32 MenuItem_HandleTrioOpts(s8* p);
 s32 MenuItem_HandleCourseSel(MenuScreen* p);
@@ -6273,7 +6273,7 @@ extern s32 D_80088DF0;
 extern char D_80088C84[] ALIGNED(4);
 extern char D_80088C90[];
 extern u8 D_80088C9C[]; // character grid, 5 rows of 9 / сітка символів, 5 рядків по 9
-extern char* gCheatNames[]; // cheat codes entered as the player name: HAMZNX, GPOWOP, FDMFG, EQWJD, DIEOF, CMB, BDK, KLFSDA / чит-коди, що вводяться як ім’я гравця: HAMZNX, GPOWOP, FDMFG, EQWJD, DIEOF, CMB, BDK, KLFSDA
+extern char* P32 gCheatNames[]; // cheat codes entered as the player name: HAMZNX, GPOWOP, FDMFG, EQWJD, DIEOF, CMB, BDK, KLFSDA / чит-коди, що вводяться як ім’я гравця: HAMZNX, GPOWOP, FDMFG, EQWJD, DIEOF, CMB, BDK, KLFSDA
 extern s32 gCheatFlags; // bit k — gCheatNames[k] entered; the game checks only 0x01, 0x02, 0x04 and 0x20 / біт k — введено gCheatNames[k]; гра перевіряє лише 0x01, 0x02, 0x04 і 0x20
 extern s32 D_8009C7B8[];
 
@@ -6652,8 +6652,8 @@ INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Records_NameEntryStep);
 extern s32 D_80088BD0[][4];
 extern s32 D_80088CCC;
 extern s32 D_8009C694;
-extern u8* D_8009C64C;
-extern MenuDesc* D_8009C520;
+extern u8* P32 D_8009C64C;
+extern MenuDesc* P32 D_8009C520;
 void Snd_SetChannelVol(s32 i, s32 v);
 void MenuSfx_PlayVol(u32 k, s32 v);
 void func_8007ECFC(void);
@@ -7217,7 +7217,7 @@ s32 Menu_HandleButtons(s8* m, s32 a, s32 b) {
     s32 r = 0;
     s32 i;
 
-    if (*(u8**)(m + 0x10) != NULL) {
+    if (*(u8* P32*)(m + 0x10) != NULL) {
         for (i = 0; i < 2 && r == 0; i++) {
             if (gPads[i].ent[PADK_TRIANGLE].pressed > 0) {
                 r = 2;
@@ -7585,7 +7585,7 @@ s32 Menu_HandleListButtons(MenuScreen* a, MenuDesc* b, s32 c, s32 d) {
 
 
 s32 func_8006BE84(MenuScreen* p) {
-    MenuDesc** q = gMenuDescs;
+    MenuDesc* P32* q = gMenuDescs;
     s32 r = func_8006BF18((s32)p, q[31], (s8)p->firstPlayer, (s8)p->firstPlayer + (s8)p->numPlayers);
 
     if (MS->inputEvents & 0x30) {
@@ -7620,7 +7620,7 @@ s32 func_8006BF18(s32 a, MenuDesc* b, s32 i, s32 n) {
 }
 
 s32 func_8006BFFC(s32 a) {
-    s32 r = Menu_HandleListButtons((MenuScreen*)a, gCurMenu, 0, 1);
+    s32 r = Menu_HandleListButtons((MenuScreen*)(u32)a, gCurMenu, 0, 1);
 
     if (r == 0) {
         r = 2;
@@ -7629,7 +7629,7 @@ s32 func_8006BFFC(s32 a) {
 }
 
 s32 func_8006C034(s32 a) {
-    s32 r = Menu_HandleListButtons((MenuScreen*)a, gCurMenu, 1, 2);
+    s32 r = Menu_HandleListButtons((MenuScreen*)(u32)a, gCurMenu, 1, 2);
 
     if (r == 0) {
         r = 2;
@@ -7794,7 +7794,7 @@ void Menu_SelectNext(u8* m) {
         i = 0;
     }
     while (i != *(s16*)(m + 4)) {
-        u8* e = *(u8**)(m + 0x10) + i * 0x78;
+        u8* e = *(u8* P32*)(m + 0x10) + i * 0x78;
 
         if ((*(s16*)(e + 8) == 12 || *(s16*)(e + 8) == 13) || *(s16*)(e + 8) == 0x11) {
             u32 fl = *(u32*)e;
@@ -7845,7 +7845,7 @@ void Menu_SelectPrev(u8* m) {
         i = *(s16*)(m + 8) - 1;
     }
     while (i != *(s16*)(m + 4)) {
-        u8* e = *(u8**)(m + 0x10) + i * 0x78;
+        u8* e = *(u8* P32*)(m + 0x10) + i * 0x78;
 
         if ((*(s16*)(e + 8) == 12 || *(s16*)(e + 8) == 13) || *(s16*)(e + 8) == 0x11) {
             u32 fl = *(u32*)e;
@@ -8067,16 +8067,16 @@ s32 MemCard_MenuStep(u8* p) {
                 // окрема змінна-покажчик.
                 act = (s32)MS;
 
-                if (((MenuState*)act)->cardFlag0 != 0) {
+                if (((MenuState*)(u32)act)->cardFlag0 != 0) {
                     gSaveFile->state = 0xE;
-                } else if (((MenuState*)act)->cardFlag1 == 1) {
+                } else if (((MenuState*)(u32)act)->cardFlag1 == 1) {
                     gSaveFile->state = 0xE;
                 } else {
                     c = gSaveFile->cardState;
                     MenuSfx_Play(2);
                     if (c[1] != 0) {
                         gSaveFile->state = 3;
-                        ((MenuState*)act)->cardFlag1 = 1;
+                        ((MenuState*)(u32)act)->cardFlag1 = 1;
                     } else {
                         gSaveFile->state = 0xD;
                     }
@@ -8262,8 +8262,8 @@ s32 func_8006D10C(void) {
     return 2;
 }
 
-extern MenuItemFn D_8009CF28[];
-extern MenuItemFn D_8009CF78[];
+extern MenuItemFn P32 D_8009CF28[];
+extern MenuItemFn P32 D_8009CF78[];
 s32 func_8006D5B0(MenuScreen* p);
 s32 func_8006D630(MenuScreen* p);
 s32 MenuScreen_Video(MenuScreen* m);
@@ -8389,7 +8389,7 @@ void Menu_InitHandlers(void) {
 // Для кожного доступного пункту меню m (умови як у MenuItem_FindPrev; з бітом 31 — лише коли gMenuState +0 і +8 рівні)
 // викликає обробник за типом пункту з таблиці D_8009CF28 (m->unk2 == 0) чи D_8009CF78, передаючи m і пункт
 void MenuItems_Dispatch(u8* m) {
-    void (**tbl)(u8*, u8*);
+    void (* P32* tbl)(u8*, u8*);
     s32 i;
 
     if (*(s16*)(m + 2) == 0) {
@@ -8397,9 +8397,9 @@ void MenuItems_Dispatch(u8* m) {
     } else {
         tbl = D_8009CF78;
     }
-    if (*(u8**)(m + 0x10) != NULL) {
+    if (*(u8* P32*)(m + 0x10) != NULL) {
         for (i = 0; i < *(s16*)(m + 8); i++) {
-            u8* e = *(u8**)(m + 0x10) + i * 0x78;
+            u8* e = *(u8* P32*)(m + 0x10) + i * 0x78;
             void (*fn)(u8*, u8*) = tbl[*(s16*)(e + 8)];
 
             if (fn != NULL) {
@@ -8575,7 +8575,7 @@ s32 MenuScreen_DrawSlide(u8* m) {
 // Примітка: s (параметри потоку, e + 0x10) і MS у гілці зупинки — одна змінна, як в оригіналі: так s має більше
 // звертань, ніж e, і дістає s0 (з окремою змінною для MS s і e міняються регістрами).
 extern char D_8005BF84[];
-extern char* D_8008973C[];
+extern char* P32 D_8008973C[];
 
 s32 MenuScreen_Video(MenuScreen* m) {
     u8* e = (u8*)m->items;
@@ -8925,7 +8925,7 @@ s32 MenuItem_PickStream(u16* m, u8* e) {
         break;
     case 3:
         p = s;
-        if (func_80072100(*(u8**)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78) == 3) {
+        if (func_80072100(*(u8* P32*)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78) == 3) {
             *(s32*)p = 0x14;
         } else {
             *(s32*)p = 0xB;
@@ -8945,13 +8945,13 @@ s32 MenuItem_PickStream(u16* m, u8* e) {
             *(u16*)(p + 0xE) = *(u16*)(s + 0xE);
             break;
         }
-        k = func_80072100(*(u8**)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78);
+        k = func_80072100(*(u8* P32*)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78);
         if (k == 6 || k == 4 || k == 5 || k == 7) {
             break;
         }
     case 5:
         p = s;
-        if (func_80072100(*(u8**)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78) == 2) {
+        if (func_80072100(*(u8* P32*)((u8*)m + 0x10) + *(s16*)((u8*)m + 4) * 0x78) == 2) {
             *(s32*)p = 0x13;
             break;
         }
@@ -9058,7 +9058,7 @@ typedef struct {
     /* 0x14 */ u8 flags; // 0x80 — animation finished, 0x40 — restart, 0x20 — pause, 0x10 — reset / 0x80 — анімацію завершено, 0x40 — почати знову, 0x20 — пауза, 0x10 — скинути
 } AnimSpr;
 
-#define ITEM(m) (*(u8**)((u8*)(m) + 0x10) + *(s16*)((u8*)(m) + 4) * 0x78)
+#define ITEM(m) (*(u8* P32*)((u8*)(m) + 0x10) + *(s16*)((u8*)(m) + 4) * 0x78)
 
 // Image button of item e (type s+4 = 0x30–0x35): with bit 0x20 in +0xA and without bit 1 in m[0] — 1. 0x30 — the
 // MenuItem_FindRes entry with the coordinates of e (menu state 0x94, 0xA8, 0x17 is preserved around
@@ -9292,7 +9292,7 @@ s32 MenuItem_DrawSelector(u16* p, u8* e) {
         MenuState* g = &gMenuState;
 
         ot = (u32*)(D_8009CFC8 + (g->otLayer * 4 + 0xC));
-        if (*(u8**)((u8*)p + 0x10) + (s16)p[2] * 0x78 == e && (s8)g->itemCount >= 2) {
+        if (*(u8* P32*)((u8*)p + 0x10) + (s16)p[2] * 0x78 == e && (s8)g->itemCount >= 2) {
             if (g->inputEvents == 0x40) {
                 r = MenuSprite_Draw((AnimSpr*)(e + 0x34), ot, 1);
                 r &= MenuSprite_Draw((AnimSpr*)(e + 0x4C), ot, 0);
@@ -9513,7 +9513,7 @@ s32 MenuItem_DrawButton(u16* p, u8* e) {
     if ((*(u16*)(e + 0xA) & 0x20) && !(*p & 2)) {
         return 1;
     }
-    if (*(u8**)((u8*)p + 0x10) + (s16)p[2] * 0x78 == e) {
+    if (*(u8* P32*)((u8*)p + 0x10) + (s16)p[2] * 0x78 == e) {
         f = *(s32*)(s + 0xC);
         *(s32*)(s + 0x18) = *(s32*)(s + 0x18) ? 0x484E5442 : 0;
     } else if ((*(s16*)(e + 8) != 12 && *(s16*)(e + 8) != 13 && *(s16*)(e + 8) != 0x11)
@@ -9773,7 +9773,7 @@ void func_8006FED4(void) {
 }
 
 extern char D_8005BF84[];
-extern char* D_8008973C[];
+extern char* P32 D_8008973C[];
 
 // Opens stream file p (name from D_8008973C by p->unk0) and starts it; 0 — CD busy or a stream is already playing
 // Відкриває файл потоку p (назва з D_8008973C за p->unk0) і запускає його; 0 — CD зайнятий або потік уже йде
@@ -10121,7 +10121,7 @@ s32 MenuItem_FindNext(u8* p, s16 type) {
         i = 0;
     }
     while (i != cur) {
-        u8* e = *(u8**)(p + 0x10) + i * 0x78;
+        u8* e = *(u8* P32*)(p + 0x10) + i * 0x78;
 
         if (*(s16*)(e + 8) == type) {
             s32 fl = *(s32*)(e + 4);
@@ -10166,7 +10166,7 @@ s32 MenuItem_FindPrev(u8* p, s16 type) {
         i = *(s16*)(p + 8) - 1;
     }
     while (i != cur) {
-        u8* e = *(u8**)(p + 0x10) + i * 0x78;
+        u8* e = *(u8* P32*)(p + 0x10) + i * 0x78;
 
         if (*(s16*)(e + 8) == type) {
             s32 fl = *(s32*)(e + 4);
@@ -12144,7 +12144,7 @@ s32 func_80075BD0(u16* p, s32 b, u16* pos) {
     s.x = pos[0];
     s.y = pos[1];
     s.col = 0x808080;
-    switch (func_80072100(*(u8**)((u8*)p + 0x10) + *(s16*)((u8*)p + 4) * 0x78)) {
+    switch (func_80072100(*(u8* P32*)((u8*)p + 0x10) + *(s16*)((u8*)p + 4) * 0x78)) {
         default:
         case 12:
             s.id = 0x31434142;
@@ -12192,7 +12192,7 @@ s32 func_80075BD0(u16* p, s32 b, u16* pos) {
 // Лишилося: lui %hi(D_8009CFC8) у пролозі на 3 інструкції пізніше і порядок lbu saved / lw gMenuDescs[31] перед першим
 // циклом (sel перед saved дає правильний порядок, але i/sel/fs міняються s-регістрами — 45)
 // Звірено з asm 2026-12-14: логіка збігається.
-extern u8* D_8009C52C;
+extern u8* P32 D_8009C52C;
 
 // 2026-12-13 (wave 6): saved as u8/s16/u16/u32, sel before saved with u8, saved = MS->song — 14…262; hill climbing over
 // 12 prologue lines (d1/g/s/ot/ot3/ot4/clut/r) — 14 with no improvement
@@ -12308,7 +12308,7 @@ s32 Jukebox_Draw(u16* m, u8* e) {
 INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Jukebox_Draw);
 #endif
 
-extern u8* D_8009D3F0[];
+extern u8* P32 D_8009D3F0[];
 extern u8 D_800897E4[];
 extern u8 D_80089CA0[];
 extern u8 D_80089CA4[];
@@ -12426,7 +12426,7 @@ static inline void Tex_RegBlk(s32* tbl, s32 k, u8* blk, u8* p, u32 fl, u16 y) {
     if (i != 300) {
         d = (TexLoad*)(D_8009DDE0 + i * 0x24);
         d->blk = blk;
-        d->file = *(u8**)(p + 4);
+        d->file = *(u8* P32*)(p + 4);
         d->flags = fl;
         d->id = tbl[k];
         d->w = SWAP16(*(u16*)(blk + 8));
@@ -12470,7 +12470,7 @@ static inline void Tex_RegVram(s32 id) {
 // n картинок файлу p+4 (блоки йдуть підряд, довжина — big-endian слово +4) з іменами tbl[0..n)
 #define TEX_FILE(tbl, n, fl, y)                                     \
     {                                                               \
-        blk = *(u8**)(p + 4);                                       \
+        blk = *(u8* P32*)(p + 4);                                       \
         for (k = 0; k < (n); k++) {                                 \
             if (k != 0) {                                           \
                 x = *(u32*)(blk + 4);                               \
@@ -12516,7 +12516,7 @@ void MenuTex_Register(u8* p) {
         TEX_FILE(D_8008932C, 0x17, 0xD0800000, 0x1E0);
         break;
     case 6:
-        blk = *(u8**)(p + 4);
+        blk = *(u8* P32*)(p + 4);
         {
             s32 i;
             TexLoad* d;
@@ -12531,7 +12531,7 @@ void MenuTex_Register(u8* p) {
                 d->blk = blk;
                 d->id = 0x524C5443;
                 d->flags = 0xD0800000;
-                d->file = *(u8**)(p + 4);
+                d->file = *(u8* P32*)(p + 4);
                 d->w = SWAP16(*(u16*)(blk + 8));
                 d->x = 0x200;
                 d->y = 0x1E0;
@@ -12630,7 +12630,7 @@ typedef struct {
     /* 0x00 */ u16 flags; // 1 — buffer not from the heap, 4 — loaded, 8 — loading, 0x100 — from the menu pool, 0x200 — wait, 0x1000 — permanent / 1 — буфер не з купи, 4 — завантажено, 8 — завантажується, 0x100 — з пулу меню, 0x200 — чекати, 0x1000 — постійний
     /* 0x02 */ u8 type;
     /* 0x03 */ u8 sub;
-    /* 0x04 */ void* data;
+    /* 0x04 */ void* P32 data;
     /* 0x08 */ char name[0x10];
     /* 0x18 */ s32 fd;
     /* 0x1C */ u32 size;
@@ -14650,7 +14650,7 @@ void MenuStrm_Init(void) {
     q.fd = D_800A0868;
     q.pos = 0;
     q.unkC = 0;
-    q.buf = (void*)D_800810A4;
+    q.buf = (void*)(u32)D_800810A4;
     q.unk14 = 0;
     q.cb = (void (*)(s32, s32, s32))func_8007E958;
     q.size = 0xF0DC;
@@ -14667,7 +14667,7 @@ void MenuStrm_Init(void) {
 }
 
 void func_8007E958(void) {
-    Mem_Copy32(D_800A0860, (void*)D_800810A4, 0x13C);
+    Mem_Copy32(D_800A0860, (void*)(u32)D_800810A4, 0x13C);
     Snd_LoadBank(D_800A0860, D_800810A4 + 0x13C, -1, func_8007E9D0, 0, 0);
     File_CloseFd(D_800A0868);
     D_800A0868 = -1;
@@ -15502,11 +15502,11 @@ void ResList_FreeAll(void) {
     DrawSync(0);
     EnterCriticalSection();
     for (i = 0; i < D_8009D4DC; i++) {
-        if (((MenuResEnt**)D_800A0970)[i]->data != 0) {
-            Mem_Free(((MenuResEnt**)D_800A0970)[i]->data);
-            ((MenuResEnt**)D_800A0970)[i]->data = 0;
+        if (((MenuResEnt* P32*)D_800A0970)[i]->data != 0) {
+            Mem_Free(((MenuResEnt* P32*)D_800A0970)[i]->data);
+            ((MenuResEnt* P32*)D_800A0970)[i]->data = 0;
         }
-        ((MenuResEnt**)D_800A0970)[i]->flags &= ~4;
+        ((MenuResEnt* P32*)D_800A0970)[i]->flags &= ~4;
     }
     D_8009D4DC = 0;
     ExitCriticalSection();
@@ -15610,12 +15610,12 @@ extern u16 D_800994B0[];
 extern u16 D_800994C4[];
 extern u16 D_800994D8[];
 extern u16 D_800994EC[];
-extern u16* D_800A0880[];
+extern u16* P32 D_800A0880[];
 
 // Fills the menu screen table D_800A0880 (pointed to by gMenuScreens) with screen descriptors D_80099064…D_800994EC
 // Заповнює таблицю екранів меню D_800A0880 (на неї вказує gMenuScreens) описами екранів D_80099064…D_800994EC
 void Menu_InitScreens(void) {
-    gMenuScreens = (MenuScreen**)D_800A0880;
+    gMenuScreens = (MenuScreen* P32*)D_800A0880;
     D_800A0880[0] = D_80099064;
     D_800A0880[1] = D_80099078;
     D_800A0880[2] = D_8009908C;
@@ -15680,7 +15680,7 @@ void Menu_InitScreens(void) {
 // Sets bits 0 and 1 in the flags of screen gMenuScreens[i], timer = 0x7FFF
 // Ставить біти 0 і 1 у flags екрана gMenuScreens[i], timer = 0x7FFF
 void MenuScreen_Activate(s32 i) {
-    MenuScreen** t = gMenuScreens;
+    MenuScreen* P32* t = gMenuScreens;
 
     t[i]->flags |= 3;
     t[i]->timer = 0x7FFF;
@@ -15692,10 +15692,10 @@ void MenuScreen_Activate(s32 i) {
 // запис k — у gActiveScreen і позначає його через MenuScreen_Activate
 void MenuScreens_ResetTo(s32 k) {
     s32 i;
-    s16** t; // flags is read as s16 (lh): with a u16 field the function is one instruction shorter / flags читається як s16 (lh): з полем u16 функція на інструкцію коротша
+    s16* P32* t; // flags is read as s16 (lh): with a u16 field the function is one instruction shorter / flags читається як s16 (lh): з полем u16 функція на інструкцію коротша
     MenuState* g;
 
-    for (i = 0, t = (s16**)gMenuScreens; i < 0x3B; i++, t++) {
+    for (i = 0, t = (s16* P32*)gMenuScreens; i < 0x3B; i++, t++) {
         (*t)[0] &= ~0xFF; // flags
         (*t)[1] = 0; // timer
     }
@@ -15735,7 +15735,7 @@ s16 MenuItem_FindMarked(MenuScreen* p) {
 s16 MenuItem_FindFirstAvail(u8* p, s32 unused) {
     s16 r = 0;
     s32 i;
-    u8* b = *(u8**)(p + 0x10);
+    u8* b = *(u8* P32*)(p + 0x10);
 
     if (b != NULL) {
         for (i = 0; i < *(s16*)(p + 8); i++) {

@@ -77,18 +77,18 @@ typedef struct {
     // NULL for 0x28–0x30)
     // 0x20–0x30: у файлі — зміщення від початку опису, ModelSet_AddDef перетворює їх на вказівники (0 — NULL для
     // 0x28–0x30)
-    /* 0x20 */ u8* unk20;
-    /* 0x24 */ u32* groups; // groups of two words: first entry << 3 and entry count (ModelGrp_TransformClip) / групи по два слова: перший запис << 3 і кількість записів (ModelGrp_TransformClip)
-    /* 0x28 */ u8* unk28;
-    /* 0x2C */ u8* unk2C;
-    /* 0x30 */ u8* unk30;
-    /* 0x34 */ u8* data; // entries of 8 bytes / записи по 8 байтів
+    /* 0x20 */ u8* P32 unk20;
+    /* 0x24 */ u32* P32 groups; // groups of two words: first entry << 3 and entry count (ModelGrp_TransformClip) / групи по два слова: перший запис << 3 і кількість записів (ModelGrp_TransformClip)
+    /* 0x28 */ u8* P32 unk28;
+    /* 0x2C */ u8* P32 unk2C;
+    /* 0x30 */ u8* P32 unk30;
+    /* 0x34 */ u8* P32 data; // entries of 8 bytes / записи по 8 байтів
 } ModelDef;
 
 // Model bone: values and a 3x3 rotation matrix (4096 = 1.0)
 // Кістка моделі: значення й матриця обертання 3x3 (4096 = 1.0)
 typedef struct {
-    /* 0x00 */ u8* part; // model part (DPD3 block) from ModelSetEntry.parts / частина моделі (блок DPD3) з ModelSetEntry.parts
+    /* 0x00 */ u8* P32 part; // model part (DPD3 block) from ModelSetEntry.parts / частина моделі (блок DPD3) з ModelSetEntry.parts
     /* 0x04 */ s16 m[3][3];
     /* 0x16 */ s16 pad16;
 } Bone;
@@ -101,9 +101,9 @@ typedef struct {
 } ModelPoint;
 
 typedef struct {
-    /* 0x0 */ ModelDef* def;
-    /* 0x4 */ u8** parts; // model parts (DPD3 blocks) by bone number; copied into Bone.part / частини моделі (блоки DPD3) за номером кістки; копіюються в Bone.part
-    /* 0x8 */ ModelPoint* point;
+    /* 0x0 */ ModelDef* P32 def;
+    /* 0x4 */ u8* P32* P32 parts; // model parts (DPD3 blocks) by bone number; copied into Bone.part / частини моделі (блоки DPD3) за номером кістки; копіюються в Bone.part
+    /* 0x8 */ ModelPoint* P32 point;
 } ModelSetEntry;
 
 // Model variant set (Racer.sets)
@@ -114,8 +114,8 @@ typedef struct {
     /* 0x5 */ u8 pad5;
     /* 0x6 */ u8 ready; // all parts loaded (ModelSet_AddPart) / завантажено всі частини (ModelSet_AddPart)
     /* 0x7 */ s8 var; // default palette variant (ModelVar_Select) / типовий варіант палітри (ModelVar_Select)
-    /* 0x8 */ ModelSetEntry* entries;
-    /* 0xC */ u8* extra; // model file data, if it must be kept (written by Model_Register, freed by ModelSet_Free) / дані файлу моделі, якщо їх треба зберегти (пише Model_Register, звільняє ModelSet_Free)
+    /* 0x8 */ ModelSetEntry* P32 entries;
+    /* 0xC */ u8* P32 extra; // model file data, if it must be kept (written by Model_Register, freed by ModelSet_Free) / дані файлу моделі, якщо їх треба зберегти (пише Model_Register, звільняє ModelSet_Free)
 } ModelSet;
 
 // Racer hit history entry (Racer.hits, count in Racer.numHits)
@@ -204,19 +204,19 @@ typedef struct {
 // Route location (a copy of UnkEE68b with typed fields)
 // Положення на маршруті (копія UnkEE68b з типізованими полями)
 typedef struct RouteAt {
-    /* 0x00 */ struct Ent20List* list;
-    /* 0x04 */ struct RouteEnt* route;
-    /* 0x08 */ struct RouteSeg* seg;
-    /* 0x0C */ struct RouteNode* node;
+    /* 0x00 */ struct Ent20List* P32 list;
+    /* 0x04 */ struct RouteEnt* P32 route;
+    /* 0x08 */ struct RouteSeg* P32 seg;
+    /* 0x0C */ struct RouteNode* P32 node;
     /* 0x10 */ s32 unk10;
     /* 0x14 */ s32 unk14;
-    /* 0x18 */ struct Ent12* grp; // group from the gIdTables->list list for the fork (NULL — none) / група зі списку gIdTables->list для розгалуження (NULL — немає)
-    /* 0x1C */ struct Ent12* item; // its element that leads to the current segment / її елемент, що веде на поточну ділянку
+    /* 0x18 */ struct Ent12* P32 grp; // group from the gIdTables->list list for the fork (NULL — none) / група зі списку gIdTables->list для розгалуження (NULL — немає)
+    /* 0x1C */ struct Ent12* P32 item; // its element that leads to the current segment / її елемент, що веде на поточну ділянку
 } RouteAt;
 
 typedef struct Racer {
-    /* 0x000 */ ModelDef* def;
-    /* 0x004 */ Bone* bones;
+    /* 0x000 */ ModelDef* P32 def;
+    /* 0x004 */ Bone* P32 bones;
     /* 0x008 */ s8 setIdx; // current variant in sets / поточний варіант у sets
     /* 0x009 */ u8 unk9;
     /* 0x00A */ s8 unkA;
@@ -235,8 +235,8 @@ typedef struct Racer {
     /* 0x049 */ u8 pad49[0x4C - 0x49];
     /* 0x04C */ s32 unk4C;
     /* 0x050 */ u8 pad50[0x60 - 0x50];
-    /* 0x060 */ ModelSet* sets;
-    /* 0x064 */ s32* unk64;
+    /* 0x060 */ ModelSet* P32 sets;
+    /* 0x064 */ s32* P32 unk64;
     /* 0x068 */ s16 m[3][3]; // own rotation matrix (kind 3) / власна матриця обертання (вид 3)
     /* 0x07A */ u8 pad7A[0xAC - 0x7A];
     /* 0x0AC */ u16 unkAC;
@@ -272,7 +272,7 @@ typedef struct Racer {
         u32 flags; // bit 0 — on a surface, 0x10 — sliding, 0x40; bits 8–19 and 20+ — codes / біт 0 — на поверхні, 0x10 — ковзання, 0x40; біти 8–19 і 20+ — коди
     } u184;
     /* 0x188 */ s32 unk188[9];
-    /* 0x1AC */ struct Ent120* unk1AC; // current route entry (Ent120, cddir.h) / поточний запис маршруту (Ent120, cddir.h)
+    /* 0x1AC */ struct Ent120* P32 unk1AC; // current route entry (Ent120, cddir.h) / поточний запис маршруту (Ent120, cddir.h)
     /* 0x1B0 */ s16 rot[4][3]; // orientation 4.12 (like Player.rot); rot[3] — copy of rot[2] (func_8009A038) / орієнтація 4.12 (як Player.rot); rot[3] — копія rot[2] (func_8009A038)
     /* 0x1C8 */ s32 vel[3]; // velocity (x, y, z) / швидкість (x, y, z)
     /* 0x1D4 */ s32 unk1D4[3];
@@ -287,13 +287,13 @@ typedef struct Racer {
     /* 0x216 */ s8 unk216; // index into D_800538B0 (like TrackObj.unk216) / індекс у D_800538B0 (як TrackObj.unk216)
     /* 0x217 */ s8 unk217;
     /* 0x218 */ s32 unk218;
-    /* 0x21C */ ModelInst* inst;
+    /* 0x21C */ ModelInst* P32 inst;
     /* 0x220 */ u16 anim; // animation (index into D_800541D4; Racer_SetAnim) / анімація (індекс у D_800541D4; Racer_SetAnim)
     /* 0x222 */ u8 unk222;
     /* 0x223 */ s8 unk223; // < 0 — reset to the start (Objs_ResetMarked) / < 0 — скинути на старт (Objs_ResetMarked)
     /* 0x224 */ s32 animStart; // gGameState->frame at the moment of Racer_SetAnim / кадр gGameState->frame на момент Racer_SetAnim
     /* 0x228 */ u32 unk228; // bit 26 — see Racer_UpdateMountState / біт 26 — див. Racer_UpdateMountState
-    /* 0x22C */ Unk1C0* unk22C;
+    /* 0x22C */ Unk1C0* P32 unk22C;
     /* 0x230 */ u32 unk230;
     /* 0x234 */ u32 unk234; // bit 9 — nitro on / біт 9 — нітро ввімкнено
     /* 0x238 */ union {
@@ -313,7 +313,7 @@ typedef struct Racer {
     /* 0x248 */ s32 unk248;
     /* 0x24C */ s32 unk24C; // engine RPM / оберти двигуна
     /* 0x250 */ s32 unk250;
-    /* 0x254 */ struct Racer* rider; // who is riding (for a bike); Racer_ResetPhysics zeroes it / хто керує (для мотоцикла); Racer_ResetPhysics обнуляє
+    /* 0x254 */ struct Racer* P32 rider; // who is riding (for a bike); Racer_ResetPhysics zeroes it / хто керує (для мотоцикла); Racer_ResetPhysics обнуляє
     /* 0x258 */ s32 unk258;
     /* 0x25C */ union {
         u32 animClass; // in a model (group 1): animation class from field [1] of the D_800541D4 entry (0–4; Racer_SetAnim) / у моделі (група 1): клас анімації за полем [1] запису D_800541D4 (0–4; Racer_SetAnim)
@@ -356,14 +356,14 @@ typedef struct Racer {
     /* 0x32E */ s16 unk32E[3]; // side vector: unk204[1] × rot[3] (Steer_UpdateList) or the obstacle normal (4.12) / бічний вектор: unk204[1] × rot[3] (Steer_UpdateList) або нормаль перешкоди (4.12)
     /* 0x334 */ s16 unk334[3];
     /* 0x33A */ s16 unk33A;
-    /* 0x33C */ struct RouteNode* markNode; // route node with a marker (Route_AdvanceTo) / вузол маршруту з позначкою (Route_AdvanceTo)
-    /* 0x340 */ struct Unk340* unk340; // whom the object follows (Vlc_Follow) / за ким іде об'єкт (Vlc_Follow)
+    /* 0x33C */ struct RouteNode* P32 markNode; // route node with a marker (Route_AdvanceTo) / вузол маршруту з позначкою (Route_AdvanceTo)
+    /* 0x340 */ struct Unk340* P32 unk340; // whom the object follows (Vlc_Follow) / за ким іде об'єкт (Vlc_Follow)
     /* 0x344 */ s16 unk344[6];
     /* 0x350 */ s8 nitros; // nitro charges («Nitros:»; bit 0x200 in unk234 — nitro on) / заряди нітро («Nitros:»; біт 0x200 у unk234 — нітро ввімкнено)
     /* 0x351 */ s8 unk351; // gear / передача
     /* 0x352 */ u8 pad352[2];
-    /* 0x354 */ struct Racer* model;
-    /* 0x358 */ struct Racer* unk358;
+    /* 0x354 */ struct Racer* P32 model;
+    /* 0x358 */ struct Racer* P32 unk358;
     /* 0x35C */ s32 unk35C; // speed before bouncing off an obstacle (Racer_CollideObstacle) / швидкість до відскоку від перешкоди (Racer_CollideObstacle)
     /* 0x360 */ s16 unk360[3]; // direction before the bounce (copy of rot[3]) / напрямок до відскоку (копія rot[3])
     /* 0x366 */ u8 pad366[2];
@@ -383,13 +383,13 @@ typedef struct Racer {
     /* 0x3B0 */ s16 unk3B0;
     /* 0x3B2 */ s8 numHits; // number of hits entries / кількість записів hits
     /* 0x3B3 */ s8 unk3B3; // remembered fork choice (Route_ChooseBranch), -1 — none / запам'ятований вибір розгалуження (Route_ChooseBranch), -1 — немає
-    /* 0x3B4 */ struct Ent12* unk3B4; // for which fork (RouteAt.unk18) / для якого розгалуження (RouteAt.unk18)
-    /* 0x3B8 */ struct Ent12* unk3B8; // RouteAt.item (Route_ChooseBranch)
+    /* 0x3B4 */ struct Ent12* P32 unk3B4; // for which fork (RouteAt.unk18) / для якого розгалуження (RouteAt.unk18)
+    /* 0x3B8 */ struct Ent12* P32 unk3B8; // RouteAt.item (Route_ChooseBranch)
     /* 0x3BC */ HitHist hits[15];
     /* 0x434 */ u8 pad434[0x43C - 0x434];
-    /* 0x43C */ ObjSlotInfo* unk43C;
-    /* 0x440 */ u8* listNext; // state list node (D_8005B270…; Racer_MoveToListEnd): next, prev — node addresses / вузол списку стану (D_8005B270…; Racer_MoveToListEnd): next, prev — адреси вузлів
-    /* 0x444 */ u8* listPrev; // gRacerTbl stride — 0x448 / крок gRacerTbl — 0x448
+    /* 0x43C */ ObjSlotInfo* P32 unk43C;
+    /* 0x440 */ u8* P32 listNext; // state list node (D_8005B270…; Racer_MoveToListEnd): next, prev — node addresses / вузол списку стану (D_8005B270…; Racer_MoveToListEnd): next, prev — адреси вузлів
+    /* 0x444 */ u8* P32 listPrev; // gRacerTbl stride — 0x448 / крок gRacerTbl — 0x448
 } Racer;
 
 // Racer by node n of its list (the node is the Racer.unk440 field: n + 4 — next node)
@@ -421,18 +421,18 @@ typedef struct {
     /* 0x224 */ u8 pad224[4];
     /* 0x228 */ u32 unk228;
     /* 0x22C */ u8 pad22C[0x254 - 0x22C];
-    /* 0x254 */ Racer* rider; // the racer it sits behind / гонщик, за яким сидить
+    /* 0x254 */ Racer* P32 rider; // the racer it sits behind / гонщик, за яким сидить
     /* 0x258 */ u8 pad258[4];
     /* 0x25C */ u32 animClass; // animation class, like Racer.u25C.animClass / клас анімації, як Racer.u25C.animClass
     /* 0x260 */ u8 pad260[0x274 - 0x260];
 } Passenger;
-extern Passenger* gPassengers; // passengers (monkeys); allocated by Race_SpawnRacers, taken by Passenger_Alloc / пасажири (мавпи); виділяє Race_SpawnRacers, бере Passenger_Alloc
+extern Passenger* P32 gPassengers; // passengers (monkeys); allocated by Race_SpawnRacers, taken by Passenger_Alloc / пасажири (мавпи); виділяє Race_SpawnRacers, бере Passenger_Alloc
 
 // Model instance in the InstPool pool
 // Екземпляр моделі в пулі InstPool
 struct ModelInst {
-    /* 0x000 */ Racer* model;
-    /* 0x004 */ ObjSlotInfo* unk4;
+    /* 0x000 */ Racer* P32 model;
+    /* 0x004 */ ObjSlotInfo* P32 unk4;
     /* 0x008 */ u8 pad8[0x10 - 0x8];
     /* 0x010 */ u32 time;
     /* 0x014 */ u8 pad14[0x24 - 0x14];
@@ -441,7 +441,7 @@ struct ModelInst {
     /* 0x02C */ u8 pad2C[0x30 - 0x2C];
     /* 0x030 */ s16 unk30;
     /* 0x032 */ u8 pad32[0x6DC - 0x32];
-    /* 0x6DC */ struct SndEv* ev; // next animation sound event / наступна звукова подія анімації
+    /* 0x6DC */ struct SndEv* P32 ev; // next animation sound event / наступна звукова подія анімації
     /* 0x6E0 */ s32 unk6E0;
     /* 0x6E4 */ u8 pad6E4[0x83C - 0x6E4];
 };
@@ -449,7 +449,7 @@ struct ModelInst {
 // Model instance pool
 // Пул екземплярів моделей
 typedef struct {
-    /* 0x0 */ ModelInst* items;
+    /* 0x0 */ ModelInst* P32 items;
     /* 0x4 */ s32 unk4;
     /* 0x8 */ s32 count;
     /* 0xC */ s32 capacity;
@@ -458,10 +458,10 @@ typedef struct {
 // Racer list: first element, stride between elements and a pointer to (count - 1)
 // Список гонщиків: перший елемент, крок між елементами та вказівник на (кількість - 1)
 typedef struct {
-    /* 0x0 */ Racer* first;
+    /* 0x0 */ Racer* P32 first;
     /* 0x4 */ s32 stride;
-    /* 0x8 */ s32* count; // element counter (gNumRacers, gNumPassengers, …) / лічильник елементів (gNumRacers, gNumPassengers, …)
-    /* 0xC */ s32* lastIndex;
+    /* 0x8 */ s32* P32 count; // element counter (gNumRacers, gNumPassengers, …) / лічильник елементів (gNumRacers, gNumPassengers, …)
+    /* 0xC */ s32* P32 lastIndex;
 } RacerList;
 
 // The first fields are the same as in Strm (cddir.c)
@@ -521,7 +521,7 @@ typedef struct {
     /* 0x224 */ u32 flags;
     /* 0x228 */ u32 unk228;
     /* 0x22C */ s32 aim[3]; // point the camera looks at (Cam_UpdateAim) / точка, на яку дивиться камера (Cam_UpdateAim)
-    /* 0x238 */ Racer* src; // racer it was created from / гонщик, з якого створено
+    /* 0x238 */ Racer* P32 src; // racer it was created from / гонщик, з якого створено
     /* 0x23C */ u8 pad23C[0x248 - 0x23C];
     /* 0x248 */ s32 unk248;
     /* 0x24C */ u8 pad24C[0x268 - 0x24C];
@@ -541,8 +541,8 @@ typedef struct {
         u16 lo; // low half (Cam_SetupPlayer copies only it) / молодша половина (Cam_SetupPlayer копіює лише її)
     } u2E8;
     /* 0x2EC */ s32 pitch; // camera pitch / нахил камери
-    /* 0x2F0 */ s32* unk2F0; // position of the object the camera follows (func_80096F30) / позиція об'єкта, за яким стежить камера (func_80096F30)
-    /* 0x2F4 */ s16* unk2F4; // its field 0x140 / його поле 0x140
+    /* 0x2F0 */ s32* P32 unk2F0; // position of the object the camera follows (func_80096F30) / позиція об'єкта, за яким стежить камера (func_80096F30)
+    /* 0x2F4 */ s16* P32 unk2F4; // its field 0x140 / його поле 0x140
     /* 0x2F8 */ u8 pad2F8[0x304 - 0x2F8];
     /* 0x304 */ s32 unk304;
     /* 0x308 */ s32 unk308; // 8 — the camera follows object 0x2F0 / 8 — камера стежить за об'єктом 0x2F0
@@ -667,7 +667,7 @@ typedef struct {
     /* 0x20 */ Point16 pos[2]; // on-screen sun marker / позначка сонця на екрані
     /* 0x28 */ Unk34 vram[2]; // 5x5 square around the marker (SunFlare_ReadVram) / квадрат 5x5 навколо позначки (SunFlare_ReadVram)
     /* 0x90 */ s32 spotScale; // spot scale (size multiplier, 16.16) / масштаб плям (множник size, 16.16)
-    /* 0x94 */ GlowSpot* spots; // glare spots (gGlowSpots) / плями відблиску (gGlowSpots)
+    /* 0x94 */ GlowSpot* P32 spots; // glare spots (gGlowSpots) / плями відблиску (gGlowSpots)
     /* 0x98 */ u8 visible[2]; // glare drawn in this frame / відблиск намальовано в цьому кадрі
 } SunFlare;
 
@@ -716,7 +716,7 @@ typedef struct {
     /* 0x1E */ s16 unk1E;
     /* 0x20 */ u8 pad20[4];
 } Strip24;
-extern Strip24* gPlayerStrips[2]; // HUD entries of each player / записи HUD кожного гравця
-extern void* gStripBuf; // HUD entry buffer of both players (Mem_Alloc) / буфер записів HUD обох гравців (Mem_Alloc)
+extern Strip24* P32 gPlayerStrips[2]; // HUD entries of each player / записи HUD кожного гравця
+extern void* P32 gStripBuf; // HUD entry buffer of both players (Mem_Alloc) / буфер записів HUD обох гравців (Mem_Alloc)
 
 #endif /* GAME_H */

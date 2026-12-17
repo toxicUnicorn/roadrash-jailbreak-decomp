@@ -31,7 +31,7 @@ void ObjNode_UpdatePointAll(TrackObj* o);
 #define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
 #define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
 #endif // PC_PORT
-extern u8* D_8005B348;
+extern u8* P32 D_8005B348;
 void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* a, s16* b);
 void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n);
 void Model_DrawMidSprite(TrackObj* o);
@@ -127,7 +127,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     fl = o->flags;
     ext = NULL;
     if (FLD(o->def, s32, 0x30) != 0) {
-        ext = (u16*)(FLD(o->def, s32, 0x30) + 4);
+        ext = (u16*)(u32)(FLD(o->def, s32, 0x30) + 4);
     }
     if (kind == 5 && o->unk8 >= 6) {
         r = FLD(o, u8*, 0x34);
@@ -871,7 +871,7 @@ typedef struct {
     /* 0x00 */ u8 pad0[0x10];
     /* 0x10 */ u16 unk10; // index into gVertCam / індекс у gVertCam
     /* 0x12 */ u8 pad12[2];
-    /* 0x14 */ Ent14* tbl;
+    /* 0x14 */ Ent14* P32 tbl;
 } BoneData;
 
 extern s8 D_800536F0[][4];
@@ -1261,7 +1261,7 @@ void Cam_WorldToView(s32* a, SVec16* out, s32 b);
 typedef struct {
     /* 0x00 */ u8 pad0[0x38];
     /* 0x38 */ struct {
-        TrackObj* obj;
+        TrackObj* P32 obj;
         s32 unk4;
     } child[2];
 } TrackObjTree;
@@ -1447,7 +1447,7 @@ void TransposeMatrix(Mat* src, Mat* dst);
 // Обернене до Cam_WorldToView: точку in (зсунуту вправо на (*p)->unkE >> 12) виводить із простору камери b, обертаючи
 // транспонованою матрицею view (компоненти y перемасштабовано: × 0x1000 / 0xD55), і додає posK камери; результат
 // пише в out
-void Cam_ViewToWorld(u8** p, s32* out, s32* in, s32 b) {
+void Cam_ViewToWorld(u8* P32* p, s32* out, s32* in, s32 b) {
     s32 tr[4];
     Mat m;
     SVec16 v;
@@ -1875,11 +1875,11 @@ void TrackObjNode_Step(TrackObj* o, ObjNode* e, s32 a, u32 dt) {
     }
     switch (e->kind) {
         case 6:
-            Cam_ViewToWorld((u8**)o, e->unk14v, e->unk50, a);
+            Cam_ViewToWorld((u8* P32*)o, e->unk14v, e->unk50, a);
             func_80028E74((TrackObj*)e);
             break;
         case 3:
-            Cam_ViewToWorld((u8**)o, e->unk4, e->unk50, a);
+            Cam_ViewToWorld((u8* P32*)o, e->unk4, e->unk50, a);
             if (e->unk10 == 1) {
                 e->unk14v[0] = e->unk4[0];
                 e->unk14v[1] = e->unk4[1];
@@ -1890,7 +1890,7 @@ void TrackObjNode_Step(TrackObj* o, ObjNode* e, s32 a, u32 dt) {
             goto scale;
         case 4:
             t = ((gGameState->frame - e->frame) << 17) / e->unk34;
-            Cam_ViewToWorld((u8**)o, e->unk4, e->unk50, a);
+            Cam_ViewToWorld((u8* P32*)o, e->unk4, e->unk50, a);
             if (e->unk10 == 1) {
                 e->unk10 = 2;
             }

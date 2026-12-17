@@ -12,9 +12,9 @@ typedef struct {
     /* 0x01 */ u8 unk1;
     /* 0x02 */ u8 unk2;
     /* 0x03 */ s8 clut; // index into gClutIds / індекс у gClutIds
-    /* 0x04 */ void* unk4;
-    /* 0x08 */ u8* unk8;
-    /* 0x0C */ u8* hdr; // font header: +6 — width in VRAM, +0xC — word with VRAM coordinates / заголовок шрифту: +6 — ширина у VRAM, +0xC — слово з координатами у VRAM
+    /* 0x04 */ void* P32 unk4;
+    /* 0x08 */ u8* P32 unk8;
+    /* 0x0C */ u8* P32 hdr; // font header: +6 — width in VRAM, +0xC — word with VRAM coordinates / заголовок шрифту: +6 — ширина у VRAM, +0xC — слово з координатами у VRAM
     /* 0x10 */ u16 tpage;
     /* 0x12 */ u8 u; // top-left corner of the font in the texture page (u, v) / лівий верхній кут шрифту в текстурній сторінці (u, v)
     /* 0x13 */ u8 v;
@@ -41,9 +41,9 @@ void Font_FreeStrings(void);
 // Font state (font.c); overlays F and I reset it the same way
 // Стан шрифтів (font.c); оверлеї F та I скидають його однаково
 extern s32 D_8005AE74;
-extern FontSlot* D_8005B554; // current font / поточний шрифт
+extern FontSlot* P32 D_8005B554; // current font / поточний шрифт
 extern s32 D_8005B540;
-extern void** D_8005B544;
+extern void* P32 * P32 D_8005B544;
 extern u16 gClutNext;
 extern u16 D_80053A68[16]; // 16-color palette (Clut_Upload in F and I) / 16-кольорова палітра (Clut_Upload у F та I)
 u16 Clut_Upload(u16* clut, s32 x0, s32 y);

@@ -4,9 +4,9 @@
 #include "cddir.h"
 
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
-void* (*gSpuStrmAllocCb)(s32 size);
-s32 (*gSpuStrmFreeCb)(void* p);
-void (*D_8005B4C4)(s32 ev); // stream event callback / колбек подій потоку
+void* (* P32 gSpuStrmAllocCb)(s32 size);
+s32 (* P32 gSpuStrmFreeCb)(void* p);
+void (* P32 D_8005B4C4)(s32 ev); // stream event callback / колбек подій потоку
 
 s32 D_8005B4B8;
 s32 D_8005B4B0; // time of the previous interrupt / час попереднього переривання
@@ -52,12 +52,12 @@ s32 SpuStrm_Init(s32 tag, ...) {
     SpuStrm_FindKey((KeyVal*)&tag, 1, &rate, NULL);
     SpuStrm_FindKey((KeyVal*)&tag, 2, &size, NULL);
     SpuStrm_FindKey((KeyVal*)&tag, 4, &fl, NULL);
-    SpuStrm_SetAllocator((void* (*)(s32))alloc, (s32 (*)(void*))free);
+    SpuStrm_SetAllocator((void* (*)(s32))(u32)alloc, (s32 (*)(void*))(u32)free);
     gSpuStrm.count = 2;
     gSpuStrm.unk64 = 0;
     gSpuStrm.unk65 = 0;
     gSpuStrm.unk5C = 350;
-    D_8005B4C4 = (void (*)(s32))cb;
+    D_8005B4C4 = (void (*)(s32))(u32)cb;
     gSpuStrm.bufSize = size;
     gSpuStrm.numBufs = nbufs;
     gSpuStrm.pitch = ((u32)rate << 12) / 44100;
@@ -352,10 +352,10 @@ void SpuStrm_NextBlock(void) {
             mode = 1;
         }
     }
-    Adpcm_SetLoopFlags((u8*)gSpuStrm.ch[i].unkC, mode);
+    Adpcm_SetLoopFlags((u8*)(u32)gSpuStrm.ch[i].unkC, mode);
     x.spuAddr = gSpuStrm.ch[i].spuAddr + gSpuStrm.unk44;
     x.size = gSpuStrm.bufSize;
-    x.buf = (u8*)gSpuStrm.ch[i].unkC;
+    x.buf = (u8*)(u32)gSpuStrm.ch[i].unkC;
     if (gSpuStrm.unk0 != 0 && gSpuStrm.unk48 == gSpuStrm.unk44) {
         x.spuAddr += 0x40;
         x.size -= 0x40;
@@ -405,12 +405,12 @@ void SpuStrm_BlockIrq(void) {
         if (gSpuStrm.unk58 && gSpuStrm.unk40) {
             if (gSpuStrm.ch[0].unkC == 0) {
                 if (D_8005B4C4 != NULL) {
-                    D_8005B4C4(3);
+                    PCALL(void (*)(s32), D_8005B4C4)(3);
                 }
                 if (gSpuStrm.ch[0].unkC == 0) {
                     if ((u32)gSpuStrm.unk40 >= (u32)(gSpuStrm.numBufs - 1)) {
                         if (D_8005B4C4 != NULL) {
-                            D_8005B4C4(4);
+                            PCALL(void (*)(s32), D_8005B4C4)(4);
                         }
                     }
                     if (gSpuStrm.ch[0].unkC == 0) {
@@ -430,7 +430,7 @@ void SpuStrm_BlockIrq(void) {
         SpuSetIRQ(1);
         gSpuStrm.unk60 = gGameState->unkC + gSpuStrm.unk5C;
         if (ev && D_8005B4C4 != NULL) {
-            D_8005B4C4(5);
+            PCALL(void (*)(s32), D_8005B4C4)(5);
         }
     }
     gSpuStrm.unk64 = 0;
@@ -450,7 +450,7 @@ void SpuStrm_XferDone(void) {
             gSpuStrm.ch[i].unkC = 0;
         }
         if (D_8005B4C4 != NULL) {
-            D_8005B4C4(3);
+            PCALL(void (*)(s32), D_8005B4C4)(3);
         }
         gSpuStrm.unk44 += gSpuStrm.bufSize;
         if (gSpuStrm.unk44 == gSpuStrm.numBufs * gSpuStrm.bufSize) {

@@ -11,8 +11,8 @@
 // Track object (?)
 // Об'єкт траси (?)
 typedef struct {
-    /* 0x00 */ ModelDef* def;
-    /* 0x04 */ Bone* bones;
+    /* 0x00 */ ModelDef* P32 def;
+    /* 0x04 */ Bone* P32 bones;
     /* 0x08 */ s8 unk8;
     /* 0x09 */ u8 unk9; // bit 3 — nodes already processed / біт 3 — вузли вже оброблено
     /* 0x0A */ u8 padA[0x24 - 0xA];
@@ -47,8 +47,8 @@ typedef struct {
     /* 0x234 */ u32 unk234;
     /* 0x238 */ u32 unk238;
     /* 0x23C */ u8 pad23C[0x354 - 0x23C];
-    /* 0x354 */ struct Racer* model;
-    /* 0x358 */ void* unk358;
+    /* 0x354 */ struct Racer* P32 model;
+    /* 0x358 */ void* P32 unk358;
     /* 0x35C */ u8 pad35C[0x440 - 0x35C];
     /* 0x440 */ s32 unk440;
 } TrackObj;
@@ -98,7 +98,7 @@ extern ObjNode gTrackObjNodes[];
 
 void ObjNode_AddKind7(TrackObj* o, s32 a, s32 b, s32 flags);
 
-typedef struct { ObjNode* ent; s32 unk4; s32 unk8; s32 unkC; } ObjNodeList; extern ObjNodeList gTrackObjList;
+typedef struct { ObjNode* P32 ent; s32 unk4; s32 unk8; s32 unkC; } ObjNodeList; extern ObjNodeList gTrackObjList;
 
 // The same ObjNode node described with other field types: flags bits 10..13 — bit field unk10, unk30 — frame
 // (here unk61 is signed, in ObjNode it is not)
@@ -132,7 +132,7 @@ typedef struct {
     /* 0x7C */ u16 unk7C;
 } Cam;
 
-extern Cam* gCams[2]; // player cameras (there can be two on screen) / камери гравців (на екрані може бути двоє)
+extern Cam* P32 gCams[2]; // player cameras (there can be two on screen) / камери гравців (на екрані може бути двоє)
 
 s32 func_80027028(TrackObj* o, s32 j);
 void func_8002705C(TrackObj* o, s32 n);
@@ -156,9 +156,9 @@ void ObjNode_RemoveAll(TrackObj* o);
 // on screen (x, y) and clipping bits
 // Таблиці вершин моделі (VertTbl_Alloc, Verts_Project): у просторі камери по 16 байтів (+8 — глибина),
 // на екрані (x, y) і біти відсікання
-extern u8* gVertCam;
-extern Point16* gVertSxy;
-extern u8* gVertClip;
+extern u8* P32 gVertCam;
+extern Point16* P32 gVertSxy;
+extern u8* P32 gVertClip;
 void Verts_Project(Mat* m, u16 n, s16* v, s32* out, s16* xy, u8* clip);
 
 #endif // SCENE_H

@@ -9,6 +9,32 @@
 
 #define RRJ_VERSION "0.3-alpha"
 
+// P32 marks a pointer that is 4 bytes wide, as on the PS1, also in a 64-bit port build (x64 Windows, Switch):
+// structures in PS1 RAM keep their layout. Clang's __ptr32 __uptr (-fms-extensions) zero-extends it on use, so
+// everything it points to must lie below 4 GB (the port maps PS1 RAM at 0x80000000). On the PS1 and in the
+// 32-bit port it is empty. A call through a P32 function pointer must cast it to a plain one (PCALL): clang
+// cannot call through a __ptr32 directly.
+// P32 позначає покажчик завширшки 4 байти, як на PS1, і в 64-бітній збірці порту (x64 Windows, Switch):
+// структури в RAM PS1 зберігають розкладку. __ptr32 __uptr з clang (-fms-extensions) розширює його нулями при
+// використанні, тож усе, на що він указує, має лежати нижче 4 ГБ (порт відображає RAM PS1 на 0x80000000). На
+// PS1 і в 32-бітному порту він порожній. Виклик через P32-покажчик на функцію треба привести до звичайного
+// (PCALL): clang не вміє викликати напряму через __ptr32.
+#include <stddef.h> // pulls in mingw's _mingw.h before the #undef below / підтягує _mingw.h з mingw до #undef нижче
+#if defined(__LP64__) || defined(_WIN64)
+// mingw's _mingw.h (include-guarded: pulled in once, above) defines both as empty macros for MSVC compatibility;
+// we need the keywords
+// _mingw.h з mingw (із захистом від повторного включення: підключено раз, вище) означує обидва як порожні макроси
+// для сумісності з MSVC; нам потрібні ключові слова
+#undef __ptr32
+#undef __uptr
+#define P32 __ptr32 __uptr
+#define PORT_64 1
+#define PCALL(type, f) ((type)(f))
+#else
+#define P32
+#define PCALL(type, f) (f)
+#endif
+
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
 // ---- timer_pc.c: годинник, імітація «переривань» у точках очікування гри
 double PortClock_Seconds(void);

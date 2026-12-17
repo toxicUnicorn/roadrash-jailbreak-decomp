@@ -71,7 +71,7 @@ void Blk_ProcessNew(void) {
     }
 }
 
-s32 func_80030810(u8** a, s32* b) {
+s32 func_80030810(u8* P32* a, s32* b) {
     if (gBlkTbl->unkA3C == 0 || gBlkTbl->unkA38 == 0) {
         return 0;
     }
@@ -122,14 +122,14 @@ void Blk_ReadCb(s32 i, s32 what, s32 arg) {
     }
 }
 
-s32 Blk_GrabPlayer(BlkSlot** out, s32 n, s32 force, s32 g);
+s32 Blk_GrabPlayer(BlkSlot* P32* out, s32 n, s32 force, s32 g);
 
 // Grabs a pair of slots of player g for a two-part block of kind 1: the headers of both lie in the tail of the second
 // slot's buffer (offsets 0x3F60 and 0x3FE0); a/b get the buffers, c/d the ids. Without a pair returns 0
 // Захоплює пару слотів гравця g під двочастинний блок виду 1: заголовки обох лежать у хвості буфера другого слота
 // (зсуви 0x3F60 і 0x3FE0); у a/b — буфери, у c/d — id. Без пари повертає 0
-s32 Blk_AllocBlockPair(u8** a, u8** b, s32* c, s32* d, s32 g) {
-    BlkSlot* e[2];
+s32 Blk_AllocBlockPair(u8* P32* a, u8* P32* b, s32* c, s32* d, s32 g) {
+    BlkSlot* P32 e[2];
     s32 r = 0;
     s32 n;
 
@@ -169,8 +169,8 @@ void func_80030B7C(s32 i, s32 j) {
 
 // Takes a new block for a sound: *buf — its memory, *id — its number; 0 if there are no free ones
 // Бере новий блок під звук: *buf — його пам'ять, *id — номер; 0, якщо вільних немає
-s32 Blk_AllocBlock(u8** buf, s32* id, s32 c) {
-    BlkSlot* e;
+s32 Blk_AllocBlock(u8* P32* buf, s32* id, s32 c) {
+    BlkSlot* P32 e;
     s32 r = Blk_GrabPlayer(&e, 1, 1, c);
 
     if (r != 0) {
@@ -196,7 +196,7 @@ void func_80030CB8(s32 x, s32 g) {
     func_80023868(x >> 1, g);
 }
 
-s32 Blk_GrabShared(BlkSlot** out, s32 n);
+s32 Blk_GrabShared(BlkSlot* P32* out, s32 n);
 
 // Allocates n slots of kind kind and activates them: kind 8 takes from the shared pool first, then (without dup) from
 // the player's; other kinds take from the player's pool first, then (with dup) from the shared one. With dup the
@@ -204,7 +204,7 @@ s32 Blk_GrabShared(BlkSlot** out, s32 n);
 // Виділяє n слотів виду kind і активує їх: вид 8 бере спершу зі спільного пулу, потім (без dup) із пулу гравця;
 // інші види — спершу з пулу гравця, потім (з dup) зі спільного. З dup нестачу добирає копіями вже виділених слотів
 // (лічильник посилань у старших бітах flags)
-s32 Blk_Alloc(BlkSlot** out, u32 n, s32 kind, s32 dup, s32 arg) {
+s32 Blk_Alloc(BlkSlot* P32* out, u32 n, s32 kind, s32 dup, s32 arg) {
     u32 cnt;
     u32 i;
     s32 g = (u8)(arg >> 16);
@@ -300,7 +300,7 @@ void Blk_ReleaseByBuf(u8* buf) {
 
 // Grabs up to n free slots from the shared range; writes the pointers into out, returns the count
 // Захоплює до n вільних слотів зі спільного діапазону; вказівники пише в out, повертає кількість
-s32 Blk_GrabShared(BlkSlot** out, s32 n) {
+s32 Blk_GrabShared(BlkSlot* P32* out, s32 n) {
     u32 first = gBlkTbl->range[2].first;
     u32 last = gBlkTbl->range[2].last;
     s32 cnt;
@@ -337,7 +337,7 @@ s32 Blk_GrabShared(BlkSlot** out, s32 n) {
 // Writes the pointers into out, returns the count
 // Захоплює до n вільних слотів гравця g; без force перші reserve вільних пропускає.
 // Вказівники пише в out, повертає кількість
-s32 Blk_GrabPlayer(BlkSlot** out, s32 n, s32 force, s32 g) {
+s32 Blk_GrabPlayer(BlkSlot* P32* out, s32 n, s32 force, s32 g) {
     u32 first = gBlkTbl->range[g].first;
     u32 last = gBlkTbl->range[g].last;
     s32 skipped;
@@ -513,7 +513,7 @@ void Blk_ResetBuf(BlkSlot* e) {
 INCLUDE_RODATA("asm/nonmatchings/sae", D_80010D2C);
 
 
-extern Unk3478* gReplayCur;
+extern Unk3478* P32 gReplayCur;
 s32 Ptx_Register(s32 data, u32 id, s32 kind, s32 dataEnd, s32 blkSlot, s32 g);
 s32 TrkSlot_Load(s32 a, u16 id, s32 side);
 s32 SfxBank_Load(s32* src, s32 kind, u32 flags);
@@ -952,7 +952,7 @@ void func_800322D0(s32 a, s32 b) {
 
 // Binds the second data block v to the resource (off[7])
 // Прив'язує другий блок даних v до ресурсу (off[7])
-s32 Ptx_SetAux(PtxHdr** p, s32 v) {
+s32 Ptx_SetAux(PtxHdr* P32* p, s32 v) {
     (*p)->off[7] = v;
     return 0;
 }
