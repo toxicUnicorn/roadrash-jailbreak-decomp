@@ -272,88 +272,8 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* e) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-int __real_VSync(int mode);
-int __wrap_VSync(int mode) {
-    int r;
-
-    Port_ShotCheck();
-    Port_StateLog();
-    Port_VBlankPump();
-    r = __real_VSync(mode);
-    Port_VBlankPump();
-    return r;
-}
-
-static unsigned char* ReadFile_(const char* path, long* size) {
-    FILE* f = fopen(path, "rb");
-    unsigned char* b;
-
-    if (f == NULL) {
-        return NULL;
-    }
-    fseek(f, 0, SEEK_END);
-    *size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    b = *size > 0 ? malloc(*size) : NULL;
-    if (b != NULL && fread(b, 1, *size, f) != (size_t)*size) {
-        free(b);
-        b = NULL;
-    }
-    fclose(f);
-    return b;
-}
-
-// ---- Finding the disc image and reading files from it (double-click launch: the exe lies next to the .bin)
-// ---- Пошук образу диска й читання файлів з нього (запуск подвійним клацанням: exe лежить поруч з .bin)
-
-// Reads the 2048 data bytes of ISO sector lba (Mode 2 Form 1 in a raw 2352-byte sector: the data start at byte
-// 24); LBA 0 is the first sector of the image file
-// Читає 2048 байтів даних сектора ISO з номером lba (Mode 2 Form 1 у сирому секторі на 2352 байти: дані
-// починаються з байта 24); LBA 0 — перший сектор файлу образу
-static int ReadIsoSector(FILE* f, unsigned int lba, unsigned char* out) {
-    if (fseek(f, (long)lba * 2352 + 24, SEEK_SET) != 0) return 0;
-    return fread(out, 1, 2048, f) == 2048;
-}
-
-// Reads the file called name (given without ";1") from the ISO9660 root directory of the image; NULL if there is
-// no such file
-// Читає файл із назвою name (без «;1») з кореневого каталогу ISO9660 образу; NULL, якщо такого файлу немає
-static unsigned char* ReadFromImage(const char* image, const char* name, long* size) {
-    FILE* f = fopen(image, "rb");
-    unsigned char sec[2048], *b = NULL;
-    unsigned int rootLba, rootSize, off, i;
-    size_t nl = strlen(name);
-
-    if (f == NULL) return NULL;
-    if (!ReadIsoSector(f, 16, sec) || memcmp(sec + 1, "CD001", 5) != 0) { fclose(f); return NULL; }
-    rootLba = *(unsigned int*)(sec + 156 + 2);
-    rootSize = *(unsigned int*)(sec + 156 + 10);
-    for (i = 0; i * 2048 < rootSize && b == NULL; i++) {
-        if (!ReadIsoSector(f, rootLba + i, sec)) break;
-        for (off = 0; off + 34 <= 2048 && sec[off] != 0; off += sec[off]) {
-            unsigned char* r = sec + off;
-            if (off + 33 + nl + 1 > 2048) break; // the record runs past the sector end / запис виходить за кінець сектора
-            if (r[32] >= nl && _strnicmp((char*)r + 33, name, nl) == 0 && (r[32] == nl || r[33 + nl] == ';')) {
-                unsigned int lba = *(unsigned int*)(r + 2), n = *(unsigned int*)(r + 10), k;
-                if (n > 0x1000000 || (b = malloc(n + 2048)) == NULL) break; // corrupt record / пошкоджений запис
-                for (k = 0; k * 2048 < n; k++) {
-                    if (!ReadIsoSector(f, lba + k, b + k * 2048)) { // a truncated image / обрізаний образ
-                        free(b);
-                        b = NULL;
-                        break;
-                    }
-                }
-                *size = (long)n;
-                break;
-            }
-        }
-    }
-    fclose(f);
-    return b;
-}
-
 static char sExeDir[MAX_PATH];
-char gPortDataDir[MAX_PATH]; // Documents\My Games\Road Rash Jailbreak: rrj.log, rrj.ini, memory cards / журнал, налаштування, карти пам'яті
+char gPortDataDir[PORT_PATH_MAX]; // Documents\My Games\Road Rash Jailbreak: rrj.log, rrj.ini, memory cards / журнал, налаштування, карти пам'яті
 
 // 1 if files can really be created in dir (Controlled folder access or read-only media may forbid it)
 // 1, якщо в теці dir справді можна створювати файли (завадити можуть контрольований доступ до тек або носій лише
@@ -453,55 +373,6 @@ static int FileExists(const char* path) {
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-static int HasExt(const char* path, const char* ext) {
-    size_t n = strlen(path), e = strlen(ext);
-    return n >= e && _stricmp(path + n - e, ext) == 0;
-}
-
-// For a .cue, out is the .bin named in its first FILE line (a relative name is taken relative to the .cue); any
-// other path is copied as it is
-// Для .cue в out потрапляє .bin з першого рядка FILE (відносну назву беремо відносно .cue); будь-який інший шлях
-// копіюємо без змін
-static void ResolveImage(const char* in, char* out) {
-    FILE* f;
-    char line[512];
-    strncpy(out, in, MAX_PATH - 1);
-    out[MAX_PATH - 1] = 0;
-    if (!HasExt(in, ".cue") || (f = fopen(in, "r")) == NULL) return;
-    while (fgets(line, sizeof(line), f) != NULL) {
-        char* q1 = strchr(line, '"');
-        char* q2 = q1 != NULL ? strchr(q1 + 1, '"') : NULL;
-        if (strstr(line, "FILE") != NULL && q2 != NULL) {
-            char dir[MAX_PATH], *slash;
-            *q2 = 0;
-            strncpy(dir, in, MAX_PATH - 1);
-            dir[MAX_PATH - 1] = 0;
-            slash = strrchr(dir, '\\');
-            if (strrchr(dir, '/') > slash) slash = strrchr(dir, '/');
-            if (q1[1] == '\\' || q1[1] == '/' || (q1[1] != 0 && q1[2] == ':')) {
-                snprintf(out, MAX_PATH, "%s", q1 + 1); // absolute path in the .cue / абсолютний шлях у .cue
-            } else if (slash != NULL) {
-                slash[1] = 0;
-                snprintf(out, MAX_PATH, "%s%s", dir, q1 + 1);
-            } else {
-                snprintf(out, MAX_PATH, "%s", q1 + 1);
-            }
-            break;
-        }
-    }
-    fclose(f);
-}
-
-// 1 if the image is Road Rash: Jailbreak (USA): its root directory has SLUS_010.53, and that file is a PS-X EXE
-// 1, якщо образ — це Road Rash: Jailbreak (USA): у кореневому каталозі є SLUS_010.53, і цей файл — PS-X EXE
-static int IsGameImage(const char* bin) {
-    long size;
-    unsigned char* b = ReadFromImage(bin, "SLUS_010.53", &size);
-    int ok = b != NULL && memcmp(b, "PS-X EXE", 8) == 0;
-    free(b);
-    return ok;
-}
-
 static int PickImageDialog(char* out) {
     OPENFILENAMEA ofn;
     out[0] = 0;
@@ -527,9 +398,9 @@ static const char* ChooseImage(int argc, char** argv) {
     // 1. dropped on rrj.exe or given on the command line (old form: rrj.exe SLUS_010.53 image.bin)
     // 1. перетягнуто на rrj.exe або передано в рядку команд (стара форма: rrj.exe SLUS_010.53 image.bin)
     for (i = 1; i < argc; i++) {
-        if (HasExt(argv[i], ".cue") || HasExt(argv[i], ".bin") || HasExt(argv[i], ".img")) {
-            ResolveImage(argv[i], bin);
-            if (FileExists(bin) && IsGameImage(bin)) {
+        if (Port_HasExt(argv[i], ".cue") || Port_HasExt(argv[i], ".bin") || Port_HasExt(argv[i], ".img")) {
+            Port_ResolveImage(argv[i], bin);
+            if (FileExists(bin) && Port_IsGameImage(bin)) {
                 char full[MAX_PATH];
                 if (GetFullPathNameA(argv[i], MAX_PATH, full, NULL) == 0) snprintf(full, sizeof(full), "%s", argv[i]);
                 WritePrivateProfileStringA("disc", "image", full, ini);
@@ -540,18 +411,18 @@ static const char* ChooseImage(int argc, char** argv) {
     // 2. remembered in rrj.ini / запам'ятований у rrj.ini
     GetPrivateProfileStringA("disc", "image", "", cand, MAX_PATH, ini);
     if (cand[0] != 0) {
-        ResolveImage(cand, bin);
-        if (FileExists(bin) && IsGameImage(bin)) return bin;
+        Port_ResolveImage(cand, bin);
+        if (FileExists(bin) && Port_IsGameImage(bin)) return bin;
     }
     // 3. the default path in the repository, then the largest .bin next to rrj.exe or in a folder next to it
     // 3. типовий шлях у репозиторії, потім найбільший .bin поруч із rrj.exe або в теці поруч
     snprintf(bin, sizeof(bin), "%s", FindImage(def));
-    if (FileExists(bin) && IsGameImage(bin)) return bin;
+    if (FileExists(bin) && Port_IsGameImage(bin)) return bin;
     // 4. ask the player (file dialog) / запитати гравця (діалог вибору файлу)
     for (;;) {
         if (!PickImageDialog(cand)) return NULL;
-        ResolveImage(cand, bin);
-        if (FileExists(bin) && IsGameImage(bin)) {
+        Port_ResolveImage(cand, bin);
+        if (FileExists(bin) && Port_IsGameImage(bin)) {
             WritePrivateProfileStringA("disc", "image", cand, ini);
             return bin;
         }
@@ -561,77 +432,12 @@ static const char* ChooseImage(int argc, char** argv) {
     }
 }
 
-// Loads the PS-X EXE: after its 0x800-byte header comes the body; t_addr (+0x18) is the address to copy it to and
-// t_size (+0x1C) is its size in bytes. BSS needs no copying (PsyQ_Start zeroes it)
-// Завантажує PS-X EXE: після заголовка на 0x800 байтів іде тіло; t_addr (+0x18) — адреса, куди його копіювати,
-// t_size (+0x1C) — його розмір у байтах. BSS копіювати не треба (його обнуляє PsyQ_Start)
-static int LoadExe(const char* path, const char* image) {
-    long size;
-    unsigned char* b = ReadFile_(path, &size);
-    unsigned int taddr, tsize;
-
-    if (b == NULL) {
-        b = ReadFromImage(image, "SLUS_010.53", &size); // no extracted disc: read the EXE from the image / розпакованого диска немає: читаємо EXE з образу
-    }
-
-    if (b != NULL && memcmp(b, "PS-X EXE", 8) != 0) { // not an EXE — take it from the image / не EXE — беремо з образу
-        free(b);
-        b = ReadFromImage(image, "SLUS_010.53", &size);
-    }
-    if (b == NULL || size < 0x800 || memcmp(b, "PS-X EXE", 8) != 0) {
-        fprintf(stderr, "could not read %s\n", path);
-        free(b);
-        return 0;
-    }
-    taddr = *(unsigned int*)(b + 0x18);
-    tsize = *(unsigned int*)(b + 0x1C);
-    if (taddr < 0x80010000u || tsize > (unsigned int)size - 0x800 || taddr + tsize > 0x80200000u) {
-        fprintf(stderr, "bad EXE header in %s\n", path);
-        free(b);
-        return 0;
-    }
-    memcpy((void*)taddr, b + 0x800, tsize);
-    free(b);
-    return 1;
-}
-
-// What the PsyQ startup code does (start, 8004032C): zeroes BSS (8005B1F0..800DC0C8) and gives the heap the space
-// from the end of BSS up to the top of RAM (D_8005AC98 - 8), less the stack size (D_8005AC9C). On PC the game
-// runs on the native stack of the process.
-// Те, що робить стартовий код PsyQ (start, 8004032C): обнуляє BSS (8005B1F0..800DC0C8) і віддає купі простір від
-// кінця BSS до верху RAM (D_8005AC98 - 8) за вирахуванням розміру стека (D_8005AC9C). На ПК гра працює на
-// власному стеку процесу.
-// BSS bounds of SLUS_010.53 (constant, because the EXE data are copied from the original file)
-// Межі BSS у SLUS_010.53 (сталі, бо дані EXE копіюємо з оригінального файлу)
-#define EXE_BSS_START 0x8005B1F0u
-#define EXE_BSS_END 0x800DC0C8u
-extern unsigned int D_8005AC98, D_8005AC9C; // RAM top, stack size (PsyQ start) / верх RAM, розмір стека (start PsyQ)
-extern unsigned int gHeapBase, gHeapSize;
-
-#define PRIMBUF_ADDR 0x80400000u
-#define PRIMBUF_SIZE 0x400000u
-static void* sPrimBuf;
-
-void* Port_PrimBuffer(unsigned* blocks) {
-    *blocks = PRIMBUF_SIZE / 60; // in 60-byte blocks, as D_8005AD84 / у 60-байтових блоках, як D_8005AD84
-    return sPrimBuf;
-}
-
-static void PsyQ_Start(void) {
-    unsigned int top = D_8005AC98 - 8;
-    unsigned int base = EXE_BSS_END & 0x1FFFFFFF;
-
-    memset((void*)EXE_BSS_START, 0, EXE_BSS_END - EXE_BSS_START);
-    gHeapSize = top - D_8005AC9C - base;
-    gHeapBase = base | 0x80000000u;
-}
-
 int main(int argc, char** argv) {
     // The EXE file: the old developer form "rrj.exe <SLUS_010.53> <image>" names it; otherwise it is taken from the
     // unpacked disc (disc/) if that is present, else from the image (see LoadExe)
     // Файл EXE: стара форма для розробників «rrj.exe <SLUS_010.53> <образ>» задає його явно; інакше беремо його
     // з розпакованого диска (disc/), якщо він є, або з образу (див. LoadExe)
-    const char* exe = argc > 2 && !HasExt(argv[1], ".cue") && !HasExt(argv[1], ".bin") && !HasExt(argv[1], ".img")
+    const char* exe = argc > 2 && !Port_HasExt(argv[1], ".cue") && !Port_HasExt(argv[1], ".bin") && !Port_HasExt(argv[1], ".img")
                           ? argv[1] : "disc/SLUS_010.53";
     const char* image;
     void* ram;
@@ -742,8 +548,11 @@ int main(int argc, char** argv) {
     // Більший буфер примітивів, ніж 120 КБ на PS1, за межами 2 МБ RAM (Port_PrimBuffer): дальність промальовування
     // малює за кадр більше й детальніших моделей. Таблиця впорядкування зберігає 24-бітні адреси, тож дістає й туди;
     // якщо ці адреси зайняті, гра лишається з власним буфером
-    sPrimBuf = VirtualAlloc((void*)PRIMBUF_ADDR, PRIMBUF_SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    fprintf(stderr, "primitive buffer: %s\n", sPrimBuf ? "4 MB at 0x80400000" : "the game's own");
+    {
+        void* pb = VirtualAlloc((void*)0x80400000u, 0x400000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        Port_SetPrimBuffer(pb);
+        fprintf(stderr, "primitive buffer: %s\n", pb ? "4 MB at 0x80400000" : "the game's own");
+    }
 
     if (ram == NULL || spad == NULL) {
         fprintf(stderr, "failed to allocate PS1 memory (ram=%p spad=%p)\n", ram, spad);
@@ -758,12 +567,12 @@ int main(int argc, char** argv) {
     }
     fprintf(stderr, "disc image: %s\n", image);
     Port_DebugStart();
-    if (!LoadExe(exe, image)) {
+    if (!Port_LoadExe(exe, image)) {
         MessageBoxA(NULL, "Road Rash: Jailbreak (USA) disc image not found.\n\nPut the .bin/.cue of your disc next to rrj.exe "
                           "(or in a folder next to it) and start rrj.exe again.", "Road Rash: Jailbreak", MB_ICONERROR);
         return 1;
     }
-    PsyQ_Start();
+    Port_PsyQStart();
     {
         int w, h;
         Port_VideoInit(&w, &h); // the window size and the rest of [video] from rrj.ini / розмір вікна й решта [video] з rrj.ini

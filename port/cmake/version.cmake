@@ -1,0 +1,5 @@
+# RRJ_VERSION from port/include/port.h (the one place the version is kept)
+# RRJ_VERSION з port/include/port.h (єдине місце, де зберігаємо версію)
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/../include/port.h _rrj_version_line REGEX "#define RRJ_VERSION")
+string(REGEX MATCH "\"([^\"]+)\"" _rrj_version_match "${_rrj_version_line}")
+set(RRJ_VERSION "${CMAKE_MATCH_1}")

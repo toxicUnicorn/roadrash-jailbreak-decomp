@@ -37,6 +37,10 @@
 // вони конфліктували б під час лінкування): у порту це PsyQ_* (port/src/psyq_extra.c)
 #define EnterCriticalSection PsyQ_EnterCriticalSection
 #define ExitCriticalSection PsyQ_ExitCriticalSection
+#ifdef PORT_64
+// with size_t, as the C library declares it (newlib does) / з size_t, як оголошує бібліотека C (newlib так і робить)
+void bzero(void* p, size_t n);
+#endif
 #define BREAK_1_7() Port_Break(__FILE__, __LINE__)
 #else
 #define BREAK_1_7() __asm__ volatile(".word 0x000101CD")

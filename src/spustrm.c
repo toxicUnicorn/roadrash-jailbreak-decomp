@@ -15,7 +15,9 @@ s32 SpuStrm_AllocBufs(void);
 void SpuStrm_Reset(void);
 extern s32 gSpuXferPrevMode;
 extern s32 gSpuXferPrevCb;
+#ifndef PORT_64 // 64-bit port: declared in common.h / 64-бітний порт: оголошено в common.h
 void bzero(void* p, s32 n);
+#endif
 
 // Initializes streaming playback from a tag list: 5/6 — memory allocation and freeing,
 // 7 — event callback, 3 — buffer count (5), 1 — frequency (44100), 2 — buffer size (0x400), 4 — flag

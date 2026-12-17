@@ -1,18 +1,33 @@
 #!/bin/bash
 # Builds the port (run in WSL): libgame.a (build_game.sh), PsyCross, the executable. RRJ_ARCH picks the target:
-# i686 (default: port/build-win32/rrj.exe + SDL2.dll), x86_64 (port/build-win64).
+# i686 (port/build-win32/rrj.exe + SDL2.dll), x86_64 (port/build-win64), aarch64 (the Switch:
+# port/build-switch/rrj.nro). Without RRJ_ARCH every release target is built: the Windows exe and the Switch NRO.
 # Збирає порт (запускати у WSL): libgame.a (build_game.sh), PsyCross, виконуваний файл. RRJ_ARCH обирає ціль:
-# i686 (типово: port/build-win32/rrj.exe + SDL2.dll), x86_64 (port/build-win64).
+# i686 (port/build-win32/rrj.exe + SDL2.dll), x86_64 (port/build-win64), aarch64 (Switch:
+# port/build-switch/rrj.nro). Без RRJ_ARCH збираємо всі цілі релізу: exe для Windows і NRO для Switch.
 set -e
 cd "$(dirname "$0")"
 . ./versions.env
-export RRJ_ARCH=${RRJ_ARCH:-i686}
+if [ -z "$RRJ_ARCH" ]; then
+  RRJ_ARCH=i686 bash "$0" "$@"
+  RRJ_ARCH=aarch64 bash "$0" "$@"
+  exit
+fi
+export RRJ_ARCH
 case $RRJ_ARCH in
   i686) B=build-win32 ;;
   x86_64) B=build-win64 ;;
+  aarch64) B=build-switch ;;
   *) echo "unknown RRJ_ARCH=$RRJ_ARCH"; exit 1 ;;
 esac
 bash ./build_game.sh
+if [ $RRJ_ARCH = aarch64 ]; then
+  export DEVKITPRO
+  cmake -S switch -B $B -DCMAKE_TOOLCHAIN_FILE="$DEVKITPRO/cmake/Switch.cmake" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        $CMAKE_ARGS >/dev/null
+  cmake --build $B -j"$(nproc)" "$@"
+  exit
+fi
 # extra CMake options from the environment, e.g. CMAKE_ARGS=-DRRJ_DEBUG_WRAPS=ON
 # додаткові параметри CMake із середовища, напр. CMAKE_ARGS=-DRRJ_DEBUG_WRAPS=ON
 cmake -S . -B $B -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRRJ_ARCH=$RRJ_ARCH \

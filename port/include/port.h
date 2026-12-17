@@ -20,7 +20,16 @@
 // PS1 і в 32-бітному порту він порожній. Виклик через P32-покажчик на функцію треба привести до звичайного
 // (PCALL): clang не вміє викликати напряму через __ptr32.
 #include <stddef.h> // pulls in mingw's _mingw.h before the #undef below / підтягує _mingw.h з mingw до #undef нижче
-#if defined(__LP64__) || defined(_WIN64)
+#include <stdint.h>
+#if (defined(__LP64__) || defined(_WIN64)) && !defined(__clang__)
+// GCC (the Switch toolchain builds the port's own files with it) has no __ptr32: the port's files reach PS1-data
+// pointers through PORT_PS1_PTR instead, and P32 is an error there
+// GCC (ним тулчейн Switch збирає власні файли порту) не має __ptr32: файли порту беруть покажчики з даних PS1 через
+// PORT_PS1_PTR, а P32 там — помилка
+#define P32 P32_needs_clang
+#define PORT_64 1
+#define PCALL(type, f) ((type)(f))
+#elif defined(__LP64__) || defined(_WIN64)
 // mingw's _mingw.h (include-guarded: pulled in once, above) defines both as empty macros for MSVC compatibility;
 // we need the keywords
 // _mingw.h з mingw (із захистом від повторного включення: підключено раз, вище) означує обидва як порожні макроси
@@ -33,6 +42,20 @@
 #else
 #define P32
 #define PCALL(type, f) (f)
+#endif
+
+// A pointer the port's files read from PS1 data (4 bytes there): PORT_PS1_PTR_EXTERN(T, name) declares it,
+// PORT_PS1_PTR(T, name) reads it as a T*. Without __ptr32 (GCC) the symbol is declared as its 32-bit value under an
+// asm label and widened
+// Покажчик, який файли порту читають з даних PS1 (там він 4-байтовий): PORT_PS1_PTR_EXTERN(T, name) оголошує його,
+// PORT_PS1_PTR(T, name) читає як T*. Без __ptr32 (GCC) символ оголошено як його 32-бітне значення під міткою asm і
+// розширено
+#if defined(PORT_64) && !defined(__clang__)
+#define PORT_PS1_PTR_EXTERN(T, name) extern unsigned int name##_u32 __asm__(#name)
+#define PORT_PS1_PTR(T, name) ((T*)(uintptr_t)name##_u32)
+#else
+#define PORT_PS1_PTR_EXTERN(T, name) extern T* P32 name
+#define PORT_PS1_PTR(T, name) ((T*)(name))
 #endif
 
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
@@ -61,9 +84,19 @@ void PortCd_Open(const char* path);
 // ---- api_pc.c: libapi events / події libapi
 void Port_DeliverEvent(unsigned int desc, int spec);
 
-// ---- main_pc.c: startup, player data folder
-// ---- main_pc.c: запуск, тека даних гравця
-extern char gPortDataDir[260]; // Documents\My Games\Road Rash Jailbreak (MAX_PATH)
+// ---- boot.c: start-up steps shared by the platforms / кроки запуску, спільні для платформ
+#define PORT_PATH_MAX 260
+extern char gPortDataDir[PORT_PATH_MAX]; // player files: Documents\My Games\Road Rash Jailbreak, sdmc:/switch/rrj / файли гравця
+unsigned char* Port_ReadFile(const char* path, long* size); // malloc'd, NULL if missing / виділено malloc, NULL, якщо немає
+unsigned char* Port_ReadFromImage(const char* image, const char* name, long* size); // a root-directory file of the image / файл кореневого каталогу образу
+int Port_HasExt(const char* path, const char* ext);
+void Port_ResolveImage(const char* in, char* out); // .cue → its .bin; anything else as it is / .cue → його .bin; решта без змін
+int Port_IsGameImage(const char* bin); // the image holds SLUS_010.53 / в образі є SLUS_010.53
+int Port_LoadExe(const char* path, const char* image); // the EXE's data into PS1 RAM / дані EXE в RAM PS1
+void Port_PsyQStart(void); // BSS and heap, as the PsyQ start code / BSS і купа, як у стартовому коді PsyQ
+void Port_SetPrimBuffer(void* p); // the 4 MB at 0x80400000 if mapped / 4 МБ на 0x80400000, якщо відображено
+
+// ---- main_pc.c / main_switch.c: startup / запуск
 void Port_Break(const char* file, int line);
 void Port_PrintStack(size_t bp, int max); // prints the frame-pointer chain to the log / друкує ланцюжок вказівників кадрів у журнал
 // instruction and frame pointers of a Windows CONTEXT / покажчики інструкції й кадру з CONTEXT Windows
@@ -120,8 +153,8 @@ void Port_ControlsHint(char lines[4][40]); // the settings menu's hint, with the
 // пада або повертає хрестовина)
 int Port_PadAnalog(int slot, int* steer, int* pedal);
 int Port_Autopilot(void); // RRJ_AUTOPILOT set: the game's AI rides player 1's bike (tests) / задано RRJ_AUTOPILOT: мотоцикл гравця 1 веде ШІ гри (тести)
-// main_pc.c: the port's bigger primitive buffer and its size in 60-byte blocks; NULL — use the game's own (Disp_Init)
-// main_pc.c: більший буфер примітивів порту і його розмір у 60-байтових блоках; NULL — брати власний буфер гри (Disp_Init)
+// boot.c: the port's bigger primitive buffer and its size in 60-byte blocks; NULL — use the game's own (Disp_Init)
+// boot.c: більший буфер примітивів порту і його розмір у 60-байтових блоках; NULL — брати власний буфер гри (Disp_Init)
 void* Port_PrimBuffer(unsigned* blocks);
 // src/views.c: 1 — Pad_Frame put the stick and the triggers into D_800CE540 for this pad, so the race takes the
 // steering and the throttle from there, as for an analog pad (Racers_UpdateSteer)

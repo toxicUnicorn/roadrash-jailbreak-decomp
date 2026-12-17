@@ -1,7 +1,16 @@
 diff --git a/include/PsyX/PsyX_render.h b/include/PsyX/PsyX_render.h
-index 2908050..225c10f 100644
+index 2908050..163028f 100644
 --- a/include/PsyX/PsyX_render.h
 +++ b/include/PsyX/PsyX_render.h
+@@ -6,7 +6,7 @@
+ /*
+  * Platform specific emulator setup
+  */
+-#if (defined(_WIN32) || defined(__APPLE__) || defined(__linux__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(__RPI__)
++#if (defined(_WIN32) || defined(__APPLE__) || defined(__linux__) || defined(__SWITCH__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(__RPI__)
+ #   define RENDERER_OGL
+ #   define USE_GLAD
+ #elif defined(__RPI__)
 @@ -125,7 +125,10 @@ typedef struct
  	float		x, y, page, clut;
  	float		z, scr_h, ofsX, ofsY;
@@ -129,17 +138,91 @@ index 35f76d9..8a0ff0c 100644
  extern void *NextPrim(void *p);
  extern void AddPrim(void *ot, void *p);
  extern void AddPrims(void *ot, void *p0, void *p1);
+diff --git a/include/psx/libgte.h b/include/psx/libgte.h
+index 9ecb638..d1373f8 100644
+--- a/include/psx/libgte.h
++++ b/include/psx/libgte.h
+@@ -46,18 +46,18 @@ VECTOR *ApplyRotMatrix(SVECTOR *v0, VECTOR *v1);
+ VECTOR *ApplyRotMatrixLV(VECTOR *v0, VECTOR *v1);
+ SVECTOR *ApplyMatrixSV(MATRIX *m, SVECTOR *v0, SVECTOR *v1);
+ VECTOR *ApplyMatrixLV(MATRIX *m, VECTOR *v0, VECTOR *v1);
+-extern void RotTrans(SVECTOR* v0, VECTOR* v1, long* flag);
+-extern void RotTransSV(SVECTOR* v0, SVECTOR* v1, long* flag);
+-extern int RotTransPers(SVECTOR* v0, int* sxy, long* p, long* flag);
+-extern int RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, long* sxy0, long* sxy1, long* sxy2, long* p, long* flag);
+-extern int RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, long* sxy0, long* sxy1, long* sxy2, long* sxy3, long* p, long* flag);
++extern void RotTrans(SVECTOR* v0, VECTOR* v1, int* flag);
++extern void RotTransSV(SVECTOR* v0, SVECTOR* v1, int* flag);
++extern int RotTransPers(SVECTOR* v0, int* sxy, int* p, int* flag);
++extern int RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int* sxy0, int* sxy1, int* sxy2, int* p, int* flag);
++extern int RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int* sxy0, int* sxy1, int* sxy2, int* sxy3, int* p, int* flag);
+ extern void NormalColor(SVECTOR* v0, CVECTOR* v1);
+ extern void NormalColor3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, CVECTOR* v3, CVECTOR* v4, CVECTOR* v5);
+ extern void NormalColorDpq(SVECTOR* v0, CVECTOR* v1, int p, CVECTOR* v2);
+ extern void NormalColorCol(SVECTOR* v0, CVECTOR* v1, CVECTOR* v2);
+ extern void NormalColorCol3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, CVECTOR* v3, CVECTOR* v4, CVECTOR* v5, CVECTOR* v6);
+ extern void LocalLight(SVECTOR* v0, VECTOR* v1);
+-extern int RotAverageNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, long* sxy0, long* sxy1, long* sxy2, long* sxy3, long* p, long* otz, long* flag);
++extern int RotAverageNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int* sxy0, int* sxy1, int* sxy2, int* sxy3, int* p, int* otz, int* flag);
+ extern MATRIX* MulMatrix0(MATRIX* m0, MATRIX* m1, MATRIX* m2);
+ extern MATRIX* MulMatrix(MATRIX* m0, MATRIX* m1);
+ extern MATRIX* MulMatrix2(MATRIX* m0, MATRIX* m1);
+diff --git a/include/psx/types.h b/include/psx/types.h
+index 4096149..760cab2 100644
+--- a/include/psx/types.h
++++ b/include/psx/types.h
+@@ -30,8 +30,17 @@ typedef	unsigned int	u_int;
+ #endif
+ #ifndef _ULONG_T
+ #define _ULONG_T
++#ifdef __SWITCH__
++/* RRJ: u_long is a PS1 word, 4 bytes, as long is on Windows; newlib's sys/types.h has its own u_long, so ours is
++   renamed (sys/types.h is included first, its guard keeps it from coming back) */
++#include <sys/types.h>
++#define u_long psx_u_long
++#define ulong psx_ulong
++typedef	unsigned int	u_long;
++#else
+ typedef	unsigned long	u_long;
+ #endif
++#endif
+ #ifndef _SYSIII_USHORT
+ #define _SYSIII_USHORT
+ typedef	unsigned short	ushort;		/* sys III compat */
+@@ -43,8 +52,12 @@ typedef	unsigned int	uint;		/* sys V compat */
+ #endif
+ #ifndef _SYSV_ULONG
+ #define _SYSV_ULONG
++#ifdef __SWITCH__
++typedef	unsigned int	ulong;
++#else
+ typedef	unsigned long	ulong;		/* sys V compat */
+ #endif
++#endif
+ #endif /* ! __psx__ */
+ 
+ #define	NBBY	8
 diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
-index 4bf765e..54b11e2 100644
+index 4bf765e..b1550fa 100644
 --- a/src/PsyX_main.cpp
 +++ b/src/PsyX_main.cpp
-@@ -1,3 +1,5 @@
+@@ -1,3 +1,7 @@
++#ifdef _WIN32
 +#include <direct.h>
++#endif
 +#include <time.h>
  #include "PsyX_main.h"
  #include "cd/PsyX_CDStream.h"
  
-@@ -160,6 +162,17 @@ int PsyX_Sys_GetVBlankCount()
+@@ -38,6 +42,7 @@ int strcasecmp(const char* _l, const char* _r)
+ }
+ #elif !defined(_WIN32)
+ #include <strings.h>
++#include <sys/stat.h>
+ #endif
+ 
+ SDL_Window* g_window = NULL;
+@@ -160,6 +165,17 @@ int PsyX_Sys_GetVBlankCount()
  	return g_psxSysCounters[PsxCounter_VBLANK];
  }
  
@@ -157,7 +240,7 @@ index 4bf765e..54b11e2 100644
  int intrThreadMain(void* data)
  {
  	// the vblanks are counted against a schedule (next vblank = previous one + timestep), not by
-@@ -182,12 +195,9 @@ int intrThreadMain(void* data)
+@@ -182,12 +198,9 @@ int intrThreadMain(void* data)
  
  			if (now >= nextVbl)
  			{
@@ -173,7 +256,7 @@ index 4bf765e..54b11e2 100644
  
  				// do vblank events
  				g_psxSysCounters[PsxCounter_VBLANK]++;
-@@ -198,8 +208,17 @@ int intrThreadMain(void* data)
+@@ -198,8 +211,17 @@ int intrThreadMain(void* data)
  				// instead of a burst of vblanks
  				if (now - nextVbl > timestep * 4)
  					nextVbl = now + timestep;
@@ -192,7 +275,17 @@ index 4bf765e..54b11e2 100644
  		}
  	}
  
-@@ -394,7 +413,18 @@ void PsyX_Log_Initialise()
+@@ -284,6 +306,9 @@ static void PsyX_Sys_InitialiseInput()
+ }
+ 
+ #ifdef __GNUC__
++#ifdef __SWITCH__
++extern "C" int strcasecmp(const char*, const char*); // newlib's strings.h hides it in C++ / strings.h з newlib ховає її в C++
++#endif
+ #define _stricmp(s1, s2) strcasecmp(s1, s2)
+ #endif
+ 
+@@ -394,7 +419,18 @@ void PsyX_Log_Initialise()
  	char appLogFilename[128];
  	sprintf(appLogFilename, "%s.log", g_appNameStr);
  
@@ -212,7 +305,7 @@ index 4bf765e..54b11e2 100644
  
  	if (!g_logStream)
  		eprinterr("Error - cannot create log file '%s'\n", appLogFilename);
-@@ -638,6 +668,20 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+@@ -638,6 +674,20 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
  	SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
  #endif
  	
@@ -233,7 +326,7 @@ index 4bf765e..54b11e2 100644
  	if (SDL_Init(SDL_INIT_VIDEO) != 0)
  	{
  		eprinterr("Failed to initialise SDL\n");
-@@ -698,11 +742,17 @@ void PsyX_Exit();
+@@ -698,11 +748,17 @@ void PsyX_Exit();
  int g_activeKeyboardControllers = 0x1;
  int g_altKeyState = 0;
  
@@ -251,7 +344,7 @@ index 4bf765e..54b11e2 100644
  		switch (event.type)
  		{
  			case SDL_CONTROLLERDEVICEADDED:
-@@ -718,8 +768,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -718,8 +774,7 @@ void PsyX_Sys_DoPollEvent()
  				switch (event.window.event)
  				{
  				case SDL_WINDOWEVENT_RESIZED:
@@ -261,7 +354,7 @@ index 4bf765e..54b11e2 100644
  					GR_ResetDevice();
  					break;
  				case SDL_WINDOWEVENT_CLOSE:
-@@ -742,15 +791,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -742,15 +797,7 @@ void PsyX_Sys_DoPollEvent()
  				}
  				else if (nKey == SDL_SCANCODE_RETURN)
  				{
@@ -278,7 +371,7 @@ index 4bf765e..54b11e2 100644
  					break;
  				}
  
-@@ -817,7 +858,9 @@ char PsyX_BeginScene()
+@@ -817,7 +864,9 @@ char PsyX_BeginScene()
  
  	GR_BeginScene();
  
@@ -289,7 +382,7 @@ index 4bf765e..54b11e2 100644
  	{
  		const RECT16 clipenv = activeDrawEnv.clip;
  		const u_char r = activeDrawEnv.r0;
-@@ -847,6 +890,7 @@ void PsyX_EndScene()
+@@ -847,6 +896,7 @@ void PsyX_EndScene()
  
  	assert(begin_scene_flag);
  	begin_scene_flag = 0;
@@ -297,7 +390,7 @@ index 4bf765e..54b11e2 100644
  
  #if USE_PGXP
  	PGXP_ClearCache();
-@@ -854,6 +898,14 @@ void PsyX_EndScene()
+@@ -854,6 +904,14 @@ void PsyX_EndScene()
  
  	GR_EndScene();
  	
@@ -312,7 +405,7 @@ index 4bf765e..54b11e2 100644
  	GR_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
  
  	GR_SwapWindow();
-@@ -861,6 +913,27 @@ void PsyX_EndScene()
+@@ -861,6 +919,27 @@ void PsyX_EndScene()
  	SDL_Delay(0);
  }
  
@@ -340,7 +433,7 @@ index 4bf765e..54b11e2 100644
  // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
  void PsyX_ShowScreen24(int x, int y, int w, int h)
  {
-@@ -877,6 +950,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+@@ -877,6 +956,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
  }
  
  #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -349,7 +442,7 @@ index 4bf765e..54b11e2 100644
  void PsyX_TakeScreenshot()
  {
  	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
-@@ -889,7 +964,18 @@ void PsyX_TakeScreenshot()
+@@ -889,7 +970,22 @@ void PsyX_TakeScreenshot()
  
  	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
  
@@ -359,9 +452,13 @@ index 4bf765e..54b11e2 100644
 +		char path[512];
 +		time_t now = time(NULL);
 +		struct tm* t = localtime(&now);
-+		snprintf(path, sizeof(path), "%s\\Screenshots", gPortDataDir);
++		snprintf(path, sizeof(path), "%s/Screenshots", gPortDataDir);
++#ifdef _WIN32
 +		_mkdir(path);
-+		snprintf(path, sizeof(path), "%s\\Screenshots\\rrj_%04d%02d%02d_%02d%02d%02d.bmp", gPortDataDir,
++#else
++		mkdir(path, 0777);
++#endif
++		snprintf(path, sizeof(path), "%s/Screenshots/rrj_%04d%02d%02d_%02d%02d%02d.bmp", gPortDataDir,
 +			t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
 +		SDL_SaveBMP(surface, path);
 +		eprintwarn("screenshot: %s\n", path);
@@ -369,7 +466,7 @@ index 4bf765e..54b11e2 100644
  	SDL_FreeSurface(surface);
  
  	free(pixels);
-@@ -953,6 +1039,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -953,6 +1049,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  			g_cfg_bilinearFiltering ^= 1;
  			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
  			break;
@@ -377,7 +474,7 @@ index 4bf765e..54b11e2 100644
  		case SDL_SCANCODE_F4:
  
  			g_activeKeyboardControllers++;
-@@ -969,6 +1056,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -969,6 +1066,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  		case SDL_SCANCODE_F6:
  			g_cfg_pgxpZBuffer ^= 1;
  			break;
@@ -385,7 +482,7 @@ index 4bf765e..54b11e2 100644
  		}
  	}
  }
-@@ -1031,6 +1119,9 @@ void PsyX_WaitForTimestep(int count)
+@@ -1031,6 +1129,9 @@ void PsyX_WaitForTimestep(int count)
  			emscripten_sleep(0);
  #endif
  			vbl = PsyX_Sys_GetVBlankCount();
@@ -1385,6 +1482,19 @@ index d073549..d1ff57a 100644
 +	return slot >= 0 && slot < MAX_CONTROLLERS ? g_controllers[slot].gc : NULL;
  }
 \ No newline at end of file
+diff --git a/src/platform.h b/src/platform.h
+index 3f16bbe..e6f5a51 100644
+--- a/src/platform.h
++++ b/src/platform.h
+@@ -15,7 +15,7 @@
+ #   include <emscripten/emscripten.h>
+ #   include <emscripten/html5.h>
+ #   include <SDL2/SDL.h>
+-#elif defined(_WINDOWS) || defined(__MINGW32__) || defined(__linux__) || defined(__ANDROID__) || defined(__RPI__)
++#elif defined(_WINDOWS) || defined(__MINGW32__) || defined(__linux__) || defined(__ANDROID__) || defined(__RPI__) || defined(__SWITCH__)
+ #   include <SDL.h>
+ #endif
+ 
 diff --git a/src/psx/INLINE_C.C b/src/psx/INLINE_C.C
 index 5769c74..98cace9 100644
 --- a/src/psx/INLINE_C.C
@@ -1535,6 +1645,61 @@ index cb8483a..54d4c5b 100644
  void FntLoad(int x, int y)
  {
  	RECT16 pos;
+diff --git a/src/psx/LIBGTE.C b/src/psx/LIBGTE.C
+index 2c14715..2886d37 100644
+--- a/src/psx/LIBGTE.C
++++ b/src/psx/LIBGTE.C
+@@ -121,12 +121,12 @@ void PopMatrix()
+ 	}
+ }
+ 
+-void RotTrans(SVECTOR* v0, VECTOR* v1, long* flag)
++void RotTrans(SVECTOR* v0, VECTOR* v1, int* flag)
+ {
+ 	gte_RotTrans(v0, v1, flag);
+ }
+ 
+-void RotTransSV(SVECTOR* v0, SVECTOR* v1, long* flag)
++void RotTransSV(SVECTOR* v0, SVECTOR* v1, int* flag)
+ {
+ 	gte_ldv0(v0);
+ 	gte_rt();
+@@ -134,7 +134,7 @@ void RotTransSV(SVECTOR* v0, SVECTOR* v1, long* flag)
+ 	gte_stflg(flag);
+ }
+ 
+-int RotTransPers(SVECTOR* v0, int* sxy, long* p, long* flag)
++int RotTransPers(SVECTOR* v0, int* sxy, int* p, int* flag)
+ {
+ 	int sz;
+ 	gte_RotTransPers(v0, sxy, p, flag, &sz);
+@@ -142,7 +142,7 @@ int RotTransPers(SVECTOR* v0, int* sxy, long* p, long* flag)
+ 	return sz;
+ }
+ 
+-int RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, long* sxy0, long* sxy1, long* sxy2, long* p, long* flag)
++int RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, int* sxy0, int* sxy1, int* sxy2, int* p, int* flag)
+ {
+ 	int sz;
+ 	gte_RotTransPers3(v0, v1, v2, sxy0, sxy1, sxy2, p, flag, &sz);
+@@ -150,7 +150,7 @@ int RotTransPers3(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, long* sxy0, long* sxy1,
+ 	return sz;
+ }
+ 
+-int RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, long* sxy0, long* sxy1, long* sxy2, long* sxy3, long* p, long* flag)
++int RotTransPers4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int* sxy0, int* sxy1, int* sxy2, int* sxy3, int* p, int* flag)
+ {
+ 	int _flag;
+ 	int sz;
+@@ -229,7 +229,7 @@ void LocalLight(SVECTOR* v0, VECTOR* v1)
+ 	gte_LocalLight(v0, v1);
+ }
+ 
+-int RotAverageNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, long* sxy0, long* sxy1, long* sxy2, long* sxy3, long* p, long* otz, long* flag)
++int RotAverageNclip4(SVECTOR* v0, SVECTOR* v1, SVECTOR* v2, SVECTOR* v3, int* sxy0, int* sxy1, int* sxy2, int* sxy3, int* p, int* otz, int* flag)
+ {
+ 	gte_ldv3(v0, v1, v2);
+ 	gte_rtpt();
 diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
 index 8d7c35b..30148bb 100644
 --- a/src/render/PsyX_render.cpp
@@ -2128,3 +2293,40 @@ index 8d7c35b..30148bb 100644
  #endif
  	glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->u);
  	glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex*)NULL)->r);
+diff --git a/src/render/glad.c b/src/render/glad.c
+index b36d464..4da3db1 100644
+--- a/src/render/glad.c
++++ b/src/render/glad.c
+@@ -75,6 +75,11 @@ void close_gl(void) {
+         libGL = NULL;
+     }
+ }
++#elif defined(__SWITCH__)
++/* Switch (mesa): GL functions come from SDL's EGL context */
++#include <SDL.h>
++static int open_gl(void) { return 1; }
++static void close_gl(void) {}
+ #else
+ #include <dlfcn.h>
+ static void* libGL;
+@@ -124,6 +129,12 @@ void close_gl(void) {
+ }
+ #endif
+ 
++#ifdef __SWITCH__
++static
++void* get_proc(const char *namez) {
++    return SDL_GL_GetProcAddress(namez);
++}
++#else
+ static
+ void* get_proc(const char *namez) {
+     void* result = NULL;
+@@ -144,6 +155,7 @@ void* get_proc(const char *namez) {
+ 
+     return result;
+ }
++#endif
+ 
+ int gladLoadGL(void) {
+     int status = 0;

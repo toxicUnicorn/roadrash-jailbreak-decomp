@@ -214,6 +214,8 @@ extern ObjTex D_800D6160;
 // Прототипи, потрібні 64-бітному порту: без них аргумент P32 передавався б 4 байтами функції, що читає 8
 // (виклики без прототипу в області видимості)
 s32 LoadImage(Rect16* r, u32* p);
+#ifndef PORT_64 // 64-bit port: declared in common.h / 64-бітний порт: оголошено в common.h
 void bzero(void* p, s32 n);
+#endif
 
 #endif // OVL_I_H

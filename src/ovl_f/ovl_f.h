@@ -16,7 +16,9 @@ void MenuMusic_Stop(s32 reset);
 // PsyQ (libspu, libgpu, libc)
 void* SpuSetIRQCallback(void* f);
 void* SpuSetTransferCallback(void* f);
+#ifndef PORT_64 // 64-bit port: declared in common.h / 64-бітний порт: оголошено в common.h
 void bzero(void* p, s32 n);
+#endif
 s32 DrawSync(s32 mode); // in PsyQ returns int (number of primitives in the queue); with void the F code does not match / у PsyQ повертає int (кількість примітивів у черзі); з void код F не збігається
 
 // Memory card: state (0x11B8 bytes, see MemCard_StateSize) and the save file

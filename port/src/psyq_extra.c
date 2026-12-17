@@ -46,7 +46,7 @@ static s32 Fm16(s32 a, s32 b) {
 // func_8001005C: rotation matrix (s16 4.12, 3×3) from quaternion q (x, y, z, w in 16.16), normalized by |q|²
 // func_8001005C: матриця обертання (s16 4.12, 3×3) з кватерніона q (x, y, z, w у 16.16), з нормуванням на |q|²
 void func_8001005C(s32 outp, s32* q) {
-    s16* m = (s16*)(u32)outp;
+    s16* m = (s16*)(size_t)(u32)outp;
     s32 x = q[0], y = q[1], z = q[2], w = q[3];
     u32 n = (u32)(Fm16(x, x) + Fm16(y, y) + Fm16(z, z) + Fm16(w, w));
     u32 hi = DivU(0x20000u, n);
@@ -196,7 +196,7 @@ void EnableInterrupts(void) {
     PortIrq_Unlock();
 }
 
-void bzero(void* p, s32 n) {
+void bzero(void* p, size_t n) {
     memset(p, 0, n);
 }
 
@@ -335,7 +335,7 @@ void Objs_CullForView(s32 i);
 // 80046664 is CdIntToPos (splat did not split it off: it treats the address as the middle of func_8004664C)
 // 80046664 — це CdIntToPos (splat її не відокремив: для нього ця адреса — середина func_8004664C)
 void func_80046664(s32 a, s32 b) {
-    CdIntToPos(a, (void*)(u32)b);
+    CdIntToPos(a, (void*)(size_t)(u32)b);
 }
 
 // 8004D7B4 is DecDCTReset (splat has it inside func_8004D780).

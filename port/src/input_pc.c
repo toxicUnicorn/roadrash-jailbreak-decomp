@@ -24,7 +24,7 @@
 #include <string.h>
 #include "port.h"
 
-extern unsigned char* gGameState; // byte 0 — the game mode (1 — a race runs) / байт 0 — режим гри (1 — йде гонка)
+PORT_PS1_PTR_EXTERN(unsigned char, gGameState); // byte 0 — the game mode (1 — a race runs) / байт 0 — режим гри (1 — йде гонка)
 
 // PlayStation buttons as PsyCross keeps them (a bit is 0 while the button is held)
 // Кнопки PlayStation у тому вигляді, як їх зберігає PsyCross (біт 0, поки кнопку тримають)
@@ -151,7 +151,7 @@ int Port_PadRemap(int slot, SDL_GameController* c, unsigned short* buttons) {
     for (i = 0; i < SDL_CONTROLLER_BUTTON_MAX && i < 32; i++) {
         if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)i)) down |= 1u << i;
     }
-    race = gGameState != NULL && gGameState[0] == 1;
+    race = PORT_PS1_PTR(unsigned char, gGameState) != NULL && PORT_PS1_PTR(unsigned char, gGameState)[0] == 1;
     if (race != sPads[k].race) {
         sPads[k].race = race;
         sPads[k].blocked = down; // the buttons that did their job in the other mapping / кнопки, що вже спрацювали в іншому відображенні

@@ -116,7 +116,7 @@ extern void Prec_Store(void* addr, int slot);
 // left holding m << e)
 // 1/√x за таблицею D_8005B560, як вбудований макрос gte_InvSqrt в ovl_g.c (він змінює й s: у ньому лишається
 // m << e)
-extern unsigned short* P32 D_8005B560;
+PORT_PS1_PTR_EXTERN(unsigned short, D_8005B560);
 static inline int gte_pc_InvSqrt(int* s) {
     int sh, m, v;
     MTC2(*s, 30);
@@ -124,7 +124,7 @@ static inline int gte_pc_InvSqrt(int* s) {
     if (sh <= 0) {
         sh = 0;
     }
-    v = D_8005B560[*s >> sh];
+    v = PORT_PS1_PTR(unsigned short, D_8005B560)[*s >> sh];
     m = (v >> 5) << (v & 0x1F);
     *s = m;
     return m >> (sh >> 1);

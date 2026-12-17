@@ -3,7 +3,9 @@
 // ПК-порт: діагностика для розробників. Усе тут вимкнено, доки його не ввімкне змінна середовища, тож у
 // звичайному запуску воно нічого не коштує (змінні — у port/README.md).
 #include <SDL.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -15,7 +17,8 @@ int DrawSync(int mode);
 
 // Game data that the diagnostics read (symbols with absolute PS1 addresses from port/gen/syms.s)
 // Дані гри, які читає діагностика (символи з абсолютними адресами PS1 з port/gen/syms.s)
-extern unsigned char* gGameState;
+PORT_PS1_PTR_EXTERN(unsigned char, gGameState);
+#define GAME_STATE PORT_PS1_PTR(unsigned char, gGameState)
 
 // Writes a 24-bit BMP header for w×h / Пише заголовок 24-бітного BMP для w×h
 static void BmpHeader(FILE* f, int w, int h) {
@@ -34,6 +37,7 @@ static void BmpHeader(FILE* f, int w, int h) {
 // makes larger than the window's size), into the BMP file name
 // Те, що насправді показує вікно: увесь передній буфер OpenGL (його розмір у пікселях, який масштаб екрана Windows
 // робить більшим за розмір вікна), у файл BMP name
+#ifdef _WIN32
 static void ScreenShot(const char* name) {
     extern void __stdcall glReadBuffer(unsigned int);
     extern void __stdcall glReadPixels(int, int, int, int, unsigned int, unsigned int, void*);
@@ -59,6 +63,11 @@ static void ScreenShot(const char* name) {
     }
     free(rgb);
 }
+#else
+static void ScreenShot(const char* name) { // reads the GL front buffer through the Windows GL entry points / читає передній буфер GL через точки входу GL з Windows
+    (void)name;
+}
+#endif
 
 // RRJ_SHOT="4,9,16": at each of these seconds after start, writes the whole VRAM (1024×512, 15-bit) to
 // vram_<s>.bmp and the window's front buffer to screen_<s>.bmp in the player data folder. Runs on the game
@@ -69,13 +78,13 @@ static void DumpVram(int sec) {
     static unsigned short px[1024 * 512];
     static unsigned char line[1024 * 3];
     PortRect r = {0, 0, 1024, 512};
-    char name[MAX_PATH];
+    char name[PORT_PATH_MAX];
     FILE* f;
     int x, y;
 
     DrawSync(0);
     StoreImage(&r, (unsigned int*)px);
-    snprintf(name, sizeof(name), "%s\\vram_%d.bmp", gPortDataDir, sec);
+    snprintf(name, sizeof(name), "%s/vram_%d.bmp", gPortDataDir, sec);
     f = fopen(name, "wb");
     if (f == NULL) {
         return;
@@ -93,7 +102,7 @@ static void DumpVram(int sec) {
     fclose(f);
     fprintf(stderr, "VRAM snapshot: %s\n", name);
 
-    snprintf(name, sizeof(name), "%s\\screen_%d.bmp", gPortDataDir, sec);
+    snprintf(name, sizeof(name), "%s/screen_%d.bmp", gPortDataDir, sec);
     ScreenShot(name);
 }
 
@@ -124,8 +133,8 @@ void Port_ShotCheck(void) {
             sNext = sBurst;
         }
         if (sBurst >= 0 && sDone < sCount && PortClock_Seconds() >= sNext) {
-            char name[MAX_PATH];
-            snprintf(name, sizeof(name), "%s\\burst_%03d.bmp", gPortDataDir, sDone++);
+            char name[PORT_PATH_MAX];
+            snprintf(name, sizeof(name), "%s/burst_%03d.bmp", gPortDataDir, sDone++);
             ScreenShot(name);
             sNext = PortClock_Seconds() + sStep / 1000.0;
         }
@@ -148,7 +157,7 @@ void Port_StateLog(void) {
     static int lastMode = -1;
     int m;
     if (!StateLogOn()) return;
-    m = gGameState ? gGameState[0] : -1;
+    m = GAME_STATE ? GAME_STATE[0] : -1;
     if (m != lastMode) {
         fprintf(stderr, "[%.2f] state: mode=%d\n", PortClock_Seconds(), m);
         lastMode = m;
@@ -159,12 +168,13 @@ void Port_StateLog(void) {
 // RRJ_STATELOG: головний цикл повідомляє, де змінився режим (PORT_TRACE_MODE у src/main.c)
 void Port_TraceMode(const char* tag) {
     static int last = -1;
-    if (!StateLogOn() || !gGameState || gGameState[0] == last) return;
+    if (!StateLogOn() || !GAME_STATE || GAME_STATE[0] == last) return;
     fprintf(stderr, "[%.2f] mode %d -> %d after %s (unk1=%d unk2=%d unk3=%d unk28=%d)\n", PortClock_Seconds(), last,
-            gGameState[0], tag, gGameState[1], gGameState[2], gGameState[3], gGameState[0x28]);
-    last = gGameState[0];
+            GAME_STATE[0], tag, GAME_STATE[1], GAME_STATE[2], GAME_STATE[3], GAME_STATE[0x28]);
+    last = GAME_STATE[0];
 }
 
+#ifdef _WIN32 // the watchdog and the profiler read the game thread's context through the Windows API / сторож і профайлер читають контекст потоку гри через Windows API
 // Watchdog (RRJ_WATCH=seconds): at that interval it samples the EIP and the EBP frame chain of the game thread,
 // which shows where the game is "stuck". The thread is resumed before anything is printed: if it was suspended
 // while holding the stdio lock, printing would deadlock.
@@ -262,9 +272,12 @@ static void ProfStart(void) {
     if (getenv("RRJ_PROF")) CloseHandle(CreateThread(NULL, 0, ProfThread, NULL, 0, NULL));
 }
 
+#endif
+
 // Starts the diagnostics threads (must be called on the game thread)
 // Запускає потоки діагностики (викликати треба в потоці гри)
 void Port_DebugStart(void) {
+#ifdef _WIN32
     const char* w = getenv("RRJ_WATCH");
     if (w != NULL) {
         DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &sMainThread, 0, FALSE,
@@ -272,4 +285,5 @@ void Port_DebugStart(void) {
         CreateThread(NULL, 0, Watchdog, (LPVOID)(INT_PTR)atoi(w), 0, NULL);
     }
     ProfStart();
+#endif
 }
