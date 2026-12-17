@@ -246,6 +246,27 @@ typedef struct {
     /* 0x4 */ s32 val;
 } KeyVal;
 
+#ifdef PC_PORT
+#include <stdarg.h>
+#define PORT_TAGS_MAX 16
+// Snd_Init and SpuStrm_Init read their variadic tag list as a KeyVal array at &tag: on the PS1 (and x86) the
+// arguments lie on the stack as consecutive words, on x64 each takes an 8-byte slot and on AArch64 they come in
+// registers. The port collects the pairs into a real array (at most PORT_TAGS_MAX - 1 pairs)
+// Snd_Init і SpuStrm_Init читають свій варіадичний список тегів як масив KeyVal за адресою &tag: на PS1 (і x86)
+// аргументи лежать на стеку підряд по слову, на x64 кожен займає 8-байтовий слот, а на AArch64 вони йдуть у регістрах.
+// Порт збирає пари в справжній масив (щонайбільше PORT_TAGS_MAX - 1 пар)
+static inline void Port_TagsFromVa(KeyVal* out, s32 tag, va_list ap) {
+    s32 k = 0;
+
+    out[0].key = tag;
+    while (out[k].key != 0 && k < PORT_TAGS_MAX - 1) {
+        out[k].val = va_arg(ap, s32);
+        out[++k].key = va_arg(ap, s32);
+    }
+    out[k].key = 0;
+}
+#endif
+
 typedef struct {
     /* 0x0 */ s16 left;
     /* 0x2 */ s16 right;

@@ -33,6 +33,17 @@ s32 SpuStrm_Init(s32 tag, ...) {
     s32 fl;
     s32 r;
     u32 i;
+#ifdef PC_PORT
+    KeyVal tags[PORT_TAGS_MAX]; // see Port_TagsFromVa / див. Port_TagsFromVa
+    va_list ap;
+
+    va_start(ap, tag);
+    Port_TagsFromVa(tags, tag, ap);
+    va_end(ap);
+#define TAGS tags
+#else
+#define TAGS ((KeyVal*)&tag)
+#endif
 
     nbufs = 5;
     rate = 44100;
@@ -47,13 +58,14 @@ s32 SpuStrm_Init(s32 tag, ...) {
     gSpuStrmFreeCb = NULL;
     gSpuXferPrevMode = 0;
     gSpuXferPrevCb = 0;
-    SpuStrm_FindKey((KeyVal*)&tag, 5, &alloc, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 6, &free, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 7, &cb, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 3, &nbufs, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 1, &rate, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 2, &size, NULL);
-    SpuStrm_FindKey((KeyVal*)&tag, 4, &fl, NULL);
+    SpuStrm_FindKey(TAGS, 5, &alloc, NULL);
+    SpuStrm_FindKey(TAGS, 6, &free, NULL);
+    SpuStrm_FindKey(TAGS, 7, &cb, NULL);
+    SpuStrm_FindKey(TAGS, 3, &nbufs, NULL);
+    SpuStrm_FindKey(TAGS, 1, &rate, NULL);
+    SpuStrm_FindKey(TAGS, 2, &size, NULL);
+    SpuStrm_FindKey(TAGS, 4, &fl, NULL);
+#undef TAGS
     SpuStrm_SetAllocator((void* (*)(s32))(u32)alloc, (s32 (*)(void*))(u32)free);
     gSpuStrm.count = 2;
     gSpuStrm.unk64 = 0;

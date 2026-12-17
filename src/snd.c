@@ -100,7 +100,7 @@ s32 Snd_AllocTables(KeyVal* tags) {
     if (KeyVal_Find(tags, 5, &v, NULL)) {
         nChans = v;
     }
-    if ((gSnd.samples = Snd_Alloc(nSamples * sizeof(SndSample*))) == NULL
+    if ((gSnd.samples = Snd_Alloc(nSamples * sizeof(SndSample* P32))) == NULL
         || (gSnd.chans = Snd_Alloc(nChans * sizeof(SndChan))) == NULL) {
         r = -1;
     } else {
@@ -319,16 +319,28 @@ s32 Snd_Init(s32 tag, ...) {
     void* (*alloc)(s32) = NULL;
     s32 (*free)(void*) = NULL;
     s32 r;
+#ifdef PC_PORT
+    KeyVal tags[PORT_TAGS_MAX]; // see Port_TagsFromVa / див. Port_TagsFromVa
+    va_list ap;
+
+    va_start(ap, tag);
+    Port_TagsFromVa(tags, tag, ap);
+    va_end(ap);
+#define TAGS tags
+#else
+#define TAGS ((KeyVal*)&tag)
+#endif
 
     Snd_ResetState();
-    if (KeyVal_Find((KeyVal*)&tag, 2, &v, NULL)) {
+    if (KeyVal_Find(TAGS, 2, &v, NULL)) {
         alloc = (void* (*)(s32))(u32)v;
     }
-    if (KeyVal_Find((KeyVal*)&tag, 3, &v, NULL)) {
+    if (KeyVal_Find(TAGS, 3, &v, NULL)) {
         free = (s32 (*)(void*))(u32)v;
     }
     Snd_SetAllocator(alloc, free);
-    r = Snd_AllocTables((KeyVal*)&tag);
+    r = Snd_AllocTables(TAGS);
+#undef TAGS
     if (r != 0) {
         Snd_Shutdown();
     }
