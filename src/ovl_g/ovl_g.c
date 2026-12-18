@@ -25151,54 +25151,83 @@ s32 func_8009E768(u8* r) {
     return d;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; the difference in
-// D_8005B2A0 reads is CSE).
-// CopTimer_Step (G, police spawn for each player): 90 structural mismatches. Remaining: the original does not keep
-// &D_800D86F0 in a register across calls (ours spills it and the frame is 8 bytes larger), last is on the stack in the
-// original, near in s8. The double call of func_8003C520 in the bound looks like CLAMP0(v, func_8003C520(…)) (like ABS
-// in Traffic_Spawn), but that form gives 93–107 structural (2026-10-30), so a/b are kept.
-// 2026-12-16: the sign of a as a ternary instead of if/else: vt 249 -> 225
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; різниця читань D_8005B2A0 —
-// CSE).
-// CopTimer_Step (G, поява поліцейського для кожного гравця): 90 структурних розбіжностей. Лишилося: оригінал не тримає
-// &D_800D86F0 у регістрі між викликами (у нас — збереження в стеку й кадр на 8 байтів більший), last в оригіналі на
-// стеку, near у s8. Подвійний виклик func_8003C520 у межі — схоже на CLAMP0(v, func_8003C520(…)) (як ABS у
-// Traffic_Spawn), але ця форма дає 93–107 структурних (2026-10-30), тож лишено a/b.
-// 2026-12-16: знак a тернарним виразом замість if/else: vt 249 -> 225
 extern s32 D_8005ACC0;
 extern s32 D_8005B368[];
 extern s32 D_8005B2A0[];
 extern s32 D_800530FC[];
-extern u32 D_80053120[];
+extern s32 D_80053120[];
 extern s32 D_80053114[];
 extern s32 D_80053138[];
 extern s32 D_800D86F0[];
 void func_800A01CC(s32* out);
 
-// Police racer timer for each player
-// Таймер гонщика-поліцейського для кожного гравця
+// Row of the police tables for the difficulty: rows 3–5 while D_800D86F0[0] > 0
+// Рядок таблиць поліції для складності: рядки 3–5, поки D_800D86F0[0] > 0
+static inline s32 Cop_LevelIdx(void) {
+    s32 lim = gGameState->difficulty;
+
+    if (D_800D86F0[0] > 0) {
+        return lim += 3;
+    }
+    return lim;
+}
+
+static inline s32 Cop_LevelVal(s32* tbl) {
+    s32* p = tbl + Cop_LevelIdx();
+
+    return *p;
+}
+
+// Timer t against the limit from tbl: longer, shorter, longer than half
+// Таймер t проти межі з tbl: довше, коротше, довше за половину
+static inline s32 Cop_TimerOver(s32* t, s32* tbl) {
+    s32* p = tbl + Cop_LevelIdx();
+
+    return *t > *p;
+}
+
+static inline s32 Cop_TimerBelow(s32* t, s32* tbl) {
+    s32* p = tbl + Cop_LevelIdx();
+
+    return *t < *p;
+}
+
+static inline s32 Cop_TimerOverHalf(s32* t, s32* tbl) {
+    s32* p = tbl + Cop_LevelIdx();
+
+    return *t > *p >> 1;
+}
+
+// Police spawn for each player (dt — frame time). Every time D_8005B2A0[i] reaches the limit for the difficulty, the
+// police may come at the next junction with the chance D_80053120; otherwise they come when the player has gone without
+// police (D_8005B368[i]) longer than the limit, or than half of it for a player with bit 0x80 in the profile or off the
+// marked route. The cop is put on the player's route D_80053114 ahead (forced) or half of that away.
+// Поява поліцейського для кожного гравця (dt — час кадру). Щоразу, коли D_8005B2A0[i] доходить до межі для складності,
+// поліція може з'явитися на найближчому перехресті з імовірністю D_80053120; інакше — коли гравець без поліції
+// (D_8005B368[i]) довше за межу або за її половину, якщо в профілі є біт 0x80 чи гравець поза позначеним маршрутом.
+// Поліцейського ставлять на маршрут гравця на D_80053114 попереду (примусово) або на половину цієї відстані.
 void CopTimer_Step(s32 dt) {
     s16 q[2];
     s32 act[2];
     s32 id;
-    s32 force;
+    s32 force = 0;
     s32 i;
     u8* r;
     u8* c;
     u8* t;
-    s32 near;
+    s32 offRoute;
     u32 st;
     s32 last;
+    s32 place;
+    s32* limits;
     s32 fast;
-    s32 lim;
     s32 d;
+    s32 h;
     s32 a;
     s32 b;
-    u32 v;
-    s32* tm;
+    s32 k;
+    u8* at;
 
-    force = 0;
     if (D_8005ACC0 == 0) {
         return;
     }
@@ -25213,101 +25242,73 @@ void CopTimer_Step(s32 dt) {
             act[i] = 1;
         }
     }
-    tm = D_8005B368;
     func_800A01CC(act);
-    for (i = 0; i < (s32)gGameState->numPlayers; i++, tm++) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        limits = D_800530FC;
         if (act[i] == 0) {
-            goto off;
+            D_8005B368[i] = -0x10000;
+            continue;
         }
-        r = (u8*)gRacers[i];
         fast = 0;
-        near = func_80095410((Racer*)r);
+        r = (u8*)gRacers[i];
+        offRoute = func_80095410((Racer*)r);
         st = *(u8*)((Racer*)r)->unk43C >> 7;
-        v = ((u8*)((Racer*)r)->unk43C)[0x27];
-        last = v == 1;
-        if ((s32)v >= gNumRacers - D_800D86F0[1]) {
+        place = ((u8*)((Racer*)r)->unk43C)[0x27];
+        last = place == 1;
+        if (place >= gNumRacers - D_800D86F0[1]) {
             fast = *(s32*)(r + 0x1E0) < 0x165A12;
         }
         if (gGameState->raceMode == 0x2C && gGameState->unk39 == 3) {
             force = 1;
         }
         D_8005B2A0[i] += dt;
-        lim = gGameState->difficulty;
-        if (D_800D86F0[0] > 0) {
-            lim += 3;
-        }
-        if (D_8005B2A0[i] >= D_800530FC[lim]) {
-            v = Rand_Next();
-            lim = gGameState->difficulty;
-            if (D_800D86F0[0] > 0) {
-                lim += 3;
-            }
-            if (v % 100 < D_80053120[lim] &&
+        if (!Cop_TimerBelow(&D_8005B2A0[i], limits)) {
+            if (Rand_Next() % 100 < Cop_LevelVal(D_80053120) &&
                 Route_NextJunction((RoutePos*)(r + 0x168), &id, 1) > D_80053114[gGameState->difficulty]) {
                 force = 1;
             }
             D_8005B2A0[i] = 0;
         }
         if (*(s32*)(*(u8* P32*)(r + 0x354) + 0x25C) == 1 && *(s32*)(r + 0x1E0) > D_80053138[gGameState->difficulty] &&
-            st == 0 && near == 0 && last == 0 && !fast && !force) {
-            goto off;
+            st == 0 && offRoute == 0 && last == 0 && !fast && !force) {
+            D_8005B368[i] = -0x10000;
+            continue;
         }
-        if (*tm < 0) {
-            *tm = 0;
+        if (D_8005B368[i] < 0) {
+            D_8005B368[i] = 0;
         } else {
-            *tm += dt;
+            D_8005B368[i] += dt;
         }
-        if (!force) {
-            lim = gGameState->difficulty;
-            if (D_800D86F0[0] > 0) {
-                lim += 3;
-            }
-            if (*tm <= D_800530FC[lim]) {
-                if (st != 0) {
-                    lim = gGameState->difficulty;
-                    if (D_800D86F0[0] > 0) {
-                        lim += 3;
-                    }
-                    if (*tm > D_800530FC[lim] >> 1) {
-                        goto spawn;
-                    }
-                }
-                if (near == 0) {
-                    continue;
-                }
-                lim = gGameState->difficulty;
-                if (D_800D86F0[0] > 0) {
-                    lim += 3;
-                }
-                if (*tm <= D_800530FC[lim] >> 1) {
-                    continue;
-                }
-            }
+        if (!force && !Cop_TimerOver(&D_8005B368[i], limits) && (st == 0 || !Cop_TimerOverHalf(&D_8005B368[i], limits)) &&
+            (offRoute == 0 || !Cop_TimerOverHalf(&D_8005B368[i], limits))) {
+            continue;
         }
-    spawn:
         c = (u8*)func_80095848();
         if (c != NULL) {
+            h = D_80053114[gGameState->difficulty] >> 1;
             t = *(u8* P32*)(r + 0x354);
-            d = -(D_80053114[gGameState->difficulty] >> 1);
+            d = -h;
             if (*(u32*)(t + 0x25C) < 3) {
-                t = r;
                 if (force) {
                     *(s32*)(c + 0x168) = *(s32*)(r + 0x168);
                     *(s32*)(c + 0x16C) = *(s32*)(r + 0x16C) > 0 ? 1 : -1;
-                    a = *(s32*)(c + 0x16C) > 0 ? D_80053114[gGameState->difficulty]
-                                               : -D_80053114[gGameState->difficulty];
-                    *(s32*)(c + 0x170) = *(s32*)(r + 0x170) + a;
-                    a = func_8003C520((UnkC520*)(r + 0x148));
-                    b = func_8003C520((UnkC520*)(r + 0x148));
-                    v = *(u32*)(c + 0x170);
-                    *(u32*)(c + 0x170) = (~((s32)v >> 31) & v) + (((s32)(a - v) >> 31) & (b - v));
-                    goto done;
+                    b = *(s32*)(r + 0x170);
+                    *(s32*)(c + 0x170) = *(s32*)(c + 0x16C) > 0 ? b + D_80053114[gGameState->difficulty]
+                                                                : b - D_80053114[gGameState->difficulty];
+                    at = r + 0x148;
+                    a = func_8003C520((UnkC520*)at);
+                    b = func_8003C520((UnkC520*)at);
+                    k = *(s32*)(c + 0x170);
+                    *(s32*)(c + 0x170) = (~(k >> 31) & k) + (((a - k) >> 31) & (b - k));
+                } else {
+                    RoutePos_Advance((RoutePos*)(r + 0x168), (RoutePos*)(c + 0x168), d);
                 }
-            } else if ((s32)(*(u32*)(r + 0x16C) ^ *(u32*)(t + 0x16C)) < 0) {
-                d = D_80053114[gGameState->difficulty] >> 1;
+            } else {
+                if ((*(s32*)(r + 0x16C) ^ *(s32*)(t + 0x16C)) < 0) {
+                    d = h;
+                }
+                RoutePos_Advance((RoutePos*)(t + 0x168), (RoutePos*)(c + 0x168), d);
             }
-            RoutePos_Advance((RoutePos*)(t + 0x168), (RoutePos*)(c + 0x168), d);
-        done:
             if (*(u16*)(c + 0x16A) == 0) {
                 Racer_ResetPhysics(c);
                 *(s32*)(c + 0x39C) = D_80053138[gGameState->difficulty];
@@ -25323,13 +25324,9 @@ void CopTimer_Step(s32 dt) {
                 *(s16*)((u8*)((Racer*)c)->unk43C + 0x3E) = gGameState->frame >> 8;
             }
         }
-    off:
-        *tm = -0x10000;
+        D_8005B368[i] = -0x10000;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", CopTimer_Step);
-#endif
 
 s32 func_8009EF8C(u8* a, s32* out, s32 max) {
     s32 buf[6];
