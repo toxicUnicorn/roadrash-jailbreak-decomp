@@ -2209,39 +2209,19 @@ void func_800611B8(s32 a, s32 b, s32 c) {
     func_80046664(CdPosToInt(a) + c, b);
 }
 
-#ifdef NON_MATCHING
-// Strm_CdReadyCb (F): 24 instructions — only the tail after "STRM->unk0 == 0": the original loads STRM->next (a0) first
-// and keeps STRM in t0, ours reads 0x430 later and STRM is in a3.
-// Variable lba is reused for the STRM->unk0 remainder on purpose: in the original this remainder is in s1 although it
-// is not live across any call — that happens only when it shares a pseudo-register with lba (which is live across calls
-// and gets s1). So in the original it is the same local variable; a separate variable gives 226 differences.
-// 2026-12-13: local StrmFile* nx = STRM->next before the tail — 24; `nsect - unk8 - lba` — 85
-// Checked against asm 2026-12-14: the logic matches.
-// Strm_CdReadyCb (F): 24 інструкції — лише хвіст після «STRM->unk0 == 0»: оригінал завантажує STRM->next (a0) першим і
-// тримає STRM у t0, у нас 0x430 читається пізніше, а STRM — в a3.
-// Змінна lba повторно використана для залишку STRM->unk0 навмисно: в оригіналі цей залишок лежить у s1, хоча після
-// жодного виклику він не потрібен, — так буває лише тоді, коли він ділить псевдорегістр із lba (значення lba потрібне й
-// після викликів, тому їй дістається s1). Отже, в оригіналі це та сама локальна змінна; окрема змінна дає 226
-// розбіжностей.
-// 2026-12-13: локальний StrmFile* nx = STRM->next перед хвостом — 24; `nsect - unk8 - lba` — 85
-// Звірено з asm 2026-12-14: логіка збігається.
 extern volatile u32* P32 D_800810D8;
 
-// Stream CdReadyCallback handler
-// 2026-12-13 (2): rem via `lba = STRM->unk0` inside the expression, rem = nsect; rem -= …, StrmFile* nx in a block, w
-// before rem — 24; part of rem (unk8 + lba) separately — 84, rem directly in the Math_MinS32 argument — 204
-// 2026-12-13 (3): CdQueue* q = STRM in a block, StrmFile* nx, rem in two steps — 24
-// Обробник CdReadyCallback потоку
-// 2026-12-13 (2): rem через `lba = STRM->unk0` усередині виразу, rem = nsect; rem -= …, StrmFile* nx у блоці, w перед
-// rem — 24; частина rem (unk8 + lba) окремо — 84, rem прямо в аргументі Math_MinS32 — 204
-// 2026-12-13 (3): CdQueue* q = STRM у блоці, StrmFile* nx, rem у два кроки — 24
+// Stream CdReadyCallback handler. After the last sector of a block, lba holds STRM->unk0 (zero here), as in the original.
+// Обробник CdReadyCallback потоку. Після останнього сектора блоку lba тримає STRM->unk0 (тут нуль), як в оригіналі.
 void Strm_CdReadyCb(u8 status) {
     u8 hdr[0x20];
     s32 lba;
-    s32 i;
-    s32 w;
-    s32 n;
+    s32 done;
+    s32 pos;
+    s32 room;
     s32 rem;
+    s32 i;
+    s32 n;
 
     if (status != CdlDataReady) {
         D_800810C0[0]++;
@@ -2296,9 +2276,11 @@ void Strm_CdReadyCb(u8 status) {
             STRM->unk448++;
             if (STRM->unk0 == 0) {
                 lba = STRM->unk0;
-                rem = STRM->next->nsect - (STRM->next->unk8 + lba);
-                w = STRM->unk448 + lba;
-                n = Math_MinS32(Math_MinS32(STRM->sect + D_8009C2E0 - w, D_8009C2E0 - w % D_8009C2E0), rem);
+                done = STRM->next->unk8;
+                pos = STRM->unk448 + lba;
+                rem = STRM->next->nsect - (done + lba);
+                room = STRM->sect + D_8009C2E0 - pos;
+                n = Math_MinS32(Math_MinS32(room, D_8009C2E0 - pos % D_8009C2E0), rem);
                 if (n != 0) {
                     if (STRM->unk4 == (s32)(STRM->next->buf + (D_8009C2E0 << 11))) {
                         STRM->unk4 = (s32)STRM->next->buf;
@@ -2314,9 +2296,6 @@ void Strm_CdReadyCb(u8 status) {
         STRM->unk414 = 0;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Strm_CdReadyCb);
-#endif
 
 // CdSyncCallback handler for the CdQueue queue. Error (status != 2) — increments D_800810C0[1] and retries. Success —
 // does nothing if retries ≥ 2, 0x41C == 0 or the queue is empty; otherwise resets retries, decrements counter 0x418

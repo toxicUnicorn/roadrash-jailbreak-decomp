@@ -89,9 +89,9 @@ extern u8* P32 D_8009C2D0;
 // Stream read file descriptor (entries of 0x38 in D_8009C2D4)
 // Опис файлу потокового читання (записи по 0x38 у D_8009C2D4)
 typedef struct {
-    /* 0x00 */ s32 nsect; // file size in sectors / розмір файлу в секторах
+    /* 0x00 */ volatile s32 nsect; // file size in sectors / розмір файлу в секторах
     /* 0x04 */ volatile s32 unk4; // bytes already consumed / байтів уже спожито
-    /* 0x08 */ s32 unk8; // sectors already read / секторів уже прочитано
+    /* 0x08 */ volatile s32 unk8; // sectors already read / секторів уже прочитано
     /* 0x0C */ CdlLOC loc; // file start (as in CdlFILE) / початок файлу (як у CdlFILE)
     /* 0x10 */ s32 size; // size in bytes / розмір у байтах
     /* 0x14 */ char name[16];
