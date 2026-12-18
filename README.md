@@ -43,10 +43,12 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
 - **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
   picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
 - **settings menu** (Esc, or Select+Start on a gamepad; − and + on the Switch): aspect ratio (4:3, 16:9, fit window),
-  draw distance, wobble fix, control scheme (classic or modern); on Windows also window or full screen and the
-  resolution (Alt+Enter switches full screen);
+  draw distance, shadow distance, wobble fix, control scheme (classic or modern); the resolution (on the Switch in the dock only, also 1440p and 4K
+  scaled down to the screen, for smoother edges; handheld is always 720p); on Windows also window or full screen (Alt+Enter switches it);
 - **draw distance** up to 4× the original: cars, riders, the road and the roadside are drawn farther ahead, and models
   keep their detailed versions farther away;
+- **shadow distance** up to 10× the original, a setting of its own: distant riders have shadows too, instead of getting
+  them right in front of you;
 - **wobble fix**: textures with correct perspective and 3D without the PS1's whole-pixel jitter (like PGXP in
   emulators), switchable;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,

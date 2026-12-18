@@ -17,6 +17,19 @@ int Plat_FixedScreen(void) {
     return 0;
 }
 
+int Plat_SupersampleMode(int i, int* w, int* h) {
+    (void)i;
+    (void)w;
+    (void)h;
+    return 0;
+}
+
+int Plat_ResolutionLocked(int* w, int* h) {
+    (void)w;
+    (void)h;
+    return 0;
+}
+
 int Plat_AudioSamples(void) {
     return 512;
 }

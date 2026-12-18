@@ -31,7 +31,7 @@ static int sMenuVisible;  // the menu is drawn / меню видно
 static int sMenuClose;
 static int sSel;          // the selected item / вибраний пункт
 
-enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_WOBBLE, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
+enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_SHADOWS, ITEM_WOBBLE, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
 #define ITEM_LAST_SETTING ITEM_CONTROLS // items up to it change with Left/Right / пункти до нього міняються Left/Right
 
 // Draw distance, % of the original: step 0 — CLASSIC (the game as it was), the others — MODERN with a slider
@@ -39,6 +39,12 @@ enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_WOBBLE, I
 static const int kDrawDist[] = {100, 125, 150, 175, 200, 250, 300, 350, 400};
 #define DRAWDIST_STEPS ((int)(sizeof(kDrawDist) / sizeof(kDrawDist[0])))
 static int sDrawDist; // the step in kDrawDist / крок у kDrawDist
+
+// Shadow distance, % of the original: at 1000 a shadow is seen as far as the original shows the bike itself
+// Дальність тіней, % від оригінальної: на 1000 тінь видно так далеко, як оригінал показує сам мотоцикл
+static const int kShadowDist[] = {100, 200, 300, 400, 600, 800, 1000};
+#define SHADOWDIST_STEPS ((int)(sizeof(kShadowDist) / sizeof(kShadowDist[0])))
+static int sShadowDist; // the step in kShadowDist / крок у kShadowDist
 
 // WOBBLE FIX: the 3D vertices at their exact place and textures with perspective, as PGXP in emulators (PsyCross,
 // g_gtePrecise); off — the PS1 look (whole pixels, affine textures)
@@ -73,6 +79,7 @@ static void SaveSettings(void) {
         IniSetInt("height", sWinH);
     }
     IniSetInt("drawdist", kDrawDist[sDrawDist]);
+    IniSetInt("shadowdist", kShadowDist[sShadowDist]);
     IniSetInt("wobblefix", g_gtePrecise);
     IniSetInt("fullscreen_width", sFsW);
     IniSetInt("fullscreen_height", sFsH);
@@ -90,6 +97,13 @@ void Port_VideoInit(int* width, int* height) {
         int dd = IniInt("drawdist", 100);
         for (i = 0; i < DRAWDIST_STEPS; i++) {
             if (kDrawDist[i] <= dd) sDrawDist = i; // the nearest step not above / найближчий крок, не більший
+        }
+    }
+    sShadowDist = 0;
+    {
+        int sd = IniInt("shadowdist", 100);
+        for (i = 0; i < SHADOWDIST_STEPS; i++) {
+            if (kShadowDist[i] <= sd) sShadowDist = i;
         }
     }
     g_gtePrecise = IniInt("wobblefix", 0) != 0;
@@ -355,6 +369,7 @@ int Port_HudAnchor(unsigned int addr, int frameW, int* anchorX, float* scale) {
 void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]) {
     double wide = sAspect == ASPECT_16_9 ? 16.0 / 9.0 : (double)drawW / drawH;
     double a = 4.0 / 3.0;
+    int lw, lh;
 
     if (!sMenuOpen) { // the menu shows the same frame again and again / меню знову й знову показує той самий кадр
         sMenuFrame = sForce2D > 0;
@@ -381,7 +396,7 @@ void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4
     Fit(a, drawW, drawH, &rect[2], &rect[3]);
     rect[0] = (drawW - rect[2]) / 2;
     rect[1] = (drawH - rect[3]) / 2;
-    if (sFullscreen && sFsW > 0) {
+    if (sFullscreen && sFsW > 0 && !Plat_ResolutionLocked(&lw, &lh)) {
         Fit(a, sFsW, sFsH, sceneW, sceneH);
     } else {
         *sceneW = rect[2];
@@ -427,10 +442,12 @@ static void BuildModes(void) {
     if (sFullscreen) {
         int d = SDL_GetWindowDisplayIndex(Window());
         int n = SDL_GetNumDisplayModes(d < 0 ? 0 : d);
+        int w, h;
         for (i = 0; i < n; i++) {
             SDL_DisplayMode m;
             if (SDL_GetDisplayMode(d < 0 ? 0 : d, i, &m) == 0 && m.w >= 640 && m.h >= 480) AddMode(m.w, m.h);
         }
+        for (i = 0; Plat_SupersampleMode(i, &w, &h); i++) AddMode(w, h);
         qsort(sModes, sNumModes, sizeof(Size), CmpSize);
         memmove(&sModes[1], &sModes[0], sizeof(Size) * (sNumModes < 63 ? sNumModes : 63));
         sModes[0].w = sModes[0].h = 0;
@@ -480,7 +497,8 @@ static void Change(int item, int dir) {
         break;
     case ITEM_RESOLUTION: {
         int cur = CurMode(), w = sFullscreen ? sFsW : sWinW, h = sFullscreen ? sFsH : sWinH;
-        int i = cur;
+        int i = cur, lw, lh;
+        if (Plat_ResolutionLocked(&lw, &lh)) break;
         if (sModes[cur].w == w && sModes[cur].h == h) i += dir; // an exact match moves; a custom size goes to the nearest first / точний збіг зсуваємо; власний розмір спершу переходить до найближчого
         if (i < 0 || i >= sNumModes) break;
         if (sFullscreen) {
@@ -504,6 +522,12 @@ static void Change(int item, int dir) {
         if (sDrawDist >= DRAWDIST_STEPS) sDrawDist = DRAWDIST_STEPS - 1;
         SaveSettings();
         break;
+    case ITEM_SHADOWS:
+        sShadowDist += dir;
+        if (sShadowDist < 0) sShadowDist = 0;
+        if (sShadowDist >= SHADOWDIST_STEPS) sShadowDist = SHADOWDIST_STEPS - 1;
+        SaveSettings();
+        break;
     case ITEM_WOBBLE:
         g_gtePrecise = !g_gtePrecise;
         SaveSettings();
@@ -516,6 +540,10 @@ static void Change(int item, int dir) {
 
 int Port_DrawDistance(void) {
     return kDrawDist[sDrawDist];
+}
+
+int Port_ShadowDistance(void) {
+    return kShadowDist[sShadowDist];
 }
 
 int Port_WobbleFix(void) {
@@ -744,14 +772,31 @@ static void Text(int x, int y, const char* s, unsigned c) {
     }
 }
 
+// A slider's value: CLASSIC at step 0, else a bar of steps - 1 cells and the distance
+// Значення повзунка: CLASSIC на кроці 0, інакше смуга зі steps - 1 клітинок і дальність
+static void SliderValue(char* out, int size, int step, int steps, int percent) {
+    char bar[16];
+    int i;
+    if (step == 0) {
+        snprintf(out, size, "CLASSIC");
+        return;
+    }
+    for (i = 1; i < steps && i < (int)sizeof(bar); i++) bar[i - 1] = i <= step ? '#' : '-';
+    bar[i - 1] = 0;
+    snprintf(out, size, "%s %d.%02dX", bar, percent / 100, percent % 100);
+}
+
 static void ItemValue(int item, char* out, int size) {
+    int w, h;
     switch (item) {
     case ITEM_DISPLAY:
         snprintf(out, size, "%s", sFullscreen ? "FULL SCREEN" : "WINDOW");
         break;
     case ITEM_RESOLUTION:
-        if (sFullscreen && sFsW == 0) {
-            snprintf(out, size, "DESKTOP");
+        if (Plat_ResolutionLocked(&w, &h)) {
+            snprintf(out, size, "%d X %d", w, h);
+        } else if (sFullscreen && sFsW == 0) {
+            snprintf(out, size, "%s", Plat_FixedScreen() ? "AUTO" : "DESKTOP"); // a console: what the dock shows / консоль: те, що показує док
         } else if (sFullscreen) {
             snprintf(out, size, "%d X %d", sFsW, sFsH);
         } else {
@@ -762,15 +807,10 @@ static void ItemValue(int item, char* out, int size) {
         snprintf(out, size, "%s", kAspectName[sAspect]);
         break;
     case ITEM_DRAWDIST:
-        if (sDrawDist == 0) {
-            snprintf(out, size, "CLASSIC");
-        } else { // a bar of DRAWDIST_STEPS - 1 cells and the distance / смуга з DRAWDIST_STEPS - 1 клітинок і дальність
-            char bar[16];
-            int i;
-            for (i = 1; i < DRAWDIST_STEPS && i < (int)sizeof(bar); i++) bar[i - 1] = i <= sDrawDist ? '#' : '-';
-            bar[i - 1] = 0;
-            snprintf(out, size, "%s %d.%02dX", bar, kDrawDist[sDrawDist] / 100, kDrawDist[sDrawDist] % 100);
-        }
+        SliderValue(out, size, sDrawDist, DRAWDIST_STEPS, kDrawDist[sDrawDist]);
+        break;
+    case ITEM_SHADOWS:
+        SliderValue(out, size, sShadowDist, SHADOWDIST_STEPS, kShadowDist[sShadowDist]);
         break;
     case ITEM_WOBBLE:
         snprintf(out, size, "%s", g_gtePrecise ? "ON" : "OFF");
@@ -786,32 +826,33 @@ static void ItemValue(int item, char* out, int size) {
 
 // Called by GR_SwapWindow after the picture is in the window / Викликає GR_SwapWindow, коли картинка вже у вікні
 void Port_DrawOverlay(int drawW, int drawH) {
-    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "DRAW DISTANCE",
+    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "DRAW DISTANCE", "SHADOWS",
                                                           "WOBBLE FIX", "CONTROLS", "RESUME", "QUIT GAME"};
     const unsigned bg = RGBA(16, 16, 24), border = RGBA(150, 150, 170), bar = RGBA(120, 20, 20);
     const unsigned text = RGBA(200, 200, 200), hi = RGBA(255, 220, 60);
-    int i, scale;
+    int i, scale, lw, lh;
+    const int locked = Plat_ResolutionLocked(&lw, &lh);
 
     if (!sMenuVisible) return;
     FillRect(0, 0, PANEL_W, PANEL_H, border);
     FillRect(2, 2, PANEL_W - 4, PANEL_H - 4, bg);
     Text((PANEL_W - 8 * 8) / 2, 10, "SETTINGS", hi);
     for (i = 0; i < ITEM_COUNT; i++) {
-        int y = 32 + i * 14 + (i >= ITEM_RESUME ? 6 : 0);
+        int y = 28 + i * 13 + (i >= ITEM_RESUME ? 4 : 0);
         char v[40], line[48];
         unsigned c = i == sSel ? hi : text;
-        if (i == sSel) FillRect(6, y - 3, PANEL_W - 12, 14, bar);
+        if (i == sSel) FillRect(6, y - 2, PANEL_W - 12, 12, bar);
         Text(16, y, kLabels[i], c);
         ItemValue(i, v, sizeof(v));
         if (v[0]) {
-            snprintf(line, sizeof(line), i == sSel ? "< %s >" : "  %s", v);
+            snprintf(line, sizeof(line), i == sSel && !(locked && i == ITEM_RESOLUTION) ? "< %s >" : "  %s", v); // no arrows: not to be changed / без стрілок: не змінюється
             Text(136, y, line, c);
         }
     }
     if (sSel == ITEM_CONTROLS) { // what the scheme does in a race / що схема робить у гонці
         char h[4][40];
         Port_ControlsHint(h);
-        for (i = 0; i < 4; i++) Text((PANEL_W - (int)strlen(h[i]) * 8) / 2, PANEL_H - 68 + i * 12, h[i], text);
+        for (i = 0; i < 4; i++) Text((PANEL_W - (int)strlen(h[i]) * 8) / 2, PANEL_H - 64 + i * 12, h[i], text);
     }
     Text((PANEL_W - 19 * 8) / 2, PANEL_H - 16, "ESC / START: RESUME", border);
 

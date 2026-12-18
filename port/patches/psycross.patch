@@ -1071,7 +1071,7 @@ index 07c5512..9de1f19 100644
  extern void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive);
  
 diff --git a/src/gte/PsyX_GTE.cpp b/src/gte/PsyX_GTE.cpp
-index a9d42f0..487cbbe 100644
+index a9d42f0..5032c6e 100644
 --- a/src/gte/PsyX_GTE.cpp
 +++ b/src/gte/PsyX_GTE.cpp
 @@ -4,6 +4,8 @@
@@ -1083,7 +1083,7 @@ index a9d42f0..487cbbe 100644
  
  #include <math.h>
  
-@@ -375,6 +377,168 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
+@@ -375,6 +377,247 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
  
  #endif // USE_PGXP
  
@@ -1128,6 +1128,51 @@ index a9d42f0..487cbbe 100644
 +static PrecRecord s_prec[1 << PREC_BITS];
 +static unsigned int s_precGen = 4;
 +
++// RRJ PC: the PS1's memory has a record of its own for every word, in the same order: the vertices of a primitive lie
++// side by side, as the primitives do, and the CPU's caches and prefetcher can follow them. In the table above every
++// vertex was somewhere else in 4 MB, a cache miss each time, the largest single cost of a race on the Switch's CPU. The
++// table is left for addresses elsewhere (the game's local variables).
++// `key` holds both the word the record was made for and its generation: key - value * PREC_MUL is the generation
++// RRJ PC: пам'ять PS1 має власний запис для кожного слова, у тому самому порядку: вершини примітива лежать поруч, як і
++// самі примітиви, тож кеші процесора й попереднє завантаження за ними встигають. У таблиці вище кожна вершина була
++// деінде в 4 МБ, щоразу повз кеш, — найбільша окрема витрата гонки на процесорі Switch. Таблиця лишилася для інших
++// адрес (локальні змінні гри).
++// `key` містить і слово, для якого зроблено запис, і його покоління: key - value * PREC_MUL — це покоління
++struct PrecDirect
++{
++	unsigned int key;
++	float x, y, w;
++};
++
++#define PREC_MUL		0x9E3779B1u
++#define PREC_RAM		0x80000000u	// the RAM / оперативна пам'ять
++#define PREC_RAM_SIZE	0x200000u
++#define PREC_PRIM		0x80400000u	// the port's primitive buffer (Port_PrimBuffer) / буфер примітивів порту
++#define PREC_PRIM_SIZE	0x400000u
++#define PREC_PAD		0x1F800000u	// the scratchpad
++#define PREC_PAD_SIZE	0x400u
++
++static PrecDirect s_precRam[PREC_RAM_SIZE / 4], s_precPrim[PREC_PRIM_SIZE / 4], s_precPad[PREC_PAD_SIZE / 4];
++
++static inline PrecDirect* PrecAt(uintptr_t addr)
++{
++	if (addr & 3)
++		return NULL;
++	if (addr - PREC_PRIM < PREC_PRIM_SIZE)
++		return &s_precPrim[(addr - PREC_PRIM) >> 2];
++	if (addr - PREC_RAM < PREC_RAM_SIZE)
++		return &s_precRam[(addr - PREC_RAM) >> 2];
++	if (addr - PREC_PAD < PREC_PAD_SIZE)
++		return &s_precPad[(addr - PREC_PAD) >> 2];
++	return NULL;
++}
++
++// the record is for this word and not older than 3 generations / запис для цього слова й не старший за 3 покоління
++static inline int PrecValid(const PrecDirect* d, unsigned int value)
++{
++	return s_precGen - (d->key - value * PREC_MUL) < 3;
++}
++
 +static inline unsigned int PrecSlot(uintptr_t addr)
 +{
 +	return (unsigned int)(((unsigned long long)(addr >> 2) * 0x9E3779B97F4A7C15ull) >> (64 - PREC_BITS));
@@ -1158,6 +1203,15 @@ index a9d42f0..487cbbe 100644
 +
 +static void PrecPut(uintptr_t addr, unsigned int value, float x, float y, float w)
 +{
++	PrecDirect* d = PrecAt(addr);
++	if (d)
++	{
++		d->key = value * PREC_MUL + s_precGen;
++		d->x = x;
++		d->y = y;
++		d->w = w;
++		return;
++	}
 +	unsigned int slot = PrecSlot(addr);
 +	PrecRecord* free = NULL;
 +	for (int i = 0; i < PREC_PROBE; i++, slot = (slot + 1) & ((1 << PREC_BITS) - 1))
@@ -1203,6 +1257,12 @@ index a9d42f0..487cbbe 100644
 +
 +static void PrecDrop(uintptr_t addr)
 +{
++	PrecDirect* d = PrecAt(addr);
++	if (d)
++	{
++		d->key = *(const unsigned int*)addr * PREC_MUL + s_precGen - 3;	// too old / застарілий
++		return;
++	}
 +	PrecRecord* r = PrecFind(addr);
 +	if (r)
 +		r->gen = 0; // dead, but its slot keeps the probe chain going
@@ -1227,6 +1287,15 @@ index a9d42f0..487cbbe 100644
 +{
 +	if (!g_gtePrecise)
 +		return;
++	const PrecDirect* d = PrecAt((uintptr_t)src);
++	if (d)
++	{
++		if (PrecValid(d, *(const unsigned int*)src))
++			PrecPut((uintptr_t)dst, *(unsigned int*)dst, d->x, d->y, d->w);
++		else
++			PrecDrop((uintptr_t)dst);
++		return;
++	}
 +	const PrecRecord* r = PrecFind((uintptr_t)src);
 +	if (!r || r->value != *(const unsigned int*)src)
 +	{
@@ -1240,6 +1309,16 @@ index a9d42f0..487cbbe 100644
 +// 1 and the exact vertex if the SXY word at addr is a projected one
 +extern "C" int Prec_Get(const void* addr, float* x, float* y, float* w)
 +{
++	const PrecDirect* d = PrecAt((uintptr_t)addr);
++	if (d)
++	{
++		if (!PrecValid(d, *(const unsigned int*)addr))
++			return 0;
++		*x = d->x;
++		*y = d->y;
++		*w = d->w;
++		return 1;
++	}
 +	const PrecRecord* r = PrecFind((uintptr_t)addr);
 +	if (!r || r->value != *(const unsigned int*)addr)
 +		return 0;
@@ -1252,7 +1331,7 @@ index a9d42f0..487cbbe 100644
  int GTE_RotTransPers(int idx, int lm)
  {
  	int h_over_sz3;
-@@ -392,9 +556,40 @@ int GTE_RotTransPers(int idx, int lm)
+@@ -392,9 +635,40 @@ int GTE_RotTransPers(int idx, int lm)
  	h_over_sz3 = Lm_E(gte_divide(C2_H, C2_SZ3));
  	C2_SXY0 = C2_SXY1;
  	C2_SXY1 = C2_SXY2;
@@ -1296,7 +1375,7 @@ index a9d42f0..487cbbe 100644
  #if USE_PGXP
  	// perform the same but in floating point
  	double fMAC1 = (/*int44*/(double)((float)C2_TRX * 4096.0f) + ((float)C2_R11 * (float)VX(idx)) + ((float)C2_R12 * (float)VY(idx)) + ((float)C2_R13 * (float)VZ(idx)));
-@@ -414,8 +609,16 @@ int GTE_RotTransPers(int idx, int lm)
+@@ -414,8 +688,16 @@ int GTE_RotTransPers(int idx, int lm)
  	temp.pz = fMAC3 * one_by_v * g_pgxpZScale + g_pgxpZOffset;
  
  	// calculate projected values for cache
@@ -2999,10 +3078,10 @@ index 8d7c35b..72b8bdb 100644
  #error
 diff --git a/src/render/PsyX_render_dk.cpp b/src/render/PsyX_render_dk.cpp
 new file mode 100644
-index 0000000..636d7eb
+index 0000000..981413a
 --- /dev/null
 +++ b/src/render/PsyX_render_dk.cpp
-@@ -0,0 +1,1556 @@
+@@ -0,0 +1,1595 @@
 +// RRJ PC: the PsyCross renderer on deko3d, for the Switch (built instead of PsyX_render.cpp when
 +// PSYX_RENDERER_DEKO3D is defined, see port/switch/CMakeLists.txt). The same GR_* functions as the OpenGL renderer,
 +// with the same results: through deko3d the game talks to the GPU almost directly, without mesa's OpenGL, whose
@@ -3051,11 +3130,12 @@ index 0000000..636d7eb
 +extern "C" {
 +	// libnx (switch.h would clash with the PSX library names) / libnx (switch.h конфліктує з назвами бібліотеки PSX)
 +	void* nwindowGetDefault(void);
++	void Plat_LogOutput(int docked, int w, int h);	// port/src/plat_switch.c
 +	int appletGetOperationMode(void);	// AppletOperationMode: 0 handheld, 1 docked / 0 у руках, 1 у доку
 +
 +	// the shaders built by uam (port/switch/shaders) / шейдери, зібрані uam (port/switch/shaders)
-+	extern const unsigned char g_dkshPsxVsh[], g_dkshPsx4Fsh[], g_dkshPsx8Fsh[], g_dkshPsx16Fsh[], g_dkshPsx32Fsh[];
-+	extern const unsigned int g_dkshPsxVsh_size, g_dkshPsx4Fsh_size, g_dkshPsx8Fsh_size, g_dkshPsx16Fsh_size,
++	extern const unsigned char g_dkshPsxVsh[], g_dkshPsx0Fsh[], g_dkshPsx4Fsh[], g_dkshPsx8Fsh[], g_dkshPsx16Fsh[], g_dkshPsx32Fsh[];
++	extern const unsigned int g_dkshPsxVsh_size, g_dkshPsx0Fsh_size, g_dkshPsx4Fsh_size, g_dkshPsx8Fsh_size, g_dkshPsx16Fsh_size,
 +		g_dkshPsx32Fsh_size;
 +
 +	void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
@@ -3091,8 +3171,10 @@ index 0000000..636d7eb
 +
 +// ---------------------------------------------------------------- objects / об'єкти
 +
-+#define SCENE_MAX_W		1920
-+#define SCENE_MAX_H		1080
++#define OUT_MAX_W		1920	// what the dock shows / що показує док
++#define OUT_MAX_H		1080
++#define SCENE_MAX_W		3840	// the scene may be larger, scaled down to the screen / сцена може бути більша, зменшена до екрана
++#define SCENE_MAX_H		2160
 +#define NUM_SWAP		3
 +#define OVERLAY_MAX		1024
 +
@@ -3104,7 +3186,7 @@ index 0000000..636d7eb
 +
 +// image ids in the descriptor set (TextureID = id + 1) / номери зображень у наборі дескрипторів (TextureID = номер + 1)
 +// two VRAM textures, as the OpenGL renderer: see GR_UpdateVRAM / дві текстури VRAM, як у рендерера OpenGL: див. GR_UpdateVRAM
-+enum { IMG_VRAM, IMG_VRAM2, IMG_LUT, IMG_WHITE, IMG_USER0, IMG_COUNT = IMG_USER0 + 8 };
++enum { IMG_VRAM, IMG_VRAM2, IMG_WHITE, IMG_USER0, IMG_COUNT = IMG_USER0 + 8 };
 +enum { SMP_NEAREST_REPEAT, SMP_NEAREST_CLAMP, SMP_LINEAR_CLAMP, SMP_COUNT };
 +
 +static DkDevice s_dev;
@@ -3130,7 +3212,8 @@ index 0000000..636d7eb
 +static int s_outW, s_outH;			// the shown part of the swapchain images / показана частина зображень ланцюжка
 +static int s_swapInterval = -1;
 +
-+static DkShader s_vsh, s_fsh[4];
++static DkShader s_vsh, s_fsh[5];	// by TexFormat, then FSH_FLAT / за TexFormat, далі FSH_FLAT
++enum { FSH_FLAT = 4 };			// polygons without a texture / полігони без текстури
 +
 +// the static data block / блок постійних даних
 +static const uint32_t kDescImgOff = 0, kDescSmpOff = 1024, kUboOff = 2048, kUboSize = 256;
@@ -3146,6 +3229,24 @@ index 0000000..636d7eb
 +static uint32_t s_slice, s_sliceOff, s_cmdOff;
 +static DkFence s_sliceFence[kSlices];
 +static int s_sliceFenced[kSlices];
++// the GPU's reports of when it began and finished each slice, after the slices in s_dynMem (the GPU's cache does not
++// hold that block): 16 bytes each, the timestamp in the second half
++// звіти GPU про те, коли він почав і закінчив кожну частину, після частин у s_dynMem (цей блок GPU не кешує): по 16
++// байтів, позначка часу у другій половині
++static const uint32_t kStampOff = kSlices * kSliceSize, kStampSize = 4096;
++
++static void Stamp(int end)
++{
++	dkCmdBufReportCounter(s_cmd, DkCounter_Timestamp, s_dynGpu + kStampOff + (s_slice * 2 + end) * 16);
++}
++
++// dkFenceWait, its time added to the statistics / dkFenceWait, час якого додаємо до статистики
++static void FenceWait(DkFence* f)
++{
++	const Uint64 t0 = SDL_GetPerformanceCounter();
++	dkFenceWait(f, -1);
++	g_portGpuWaitSec += (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
++}
 +static uint64_t s_recSeq = 1;		// the list being recorded / список, який записуємо
 +static uint64_t s_subSeq = 0;		// the last list submitted / останній поданий список
 +static DkMemBlock s_spareMem[16];	// command memory beyond the slice (should never be needed) / пам'ять команд понад частину
@@ -3268,10 +3369,18 @@ index 0000000..636d7eb
 +{
 +	s_slice = (s_slice + 1) % kSlices;
 +	if (s_sliceFenced[s_slice])
-+		dkFenceWait(&s_sliceFence[s_slice], -1);
++	{
++		FenceWait(&s_sliceFence[s_slice]);
++		const volatile uint64_t* st = (const volatile uint64_t*)(s_dynCpu + kStampOff + s_slice * 32);
++		const double sec = st[3] > st[1] ? dkTimestampToNs(st[3] - st[1]) * 1e-9 : 0.0;
++		g_portGpuSec += sec;
++		if (sec > g_portGpuMaxSec)
++			g_portGpuMaxSec = sec;
++	}
 +	s_sliceOff = 0;
 +	s_cmdOff = 0;
 +	CmdFreshMemory();
++	Stamp(0);
 +}
 +
 +// Waits for a fence recorded in list `seq` / Чекає на фенс, записаний у списку seq
@@ -3279,7 +3388,7 @@ index 0000000..636d7eb
 +{
 +	if (seq > s_subSeq)
 +		Submit();
-+	dkFenceWait(f, -1);
++	FenceWait(f);
 +}
 +
 +// ---------------------------------------------------------------- images / зображення
@@ -3439,12 +3548,11 @@ index 0000000..636d7eb
 +	float texelSize[2];
 +	float pad0[2];
 +	int texWindow[4];
-+	int bilinearFilter;
-+	int pad1[3];
 +};
 +
 +static PsxUniforms s_uni[4], s_uniSent[4];
-+static int s_curShader = -1;
++static int s_curShader = -1;	// the TexFormat, whose uniforms are bound / TexFormat, чиї uniform прив'язано
++static int s_curFsh = -1;		// the index in s_fsh / номер у s_fsh
 +static TextureID s_curTexture = 0;
 +
 +static int s_scissorOn;
@@ -3661,16 +3769,19 @@ index 0000000..636d7eb
 +
 +	DkQueueMaker qm;
 +	dkQueueMakerDefaults(&qm, s_dev);
-+	qm.flags = DkQueueFlags_Graphics | DkQueueFlags_HighPrio;
++	// no Zcull: the whole scene has one depth (the vertex shader's z is constant), so it would cull nothing, and a depth
++	// image above 1080p asks for more of its memory than the Switch's GPU has
++	// без Zcull: уся сцена має одну глибину (z у вершинному шейдері стале), тож він нічого не відсік би, а зображення
++	// глибини, більше за 1080p, просить більше його пам'яті, ніж є в GPU Switch
++	qm.flags = DkQueueFlags_Graphics | DkQueueFlags_HighPrio | DkQueueFlags_DisableZcull;
 +	qm.commandMemorySize = 1u << 20;
 +	qm.flushThreshold = 256u << 10;
-+	qm.perWarpScratchMemorySize = 8 * DK_PER_WARP_SCRATCH_MEM_ALIGNMENT;	// the fragment shaders need 2 KB / фрагментним шейдерам треба 2 КБ
 +	s_queue = dkQueueCreate(&qm);
 +
-+	// about 66 MB of images: 3 swapchain images, the scene, its copy and depth at 1080p, six of VRAM size and the
-+	// overlay / близько 66 МБ зображень: 3 зображення ланцюжка показу, сцена, її копія й глибина в 1080p, шість
-+	// розміру VRAM і накладка
-+	s_imgMem = MakeBlock(80u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
++	// about 115 MB of images: the scene and its depth at 2160p, 3 swapchain images and the scene's copy at 1080p, six of
++	// VRAM size and the overlay / близько 115 МБ зображень: сцена та її глибина в 2160p, 3 зображення ланцюжка показу й
++	// копія сцени в 1080p, шість розміру VRAM і накладка
++	s_imgMem = MakeBlock(136u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
 +	s_codeMem = MakeBlock(256u << 10, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
 +	s_dataMem = MakeBlock(64u << 10, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
 +	// commands as deko3d's examples keep them; the data the CPU writes every frame (vertices, pixels to upload) not in
@@ -3678,7 +3789,7 @@ index 0000000..636d7eb
 +	// команди так, як їх тримають приклади deko3d; дані, які процесор пише щокадру (вершини, пікселі для вивантаження),
 +	// не в кеші GPU, інакше GPU читає звідти їхні старі копії (крапки по всіх текстурах)
 +	s_cmdMem = MakeBlock(kSlices * kCmdSlice, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
-+	s_dynMem = MakeBlock(kSlices * kSliceSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
++	s_dynMem = MakeBlock(kSlices * kSliceSize + kStampSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
 +	s_readMem = MakeBlock(kReadSize, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
 +	if (!s_imgMem || !s_codeMem || !s_dataMem || !s_dynMem || !s_cmdMem || !s_readMem)
 +	{
@@ -3702,7 +3813,7 @@ index 0000000..636d7eb
 +	DkImage const* swapImages[NUM_SWAP];
 +	for (int i = 0; i < NUM_SWAP; i++)
 +	{
-+		if (!MakeImage(&s_swap[i], DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H,
++		if (!MakeImage(&s_swap[i], DkImageFormat_RGBA8_Unorm, OUT_MAX_W, OUT_MAX_H,
 +			DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine))
 +			return 0;
 +		swapImages[i] = &s_swap[i];
@@ -3723,29 +3834,30 @@ index 0000000..636d7eb
 +int GR_InitialisePSX()
 +{
 +	SDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));
-+	GR_InitRG8LUT();
++	memset(s_dynCpu + kStampOff, 0, kStampSize);
++	Stamp(0);
 +
 +	// images / зображення
 +	const uint32_t rt2d = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
 +	if (!MakeImage(&s_scene, DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H, rt2d) ||
-+		!MakeImage(&s_sceneTmp, DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H, rt2d) ||
-+		!MakeImage(&s_depth, DkImageFormat_Z24S8, SCENE_MAX_W, SCENE_MAX_H, DkImageFlags_UsageRender) ||
++		!MakeImage(&s_sceneTmp, DkImageFormat_RGBA8_Unorm, OUT_MAX_W, OUT_MAX_H, rt2d) ||
++		!MakeImage(&s_depth, DkImageFormat_Z24S8, SCENE_MAX_W, SCENE_MAX_H, DkImageFlags_UsageRender | DkImageFlags_HwCompression) ||
 +		!MakeImage(&s_offImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_fbImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_moveImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_movieImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_overlayImg, DkImageFormat_RGBA8_Unorm, OVERLAY_MAX, OVERLAY_MAX, rt2d) ||
-+		!MakeImage(&s_images[IMG_VRAM], DkImageFormat_RG8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
-+		!MakeImage(&s_images[IMG_VRAM2], DkImageFormat_RG8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
-+		!MakeImage(&s_images[IMG_LUT], DkImageFormat_RGBA8_Unorm, LUT_WIDTH, LUT_HEIGHT, 0) ||
++		!MakeImage(&s_images[IMG_VRAM], DkImageFormat_R16_Uint, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
++		!MakeImage(&s_images[IMG_VRAM2], DkImageFormat_R16_Uint, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
 +		!MakeImage(&s_images[IMG_WHITE], DkImageFormat_RGBA8_Unorm, 1, 1, 0))
 +		return 0;
-+	s_imageUsed[IMG_VRAM] = s_imageUsed[IMG_VRAM2] = s_imageUsed[IMG_LUT] = s_imageUsed[IMG_WHITE] = 1;
++	s_imageUsed[IMG_VRAM] = s_imageUsed[IMG_VRAM2] = s_imageUsed[IMG_WHITE] = 1;
 +	g_vramTexture = IMG_VRAM + 1;
 +	g_whiteTexture = IMG_WHITE + 1;
 +
 +	// shaders / шейдери
 +	LoadShader(&s_vsh, g_dkshPsxVsh, g_dkshPsxVsh_size);
++	LoadShader(&s_fsh[FSH_FLAT], g_dkshPsx0Fsh, g_dkshPsx0Fsh_size);
 +	LoadShader(&s_fsh[TF_4_BIT], g_dkshPsx4Fsh, g_dkshPsx4Fsh_size);
 +	LoadShader(&s_fsh[TF_8_BIT], g_dkshPsx8Fsh, g_dkshPsx8Fsh_size);
 +	LoadShader(&s_fsh[TF_16_BIT], g_dkshPsx16Fsh, g_dkshPsx16Fsh_size);
@@ -3769,9 +3881,8 @@ index 0000000..636d7eb
 +	}
 +	dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
 +
-+	// the LUT and the white texel / таблиця кольорів і білий тексель
++	// the white texel / білий тексель
 +	const unsigned int white = 0xFFFFFFFF;
-+	Upload(&s_images[IMG_LUT], 0, 0, LUT_WIDTH, LUT_HEIGHT, rgLUT, LUT_WIDTH * 4, 4);
 +	Upload(&s_images[IMG_WHITE], 0, 0, 1, 1, &white, 4, 4);
 +
 +	// the vertex layout of GrVertex / розташування вершини GrVertex
@@ -3882,12 +3993,13 @@ index 0000000..636d7eb
 +	if (h > SCENE_MAX_H) h = SCENE_MAX_H;
 +
 +	const int oldW = g_windowWidth, oldH = g_windowHeight;
-+	Blit(&s_scene, 0, 0, oldW, oldH, &s_sceneTmp, 0, 0, w, h, 1);
++	const int tmpW = w < OUT_MAX_W ? w : OUT_MAX_W, tmpH = h < OUT_MAX_H ? h : OUT_MAX_H;
++	Blit(&s_scene, 0, 0, oldW, oldH, &s_sceneTmp, 0, 0, tmpW, tmpH, 1);
 +	g_windowWidth = w;
 +	g_windowHeight = h;
 +	BindScene();
 +	ClearTargetAll(0, 0, 0, 0, 0, 1, 1);
-+	Blit(&s_sceneTmp, 0, 0, w, h, &s_scene, 0, 0, w, h, 0);
++	Blit(&s_sceneTmp, 0, 0, tmpW, tmpH, &s_scene, 0, 0, w, h, tmpW != w || tmpH != h);
 +	GR_SetViewPort(0, 0, w, h);
 +}
 +
@@ -3980,9 +4092,7 @@ index 0000000..636d7eb
 +{
 +	const int id = tex >= 1 && tex <= IMG_COUNT ? (int)tex - 1 : IMG_WHITE;
 +	int smp = SMP_NEAREST_REPEAT;
-+	if (id == IMG_LUT)
-+		smp = SMP_NEAREST_CLAMP;
-+	else if (id >= IMG_USER0)
++	if (id >= IMG_USER0)
 +		smp = s_imageLinear[id] ? SMP_LINEAR_CLAMP : SMP_NEAREST_CLAMP;
 +	return dkMakeTextureHandle(id, smp);
 +}
@@ -3994,25 +4104,29 @@ index 0000000..636d7eb
 +	if (g_dbg_texturelessMode)
 +		texture = g_whiteTexture;
 +
++	const int fsh = texture == g_whiteTexture && sh != TF_32_BIT_RGBA ? FSH_FLAT : sh;
++	if (fsh != s_curFsh)
++	{
++		DkShader const* shaders[] = { &s_vsh, &s_fsh[fsh] };
++		dkCmdBufBindShaders(s_cmd, DkStageFlag_GraphicsMask, shaders, 2);
++		s_curFsh = fsh;
++	}
++
 +	if (sh != s_curShader)
 +	{
-+		DkShader const* shaders[] = { &s_vsh, &s_fsh[sh] };
-+		dkCmdBufBindShaders(s_cmd, DkStageFlag_GraphicsMask, shaders, 2);
 +		dkCmdBufBindUniformBuffer(s_cmd, DkStage_Vertex, 0, UboAddr(sh), kUboSize);
 +		dkCmdBufBindUniformBuffer(s_cmd, DkStage_Fragment, 0, UboAddr(sh), kUboSize);
 +		s_curShader = sh;
 +	}
 +
 +	// the uniforms belong to the shader: they are set also when only the shader has changed
-+	if (sh != TF_32_BIT_RGBA)
-+		s_uni[sh].bilinearFilter = g_cfg_bilinearFiltering;
 +	PushUniforms();
 +
 +	if (s_curTexture == texture)
 +		return;
 +
-+	DkResHandle handles[2] = { TextureHandle(texture), dkMakeTextureHandle(IMG_LUT, SMP_NEAREST_CLAMP) };
-+	dkCmdBufBindTextures(s_cmd, DkStage_Fragment, 0, handles, 2);
++	DkResHandle handle = TextureHandle(texture);
++	dkCmdBufBindTextures(s_cmd, DkStage_Fragment, 0, &handle, 1);
 +	s_curTexture = texture;
 +}
 +
@@ -4379,6 +4493,7 @@ index 0000000..636d7eb
 +		s_outW = outW;
 +		s_outH = outH;
 +		dkSwapchainSetCrop(s_swapchain, 0, 0, outW, outH);
++		Plat_LogOutput(docked, outW, outH);
 +	}
 +
 +	int sceneW = g_windowWidth, sceneH = g_windowHeight, rect[4];
@@ -4386,6 +4501,9 @@ index 0000000..636d7eb
 +
 +	// the scene's commands go first, so they do not wait for a free image / команди сцени йдуть першими, щоб не
 +	// чекати на вільне зображення
++	// the GPU's time is taken here: what follows waits for the display
++	// час GPU міряємо до цього місця: далі йде очікування на дисплей
++	Stamp(1);
 +	Submit();
 +	const Uint64 tAcq = SDL_GetPerformanceCounter();
 +	s_lastOp = "acquire";
@@ -4561,10 +4679,10 @@ index 0000000..636d7eb
 +#endif // RENDERER_DK
 diff --git a/src/render/PsyX_render_shared.inc b/src/render/PsyX_render_shared.inc
 new file mode 100644
-index 0000000..5140724
+index 0000000..1cf23d3
 --- /dev/null
 +++ b/src/render/PsyX_render_shared.inc
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,548 @@
 +// RRJ PC: the parts of the renderer that do not depend on the graphics API, shared by the OpenGL renderer
 +// (PsyX_render.cpp) and the deko3d one (PsyX_render_dk.cpp, Switch): the CPU's copy of VRAM and the changes to it,
 +// what the next upload of the VRAM texture must send, and the ring of captured frames that a read of the shown
@@ -4585,6 +4703,9 @@ index 0000000..5140724
 +// Статистика RRJ_FPS: вивантаження VRAM і читання кадру за секунду та їхній час
 +int g_portVramUploads, g_portFbReads;
 +double g_portVramUploadSec, g_portFbReadSec;
++// for the RRJ_FPS statistics: the GPU's time on frames and the waits for it (deko3d only, 0 with OpenGL)
++// для статистики RRJ_FPS: час GPU на кадри й очікування на нього (лише deko3d, з OpenGL 0)
++double g_portGpuSec, g_portGpuMaxSec, g_portGpuWaitSec;
 +
 +// ---- the renderer's hooks / функції рендерера
 +

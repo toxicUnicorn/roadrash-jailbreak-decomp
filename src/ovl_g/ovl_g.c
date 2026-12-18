@@ -4923,7 +4923,14 @@ s32 Obj_IsVisible(u8* o, s32 k) {
                     OBJ_FLAGS(ch) &= ~0x80;
                 }
             }
+#ifdef PC_PORT
+            // the shadow distance (port's settings menu): the original draws shadows only nearer than 0x300
+            // дальність тіней (меню налаштувань порту): оригінал малює тіні лише ближче за 0x300
+            if (((OBJ_FLAGS(o) >> 5) & 3) != 1 &&
+                (u32)(*(s32*)(o + 0x2C + k * 4) - 0x81) < (u32)(0x300 * Port_ShadowDistance() / 100 - 0x81)) {
+#else
             if (((OBJ_FLAGS(o) >> 5) & 3) != 1 && (u32)(*(s32*)(o + 0x2C + k * 4) - 0x81) < 0x27F) {
+#endif
                 if (gGameState->numPlayers == 1 && kind != 3) {
                     s8 n = *(s32*)(*(u8* P32*)o + 0x2C) != 0;
 

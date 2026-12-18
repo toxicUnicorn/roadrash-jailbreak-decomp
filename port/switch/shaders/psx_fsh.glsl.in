@@ -1,16 +1,26 @@
 #version 460
 // The PsyCross fragment shaders (GPU_FRAGMENT_SAMPLE_SHADER and gpu_shader_32_rgba in PsyX_render.cpp) for deko3d.
-// CMake makes one file per texture format from this template (TEXFMT 4, 8, 16, or 32 for the RGBA texture) and uam
-// builds each into a .dksh. s_texture is VRAM (RG8: the low and high byte of each 16 bit texel) or the RGBA texture
+// CMake makes one file per texture format from this template and uam builds each into a .dksh. TEXFMT 4, 8, 16:
+// s_texture is VRAM, a whole 16 bit texel per fetch; 32: the RGBA texture; 0: polygons without a texture (PsyCross gives
+// them a white one), no fetch at all
 // Фрагментні шейдери PsyCross (GPU_FRAGMENT_SAMPLE_SHADER і gpu_shader_32_rgba у PsyX_render.cpp) для deko3d.
-// CMake робить із цього шаблону по файлу на формат текстури (TEXFMT 4, 8, 16 або 32 для текстури RGBA), і uam
-// збирає кожен у .dksh. s_texture — це VRAM (RG8: молодший і старший байт кожного 16-бітного текселя) або текстура RGBA
+// CMake робить із цього шаблону по файлу на формат текстури, і uam збирає кожен у .dksh. TEXFMT 4, 8, 16: s_texture — це
+// VRAM, цілий 16-бітний тексель за вибірку; 32: текстура RGBA; 0: полігони без текстури (PsyCross дає їм білу), зовсім
+// без вибірок
+//
+// These run for every pixel of every polygon, several times over at 1080p, so: no arrays, matrices or vectors indexed
+// by a variable (uam keeps them in scratch memory and fills it again for every pixel, which cost more than all the
+// rest), no texture lookups for what a few integer instructions compute. No bilinear filter: only PsyCross's debug key
+// turns it on, and there is none here
+// Вони працюють для кожного пікселя кожного полігона, в 1080p по кілька разів, тож: жодних масивів, матриць чи векторів
+// зі змінним індексом (uam тримає їх у тимчасовій пам'яті й заповнює її наново для кожного пікселя, а це коштувало
+// більше, ніж усе інше), жодних вибірок для того, що обчислять кілька цілочислових інструкцій. Білінійного фільтра
+// немає: його вмикає лише клавіша налагодження PsyCross, якої тут немає
 #define TEXFMT @TEXFMT@
 
 layout(location = 0) in vec4 v_texcoord;
 layout(location = 1) in vec4 v_color;
-layout(location = 2) in vec4 v_page_clut;
-layout(location = 3) in float v_z;
+layout(location = 2) flat in ivec4 v_page_clut;	// in VRAM texels / у текселях VRAM
 
 layout(location = 0) out vec4 fragColor;
 
@@ -19,113 +29,62 @@ layout(std140, binding = 0) uniform Uniforms
 	mat4 Projection;
 	vec2 texelSize;
 	ivec4 texWindow;
-	int bilinearFilter;
 } u;
 
-layout(binding = 0) uniform sampler2D s_texture;
-layout(binding = 1) uniform sampler2D s_rgLut;
-
-const mat4 c_dither = mat4(
-	-4.0,  +0.0,  -3.0,  +1.0,
-	+2.0,  -2.0,  +3.0,  -1.0,
-	-3.0,  +1.0,  -4.0,  +0.0,
-	+3.0,  -1.0,  +2.0,  -2.0) / 255.0;
-
+// the 4x4 table of the OpenGL shader, plus 4, four bits each: column x, row y at bit x * 16 + y * 4
+// таблиця 4x4 шейдера OpenGL, плюс 4, по чотири біти: стовпець x, рядок y у біті x * 16 + y * 4
 vec4 dither(vec4 color)
 {
-	ivec2 dc = ivec2(fract(gl_FragCoord.xy / 4.0) * 4.0);
-	color.xyz += vec3(c_dither[dc.x][dc.y] * v_texcoord.w);
+	ivec2 dc = ivec2(gl_FragCoord.xy) & 3;
+	uint columns = dc.x >= 2 ? 0x26374051u : 0x37265140u;
+	int d = int((columns >> uint((dc.x & 1) * 16 + dc.y * 4)) & 15u) - 4;
+	color.xyz += float(d) * (1.0 / 255.0) * v_texcoord.w;
 	return color;
 }
 
-#if TEXFMT != 32
-
-// RRJ PC: VRAM is read by whole texel coordinates (texelFetch): the byte that holds the index and the CLUT entry come
-// from exactly the texel the coordinate is in. The OpenGL shader samples with normalised coordinates; compiled by uam,
-// the index and the sampled texel disagreed on texel edges (one-pixel lines of wrong colours all over the textures)
-// RRJ PC: VRAM читаємо за цілими координатами текселів (texelFetch): байт з індексом і запис палітри беруться саме з
-// того текселя, в якому координата. Шейдер OpenGL читає за нормованими координатами; зібраний uam, він на межах
-// текселів брав індекс з одного текселя, а сам тексель із сусіднього (лінії в піксель неправильних кольорів по
-// всіх текстурах)
-// The coordinates wrap at the size of the texture, as GL_REPEAT: polygons without a texture (the sky's gradient, the
-// translucent panels) are drawn by the same shader with the 1x1 white texture, and a fetch outside it gives 0 — a
-// transparent texel, so they were not drawn at all
-// Координати загортаються за розміром текстури, як GL_REPEAT: полігони без текстури (градієнт неба, напівпрозорі
-// панелі) малює той самий шейдер з білою текстурою 1x1, а вибірка поза нею дає 0 — прозорий тексель, тож їх не було
-// видно зовсім
-ivec2 s_wrap;	// the size of s_texture - 1 (powers of two), set in main / розмір s_texture - 1 (степені двійки), задає main
-vec2 fetchVRAM(ivec2 p) { return texelFetch(s_texture, p & s_wrap, 0).rg; }
-vec2 applyTW(vec2 tc) { vec2 fl = floor(tc); ivec2 i = ivec2(fl); i = (i & ~u.texWindow.xy) | (u.texWindow.zw & u.texWindow.xy); return vec2(i) + (tc - fl); }
-ivec2 pagePos() { return ivec2(floor(v_page_clut.xy + 0.5)); }
-ivec2 clutPos() { return ivec2(floor(v_page_clut.zw * vec2(1024.0, 512.0) + 0.5)); }
-
-#if TEXFMT == 4
-// returns 16 bit colour
-vec2 samplePSX(vec2 tc)
+// a 16 bit VRAM colour, as GR_InitRG8LUT makes it, with the alpha turned over / 16-бітний колір VRAM, як його робить
+// GR_InitRG8LUT, з перевернутою альфою
+vec4 psxColor(uint c)
 {
-	ivec2 t = ivec2(floor(applyTW(tc)));
-	vec2 comp = fetchVRAM(pagePos() + ivec2(t.x >> 2, t.y));
-	int b = int(comp[(t.x >> 1) & 1] * 255.0 + 0.5);
-	int index = (t.x & 1) != 0 ? (b >> 4) : (b & 15);
-	return fetchVRAM(clutPos() + ivec2(index, 0));
-}
-#elif TEXFMT == 8
-// returns 16 bit colour
-vec2 samplePSX(vec2 tc)
-{
-	ivec2 t = ivec2(floor(applyTW(tc)));
-	vec2 comp = fetchVRAM(pagePos() + ivec2(t.x >> 1, t.y));
-	int index = int(comp[t.x & 1] * 255.0 + 0.5);
-	return fetchVRAM(clutPos() + ivec2(index, 0));
-}
-#else
-vec2 samplePSX(vec2 tc)
-{
-	ivec2 t = ivec2(floor(applyTW(tc)));
-	return fetchVRAM(pagePos() + t);
-}
-#endif
-
-const vec2 c_LUTTexel = vec2(1.0 / 256.0, 1.0 / 256.0);
-vec4 lut(vec2 rg) { return texture(s_rgLut, rg - c_LUTTexel * 0.0001); }
-
-vec4 bilinearTextureSample(vec2 P)
-{
-	vec2 frac = fract(P);
-	vec2 pixel = floor(P);
-	vec2 C11 = samplePSX(pixel);
-	vec2 C21 = samplePSX(pixel + vec2(1.0, 0.0));
-	vec2 C12 = samplePSX(pixel + vec2(0.0, 1.0));
-	vec2 C22 = samplePSX(pixel + vec2(1.0, 1.0));
-	float ax1 = mix(float(C11.r + C11.g > 0.0), float(C21.r + C21.g > 0.0), frac.x);
-	float ax2 = mix(float(C12.r + C12.g > 0.0), float(C22.r + C22.g > 0.0), frac.x);
-	float axm = mix(ax1, ax2, frac.y);
-	if (axm < 0.5) { discard; }
-	vec4 x1 = mix(lut(C11), lut(C21), frac.x);
-	vec4 x2 = mix(lut(C12), lut(C22), frac.x);
-	vec4 t = mix(x1, x2, frac.y);
-	t.w = 1.0 - t.w;
-	return t;
+	return vec4(vec3((uvec3(c, c >> 5u, c >> 10u) & 31u) << 3u) * (1.0 / 255.0), (c & 0x8000u) != 0u ? 127.0 / 255.0 : 1.0);
 }
 
-vec4 nearestTextureSample(vec2 P)
-{
-	vec2 rg = samplePSX(P);
-	float rgm = rg.x + rg.y;
-	if (rgm == 0.0) { discard; }
-	vec4 t = lut(rg);
-	t.w = 1.0 - t.w;
-	return t;
-}
+#if TEXFMT == 0
 
 void main()
 {
-	s_wrap = textureSize(s_texture, 0) - 1;
-	vec4 color = (u.bilinearFilter > 0) ? bilinearTextureSample(v_texcoord.xy) : nearestTextureSample(v_texcoord.xy);
-	fragColor = dither(color * v_color);
+	fragColor = dither(psxColor(0xFFFFu) * v_color);
+}
+
+#elif TEXFMT != 32
+
+layout(binding = 0) uniform usampler2D s_texture;
+
+// The coordinates wrap at the size of VRAM, as GL_REPEAT / Координати загортаються за розміром VRAM, як GL_REPEAT
+uint fetchVRAM(ivec2 p) { return texelFetch(s_texture, p & ivec2(1023, 511), 0).r; }
+
+void main()
+{
+	// whole texel coordinates: the index and the texel it is in cannot disagree on texel edges
+	// цілі координати текселів: індекс і тексель, у якому він лежить, не можуть розійтися на межах текселів
+	ivec2 t = ivec2(floor(v_texcoord.xy));
+	t = (t & ~u.texWindow.xy) | (u.texWindow.zw & u.texWindow.xy);
+#if TEXFMT == 4
+	uint w = fetchVRAM(v_page_clut.xy + ivec2(t.x >> 2, t.y));
+	uint c = fetchVRAM(v_page_clut.zw + ivec2((w >> uint((t.x & 3) * 4)) & 15u, 0));
+#elif TEXFMT == 8
+	uint w = fetchVRAM(v_page_clut.xy + ivec2(t.x >> 1, t.y));
+	uint c = fetchVRAM(v_page_clut.zw + ivec2((w >> uint((t.x & 1) * 8)) & 255u, 0));
+#else
+	uint c = fetchVRAM(v_page_clut.xy + t);
+#endif
+	if (c == 0u) { discard; }
+	fragColor = dither(psxColor(c) * v_color);
 }
 
 #else
+
+layout(binding = 0) uniform sampler2D s_texture;
 
 void main()
 {

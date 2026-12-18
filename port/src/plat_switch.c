@@ -24,6 +24,40 @@ int Plat_FixedScreen(void) {
     return 1;
 }
 
+// The picture's size on the screen changed (start, dock, handheld): the log gets it with the system's performance
+// configuration (0x00010001: the docked GPU at 768 MHz). Called by the deko3d renderer
+// Розмір картинки на екрані змінився (запуск, док, у руках): у журнал ідуть він і конфігурація продуктивності системи
+// (0x00010001: GPU в доку на 768 МГц). Викликає рендерер deko3d
+void Plat_LogOutput(int docked, int w, int h) {
+    u32 conf = 0;
+    Result rc = apmInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = apmGetPerformanceConfiguration(docked ? ApmPerformanceMode_Boost : ApmPerformanceMode_Normal, &conf);
+        apmExit();
+    }
+    fprintf(stderr, "video: %s, output %dx%d, performance configuration %08X (result %08X)\n",
+            docked ? "docked" : "handheld", w, h, conf, rc);
+}
+
+// The dock gives a TV 1080p at most: from a larger scene scaled down to it every shown pixel is an average of several
+// (supersampling), which smooths the edges
+// Док дає телевізору щонайбільше 1080p: коли більшу сцену зменшено до нього, кожен показаний піксель — це середнє з
+// кількох (суперсемплінг), і краї стають гладкими
+int Plat_SupersampleMode(int i, int* w, int* h) {
+    static const int kModes[][2] = {{2560, 1440}, {3840, 2160}};
+    if (i < 0 || i >= 2) return 0;
+    *w = kModes[i][0];
+    *h = kModes[i][1];
+    return 1;
+}
+
+int Plat_ResolutionLocked(int* w, int* h) {
+    if (appletGetOperationMode() != AppletOperationMode_Handheld) return 0;
+    *w = 1280;
+    *h = 720;
+    return 1;
+}
+
 // 1024 frames (23 ms): with 512 the mixer missed its deadline whenever the game thread held the CPU
 // 1024 кадри (23 мс): з 512 мікшер не встигав щоразу, коли потік гри тримав процесор
 int Plat_AudioSamples(void) {

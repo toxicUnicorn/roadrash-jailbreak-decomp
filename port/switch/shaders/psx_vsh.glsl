@@ -12,18 +12,15 @@ layout(location = 4) in vec4 a_extra;		// texcoord.xy offset, unused.xy
 
 layout(location = 0) out vec4 v_texcoord;
 layout(location = 1) out vec4 v_color;
-layout(location = 2) out vec4 v_page_clut;
-layout(location = 3) out float v_z;
+layout(location = 2) flat out ivec4 v_page_clut;	// the page and the CLUT in VRAM texels, the same for the whole polygon
+												// сторінка й палітра в текселях VRAM, однакові для всього полігона
 
 layout(std140, binding = 0) uniform Uniforms
 {
 	mat4 Projection;
 	vec2 texelSize;
 	ivec4 texWindow;
-	int bilinearFilter;
 } u;
-
-const vec2 c_UVFudge = vec2(0.00025, 0.00025);
 
 void main()
 {
@@ -31,12 +28,9 @@ void main()
 	v_texcoord.xy += a_extra.xy * 0.5;
 	v_color = a_color;
 	v_color.xyz *= a_texcoord.z;
-	v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;
-	v_page_clut.y = floor(a_position.z / 16.0) * 256.0;
-	v_page_clut.z = fract(a_position.w / 64.0);
-	v_page_clut.w = floor(a_position.w / 64.0) / 512.0;
-	v_page_clut.xy += c_UVFudge;
-	v_page_clut.zw += c_UVFudge;
+	v_page_clut.x = int(fract(a_position.z / 16.0) * 1024.0 + 0.5);
+	v_page_clut.y = int(floor(a_position.z / 16.0) * 256.0);
+	v_page_clut.z = int(fract(a_position.w / 64.0) * 1024.0 + 0.5);
+	v_page_clut.w = int(floor(a_position.w / 64.0));
 	gl_Position = u.Projection * vec4(a_position.xy, 0.0, 1.0) * (a_zw != 0.0 ? a_zw : 1.0);
-	v_z = (gl_Position.z - 40.0) * 0.005;
 }

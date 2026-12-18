@@ -57,6 +57,8 @@ extern int g_portVramUploads, g_portFbReads;
 // показує, скільки їх за секунду
 volatile unsigned int gPortLowHits;
 extern double g_portVramUploadSec, g_portFbReadSec, g_portMdecSec;
+extern double g_portGpuSec, g_portGpuMaxSec, g_portGpuWaitSec;
+extern int g_windowWidth, g_windowHeight;
 void Port_FrameShown(double presentSeconds) {
     static int on = -1, n;
     static double next, spent, last, minDt = 1e9, maxDt;
@@ -74,10 +76,11 @@ void Port_FrameShown(double presentSeconds) {
     last = now;
     if (now < next) return;
     if (on) {
-        fprintf(stderr, "[%.0f] FPS %d show %.1f ms idle %.0f spin %.0f ms/s frame %.1f..%.1f ms vram %d/%.0f ms fbread %d/%.0f ms low %u mdec %.0f ms tick %u\n", now, n,
+        fprintf(stderr, "[%.0f] FPS %d show %.1f ms idle %.0f spin %.0f ms/s frame %.1f..%.1f ms vram %d/%.0f ms fbread %d/%.0f ms low %u mdec %.0f ms tick %u scene %dx%d gpu %.1f max %.1f ms wait %.0f ms/s\n", now, n,
                 spent * 1000 / n, gPortIdleTime * 1000, gPortSpinTime * 1000, minDt * 1000, maxDt * 1000,
                 g_portVramUploads, g_portVramUploadSec * 1000, g_portFbReads, g_portFbReadSec * 1000,
-                gPortLowHits - sLowLast, g_portMdecSec * 1000, gPortTimerTicks - sTickLast);
+                gPortLowHits - sLowLast, g_portMdecSec * 1000, gPortTimerTicks - sTickLast,
+                g_windowWidth, g_windowHeight, g_portGpuSec * 1000 / n, g_portGpuMaxSec * 1000, g_portGpuWaitSec * 1000);
     }
     minDt = 1e9;
     maxDt = 0;
@@ -93,6 +96,7 @@ void Port_FrameShown(double presentSeconds) {
     sTickLast = gPortTimerTicks;
     g_portVramUploads = g_portFbReads = 0;
     g_portVramUploadSec = g_portFbReadSec = g_portMdecSec = 0;
+    g_portGpuSec = g_portGpuMaxSec = g_portGpuWaitSec = 0;
     next = now + 1.0;
 }
 

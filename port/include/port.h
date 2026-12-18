@@ -130,6 +130,13 @@ int Plat_EventWait(PlatEvent* ev, double seconds); // precise; seconds < 0 — n
 // 1 if the game's window always fills the whole screen (a console): its size and the full-screen mode are not the
 // port's to change / 1, якщо вікно гри завжди займає весь екран (консоль): його розмір і повноекранний режим порт не міняє
 int Plat_FixedScreen(void);
+// Scene sizes larger than the display's modes that the settings menu offers, i = 0, 1, ...; 0 when there are no more
+// Розміри сцени, більші за режими дисплея, які пропонує меню налаштувань, i = 0, 1, ...; 0, коли більше немає
+int Plat_SupersampleMode(int i, int* w, int* h);
+// 1 while the resolution is not the player's to choose (a console in the hands): the scene is as large as the screen and
+// the menu shows w x h; the saved choice stays for the dock / 1, поки роздільність не вибирає гравець (консоль у руках):
+// сцена завбільшки з екран, а меню показує w x h; збережений вибір чекає на док
+int Plat_ResolutionLocked(int* w, int* h);
 int Plat_AudioSamples(void); // the audio callback's buffer, in sample frames / буфер функції зворотного виклику звуку, у кадрах семплів
 void Plat_WorkerThread(void); // called by a port worker thread (CD drive) as it starts / викликає робочий потік порту (привід CD) на старті
 
@@ -183,6 +190,7 @@ void Port_MenuCheck(void); // game thread, between frames: runs the menu if it w
 // called by the patched PsyCross / їх викликає PsyCross із латкою
 void Port_MenuRequest(void);
 int Port_MenuOpen(void); // 1 while the settings menu runs / 1, поки працює меню налаштувань
+int Port_ShadowDistance(void); // how far shadows are drawn, % of the original (100 — CLASSIC) / як далеко малюємо тіні, % від оригіналу (100 — CLASSIC)
 int Port_DrawDistance(void); // the draw distance, % of the original (100 — CLASSIC) / дальність промальовування, % від оригінальної (100 — CLASSIC)
 int Port_WobbleFix(void); // video_pc.c: 1 — the WOBBLE FIX menu item is on / 1 — пункт меню WOBBLE FIX увімкнено
 void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);

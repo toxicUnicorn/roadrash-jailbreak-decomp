@@ -79,6 +79,9 @@ patched `GTE_RotTransPers` then projects from the unclamped MAC1-3 (else they we
 `Obj_PortProject` / `Cam_WorldToView` halve offsets that do not fit s16. The primitive buffer is 4 MB at
 0x80400000 (`Port_PrimBuffer`) instead of the game's 120 KB.
 
+SHADOWS (`[video] shadowdist`, % of the original: 100 is CLASSIC, the slider goes to 1000) scales the distance up to
+which `Obj_IsVisible` gives an object its shadow (0x300 in the original, where riders are drawn up to 0x1E00).
+
 WOBBLE FIX (`[video] wobblefix`) is PGXP done the way DuckStation does it, by memory address: the GTE keeps the exact
 (sub-pixel, unclamped) X, Y and depth of every projected vertex beside SXY0..2; `gte_stsxy*` records it for the
 address it is stored to (`Prec_Store`), the game's copies of the SXY words on into primitives carry it along
@@ -136,13 +139,17 @@ How it runs:
   frames). mesa's OpenGL made the Switch stutter: reading a frame back stalled the CPU on uncached GPU memory. The
   shaders (`port/switch/shaders`) are built by devkitPro's `uam` and linked into the NRO. SDL2 still does sound and
   input; it opens no window. Docked the swapchain shows 1080p, handheld the top-left 720p of the same images.
+- Handheld the scene always fits 1280x720 (4:3 pictures 960x720) and the menu does not change it (`Plat_ResolutionLocked`). Docked the resolution in
+  the settings is the size the scene is drawn at, and the last choice comes back with the dock: AUTO (the screen's), the display's modes, and
+  2560x1440 and 3840x2160 (`Plat_SupersampleMode`, Switch only), which are scaled down to the screen — smoother edges for
+  more GPU work. With `fps=1` in `[debug]` the log shows the scene's size and the GPU's time per frame.
 
 ## Debug environment variables
 
 | Variable | Effect |
 |---|---|
-| `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval |
-| `RRJ_PROF=<s>` | sampling profiler starting at second N, writes `port/build_scan/prof.txt` |
+| `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval; on the Switch also the time the GPU took to draw the scene |
+| `RRJ_PROF=<s>[,<n>]` | sampling profiler: n seconds (5) from second s, writes the addresses to `prof.txt` |
 | `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds) |
 | `RRJ_AUTOPILOT=1` | the game's AI rides player 1's bike in races, as in the demo (it uses the "finished" flag, so race results are not meaningful) |
 | `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |

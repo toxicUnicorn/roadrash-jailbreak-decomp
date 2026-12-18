@@ -499,6 +499,63 @@ static void ExitProcessNow(void) {
     fflush(NULL);
 }
 
+// RRJ_PROF=t0 or t0,n ([debug] env= in rrj.ini): from second t0, for n seconds (30), looks every millisecond where the
+// game thread is and writes the addresses, the most frequent first, to prof.txt (for symbolize.sh)
+// RRJ_PROF=t0 або t0,n ([debug] env= у rrj.ini): від секунди t0 протягом n секунд (30) щомілісекунди дивиться, де потік
+// гри, і записує адреси, найчастіші першими, у prof.txt (для symbolize.sh)
+static Handle sProfGame;
+static u64 sProfAddr[16384];
+static u32 sProfCnt[16384];
+
+static int ProfThread(void* arg) {
+    const char* spec = (const char*)arg;
+    const char* comma = strchr(spec, ',');
+    double t0 = atof(spec), len = comma != NULL ? atof(comma + 1) : 30;
+    int n = 0, i, j, total = 0;
+    FILE* f;
+
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, BIT(2));
+    while (PortClock_Seconds() < t0) svcSleepThread(50000000);
+    while (PortClock_Seconds() < t0 + len) {
+        static ThreadContext c;
+        if (R_SUCCEEDED(svcSetThreadActivity(sProfGame, ThreadActivity_Paused))) {
+            Result rc = svcGetThreadContext3(&c, sProfGame);
+            svcSetThreadActivity(sProfGame, ThreadActivity_Runnable);
+            if (R_SUCCEEDED(rc)) {
+                u64 a = Off(c.pc.x);
+                for (i = 0; i < n && sProfAddr[i] != a; i++) {
+                }
+                if (i == n && n < 16384) sProfAddr[n++] = a;
+                if (i < n) sProfCnt[i]++;
+                total++;
+            }
+        }
+        svcSleepThread(1000000);
+    }
+    f = fopen(DATA_DIR "/prof.txt", "w");
+    if (f == NULL) return 0;
+    for (j = 0; j < n; j++) {
+        int best = 0;
+        for (i = 1; i < n; i++) {
+            if (sProfCnt[i] > sProfCnt[best]) best = i;
+        }
+        fprintf(f, "%u rrj_game+%llX\n", sProfCnt[best], (unsigned long long)sProfAddr[best]);
+        sProfCnt[best] = 0;
+    }
+    fprintf(f, "total %d\n", total);
+    fclose(f);
+    fprintf(stderr, "profile: %d samples\n", total);
+    return 0;
+}
+
+static void ProfStart(void) {
+    SDL_Thread* t;
+    if (getenv("RRJ_PROF") == NULL) return;
+    sProfGame = threadGetCurHandle();
+    t = SDL_CreateThread(ProfThread, "rrj_prof", getenv("RRJ_PROF"));
+    if (t != NULL) SDL_DetachThread(t);
+}
+
 static int RunGame(void) {
     return Game_Main();
 }
@@ -569,6 +626,7 @@ int main(int argc, char** argv) {
     }
     fprintf(stderr, "disc image: %s\n", image);
     Port_DebugStart();
+    ProfStart();
     if (!Port_LoadExe("", image)) {
         ShowError("Cannot read SLUS_010.53 from the disc image.");
         return 1;

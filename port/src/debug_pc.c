@@ -226,20 +226,21 @@ static DWORD WINAPI Watchdog(LPVOID arg) {
     return 0;
 }
 
-// RRJ_PROF=t0: starting at second t0, samples the game thread's EIP for 5 s (at ~1 kHz) and writes the 40 most
-// frequent addresses to port/build_scan/prof.txt
-// RRJ_PROF=t0: починаючи із секунди t0, протягом 5 с зчитує EIP потоку гри (з частотою ~1 кГц) і записує 40
-// найчастіших адрес у port/build_scan/prof.txt
+// RRJ_PROF=t0 or t0,n: starting at second t0, samples the game thread's EIP for n seconds (5; at ~1 kHz) and writes
+// the addresses, the most frequent first, to prof.txt in the current directory
+// RRJ_PROF=t0 або t0,n: починаючи із секунди t0, протягом n секунд (5) зчитує EIP потоку гри (з частотою ~1 кГц) і
+// записує адреси, найчастіші першими, у prof.txt у поточному каталозі
 static DWORD WINAPI ProfThread(LPVOID arg) {
     static size_t addr[8192];
     static unsigned cnt[8192];
     int nAddr = 0, i, j, total = 0;
-    double t0 = atof(getenv("RRJ_PROF"));
+    const char* comma = strchr(getenv("RRJ_PROF"), ',');
+    double t0 = atof(getenv("RRJ_PROF")), len = comma != NULL ? atof(comma + 1) : 5;
     HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, gPortGameThread);
     FILE* f;
     (void)arg;
     while (PortClock_Seconds() < t0) Sleep(50);
-    while (PortClock_Seconds() < t0 + 5) {
+    while (PortClock_Seconds() < t0 + len) {
         CONTEXT c;
         c.ContextFlags = CONTEXT_CONTROL;
         SuspendThread(th);
@@ -271,9 +272,9 @@ static DWORD WINAPI ProfThread(LPVOID arg) {
         ResumeThread(th);
         Sleep(1);
     }
-    f = fopen("port/build_scan/prof.txt", "w");
+    f = fopen("prof.txt", "w");
     if (f == NULL) f = stderr;
-    for (j = 0; j < 40; j++) {
+    for (j = 0; j < nAddr; j++) {
         int best = -1;
         for (i = 0; i < nAddr; i++) if (cnt[i] && (best < 0 || cnt[i] > cnt[best])) best = i;
         if (best < 0) break;
