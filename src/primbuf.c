@@ -395,8 +395,9 @@ extern TexGrid D_80053254[][22];
 void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     u32 n = gGameState->numPlayers;
     s32 i = 0;
-    s32 k;
-    TexGrid* c;
+    s32 q;
+    s32 r;
+    s32 y;
 
     while (t->key < thr[i]) {
         i++;
@@ -404,15 +405,18 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     if (t->key != thr[i]) {
         i = 0;
     }
-    k = tbl[i]->unk0;
-    t->clut = D_800D7710[g][k].val;
-    n--;
-    c = &D_80053254[n][g];
+    i = tbl[i]->unk0;
+    t->clut = D_800D7710[g][i].val;
+    r = t->cell % D_80053254[n - 1][g].cols * D_80053254[n - 1][g].w;
+    q = t->cell / D_80053254[n - 1][g].cols;
     // u of the cell: (clut page + VRAM page) * 64 + x of the column, in 16-pixel units
     // u клітинки: (сторінка палітри + сторінка VRAM) * 64 + x стовпця, в одиницях по 16 пікселів
-    t->uv = ((c->y + t->cell / c->cols) << 6) |
-            ((((((k & 0xF) + (gVramLayout[n].slot[g].page & 0xF)) << 6) +
-               (c->x + t->cell % c->cols * c->w)) >> 4) & 0x3F);
+    i &= 0xF;
+    i += gVramLayout[n - 1].slot[g].page & 0xF;
+    i <<= 6;
+    i += D_80053254[n - 1][g].x + r;
+    y = D_80053254[n - 1][g].y + q;
+    t->uv = (y << 6) | ((i >> 4) & 0x3F);
 }
 #else
 INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromThreshold);

@@ -1,9 +1,9 @@
 # Status
 
-**Decompilation:** 1550 of 1720 game functions match the original byte for byte (59.1% of the code bytes).
+**Decompilation:** 1556 of 1720 game functions match the original byte for byte (60.3% of the code bytes).
 Every other function already has equivalent C under `#ifdef NON_MATCHING`, checked against the original assembly,
 so the whole game builds from C. See the table in [README.md](README.md#decompilation-status).
-On 2026-12-18 eighteen more functions matched, and the 170 drafts left differ from the original in 32,020
+On 2026-12-18 twenty-four more functions matched, and the 164 drafts left differ from the original in 31,912
 instructions in all.
 
 **Ports 0.4-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
@@ -23,4 +23,4 @@ longest distances, races ran at 60 fps. The game has not been played through to 
 
 **Next:** the original 320×240 look as a resolution option and a frame rate setting, the far-away panorama across the
 whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and the full
-decompilation: matching the remaining 170 functions (overlay G, the race code, has the most left: 105).
+decompilation: matching the remaining 164 functions (overlay G, the race code, has the most left: 100).
