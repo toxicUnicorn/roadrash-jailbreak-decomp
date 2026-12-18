@@ -22,5 +22,5 @@ longest distances, races ran at 60 fps. The game has not been played through to 
 89% of its functions match the original byte for byte.
 
 **Next:** the original 320×240 look as a resolution option and a frame rate setting, the far-away panorama across the
-whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and matching the
-remaining functions (overlay G, the race code, has the most left).
+whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and the full
+decompilation: matching the remaining 188 functions (overlay G, the race code, has the most left: 110).

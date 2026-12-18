@@ -122,7 +122,8 @@ before). **Found a bug?** Open an issue and attach both logs.
 - the original 320×240 look as a resolution option, and a frame rate setting;
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
-- playing the game through to the end and fixing what turns up.
+- playing the game through to the end and fixing what turns up;
+- the full decompilation: matching the remaining 188 functions, so that all 1720 equal the original byte for byte.
 
 ## Decompilation status
 
