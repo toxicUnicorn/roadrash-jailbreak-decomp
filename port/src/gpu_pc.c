@@ -50,9 +50,17 @@ void* __wrap_PutDispEnv(void* env) {
 // Викликають для кожного показаного кадру. Раз на секунду скидає журнал на диск; якщо задано RRJ_FPS, ще й пише
 // в журнал кількість кадрів, показаних за цю секунду, середній час показу кадру (малювання сцени + EndScene) і
 // час, який гра провела в очікуванні
+extern int g_portVramUploads, g_portFbReads;
+// low-memory accesses the platform's exception handler redirected (each one a trip through the kernel); RRJ_FPS
+// shows how many per second
+// звертання до низької пам'яті, які перенаправив обробник винятків платформи (кожне — шлях через ядро); RRJ_FPS
+// показує, скільки їх за секунду
+volatile unsigned int gPortLowHits;
+extern double g_portVramUploadSec, g_portFbReadSec, g_portMdecSec;
 void Port_FrameShown(double presentSeconds) {
     static int on = -1, n;
     static double next, spent, last, minDt = 1e9, maxDt;
+    static unsigned int sLowLast, sTickLast;
     double now = PortClock_Seconds();
 
     if (on < 0) on = getenv("RRJ_FPS") != NULL;
@@ -66,16 +74,25 @@ void Port_FrameShown(double presentSeconds) {
     last = now;
     if (now < next) return;
     if (on) {
-        fprintf(stderr, "[%.0f] FPS %d show %.1f ms idle %.0f spin %.0f ms/s frame %.1f..%.1f ms\n", now, n,
-                spent * 1000 / n, gPortIdleTime * 1000, gPortSpinTime * 1000, minDt * 1000, maxDt * 1000);
+        fprintf(stderr, "[%.0f] FPS %d show %.1f ms idle %.0f spin %.0f ms/s frame %.1f..%.1f ms vram %d/%.0f ms fbread %d/%.0f ms low %u mdec %.0f ms tick %u\n", now, n,
+                spent * 1000 / n, gPortIdleTime * 1000, gPortSpinTime * 1000, minDt * 1000, maxDt * 1000,
+                g_portVramUploads, g_portVramUploadSec * 1000, g_portFbReads, g_portFbReadSec * 1000,
+                gPortLowHits - sLowLast, g_portMdecSec * 1000, gPortTimerTicks - sTickLast);
     }
     minDt = 1e9;
     maxDt = 0;
-    fflush(NULL);
+    // not fflush(NULL): that also locks the disc image, which the CD thread may be reading from the SD card
+    // не fflush(NULL): так блокується й образ диска, з якого потік CD саме може читати з SD-картки
+    fflush(stdout);
+    fflush(stderr);
     n = 0;
     spent = 0;
     gPortIdleTime = 0;
     gPortSpinTime = 0;
+    sLowLast = gPortLowHits;
+    sTickLast = gPortTimerTicks;
+    g_portVramUploads = g_portFbReads = 0;
+    g_portVramUploadSec = g_portFbReadSec = g_portMdecSec = 0;
     next = now + 1.0;
 }
 

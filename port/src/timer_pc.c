@@ -25,6 +25,8 @@ double PortClock_Seconds(void) {
 static PlatEvent* sVblEvent;   // set by the PsyCross vblank thread / її встановлює потік VSync із PsyCross
 static PlatEvent* sDeferEvent; // wakes the deferred-interrupt thread / будить потік відкладених переривань
 static SDL_mutex* sDeferLock;
+static SDL_Thread* sDeferThread;
+static SDL_atomic_t sDeferQuit; // Port_TimerShutdown asks the thread to end / Port_TimerShutdown просить потік завершитися
 static int DeferThread(void* arg);
 
 // Creates the events and threads used below; main_pc.c calls it before PsyCross starts its vblank thread
@@ -34,19 +36,20 @@ void Port_TimerInit(void) {
     sVblEvent = Plat_EventCreate();
     sDeferEvent = Plat_EventCreate();
     sDeferLock = SDL_CreateMutex();
-    SDL_DetachThread(SDL_CreateThread(DeferThread, "rrj_irq", NULL)); // runs until exit / працює до виходу
+    sDeferThread = SDL_CreateThread(DeferThread, "rrj_irq", NULL); // runs until Port_TimerShutdown / працює до Port_TimerShutdown
 }
 
 // ---------------------------------------------------------------- RCnt timers / таймери RCnt
 
 typedef struct {
     double hz;
-    long (*fn)(void);
+    int (*fn)(void);
     SDL_atomic_t on;
     SDL_Thread* th;
 } PortTimer;
 
 static PortTimer sTimers[4];
+volatile unsigned int gPortTimerTicks;
 static SDL_atomic_t sResync; // Port_ResyncTime bumps it: the timers drop the ticks they missed / Port_ResyncTime збільшує його: таймери відкидають пропущені такти
 
 // Calls fn hz times a second while holding the "interrupt" lock; missed ticks are made up for (at most 50 in a row)
@@ -63,6 +66,7 @@ static int TimerThread(void* arg) {
             PortIrq_Lock();
             if (SDL_AtomicGet(&t->on)) { // the timer may have been stopped while we waited for the lock / таймер могли зупинити, поки ми чекали на замок
                 t->fn();
+                gPortTimerTicks++;
             }
             PortIrq_Unlock();
             next += period;
@@ -80,7 +84,7 @@ static int TimerThread(void* arg) {
     return 0;
 }
 
-void PortTimer_Start(int id, double hz, long (*fn)(void)) {
+void PortTimer_Start(int id, double hz, int (*fn)(void)) {
     PortTimer* t = &sTimers[id];
 
     if (SDL_AtomicGet(&t->on)) {
@@ -93,6 +97,7 @@ void PortTimer_Start(int id, double hz, long (*fn)(void)) {
     t->fn = fn;
     SDL_AtomicSet(&t->on, 1);
     t->th = SDL_CreateThread(TimerThread, "rrj_rcnt", t);
+    fprintf(stderr, "timer %d: %.1f Hz, thread %s\n", id, hz, t->th != NULL ? "started" : "FAILED");
 }
 
 // Stops the timer. If the caller holds the "interrupt" lock (or is the timer's own handler), the timer thread may
@@ -253,6 +258,7 @@ static int DeferThread(void* arg) {
     (void)arg;
     for (;;) {
         Plat_EventWait(sDeferEvent, -1);
+        if (SDL_AtomicGet(&sDeferQuit)) return 0;
         for (;;) {
             void (*fn)(void) = NULL;
             SDL_LockMutex(sDeferLock);
@@ -265,6 +271,31 @@ static int DeferThread(void* arg) {
         }
     }
     return 0;
+}
+
+// Leaving the game cleanly (the Switch build returns to the homebrew menu in the same process): stops the RCnt timers
+// and the deferred-interrupt thread. 0 if the caller holds the interrupt lock: a timer thread may be waiting for it,
+// so it cannot be joined
+// Чистий вихід із гри (збірка для Switch повертається в меню homebrew у тому самому процесі): зупиняє таймери RCnt і
+// потік відкладених переривань. 0, якщо той, хто викликає, тримає замок переривань: потік таймера може чекати на нього,
+// тож дочекатися його завершення не можна
+int Port_TimerShutdown(void) {
+    int i;
+    if (PortIrq_HeldByMe()) return 0;
+    for (i = 0; i < 4; i++) {
+        PortTimer_Stop(i);
+        if (sTimers[i].th != NULL) {
+            SDL_WaitThread(sTimers[i].th, NULL);
+            sTimers[i].th = NULL;
+        }
+    }
+    if (sDeferThread != NULL) {
+        SDL_AtomicSet(&sDeferQuit, 1);
+        Plat_EventSet(sDeferEvent);
+        SDL_WaitThread(sDeferThread, NULL);
+        sDeferThread = NULL;
+    }
+    return 1;
 }
 
 int PsyX_DeferIrq(void (*fn)(void)) {

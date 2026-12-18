@@ -41,6 +41,10 @@ static int sCardNew = 1;
 static char sCardPath[PATH_LEN];
 static SDL_sem* sCardEv;    // wakes the card thread / будить потік карти
 static SDL_mutex* sCardCs;  // guards the event queue / захищає чергу подій
+static SDL_Thread* sCardThread;
+static SDL_sem* sCardDone;  // the thread posts it as it ends / потік подає його, завершуючись
+static SDL_atomic_t sCardQuit; // PortCard_Close asks the thread to end / PortCard_Close просить потік завершитися
+static SDL_atomic_t sCardSaving; // a save is under way (snapshot taken, file not written yet) / триває збереження (знімок зроблено, файл ще не записано)
 static struct { unsigned int desc; int spec; } sCardQ[32];
 static int sCardHead, sCardTail;
 static SDL_atomic_t sCardDirty; // the card has changed since it was last saved to the file / карта змінилася після останнього збереження у файл
@@ -83,28 +87,51 @@ static void CardFormat(void) {
 // Зберігає карту: пише тимчасовий файл і вже ним замінює файл карти, тож збій посеред збереження не лишить
 // обрізаної карти. Записуємо знімок, зроблений під замком переривань, тож гра тим часом може писати на карту
 // далі.
-static void CardSave(void) {
+// Returns 0 when another save is under way: one at a time, and the flag is taken together with the snapshot under
+// the interrupt lock
+// Повертає 0, коли вже триває інше збереження: по одному за раз, а прапорець беремо разом зі знімком під замком
+// переривань
+// lockMs < 0: waits for the interrupt lock as long as it takes; otherwise (at exit) at most lockMs, then the snapshot is
+// taken without it: the game no longer runs, and a thread stuck with the lock must not lose the save
+// lockMs < 0: чекає на замок переривань скільки треба; інакше (на виході) не довше за lockMs, потім знімок робимо без
+// нього: гра вже не працює, а потік, що застряг із замком, не має коштувати збереження
+static int CardSaveTry(int lockMs) {
     static unsigned char snap[CARD_SIZE];
     char tmp[PATH_LEN + 8];
     FILE* f;
-    int ok;
-    if (sCardPath[0] == 0) return; // saves are off / збереження вимкнено
-    PortIrq_Lock();
+    int ok, locked = 1;
+    if (sCardPath[0] == 0) return 1; // saves are off / збереження вимкнено
+    if (lockMs < 0) {
+        PortIrq_Lock();
+    } else if (!PortIrq_LockFor(lockMs)) {
+        locked = 0;
+        fprintf(stderr, "CARD: the interrupt lock is held by thread %X, saving without it\n", (unsigned)PortIrq_Owner());
+    }
+    if (!SDL_AtomicCAS(&sCardSaving, 0, 1)) {
+        if (locked) PortIrq_Unlock();
+        return 0;
+    }
     memcpy(snap, sCard, CARD_SIZE);
     SDL_AtomicSet(&sCardDirty, 0);
-    PortIrq_Unlock();
+    if (locked) PortIrq_Unlock();
     snprintf(tmp, sizeof(tmp), "%s.tmp", sCardPath);
     f = fopen(tmp, "wb");
     if (f == NULL) {
         fprintf(stderr, "CARD: cannot write %s\n", tmp);
-        return;
+    } else {
+        ok = fwrite(snap, 1, CARD_SIZE, f) == CARD_SIZE;
+        ok = fclose(f) == 0 && ok;
+        if (!ok || !Plat_ReplaceFile(tmp, sCardPath)) {
+            fprintf(stderr, "CARD: save to %s failed\n", sCardPath);
+            Plat_DeleteFile(tmp);
+        }
     }
-    ok = fwrite(snap, 1, CARD_SIZE, f) == CARD_SIZE;
-    ok = fclose(f) == 0 && ok;
-    if (!ok || !Plat_ReplaceFile(tmp, sCardPath)) {
-        fprintf(stderr, "CARD: save to %s failed\n", sCardPath);
-        Plat_DeleteFile(tmp);
-    }
+    SDL_AtomicSet(&sCardSaving, 0);
+    return 1;
+}
+
+static void CardSave(void) {
+    CardSaveTry(-1);
 }
 
 static int sInSw; // the software event handler is running now / зараз працює обробник програмної події
@@ -120,15 +147,68 @@ static void CardDeliver(unsigned int desc, int spec) {
 // останнього з них
 #define CARD_SAVE_DELAY_MS 200
 
+// At exit: a save under way finishes first (it no longer needs the interrupt lock, which exit() may be holding), then
+// whatever is still unsaved is written. The dirty flag is cleared when the snapshot is taken, so without the wait an
+// exit during a save would end the process before the file was written
+// На виході: спершу завершується поточне збереження (замок переривань, який exit() може тримати, йому вже не потрібен),
+// потім записуємо те, що ще не збережено. Прапорець змін скидаємо під час знімка, тож без очікування вихід посеред
+// збереження завершив би процес, перш ніж файл записано
+// Bounded (about 4 s at worst; the whole PortCard_Close about 8 s), so that the exit cannot hang here
+// Обмежене (у найгіршому разі близько 4 с; уся PortCard_Close — близько 8 с), щоб вихід тут не зависав
 static void CardFlush(void) {
-    if (SDL_AtomicGet(&sCardDirty)) CardSave();
+    Uint32 start = SDL_GetTicks();
+    for (;;) {
+        if (SDL_AtomicGet(&sCardSaving)) {
+            if (SDL_GetTicks() - start > 3000) {
+                fprintf(stderr, "CARD: a save did not finish in 3 s\n");
+                break;
+            }
+            SDL_Delay(1);
+            continue;
+        }
+        if (!SDL_AtomicGet(&sCardDirty) || CardSaveTry(1000)) break;
+    }
+}
+
+static int CardThread(void* arg);
+
+// Leaving the game cleanly: writes what is unsaved and ends the card thread (the caller does not hold the interrupt
+// lock)
+// Чистий вихід із гри: записує незбережене й завершує потік карти (той, хто викликає, не тримає замка переривань)
+// The thread is joined only once it has said it is done: if it is stuck (in an event handler, waiting for the
+// interrupt lock), it is left behind and the exit goes on
+// Потоку дочікуємося лише тоді, коли він повідомив, що завершився: якщо він застряг (в обробнику події, чекаючи на
+// замок переривань), лишаємо його й вихід триває
+void PortCard_Close(void) {
+    if (sCardThread == NULL) return;
+    fprintf(stderr, "CARD: close: flush\n");
+    CardFlush();
+    fprintf(stderr, "CARD: close: thread\n");
+    SDL_AtomicSet(&sCardQuit, 1);
+    SDL_SemPost(sCardEv);
+    if (SDL_SemWaitTimeout(sCardDone, 2000) == 0) {
+        SDL_WaitThread(sCardThread, NULL);
+    } else {
+        fprintf(stderr, "CARD: the card thread did not end (interrupt lock held by %X), left behind\n",
+                (unsigned)PortIrq_Owner());
+        // not detached: SDL's thread on the Switch would free the stack of a thread that is still running; it stays
+        // blocked until the process ends
+        // не від'єднуємо: потік SDL на Switch звільнив би стек потоку, що ще працює; він лишається заблокованим до
+        // кінця процесу
+    }
+    sCardThread = NULL;
+    CardFlush(); // anything the thread saw last / те, що потік побачив останнім
+    fprintf(stderr, "CARD: close: done\n");
 }
 
 static int CardThread(void* arg) {
     (void)arg;
+    fprintf(stderr, "CARD: thread %X\n", (unsigned)SDL_ThreadID()); // for the exit log / для журналу виходу
     for (;;) {
         int r = SDL_AtomicGet(&sCardDirty) ? SDL_SemWaitTimeout(sCardEv, CARD_SAVE_DELAY_MS) : SDL_SemWait(sCardEv);
+        if (SDL_AtomicGet(&sCardQuit)) break;
         if (r == SDL_MUTEX_TIMEDOUT) {
+            if (SDL_AtomicGet(&sCardQuit)) break; // PortCard_Close saves it itself / PortCard_Close збереже сам
             CardSave();
             continue;
         }
@@ -146,10 +226,14 @@ static int CardThread(void* arg) {
             SDL_UnlockMutex(sCardCs);
             SDL_Delay(2);
             PortIrq_Lock();
-            CardDeliver(desc, spec);
+            // not after the exit has begun: the game's handlers would run while its subsystems are being shut down
+            // не після початку виходу: обробники гри працювали б, поки її підсистеми вимикаються
+            if (!SDL_AtomicGet(&sCardQuit)) CardDeliver(desc, spec);
             PortIrq_Unlock();
+            if (SDL_AtomicGet(&sCardQuit)) break;
         }
     }
+    SDL_SemPost(sCardDone);
     return 0;
 }
 
@@ -175,7 +259,8 @@ static void CardOpen(void) {
     sCardCs = SDL_CreateMutex();
     atexit(CardFlush); // in case the window is closed right after a save / на випадок, якщо вікно закриють одразу після збереження
     sCardEv = SDL_CreateSemaphore(0);
-    SDL_DetachThread(SDL_CreateThread(CardThread, "rrj_card", NULL)); // runs until exit / працює до виходу
+    sCardDone = SDL_CreateSemaphore(0);
+    sCardThread = SDL_CreateThread(CardThread, "rrj_card", NULL); // runs until PortCard_Close / працює до PortCard_Close
     if (getenv("RRJ_MCD") != NULL) {
         snprintf(sCardPath, sizeof(sCardPath), "%s", getenv("RRJ_MCD"));
     } else {
@@ -275,8 +360,10 @@ int _card_write(int chan, int block, unsigned char* buf) {
     if (CardValid(chan, EV_HW)) {
         if (sInSw) CardPost(EV_HW, SPEC_IOE);
         if (block >= 0 && block < CARD_FRAMES) {
+            PortIrq_Lock(); // not halfway through a save's snapshot / не посеред знімка для збереження
             memcpy(sCard + block * 128, buf, 128);
             SDL_AtomicSet(&sCardDirty, 1); // CardThread saves the file once the burst of writes ends / CardThread збереже файл, коли серія записів закінчиться
+            PortIrq_Unlock();
         }
         CardPost(EV_HW, block >= 0 && block < CARD_FRAMES ? SPEC_IOE : SPEC_ERROR);
     }

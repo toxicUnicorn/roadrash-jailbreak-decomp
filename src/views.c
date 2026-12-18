@@ -229,6 +229,12 @@ void LoadBar_Draw(void) {
     } else {
         gLoadBarPos += 1 + (-gLoadBarFast & 8); // +9 in fast mode (gLoadBarFast — 0 or 1) / +9 у швидкому режимі (gLoadBarFast — 0 або 1)
     }
+#ifdef PC_PORT
+    if (gLoadBarMode == 2 && gLoadTxtOk) {
+        LoadBar_ShowSmall(); // from its own copy, nothing goes into the draw buffer / з власної копії, у буфер малювання нічого не йде
+        return;
+    }
+#endif
     GetDispEnv(&disp);
     GetDrawEnv(&draw);
     r0.x = a.x + draw.clip.x;
@@ -246,10 +252,6 @@ void LoadBar_Draw(void) {
     setSemiTrans(p, 1);
     setXY4(p, b.x, b.y, b.x + BAR_LEN(b.w), b.y, b.x, b.y + b.h, b.x + BAR_LEN(b.w), b.y + b.h);
 #ifdef PC_PORT
-    if (gLoadBarMode == 2 && gLoadTxtOk) {
-        LoadBar_ShowSmall();
-        return;
-    }
     if (gPortLoadScreenY >= 0) {
         // The track map of the loading screen (LoadScreen_Step): the bar is drawn in the map's buffer, over the piece
         // of the map saved on the first call, and that buffer is shown
@@ -299,7 +301,7 @@ void LoadBar_LoadText(void) {
 #ifdef PC_PORT
         memcpy(gLoadTxt, img.paddr, sizeof(gLoadTxt)); // for LoadBar_ShowSmall / для LoadBar_ShowSmall
         gLoadTxtOk = 1;
-#endif
+#else
         r.x = 122;
         r.y = 200;
         r.w = 140;
@@ -307,6 +309,7 @@ void LoadBar_LoadText(void) {
         LoadImage(&r, img.paddr);
         r.y = 456;
         LoadImage(&r, img.paddr);
+#endif
     }
     DrawSync(0);
     if (buf != NULL) {
@@ -359,6 +362,13 @@ void LoadBar_Init(s32 mode) {
         r.w = 140;
         r.h = 20;
         r.y = disp.disp.y + 200;
+#ifdef PC_PORT
+        // LoadBar_ShowSmall has its own copy of the caption; this one, 40 rows higher, would be seen as a second
+        // window once the buffers swap
+        // LoadBar_ShowSmall має власну копію напису; цю, на 40 рядків вище, після перемикання буферів було б видно
+        // як друге віконце
+        if (!gLoadTxtOk)
+#endif
         MoveImage(&r, draw.clip.x + 122, draw.clip.y + 160);
     }
     D_8005B464 = 0;

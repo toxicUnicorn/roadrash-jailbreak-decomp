@@ -18,6 +18,26 @@ int Plat_ReplaceFile(const char* src, const char* dst) {
     return rename(src, dst) == 0;
 }
 
+// The Switch always shows the whole screen (deko3d's swapchain, no window to resize)
+// Switch завжди показує весь екран (ланцюжок показу deko3d, вікна, яке можна змінити, немає)
+int Plat_FixedScreen(void) {
+    return 1;
+}
+
+// 1024 frames (23 ms): with 512 the mixer missed its deadline whenever the game thread held the CPU
+// 1024 кадри (23 мс): з 512 мікшер не встигав щоразу, коли потік гри тримав процесор
+int Plat_AudioSamples(void) {
+    return 1024;
+}
+
+// Core 2 is otherwise idle (the game thread has core 1, sound and VSync core 0), so the CD drive's reads from the SD
+// card do not delay them
+// Ядро 2 інакше простоює (потік гри має ядро 1, звук і VSync — ядро 0), тож читання приводу CD з SD-картки їх не
+// затримує
+void Plat_WorkerThread(void) {
+    svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, BIT(2));
+}
+
 int Plat_PathKind(const char* path) {
     struct stat st;
     if (stat(path, &st) != 0) return 0;

@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.3-alpha"
+#define RRJ_VERSION "0.4-alpha"
 
 // P32 marks a pointer that is 4 bytes wide, as on the PS1, also in a 64-bit port build (x64 Windows, Switch):
 // structures in PS1 RAM keep their layout. Clang's __ptr32 __uptr (-fms-extensions) zero-extends it on use, so
@@ -61,7 +61,7 @@
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
 // ---- timer_pc.c: годинник, імітація «переривань» у точках очікування гри
 double PortClock_Seconds(void);
-void PortTimer_Start(int id, double hz, long (*fn)(void));
+void PortTimer_Start(int id, double hz, int (*fn)(void));
 void PortTimer_Stop(int id);
 int Port_VBlankPump(void); // 1 if the game's VSync handler was called / 1, якщо викликано обробник VSync гри
 void Port_Idle(void);
@@ -73,12 +73,20 @@ void Port_VBlankSignal(void); // called by the PsyCross vblank thread / викл
 int Port_WaitVBlank(double seconds); // game thread: sleeps until the next vblank or the timeout / потік гри: спить до наступного VSync або до тайм-ауту
 extern unsigned long gPortGameThread; // SDL_ThreadID of the game (and OpenGL) / SDL_ThreadID потоку гри (і OpenGL)
 extern double gPortIdleTime, gPortSpinTime; // RRJ_FPS statistics / статистика RRJ_FPS
+extern volatile unsigned int gPortTimerTicks; // calls of the game's RCnt handlers (timer_pc.c) / виклики обробників RCnt гри (timer_pc.c)
+extern volatile unsigned int gPortLowHits; // low-memory accesses redirected (gpu_pc.c) / перенаправлені звертання до низької пам'яті (gpu_pc.c)
+// Clean exit (Switch: back to the homebrew menu in the same process) / чистий вихід (Switch: назад у меню homebrew у тому самому процесі)
+int Port_TimerShutdown(void); // 0: the caller holds the interrupt lock / 0: той, хто викликає, тримає замок переривань
+void PortCd_Close(void);
+void PortCard_Close(void);
 
 // ---- cd_pc.c: the "interrupt" lock (PsyQ EnterCriticalSection), recursive; and the CD drive
 // ---- cd_pc.c: замок «переривань» (EnterCriticalSection PsyQ), рекурсивний; і CD-привід
 void PortIrq_Lock(void);
 void PortIrq_Unlock(void);
 int PortIrq_HeldByMe(void);
+int PortIrq_LockFor(int ms);
+int PortIrq_Owner(void);
 void PortCd_Open(const char* path);
 
 // ---- api_pc.c: libapi events / події libapi
@@ -119,6 +127,11 @@ typedef struct PlatEvent PlatEvent; // auto-reset event / подія з авто
 PlatEvent* Plat_EventCreate(void);
 void Plat_EventSet(PlatEvent* ev);
 int Plat_EventWait(PlatEvent* ev, double seconds); // precise; seconds < 0 — no limit / точне; seconds < 0 — без обмеження
+// 1 if the game's window always fills the whole screen (a console): its size and the full-screen mode are not the
+// port's to change / 1, якщо вікно гри завжди займає весь екран (консоль): його розмір і повноекранний режим порт не міняє
+int Plat_FixedScreen(void);
+int Plat_AudioSamples(void); // the audio callback's buffer, in sample frames / буфер функції зворотного виклику звуку, у кадрах семплів
+void Plat_WorkerThread(void); // called by a port worker thread (CD drive) as it starts / викликає робочий потік порту (привід CD) на старті
 
 // ---- debug_pc.c: developer diagnostics switched on by environment variables (see port/README.md)
 // ---- debug_pc.c: діагностика для розробників, яку вмикають змінні середовища (див. port/README.md)

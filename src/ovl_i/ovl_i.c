@@ -99,7 +99,7 @@ typedef struct {
 DmHdr* DmPool_Load(DmPool* pool, char* name) {
     DmHdr* h = NULL;
     s32 i;
-    u8* buf;
+    u8* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
 
     for (i = 0; i < pool->cap; i++) {
@@ -502,7 +502,7 @@ void Res_ParseChunks(u8* buf, s32 size) {
 // Завантажує файл ресурсів res (Res_ParseChunks, буфер звільняє) і файл моделей mdl: кожен блок RMD3 реєструє як модель
 // (Model_Register; keep = 1 лише для першої) разом із текстурами; буфер моделей лишається в пам'яті. Повертає 0 або -1
 s32 Models_Load(char* mdl, char* res) {
-    u8* buf;
+    u8* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
     s32 cnt;
     u8* p;
@@ -1317,7 +1317,7 @@ INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", ModelVar_LoadTim);
 // Завантажує текстури об'єктів «g_obj01.gtp» у VRAM і запам'ятовує їхню tpage
 s32 ObjTex_Load(s32 n) {
     Rect16 r;
-    u32* buf;
+    u32* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
     u8* e;
     u8* t;
@@ -1801,7 +1801,7 @@ extern u16 D_8005B2BC;
 // Звірено з asm 2026-12-14: логіка збігається.
 s32 Dash_LoadLayout(char* name) {
     u16 out[5];
-    u8* buf;
+    u8* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
     u8* p;
     s32 n;
@@ -2956,7 +2956,7 @@ void func_80066188(s8 slot);
 s8 Font_Load(char* name, s32 show, s32 split) {
     char path[0x80];
     FontFile hdr;
-    FontFile* buf;
+    FontFile* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
     u8* img;
     s32 fd;
@@ -4787,7 +4787,7 @@ void Racer_AdjustGangAttitudes(Racer* r) {
 // Завантажує «name.bin» і перетворює зміщення в 40 записах на вказівники
 u8* BinTbl_LoadReloc(char* name) {
     char buf[0x18];
-    u8* data;
+    u8* P32 data; // written as a 32-bit pointer / записується як 32-бітний покажчик
     s32 size;
     u8* d;
     s32 i;

@@ -25,7 +25,7 @@ void PsyX_Initialise(char* windowName, int screenWidth, int screenHeight, int fu
 int SetVideoMode(int mode);
 int Game_Main(void);
 int Port_CallOnStack(void* top, int (*fn)(void));
-extern volatile u32 gPortLowHits;
+
 extern volatile u64 gPortLastLowPc;
 
 #define DATA_DIR "sdmc:/switch/rrj"
@@ -134,6 +134,24 @@ static int MapLow(u64 addr, u64 size) {
     sMaps[sNumMaps].src = src;
     sNumMaps++;
     return 1;
+}
+
+// Gives the PS1 windows back to the heap before the loader returns to hbloader: left mapped, those heap pages stayed
+// aliased and hbloader could not load the next program (crash 2001-0106 in hbl). Only once nothing runs game code
+// Повертає вікна PS1 у купу, перш ніж завантажувач повернеться до hbloader: відображені сторінки купи лишалися
+// зайнятими, і hbloader не міг завантажити наступну програму (збій 2001-0106 у hbl). Лише тоді, коли код гри вже
+// ніщо не виконує
+static void UnmapLow(void) {
+    Handle proc = envGetOwnProcessHandle();
+    while (sNumMaps > 0) {
+        LowMap* m = &sMaps[--sNumMaps];
+        Result rc = svcUnmapProcessCodeMemory(proc, m->addr, (u64)m->src, m->size);
+        if (R_FAILED(rc)) {
+            fprintf(stderr, "cannot unmap %08llX: result %08X\n", (unsigned long long)m->addr, rc);
+            continue; // the block stays taken / блок лишається зайнятим
+        }
+        free(m->src);
+    }
 }
 
 // ---- finding the disc image / пошук образу диска
@@ -342,6 +360,78 @@ static const char* ChooseImage(void) {
     return BrowseImage(bin) ? bin : NULL;
 }
 
+// ---- crash log (see exc_switch.c) / журнал збою (див. exc_switch.c)
+
+extern u64 gPortCrashX[31];
+extern u64 gPortCrashPc, gPortCrashSp, gPortCrashFar;
+extern u32 gPortCrashEsr;
+
+
+// Offset of a code address in this NRO (port/switch/symbolize.sh turns it into a function and a line)
+// Зміщення адреси коду в цьому NRO (port/switch/symbolize.sh перетворює його на функцію й рядок)
+int main(int argc, char** argv);
+static unsigned long long Off(u64 a) {
+    static u64 base;
+    if (base == 0) { // the start of the code region that holds main / початок області коду, де лежить main
+        MemoryInfo mi;
+        u32 pi;
+        base = R_SUCCEEDED(svcQueryMemory(&mi, &pi, (u64)(uintptr_t)main)) ? mi.addr : 0;
+    }
+    return (unsigned long long)(a - base);
+}
+
+// Whether 16 bytes at a are readable (a mapped page that is not no-access)
+// Чи можна прочитати 16 байтів за адресою a (відображена сторінка з доступом)
+static int Readable(u64 a) {
+    MemoryInfo mi;
+    u32 pi;
+    if (a < 0x1000 || R_FAILED(svcQueryMemory(&mi, &pi, a))) return 0;
+    return (mi.perm & Perm_R) && mi.type != MemType_Unmapped && a + 16 <= mi.addr + mi.size;
+}
+
+// A line of 16 bytes at a, if readable / Рядок із 16 байтів за адресою a, якщо їх можна прочитати
+static void DumpBytes(u64 a) {
+    const u8* p = (const u8*)(uintptr_t)a;
+    int k;
+    if (!Readable(a)) return;
+    fprintf(stderr, "  [");
+    for (k = 0; k < 16; k++) fprintf(stderr, "%02X%s", p[k], k == 15 ? "]" : " ");
+}
+
+// The exception handler sends the faulting thread here (on its own stack, see exc_switch.c): writes the state to
+// rrj.log — registers, the bytes they point at, the call chain by frame pointers — then breaks into the system's
+// crash report
+// Обробник винятків відправляє сюди потік зі збоєм (на його власному стеку, див. exc_switch.c): пише стан у
+// rrj.log — регістри, байти, на які вони вказують, ланцюжок викликів за вказівниками кадрів — і потім викликає
+// системний звіт про збій
+void Port_CrashEntry(void) {
+    const u64* x = gPortCrashX;
+    u64 fp = x[29];
+    int i;
+    fprintf(stderr, "\nCRASH (%s): esr %08X, address %llX, pc rrj_game+%llX, lr rrj_game+%llX, sp %llX\n",
+            (gPortCrashEsr >> 26) == 0x24 ? "data abort" : (gPortCrashEsr >> 26) == 0x20 ? "instruction abort" : "exception",
+            gPortCrashEsr, (unsigned long long)gPortCrashFar, Off(gPortCrashPc), Off(x[30]),
+            (unsigned long long)gPortCrashSp);
+    fprintf(stderr, "call chain (resolve with port/switch/symbolize.sh):\n  #0  rrj_game+%llX\n  #1  rrj_game+%llX\n",
+            Off(gPortCrashPc), Off(x[30]));
+    for (i = 2; i < 40 && fp != 0 && (fp & 15) == 0 && Readable(fp); i++) {
+        u64 ret = ((const u64*)(uintptr_t)fp)[1];
+        if (ret == 0) break;
+        if (i > 2 || ret != x[30]) fprintf(stderr, "  #%-2d rrj_game+%llX\n", i, Off(ret));
+        fp = ((const u64*)(uintptr_t)fp)[0];
+    }
+    fprintf(stderr, "registers:\n");
+    for (i = 0; i < 31; i++) {
+        fprintf(stderr, "  x%-2d %016llX", i, (unsigned long long)x[i]);
+        DumpBytes(x[i]);
+        fprintf(stderr, "\n");
+    }
+    fflush(NULL);
+    svcBreak(BreakReason_Panic, 0, 0);
+    for (;;) {
+    }
+}
+
 // ---- log / журнал
 
 static void OpenLog(void) {
@@ -359,15 +449,54 @@ static void OpenLog(void) {
     }
 }
 
-// Leaving the game ends the whole process, as a console game does: the port's threads (timer, CD, memory card)
-// keep running after exit() and would run into the game's code once the loader unmapped it. Registered first, so it
-// runs after every other atexit handler
-// Вихід із гри завершує весь процес, як у звичайної гри на консолі: потоки порту (таймер, CD, карта пам'яті)
-// працюють і після exit() і натрапили б на код гри, щойно завантажувач зняв би його відображення. Реєструємо першим,
-// тож він виконується після всіх інших обробників atexit
+// Leaving the game, as homebrew does: the port's threads (CD, memory card, timers, deferred interrupts), the sound
+// and PsyCross are shut down, then libnx's normal exit runs and goes back through the loader to the homebrew menu.
+// Ending the process with svcExitProcess instead made the system report "The software was closed because an error
+// occurred". If that cannot be done (the caller holds the interrupt lock, so a thread could not be joined), the process
+// still ends as before. Registered first and once more after PsyX_Initialise, so that it runs before PsyCross's own
+// handler; only the first call does the work
+// Вихід із гри, як у homebrew: потоки порту (CD, карта пам'яті, таймери, відкладені переривання), звук і PsyCross
+// завершуються, далі працює звичайний вихід libnx і через завантажувач повертається в меню homebrew. Завершення
+// процесу через svcExitProcess натомість давало системне «The software was closed because an error occurred». Якщо так
+// не вийде (той, хто викликає, тримає замок переривань, тож потоку не дочекатися), процес, як і раніше, просто
+// завершується. Реєструємо першим і ще раз після PsyX_Initialise, щоб він виконувався раніше за власний обробник
+// PsyCross; працює лише перший виклик
+void PsyX_Shutdown(void);
+void SpuQuit(void);
 static void ExitProcessNow(void) {
+    static int done;
+    if (done++) return;
     fflush(NULL);
-    svcExitProcess();
+    // the threads can be joined only from the game thread with the lock free; the deferred-interrupt thread exists
+    // even before the video is up / потоків можна дочекатися лише з потоку гри з вільним замком; потік відкладених
+    // переривань є ще до запуску відео
+    fprintf(stderr, "exit: timers\n");
+    fflush(stderr);
+    if ((gPortGameThread != 0 && SDL_ThreadID() != gPortGameThread) || !Port_TimerShutdown()) {
+        fprintf(stderr, "exit from another thread or with the interrupt lock held: ending the process\n");
+        fflush(NULL);
+        appletExit();
+        svcExitProcess();
+    }
+    if (sVideoUp) {
+        // each step in the log: a hang on the way out shows where / кожен крок у журнал: зависання на виході видно, де
+        fprintf(stderr, "exit: card (game thread %X, interrupt lock %X)\n", (unsigned)gPortGameThread,
+                (unsigned)PortIrq_Owner());
+        fflush(stderr);
+        PortCard_Close();
+        fprintf(stderr, "exit: cd\n");
+        fflush(stderr);
+        PortCd_Close();
+        fprintf(stderr, "exit: sound\n");
+        fflush(stderr);
+        SpuQuit();
+        fprintf(stderr, "exit: video\n");
+        fflush(stderr);
+        PsyX_Shutdown();
+    }
+    UnmapLow();
+    fprintf(stderr, "exit: back to the homebrew menu\n");
+    fflush(NULL);
 }
 
 static int RunGame(void) {
@@ -381,8 +510,38 @@ int main(int argc, char** argv) {
     (void)argv;
 
     atexit(ExitProcessNow);
-    mkdir(DATA_DIR, 0777);
-    OpenLog();
+    // the game thread gets core 1 to itself; the threads made later (sound, CD, timers, VSync) stay on the process's
+    // default core 0. They are created at a lower priority (0x3B) than the game thread (0x2C), so on one core the
+    // game's busy waits kept them from running: crackling sound and stutters
+    // потік гри отримує ядро 1 у власне користування; потоки, створені пізніше (звук, CD, таймери, VSync), лишаються
+    // на типовому ядрі процесу 0. Їх створюють із нижчим пріоритетом (0x3B), ніж потік гри (0x2C), тож на одному ядрі
+    // активні очікування гри не давали їм працювати: тріск звуку й затримки кадрів
+    {
+        Result rc = svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, BIT(1));
+        mkdir(DATA_DIR, 0777);
+        OpenLog();
+        fprintf(stderr, "game thread on core 1: %s (result %08X)\n", R_SUCCEEDED(rc) ? "ok" : "FAILED", rc);
+    }
+    {
+        // there is no environment on the Switch: [debug] fps=1 in rrj.ini turns on the RRJ_FPS statistics in the log
+        // на Switch немає змінних середовища: [debug] fps=1 у rrj.ini вмикає статистику RRJ_FPS у журналі
+        char v[8];
+        Plat_IniGet("debug", "fps", "0", v, sizeof(v));
+        if (v[0] == '1') setenv("RRJ_FPS", "1", 1);
+    }
+    {
+        // [debug] env=NAME=VALUE NAME2=VALUE: any of the debug variables of port/README.md
+        // [debug] env=НАЗВА=ЗНАЧЕННЯ НАЗВА2=ЗНАЧЕННЯ: будь-які змінні налагодження з port/README.md
+        char env[512], *tok, *save = NULL;
+        Plat_IniGet("debug", "env", "", env, sizeof(env));
+        for (tok = strtok_r(env, " ", &save); tok != NULL; tok = strtok_r(NULL, " ", &save)) {
+            char* eq = strchr(tok, '=');
+            if (eq == NULL || eq == tok) continue;
+            *eq = 0;
+            setenv(tok, eq + 1, 1);
+            fprintf(stderr, "debug: %s=%s\n", tok, eq + 1);
+        }
+    }
     fprintf(stderr, "Road Rash: Jailbreak Switch port %s (built %s %s)\n", RRJ_VERSION, __DATE__, __TIME__);
     fprintf(stderr, "game NRO at %p (main %p), stack %p..%p\n", (void*)&gPortDataDir, (void*)main, (void*)sGameStack,
             (void*)(sGameStack + sizeof(sGameStack)));
@@ -419,6 +578,13 @@ int main(int argc, char** argv) {
         int w, h;
         Port_VideoInit(&w, &h);
         PsyX_Initialise("Road Rash: Jailbreak", 1280, 720, 1);
+        // registered after PsyX_Initialise's own handler, so it runs before it: SDL's shutdown crashed on the Switch
+        // and is not needed there (the system frees everything with the process); the memory card, opened later, is
+        // still written first
+        // реєструємо після власного обробника PsyX_Initialise, тож виконується раніше за нього: завершення SDL на Switch
+        // падало й там не потрібне (система звільняє все разом із процесом); карту пам'яті, відкриту пізніше, однаково
+        // записуємо раніше
+        atexit(ExitProcessNow);
         sVideoUp = 1;
         Port_VideoStart();
     }

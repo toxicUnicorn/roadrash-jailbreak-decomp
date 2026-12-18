@@ -42,7 +42,9 @@ static void ScreenShot(const char* name) {
     extern void __stdcall glReadBuffer(unsigned int);
     extern void __stdcall glReadPixels(int, int, int, int, unsigned int, unsigned int, void*);
     extern void __stdcall glPixelStorei(unsigned int, int);
-    int w = 640, h = 480;
+    extern void __stdcall glGetIntegerv(unsigned int, int*);
+    void(__stdcall * bind)(unsigned int, unsigned int);
+    int w = 640, h = 480, prev = 0;
     unsigned char* rgb;
     FILE* f;
 
@@ -52,9 +54,15 @@ static void ScreenShot(const char* name) {
     if (rgb == NULL) {
         return;
     }
+    // PsyCross draws into a framebuffer of its own, which is the bound one between frames: read the window's
+    // PsyCross малює у власний фреймбуфер, і між кадрами прив'язаний саме він: читаємо з фреймбуфера вікна
+    bind = (void(__stdcall*)(unsigned int, unsigned int))SDL_GL_GetProcAddress("glBindFramebuffer");
+    glGetIntegerv(0x8CAA, &prev); // GL_READ_FRAMEBUFFER_BINDING
+    if (bind != NULL) bind(0x8CA8, 0); // GL_READ_FRAMEBUFFER
     glReadBuffer(0x0404);                          // GL_FRONT
     glPixelStorei(0x0D05, 1);                      // GL_PACK_ALIGNMENT
     glReadPixels(0, 0, w, h, 0x80E0, 0x1401, rgb); // GL_BGR, GL_UNSIGNED_BYTE
+    if (bind != NULL) bind(0x8CA8, (unsigned int)prev);
     f = fopen(name, "wb");
     if (f != NULL) {
         BmpHeader(f, w, h);
@@ -111,6 +119,15 @@ static void DumpVram(int sec) {
 void Port_ShotCheck(void) {
     static const char* shots;
     static int next = -2;
+    static double quitAt = -2;
+
+    // RRJ_QUIT=<s>: leaves the game at that second as the settings menu's Quit does (tests of the exit path)
+    // RRJ_QUIT=<с>: виходить із гри в цю секунду так само, як пункт Quit меню налаштувань (перевірка виходу)
+    if (quitAt == -2) quitAt = getenv("RRJ_QUIT") ? atof(getenv("RRJ_QUIT")) : -1;
+    if (quitAt >= 0 && PortClock_Seconds() >= quitAt) {
+        fprintf(stderr, "[%.2f] RRJ_QUIT\n", PortClock_Seconds());
+        exit(0);
+    }
 
     if (next == -2) {
         shots = getenv("RRJ_SHOT");

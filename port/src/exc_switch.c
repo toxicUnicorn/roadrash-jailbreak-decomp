@@ -23,7 +23,7 @@ typedef struct {
     u64 far;
 } ExcFrame;
 
-volatile u32 gPortLowHits; // how many accesses were redirected (logged by main_switch.c) / скільки звертань перенаправлено (пише в журнал main_switch.c)
+extern volatile unsigned int gPortLowHits; // gpu_pc.c: how many accesses were redirected / скільки звертань перенаправлено
 volatile u64 gPortLastLowPc; // the last such instruction / остання така інструкція
 
 static u64* RegPtr(ExcFrame* f, u64* hi, int n) {
@@ -95,11 +95,13 @@ static void Transfer(ExcFrame* f, u64* hi, int rt, int vec, int load, int bytes,
     }
 }
 
-// Decodes and performs the load/store at f->elr with its address moved up by 0x80000000; returns 0 for an
-// instruction it does not handle or whose address is not low
-// Розбирає й виконує завантаження/запис за адресою f->elr з адресою, зсунутою на 0x80000000; повертає 0 для
-// інструкції, якої не обробляє, або якщо її адреса не низька
-static int Emulate(ExcFrame* f, u64* hi) {
+// Decodes and performs the load/store at f->elr if its address is in [lo, lim), with the address moved by add; the
+// address and the byte count go to *eaOut and *nOut. Returns 0 for an instruction it does not handle or whose
+// address is outside the range
+// Розбирає й виконує завантаження/запис за адресою f->elr, якщо адреса в [lo, lim), зсунувши її на add; адресу й
+// кількість байтів записує в *eaOut і *nOut. Повертає 0 для інструкції, якої не обробляє, або якщо адреса поза
+// діапазоном
+static int Emulate(ExcFrame* f, u64* hi, u64 lo, u64 lim, u64 add, u64* eaOut, int* nOut) {
     u32 insn = *(volatile u32*)f->elr;
     int rt = insn & 31, rn = (insn >> 5) & 31;
     u64 base = GetX(f, hi, rn, 1), ea, wbValue = 0;
@@ -120,10 +122,12 @@ static int Emulate(ExcFrame* f, u64* hi) {
         off = SignExtend((insn >> 15) & 0x7F, 7) << scale;
         ea = mode == 1 ? base : base + off; // 1 — post-index / 1 — постіндекс
         if (mode == 1 || mode == 3) { wb = 1; wbValue = base + off; }
-        if (ea >= 0x10000) return 0;
+        if (ea < lo || ea >= lim) return 0;
         bytes = 1 << scale;
-        Transfer(f, hi, rt, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + 0x80000000u));
-        Transfer(f, hi, rt2, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + 0x80000000u + bytes));
+        *eaOut = ea;
+        *nOut = 2 * bytes;
+        Transfer(f, hi, rt, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + add));
+        Transfer(f, hi, rt2, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + add + bytes));
     } else if ((insn & 0x3A000000) == 0x38000000) { // single register / один регістр
         int size = insn >> 30, opc = (insn >> 22) & 3, scale = size;
         if (vec) {
@@ -131,6 +135,8 @@ static int Emulate(ExcFrame* f, u64* hi) {
             load = opc & 1;
         } else {
             if (size == 3 && opc == 2) { // PRFM: nothing to do / PRFM: нічого робити
+                *eaOut = 0;
+                *nOut = 0;
                 f->elr += 4;
                 return 1;
             }
@@ -159,9 +165,11 @@ static int Emulate(ExcFrame* f, u64* hi) {
             ea = mode == 1 ? base : base + off;
             if (mode != 0) { wb = 1; wbValue = base + off; }
         }
-        if (ea >= 0x10000) return 0;
+        if (ea < lo || ea >= lim) return 0;
         bytes = 1 << scale;
-        Transfer(f, hi, rt, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + 0x80000000u));
+        *eaOut = ea;
+        *nOut = bytes;
+        Transfer(f, hi, rt, vec, load, bytes, ext, (volatile u8*)(uintptr_t)(ea + add));
     } else {
         return 0;
     }
@@ -170,17 +178,48 @@ static int Emulate(ExcFrame* f, u64* hi) {
     return 1;
 }
 
+// ---- the state at a crash / стан під час збою
+
+// The state at a crash, for Port_CrashEntry (main_switch.c). The exception stack is too small for stdio, so the
+// handler only stores the state and sends the faulting thread to Port_CrashEntry on its own stack, which writes it to
+// the log and then breaks into the system's crash report
+// Стан під час збою для Port_CrashEntry (main_switch.c). Стек винятків замалий для stdio, тож обробник лише
+// зберігає стан і відправляє потік зі збоєм у Port_CrashEntry на його власному стеку; та пише стан у журнал і
+// потім викликає системний звіт про збій
+u64 gPortCrashX[31]; // x0..x30 / x0..x30
+u64 gPortCrashPc, gPortCrashSp, gPortCrashFar;
+u32 gPortCrashEsr;
+static volatile u32 sCrashing;
+void Port_CrashEntry(void);
+
 u32 Port_ExceptionHandler(u64 type, ExcFrame* f, u64* hi) {
     u32 ec = f->esr >> 26;
     (void)type;
     // a data abort from EL0 (EC 0x24) at a low address / збій доступу до даних з EL0 (EC 0x24) за низькою адресою
     if (ec == 0x24 && f->far < 0x10000) {
-        u64 pc = f->elr;
-        if (Emulate(f, hi)) {
+        u64 pc = f->elr, ea;
+        int n;
+        if (Emulate(f, hi, 0, 0x10000, 0x80000000u, &ea, &n)) {
             gPortLowHits++;
             gPortLastLowPc = pc;
             return 0;
         }
+    }
+    // anything else: the first time, to Port_CrashEntry on the thread's own stack, below the faulting frame; a fault
+    // while that runs (a stack overflow, say) goes to the system's report straight away, with no rrj.log entry
+    // усе інше: уперше — у Port_CrashEntry на власному стеку потоку, нижче кадру зі збоєм; збій під час її роботи
+    // (скажімо, переповнення стека) одразу йде в системний звіт, без запису в rrj.log
+    if (__atomic_exchange_n(&sCrashing, 1, __ATOMIC_ACQ_REL) == 0) {
+        int i;
+        for (i = 0; i < 30; i++) gPortCrashX[i] = GetX(f, hi, i, 0);
+        gPortCrashX[30] = f->lr;
+        gPortCrashPc = f->elr;
+        gPortCrashSp = f->sp;
+        gPortCrashFar = f->far;
+        gPortCrashEsr = f->esr;
+        f->sp = (f->sp - 0x2000) & ~15ull;
+        f->elr = (u64)(uintptr_t)Port_CrashEntry;
+        return 0;
     }
     return 0xF801; // KERNELRESULT(UnhandledUserInterrupt): the system's crash report / системний звіт про збій
 }

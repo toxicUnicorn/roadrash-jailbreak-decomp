@@ -134,6 +134,7 @@ static void ApplyWindow(void) {
     SDL_Window* win = Window();
     int d = SDL_GetWindowDisplayIndex(win);
 
+    if (Plat_FixedScreen()) return;
     if (d < 0) d = 0;
     if (sFullscreen) {
         SDL_SetWindowFullscreen(win, SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -148,7 +149,10 @@ static void ApplyWindow(void) {
 // After PsyX_Initialise: the first window size (the largest multiple of 320x240 that fits), full screen if set
 // Після PsyX_Initialise: перший розмір вікна (найбільше кратне 320x240, що вміщається), повний екран, якщо задано
 void Port_VideoStart(void) {
-    if (sWinW == 0) {
+    if (Plat_FixedScreen()) { // the window as created: the whole screen / вікно таке, як його створено: весь екран
+        SDL_GetWindowSize(Window(), &sWinW, &sWinH);
+        sFullscreen = 1;
+    } else if (sWinW == 0) {
         int uw, uh, k;
         UsableArea(&uw, &uh);
         for (k = 2; 320 * (k + 1) <= uw && 240 * (k + 1) <= uh; k++) {
@@ -189,6 +193,15 @@ static void Fit(double a, int maxW, int maxH, int* w, int* h) {
 extern int g_gteWideScale;
 extern unsigned int g_gteProjections;
 static int sWideFrame, s2dFrames;
+static int sForce2D; // frames still to show at 4:3 whatever is in them (Port_Frame2D) / скільки кадрів ще показати в 4:3, хоч би що в них було (Port_Frame2D)
+static int sMenuFrame; // the frame being laid out is such a frame / кадр, який розміщуємо, саме такий
+
+// The GTE is set to the 4:3 projection at once: the frame now being drawn is already a menu frame
+// GTE одразу переходить на проєкцію 4:3: кадр, що зараз малюється, уже є кадром меню
+void Port_Frame2D(void) {
+    sForce2D = 2;
+    g_gteWideScale = 4096;
+}
 
 // Camera-space X as the widened view sees it: the game's "is it on screen" tests (|x| against z) use it, so that the
 // sides of a wide picture are not left empty
@@ -344,7 +357,12 @@ void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4
     double a = 4.0 / 3.0;
 
     if (!sMenuOpen) { // the menu shows the same frame again and again / меню знову й знову показує той самий кадр
-        if (g_gteProjections != 0) {
+        sMenuFrame = sForce2D > 0;
+        if (sMenuFrame) { // a menu, even with 3D models in it / меню, навіть із 3D-моделями
+            sForce2D--;
+            sWideFrame = 0;
+            s2dFrames = 30;
+        } else if (g_gteProjections != 0) {
             sWideFrame = 1;
             s2dFrames = 0;
         } else if (++s2dFrames >= 30) {
@@ -353,7 +371,7 @@ void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4
         g_gteProjections = 0;
         HudNextFrame();
     }
-    if (sAspect == ASPECT_4_3) {
+    if (sAspect == ASPECT_4_3 || sMenuFrame) { // a menu's 3D models keep the 4:3 projection / 3D-моделі меню лишаються в проєкції 4:3
         g_gteWideScale = 4096;
     } else {
         g_gteWideScale = (int)(4096.0 * (4.0 / 3.0) / wide + 0.5);
@@ -448,6 +466,7 @@ static int CurMode(void) {
 // ---------------------------------------------------------------- menu actions / дії меню
 
 static void ToggleFullscreen(void) {
+    if (Plat_FixedScreen()) return; // always the whole screen / завжди весь екран
     sFullscreen = !sFullscreen;
     ApplyWindow();
     BuildModes();
@@ -510,7 +529,12 @@ static void Activate(void) {
         break;
     case ITEM_QUIT:
         SaveSettings();
-        PortIrq_Unlock();
+        // all the way out: during play the menu runs inside the VSync callback, which holds the lock as well; the
+        // exit (main_switch.c) can only stop the port's threads when it is free
+        // повністю: під час гри меню працює всередині функції VSync, яка теж тримає замок; вихід (main_switch.c) може
+        // зупинити потоки порту, лише коли замок вільний
+        while (PortIrq_HeldByMe()) PortIrq_Unlock();
+        Port_TimerShutdown(); // no interrupt handlers while the frame is abandoned / жодних обробників переривань, поки кадр покинуто
         exit(0);
     default:
         Change(sSel, 1);

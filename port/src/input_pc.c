@@ -238,7 +238,9 @@ int Port_PadAnalog(int slot, int* steer, int* pedal) {
 }
 
 int Port_Autopilot(void) {
-    return SDL_getenv("RRJ_AUTOPILOT") != NULL;
+    static int on = -1; // read once: it is asked every frame / читаємо раз: питають щокадру
+    if (on < 0) on = SDL_getenv("RRJ_AUTOPILOT") != NULL;
+    return on;
 }
 
 // Button names of player 1's pad, by position (SDL keeps A at the bottom on every pad)

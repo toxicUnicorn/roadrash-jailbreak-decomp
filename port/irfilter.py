@@ -8,7 +8,11 @@ the data in PS1 RAM loaded from the original files. Its alignment is set to what
 most 8): clang would otherwise assume the ABI alignment of the type (16 for arrays on x86-64) and use aligned SSE
 moves on data that the PS1 placed only 4-aligned. For the same reason the alignment of loads, stores and
 memcpy/memset operands is capped at 4: on x86-64 clang marks every access to an array of 16 bytes or more as
-16-aligned by the ABI rule, even for an external one. The optimization pipeline then runs on the filtered IR.
+16-aligned by the ABI rule, even for an external one. On AArch64 (the Switch) every load and store through a 32-bit
+pointer (P32, ptr addrspace(270/271)) goes through an addrspacecast to an ordinary pointer: the AArch64 backend
+writes a value truncated to 8 or 16 bits through such a pointer with a full 32-bit store (clang 23: p->s8field =
+int_expr becomes str w), which overwrote the neighbouring bytes. The optimization pipeline then runs on the filtered
+IR.
 
 Usage: irfilter.py <syms_addr.txt> <in.ll> <out.ll>
 
@@ -21,7 +25,10 @@ irfilter.py — перетворює дані гри з адресою PS1 на 
 clang брав би вирівнювання типу з ABI (16 для масивів на x86-64) і вживав би вирівняні SSE-пересилання для даних,
 які PS1 розмістила з вирівнюванням лише на 4. З тієї ж причини вирівнювання завантажень, записів і операндів
 memcpy/memset обмежуємо до 4: на x86-64 clang за правилом ABI позначає кожне звертання до масиву від 16 байтів як
-вирівняне на 16, навіть до зовнішнього. Оптимізація потім іде вже по відфільтрованому IR.
+вирівняне на 16, навіть до зовнішнього. На AArch64 (Switch) кожне завантаження й запис через 32-бітний вказівник (P32,
+ptr addrspace(270/271)) іде через addrspacecast у звичайний вказівник: бекенд AArch64 значення, урізане до 8 чи
+16 біт, пише через такий вказівник повним 32-бітним записом (clang 23: p->s8поле = int_вираз стає str w), і це
+затирало сусідні байти. Оптимізація потім іде вже по відфільтрованому IR.
 
 Використання: irfilter.py <syms_addr.txt> <in.ll> <out.ll>
 """
@@ -33,6 +40,19 @@ KEYWORDS = re.compile(r"\b(global|constant)\b")
 ACCESS_RE = re.compile(r"^\s+(?:%[\w.]+ = )?(?:load|store)\b")
 ALIGN_RE = re.compile(r", align (\d+)")
 PTR_ALIGN_RE = re.compile(r"\bptr align (\d+)")
+# a memcpy/memmove/memset whose destination is a 32-bit pointer: the backend miscompiles it the same way (a struct
+# copy through P32 writes its 1- and 2-byte pieces with 32-bit stores), so the destination is cast too and the call
+# goes to the .p0 form of the intrinsic (group 1 — the name up to the destination's address space). A P32 source is
+# cast as well (P32_MEMSRC_RE): a copy LLVM turns into a library call cannot take one at all
+# memcpy/memmove/memset, у яких призначення — 32-бітний вказівник: бекенд хибно компілює і їх (копія структури через
+# P32 пише свої 1- і 2-байтові частини 32-бітними записами), тож призначення теж приводимо, а виклик іде до форми .p0
+# цього intrinsic (група 1 — назва до адресного простору призначення). Джерело P32 так само приводимо
+# (P32_MEMSRC_RE): копію, яку LLVM перетворює на виклик бібліотеки, з таким джерелом не скомпілювати взагалі
+P32_MEM_RE = re.compile(r"(@llvm\.mem(?:cpy|move|set)(?:\.inline)?\.)p27[01]((?:\.p\d+)?\.i\d+)\(ptr addrspace\((27[01])\) ((?:align \d+ )?)(%[\w.$]+)")
+P32_MEMSRC_RE = re.compile(r"(@llvm\.mem(?:cpy|move)(?:\.inline)?\.p0\.)p27[01](\.i\d+\(ptr (?:align \d+ )?%[\w.$]+, )ptr addrspace\((27[01])\) ((?:align \d+ )?)(%[\w.$]+)")
+# the address operand of a load/store through a 32-bit pointer: the last pointer before ", align" or the end
+# операнд-адреса завантаження/запису через 32-бітний вказівник: останній вказівник перед ", align" або кінцем
+P32_ADDR_RE = re.compile(r"ptr addrspace\((27[01])\) (%[\w.$]+|%\"[^\"]*\")(?=, align|, !|\s*$)")
 
 
 def cap(m):
@@ -61,7 +81,12 @@ def main():
         name, addr = line.split()
         addrs[name] = int(addr, 16)
     out = []
+    aarch64 = False
+    ncast = 0
+    need_decl = set()  # intrinsics the rewritten calls use / intrinsic, які вживають переписані виклики
     for line in open(sys.argv[2], encoding="utf-8", errors="replace"):
+        if line.startswith("target triple") and '"aarch64' in line:
+            aarch64 = True
         m = GLOBAL_RE.match(line)
         if m and m.group(2) in addrs:
             rest = m.group(3)
@@ -77,9 +102,47 @@ def main():
             continue
         if ACCESS_RE.match(line):
             line = ALIGN_RE.sub(cap, line)
+            m = P32_ADDR_RE.search(line) if aarch64 else None
+            if m:
+                tmp = f"%p32cast.{ncast}"
+                ncast += 1
+                indent = line[:len(line) - len(line.lstrip())]
+                out.append(f"{indent}{tmp} = addrspacecast ptr addrspace({m.group(1)}) {m.group(2)} to ptr\n")
+                line = line[:m.start()] + "ptr " + tmp + line[m.end():]
         elif "@llvm.mem" in line:
             line = PTR_ALIGN_RE.sub(cap, line)
+            m = P32_MEM_RE.search(line) if aarch64 and not line.startswith("declare") else None
+            if m:
+                tmp = f"%p32cast.{ncast}"
+                ncast += 1
+                indent = line[:len(line) - len(line.lstrip())]
+                out.append(f"{indent}{tmp} = addrspacecast ptr addrspace({m.group(3)}) {m.group(5)} to ptr\n")
+                fn = f"{m.group(1)}p0{m.group(2)}"
+                line = line[:m.start()] + f"{fn}(ptr {m.group(4)}{tmp}" + line[m.end():]
+                need_decl.add(fn)
+            m = P32_MEMSRC_RE.search(line) if aarch64 and not line.startswith("declare") else None
+            if m:
+                tmp = f"%p32cast.{ncast}"
+                ncast += 1
+                indent = line[:len(line) - len(line.lstrip())]
+                out.append(f"{indent}{tmp} = addrspacecast ptr addrspace({m.group(3)}) {m.group(5)} to ptr\n")
+                fn = f"{m.group(1)}p0{m.group(2).split('(')[0]}"
+                line = line[:m.start()] + f"{m.group(1)}p0{m.group(2)}ptr {m.group(4)}{tmp}" + line[m.end():]
+                need_decl.add(fn)
         out.append(line)
+    # declarations of the .p0 intrinsics that the module did not declare itself
+    # оголошення intrinsic .p0, яких модуль сам не оголосив
+    text = "".join(out)
+    for fn in sorted(need_decl):
+        if f"declare void {fn}(" not in text:
+            n = fn.rsplit(".i", 1)[1]
+            srcs = fn.split(".")[3:-1]  # the source's address space for memcpy/memmove / адресний простір джерела
+            if "memset" in fn:
+                args = f"ptr, i8, i{n}, i1"
+            else:
+                src = "ptr" if srcs[-1] == "p0" else f"ptr addrspace({srcs[-1][1:]})"
+                args = f"ptr, {src}, i{n}, i1"
+            out.append(f"declare void {fn}({args})\n")
     open(sys.argv[3], "w", encoding="utf-8", newline="\n").writelines(out)
 
 

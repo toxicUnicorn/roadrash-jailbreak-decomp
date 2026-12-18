@@ -77,13 +77,25 @@ void bzero(void* p, size_t n);
 #define PORT_IDLE()
 #endif
 
+// A frame of a menu: on PC it is shown at 4:3 at once (otherwise the switch back from a wide race frame waits 30
+// frames, and the menu would flash stretched); on PS1 — nothing
+// Кадр меню: на ПК його одразу показуємо в 4:3 (інакше повернення з широкого кадру гонки чекає 30 кадрів, і меню
+// на мить було б розтягнуте); на PS1 — нічого
+#ifdef PC_PORT
+void Port_Frame2D(void);
+#define PORT_FRAME_2D() Port_Frame2D()
+#else
+#define PORT_FRAME_2D()
+#endif
+
 // The port's "wobble fix" (PGXP-like, PsyCross PsyX_GTE.cpp): after the game copies a projected SXY word from src to
 // dst (towards a primitive), PREC_COPY carries the exact vertex along; on PS1 — nothing
 // «Wobble fix» порту (як PGXP, PsyCross PsyX_GTE.cpp): після того як гра скопіювала спроєктоване слово SXY з src у dst
 // (на шляху до примітива), PREC_COPY переносить за ним точну вершину; на PS1 — нічого
 #ifdef PC_PORT
 void Prec_Copy(void* dst, const void* src);
-#define PREC_COPY(dst, src) Prec_Copy((void*)(dst), (const void*)(src))
+extern int g_gtePrecise;
+#define PREC_COPY(dst, src) (g_gtePrecise ? Prec_Copy((void*)(dst), (const void*)(src)) : (void)0)
 #else
 #define PREC_COPY(dst, src)
 #endif

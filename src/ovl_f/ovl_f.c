@@ -4164,7 +4164,7 @@ u8* TexFile_Load(char* name, char* dir, s32 up, u8* out, s32 max, u16* count) {
     static const char fmt[8] = "%s%s\0\0\xB0\x8F"; // the tail after NUL is garbage from the original rodata / хвіст після NUL — сміття з rodata оригіналу
     Rect16 r;
     char path[128];
-    u8* file;
+    u8* P32 file; // File_LoadAllocOnDevice stores a 32-bit pointer here / File_LoadAllocOnDevice пише сюди 32-бітний покажчик
     s32 size;
     s32 i;
     u8* ent;
@@ -15446,6 +15446,7 @@ void ResList_FreeAll(void);
 // D_8009C2F8 / D_8009C3D0 через Movie_DecodeQueue, звільнення ресурсів (ResList_FreeAll) і перемикання OT
 void Menu_Loop(void) {
     while (gGameState->mode == 2) {
+        PORT_FRAME_2D();
         Pad_Frame();
         Frame_Tick();
         D_8005AE00 ^= 1;

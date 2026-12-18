@@ -264,9 +264,14 @@ static int Sat16(int v) {
 }
 // Returns the reverb buffer cell at offset a (in 16-bit samples) from the current position in the ring
 // Повертає комірку буфера реверберації зі зміщенням a (у 16-бітних семплах) від поточної позиції в кільці
+// (the division only when the offset leaves the ring: ~45 calls per step at 22050 Hz / ділення лише тоді, коли
+// зміщення виходить за кільце: ~45 викликів на крок за 22050 Гц)
 static short* RevAt(int a) {
-    int i = (sRevPos + a) % sRevSize;
-    if (i < 0) i += sRevSize;
+    int i = sRevPos + a;
+    if ((unsigned)i >= (unsigned)sRevSize) {
+        i %= sRevSize;
+        if (i < 0) i += sRevSize;
+    }
     return &sRevBuf[i];
 }
 #define RR(r) ((int)(short)s_reverbModes[sRevMode][r])
@@ -316,11 +321,28 @@ static void RevStep(int inL, int inR, int* outL, int* outR) {
 
     *outL = L;
     *outR = R;
-    sRevPos = (sRevPos + 1) % sRevSize;
+    if (++sRevPos >= sRevSize) sRevPos = 0;
 }
 
 // ---------------------------------------------------------------- mixer (SDL audio thread)
 // ---------------------------------------------------------------- мікшер (потік SDL audio)
+
+// RRJ_SPULOG: once a second, the voices that are playing: number:address*envelope*volume@pitch
+// RRJ_SPULOG: раз на секунду голоси, що звучать: номер:адреса*обвідна*гучність@висота
+static void LogVoices(int frames) {
+    static int left;
+    char line[NVOICE * 48];
+    int i, n = 0;
+    if ((left -= frames) > 0) return;
+    left = OUT_HZ;
+    line[0] = 0;
+    for (i = 0; i < NVOICE; i++) {
+        const Voice* v = &sV[i];
+        if (v->phase == ENV_OFF) continue;
+        n += snprintf(line + n, sizeof(line) - n, " %d:%X*%X*%d/%d@%X", i, v->start, v->level, v->volL, v->volR, v->pitch);
+    }
+    fprintf(stderr, "SPU: master %d/%d mute %d voices%s\n", sMvolL, sMvolR, sMute, line);
+}
 
 static void SDLCALL Mix(void* user, Uint8* stream, int len) {
     short* out = (short*)stream;
@@ -338,20 +360,31 @@ static void SDLCALL Mix(void* user, Uint8* stream, int len) {
         if (sWav) fwrite(stream, 1, len, sWav);
         return;
     }
+    // the voices playing at the start of the block, in order: none can start during it (keys are set by the game under
+    // the device lock, which SDL holds for the whole callback); one that ends inside the block is still skipped below
+    // голоси, що звучать на початку блоку, по порядку: жоден не може почати звучати посеред нього (клавіші гра ставить
+    // під замком пристрою, який SDL тримає на весь виклик); той, що замовк усередині блоку, нижче так само пропускаємо
+    int act[NVOICE], nAct = 0, k;
+    for (i = 0; i < NVOICE; i++)
+        if (sV[i].phase != ENV_OFF) act[nAct++] = i;
+    if (sLog) LogVoices(frames);
     for (f = 0; f < frames; f++) {
         int L = 0, R = 0, rL = 0, rR = 0;
         static int sPrevL, sPrevR, sOutL, sOutR, sOdd;
-        for (i = 0; i < NVOICE; i++) {
-            Voice* v = &sV[i];
-            int s, p;
+        for (k = 0; k < nAct; k++) {
+            Voice* v = &sV[act[k]];
+            int s, p, vl, vr;
+            i = act[k];
             if (v->phase == ENV_OFF) continue;
             s = v->buf[v->idx];
             s = (s * v->level) >> 15;
-            L += (s * v->volL) >> 14;
-            R += (s * v->volR) >> 14;
+            vl = (s * v->volL) >> 14;
+            vr = (s * v->volR) >> 14;
+            L += vl;
+            R += vr;
             if (sRevVoices & (1u << i)) {
-                rL += (s * v->volL) >> 14;
-                rR += (s * v->volR) >> 14;
+                rL += vl;
+                rR += vr;
             }
             EnvTick(v);
             p = v->pitch > 0x3FFF ? 0x3FFF : v->pitch;
@@ -381,8 +414,10 @@ static void SDLCALL Mix(void* user, Uint8* stream, int len) {
             L += sOutL;
             R += sOutR;
         }
-        L = (L * sMvolL) >> 14;
-        R = (R * sMvolR) >> 14;
+        // 64-bit: the sum of 24 voices times the master volume does not fit in 32 bits
+        // 64 біти: сума 24 голосів, помножена на загальну гучність, не вміщується в 32 біти
+        L = (int)(((long long)L * sMvolL) >> 14);
+        R = (int)(((long long)R * sMvolR) >> 14);
         if (sMute) L = R = 0;
         if (L > 32767) L = 32767;
         if (L < -32768) L = -32768;
@@ -399,7 +434,7 @@ static void SDLCALL Mix(void* user, Uint8* stream, int len) {
 void SpuInit(void) {
     SDL_AudioSpec want, have;
     if (sDev) return;
-    sLog = getenv("RRJ_SPULOG") != NULL;
+    sLog = getenv("RRJ_SPULOG") != NULL ? (atoi(getenv("RRJ_SPULOG")) > 1 ? 2 : 1) : 0; // 2: also every write to the sound RAM / 2: ще й кожен запис у звукову RAM
     if (getenv("RRJ_WAV")) sWav = fopen(getenv("RRJ_WAV"), "wb");
     memset(sV, 0, sizeof(sV));
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
@@ -410,7 +445,7 @@ void SpuInit(void) {
     want.freq = OUT_HZ;
     want.format = AUDIO_S16SYS;
     want.channels = 2;
-    want.samples = 512;
+    want.samples = (Uint16)Plat_AudioSamples();
     want.callback = Mix;
     sDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (!sDev) {
@@ -453,6 +488,7 @@ unsigned int SpuSetTransferStartAddr(unsigned int addr) {
 unsigned int SpuWrite(unsigned char* addr, unsigned int size) {
     unsigned int n = size;
     if (sXferAddr + n > RAM_SIZE) n = RAM_SIZE - sXferAddr;
+    if (sLog > 1) fprintf(stderr, "SPU: write %X..%X\n", sXferAddr, sXferAddr + n);
     memcpy(sRam + sXferAddr, addr, n);
     sXferAddr += n;
     // on the PS1 the DMA reports the end of a transfer with an interrupt, so the callback runs after SpuWrite returns
@@ -537,6 +573,14 @@ void SpuSetVoiceAttr(SpuVoiceAttr* a) {
     Unlock();
 }
 
+// For the key-on log: a hash of the first 64 bytes of the sample (0 — the sound RAM there is empty)
+// Для журналу key on: хеш перших 64 байтів семпла (0 — звукова RAM там порожня)
+static unsigned int RamHash(unsigned int a) {
+    unsigned int h = 0, i;
+    for (i = 0; i < 64 && a + i < RAM_SIZE; i++) h = h * 31 + sRam[a + i];
+    return h;
+}
+
 static void KeyOn(Voice* v) {
     v->cur = v->start;
     v->loop = v->start;
@@ -558,7 +602,8 @@ void SpuSetKey(int on, unsigned int bits) {
         if (!(bits & (1u << i))) continue;
         if (on) {
             KeyOn(v);
-            if (sLog) fprintf(stderr, "SPU: key on %d addr %X pitch %X vol %d/%d adsr %04X %04X\n", i, v->start, v->pitch,
+            if (sLog) fprintf(stderr, "SPU: key on %d addr %X data %08X pitch %X vol %d/%d adsr %04X %04X\n", i, v->start,
+                              RamHash(v->start), v->pitch,
                               v->volL, v->volR, v->adsr1, v->adsr2);
         } else {
             v->keyed = 0;
@@ -576,22 +621,24 @@ void SpuSetKeyOnWithAttr(SpuVoiceAttr* a) {
     SpuSetKey(1, a->voice);
 }
 
+static int KeyStatus(int i) {
+    Voice* v = &sV[i];
+    int env = v->phase != ENV_OFF && v->level > 0;
+    if (v->keyed) return env ? 1 : 3;
+    return env ? 2 : 0;
+}
+
 int SpuGetKeyStatus(unsigned int bit) {
     int i;
     for (i = 0; i < NVOICE; i++) {
-        if (bit & (1u << i)) {
-            Voice* v = &sV[i];
-            int env = v->phase != ENV_OFF && v->level > 0;
-            if (v->keyed) return env ? 1 : 3;
-            return env ? 2 : 0;
-        }
+        if (bit & (1u << i)) return KeyStatus(i);
     }
     return -1;
 }
 
 void SpuGetAllKeysStatus(char* st) {
     int i;
-    for (i = 0; i < NVOICE; i++) st[i] = (char)SpuGetKeyStatus(1u << i);
+    for (i = 0; i < NVOICE; i++) st[i] = (char)KeyStatus(i);
 }
 
 void SpuGetVoiceVolume(int n, short* l, short* r) {
@@ -687,7 +734,7 @@ int SpuSetReverbModeParam(SpuReverbAttr* a) {
         sRevMode = m;
         sRevSize = (RAM_SIZE - s_reverbWorkAreas[m] * 8) / 2;
         if (sRevSize <= 0 || sRevSize > RAM_SIZE / 2) sRevSize = 2;
-        memset(sRevBuf, 0, sizeof(sRevBuf));
+        memset(sRevBuf, 0, sRevSize * sizeof(sRevBuf[0])); // only the ring in use (RevAt never leaves it) / лише кільце, що використовується (RevAt за нього не виходить)
         sRevPos = 0;
         Unlock();
     }

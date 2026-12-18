@@ -227,6 +227,7 @@ static LONG WINAPI LowMemHandler(EXCEPTION_POINTERS* e) {
         sFixOld = *CtxReg(c, reg);
         *CtxReg(c, reg) += sFixDelta;
         c->EFlags |= 0x100;
+        gPortLowHits++;
         if (InterlockedIncrement(&sLowHits) <= 20) {
             fprintf(stderr, "low memory: %s %08lX at %p\n", r->ExceptionInformation[0] ? "write" : "read",
                     (unsigned long)r->ExceptionInformation[1], r->ExceptionAddress);

@@ -16,6 +16,59 @@ extern unsigned int MFC2(int reg);
 extern unsigned int CFC2(int reg);
 extern int doCOP2(int op);
 
+// Register moves inline: every macro passes a constant register, so the usual case is one load or store instead of
+// a call into INLINE_C.C and a switch (several per projected vertex). The registers with side effects (SXY FIFO,
+// IRGB/ORGB, LZCS, FLAG) still go to the full functions, so the results are identical.
+// Пересилання регістрів вбудовано: кожен макрос передає сталий регістр, тож звичайний випадок — одне читання чи
+// запис замість виклику в INLINE_C.C і switch (кілька на кожну спроєктовану вершину). Регістри з побічною дією
+// (FIFO SXY, IRGB/ORGB, LZCS, FLAG) так само йдуть у повні функції, тож результати ті самі.
+extern unsigned int* PortGteRaw; // gteRegs as words: 0..31 COP0, 32..63 data, 64..95 control / gteRegs як слова: 0..31 COP0, 32..63 дані, 64..95 керувальні
+extern int g_gtePrecise; // the wobble fix is on (PsyX_GTE.cpp) / «wobble fix» увімкнено (PsyX_GTE.cpp)
+
+static inline void PortMTC2(unsigned int value, int reg) {
+    if ((reg >= 12 && reg <= 15) || reg >= 28) {
+        MTC2(value, reg);
+        return;
+    }
+    PortGteRaw[32 + reg] = value;
+}
+
+static inline unsigned int PortMFC2(int reg) {
+    unsigned int* d = PortGteRaw + 32;
+    switch (reg) {
+        case 1: case 3: case 5: case 8: case 9: case 10: case 11:
+            d[reg] = (unsigned int)(int)(short)(d[reg] & 0xFFFF);
+            break;
+        case 7: case 16: case 17: case 18: case 19:
+            d[reg] &= 0xFFFF;
+            break;
+        case 15: case 28: case 29:
+            return MFC2(reg);
+    }
+    return d[reg];
+}
+
+static inline void PortCTC2(unsigned int value, int reg) {
+    switch (reg) {
+        case 4: case 12: case 20: case 26: case 27: case 29: case 30:
+            value = (unsigned int)(int)(short)(value & 0xFFFF);
+            break;
+        case 31:
+            CTC2(value, reg);
+            return;
+    }
+    PortGteRaw[64 + reg] = value;
+}
+
+static inline unsigned int PortCFC2(int reg) {
+    return PortGteRaw[64 + reg];
+}
+
+#define MTC2 PortMTC2
+#define MFC2 PortMFC2
+#define CTC2 PortCTC2
+#define CFC2 PortCFC2
+
 #define GTE_W(p, o) (*(unsigned int*)((char*)(p) + (o)))
 #define GTE_H(p, o) (*(short*)((char*)(p) + (o)))
 #define GTE_UH(p, o) (*(unsigned short*)((char*)(p) + (o)))
@@ -36,11 +89,13 @@ extern int doCOP2(int op);
 
 // Each SXY store also tells the "wobble fix" which projected vertex went where (PsyCross PsyX_GTE.cpp, Prec_Store)
 // Кожен запис SXY ще й повідомляє «wobble fix», яка спроєктована вершина куди пішла (PsyCross PsyX_GTE.cpp, Prec_Store)
+// (the call only with the fix on / виклик лише з увімкненим виправленням)
 extern void Prec_Store(void* addr, int slot);
-#define gte_stsxy(r0) (GTE_W(r0, 0) = MFC2(14), Prec_Store((void*)(r0), 2))
+#define GTE_PREC_STORE(r0, slot) (g_gtePrecise ? Prec_Store((void*)(r0), slot) : (void)0)
+#define gte_stsxy(r0) (GTE_W(r0, 0) = MFC2(14), GTE_PREC_STORE(r0, 2))
 #define gte_stsxy3(r0, r1, r2)                                                                           \
-    (GTE_W(r0, 0) = MFC2(12), Prec_Store((void*)(r0), 0), GTE_W(r1, 0) = MFC2(13), Prec_Store((void*)(r1), 1), \
-     GTE_W(r2, 0) = MFC2(14), Prec_Store((void*)(r2), 2))
+    (GTE_W(r0, 0) = MFC2(12), GTE_PREC_STORE(r0, 0), GTE_W(r1, 0) = MFC2(13), GTE_PREC_STORE(r1, 1),       \
+     GTE_W(r2, 0) = MFC2(14), GTE_PREC_STORE(r2, 2))
 #define gte_stotz(r0) (GTE_W(r0, 0) = MFC2(7))
 #define gte_stlvnl(r0) (GTE_W(r0, 0) = MFC2(25), GTE_W(r0, 4) = MFC2(26), GTE_W(r0, 8) = MFC2(27))
 #define gte_stflg(r0) (GTE_W(r0, 0) = CFC2(31))
@@ -83,8 +138,10 @@ extern void Prec_Store(void* addr, int slot);
         gte_stclmv((char*)(r3) + 4);                                                                     \
     }
 
-#define gte_CopyRot(dst, src) memcpy((void*)(dst), (const void*)(src), 0x14)
-#define gte_CopyMatrix(dst, src) memcpy((void*)(dst), (const void*)(src), 0x20)
+// __builtin_memcpy: the game is built with -fno-builtin, which would make these small copies library calls
+// __builtin_memcpy: гру збирають з -fno-builtin, і без нього ці малі копії стали б викликами бібліотеки
+#define gte_CopyRot(dst, src) __builtin_memcpy((void*)(dst), (const void*)(src), 0x14)
+#define gte_CopyMatrix(dst, src) __builtin_memcpy((void*)(dst), (const void*)(src), 0x20)
 
 #include <string.h>
 #include "port.h" // P32

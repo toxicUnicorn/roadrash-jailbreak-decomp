@@ -13,6 +13,17 @@ int Plat_ReplaceFile(const char* src, const char* dst) {
     return MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 
+int Plat_FixedScreen(void) {
+    return 0;
+}
+
+int Plat_AudioSamples(void) {
+    return 512;
+}
+
+void Plat_WorkerThread(void) {
+}
+
 // What path is: 1 — a regular file, 2 — a directory, 0 — it does not exist
 // Чим є path: 1 — звичайний файл, 2 — тека, 0 — такого шляху немає
 int Plat_PathKind(const char* path) {

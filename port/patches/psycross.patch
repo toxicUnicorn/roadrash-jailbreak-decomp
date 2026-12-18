@@ -1,17 +1,29 @@
 diff --git a/include/PsyX/PsyX_render.h b/include/PsyX/PsyX_render.h
-index 2908050..163028f 100644
+index 2908050..a06fde9 100644
 --- a/include/PsyX/PsyX_render.h
 +++ b/include/PsyX/PsyX_render.h
-@@ -6,7 +6,7 @@
+@@ -6,7 +6,10 @@
  /*
   * Platform specific emulator setup
   */
 -#if (defined(_WIN32) || defined(__APPLE__) || defined(__linux__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(__RPI__)
-+#if (defined(_WIN32) || defined(__APPLE__) || defined(__linux__) || defined(__SWITCH__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(__RPI__)
++#if defined(__SWITCH__) && defined(PSYX_RENDERER_DEKO3D)
++// RRJ PC: deko3d on the Switch (PsyX_render_dk.cpp) / RRJ PC: deko3d на Switch (PsyX_render_dk.cpp)
++#   define RENDERER_DK
++#elif (defined(_WIN32) || defined(__APPLE__) || defined(__linux__) || defined(__SWITCH__)) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__) && !defined(__RPI__)
  #   define RENDERER_OGL
  #   define USE_GLAD
  #elif defined(__RPI__)
-@@ -125,7 +125,10 @@ typedef struct
+@@ -101,7 +104,7 @@
+ 
+ #if defined(RENDERER_OGL)
+ #	define VRAM_FORMAT            GL_RG
+-#	define VRAM_INTERNAL_FORMAT   GL_RG32F
++#	define VRAM_INTERNAL_FORMAT   GL_RG8	// RRJ PC: was GL_RG32F; the data is bytes, floats only cost a conversion and 4x the memory
+ #elif defined(RENDERER_OGLES)
+ #	define VRAM_FORMAT            GL_LUMINANCE_ALPHA
+ #	define VRAM_INTERNAL_FORMAT   GL_LUMINANCE_ALPHA
+@@ -125,7 +128,10 @@ typedef struct
  	float		x, y, page, clut;
  	float		z, scr_h, ofsX, ofsY;
  #else
@@ -23,7 +35,16 @@ index 2908050..163028f 100644
  #endif
  
  	u_char		u, v, bright, dither;
-@@ -189,6 +192,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
+@@ -163,7 +169,7 @@ typedef enum
+ } TexFormat;
+ 
+ 
+-#if defined(RENDERER_OGLES) || defined(RENDERER_OGL)
++#if defined(RENDERER_OGLES) || defined(RENDERER_OGL) || defined(RENDERER_DK)
+ typedef uint TextureID;
+ typedef uint ShaderID;
+ #else
+@@ -189,6 +195,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
  
  extern void			GR_StoreFrameBuffer(int x, int y, int w, int h);
  extern void			GR_ShowVRAM24(int x, int y, int w, int h);
@@ -32,7 +53,7 @@ index 2908050..163028f 100644
  extern void			GR_UpdateVRAM();
  extern void			GR_ReadFramebufferDataToVRAM();
  
-@@ -209,6 +214,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
+@@ -209,6 +217,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
  extern void			GR_SetViewPort(int x, int y, int width, int height);
  extern void			GR_SetTexture(TextureID texture, TexFormat texFormat);
  extern void			GR_SetOverrideTextureSize(int width, int height);
@@ -203,7 +224,7 @@ index 4096149..760cab2 100644
  
  #define	NBBY	8
 diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
-index 4bf765e..b1550fa 100644
+index 4bf765e..4013652 100644
 --- a/src/PsyX_main.cpp
 +++ b/src/PsyX_main.cpp
 @@ -1,3 +1,7 @@
@@ -305,7 +326,18 @@ index 4bf765e..b1550fa 100644
  
  	if (!g_logStream)
  		eprinterr("Error - cannot create log file '%s'\n", appLogFilename);
-@@ -638,6 +674,20 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+@@ -611,6 +647,10 @@ void PsyX_Log_Success(const char* fmt, ...)
+ }
+ 
+ 
++// RRJ PC: set once PsyX_Initialise has brought the renderer up (the deko3d renderer has no SDL window)
++// RRJ PC: встановлюється, щойно PsyX_Initialise запустив рендерер (у рендерера deko3d немає вікна SDL)
++static int s_psyxUp;
++
+ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+ {
+ 	char windowNameStr[128];
+@@ -638,6 +678,20 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
  	SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
  #endif
  	
@@ -326,7 +358,15 @@ index 4bf765e..b1550fa 100644
  	if (SDL_Init(SDL_INIT_VIDEO) != 0)
  	{
  		eprinterr("Failed to initialise SDL\n");
-@@ -698,11 +748,17 @@ void PsyX_Exit();
+@@ -669,6 +723,7 @@ void PsyX_Initialise(char* appName, int width, int height, int fullscreen)
+ 	PsyX_Sys_InitialiseInput();
+ 
+ 	// set shutdown function (PSX apps usualy don't exit)
++	s_psyxUp = 1;
+ 	atexit(PsyX_Shutdown);
+ 
+ 	// disable cursor visibility
+@@ -698,11 +753,17 @@ void PsyX_Exit();
  int g_activeKeyboardControllers = 0x1;
  int g_altKeyState = 0;
  
@@ -344,7 +384,7 @@ index 4bf765e..b1550fa 100644
  		switch (event.type)
  		{
  			case SDL_CONTROLLERDEVICEADDED:
-@@ -718,8 +774,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -718,8 +779,7 @@ void PsyX_Sys_DoPollEvent()
  				switch (event.window.event)
  				{
  				case SDL_WINDOWEVENT_RESIZED:
@@ -354,7 +394,7 @@ index 4bf765e..b1550fa 100644
  					GR_ResetDevice();
  					break;
  				case SDL_WINDOWEVENT_CLOSE:
-@@ -742,15 +797,7 @@ void PsyX_Sys_DoPollEvent()
+@@ -742,15 +802,7 @@ void PsyX_Sys_DoPollEvent()
  				}
  				else if (nKey == SDL_SCANCODE_RETURN)
  				{
@@ -371,7 +411,7 @@ index 4bf765e..b1550fa 100644
  					break;
  				}
  
-@@ -817,7 +864,9 @@ char PsyX_BeginScene()
+@@ -817,7 +869,9 @@ char PsyX_BeginScene()
  
  	GR_BeginScene();
  
@@ -382,7 +422,7 @@ index 4bf765e..b1550fa 100644
  	{
  		const RECT16 clipenv = activeDrawEnv.clip;
  		const u_char r = activeDrawEnv.r0;
-@@ -847,6 +896,7 @@ void PsyX_EndScene()
+@@ -847,6 +901,7 @@ void PsyX_EndScene()
  
  	assert(begin_scene_flag);
  	begin_scene_flag = 0;
@@ -390,7 +430,7 @@ index 4bf765e..b1550fa 100644
  
  #if USE_PGXP
  	PGXP_ClearCache();
-@@ -854,6 +904,14 @@ void PsyX_EndScene()
+@@ -854,6 +909,14 @@ void PsyX_EndScene()
  
  	GR_EndScene();
  	
@@ -405,7 +445,7 @@ index 4bf765e..b1550fa 100644
  	GR_StoreFrameBuffer(activeDispEnv.disp.x, activeDispEnv.disp.y, activeDispEnv.disp.w, activeDispEnv.disp.h);
  
  	GR_SwapWindow();
-@@ -861,6 +919,27 @@ void PsyX_EndScene()
+@@ -861,6 +924,27 @@ void PsyX_EndScene()
  	SDL_Delay(0);
  }
  
@@ -433,7 +473,7 @@ index 4bf765e..b1550fa 100644
  // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
  void PsyX_ShowScreen24(int x, int y, int w, int h)
  {
-@@ -877,6 +956,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+@@ -877,6 +961,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
  }
  
  #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -442,7 +482,13 @@ index 4bf765e..b1550fa 100644
  void PsyX_TakeScreenshot()
  {
  	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
-@@ -889,7 +970,22 @@ void PsyX_TakeScreenshot()
+@@ -885,11 +971,28 @@ void PsyX_TakeScreenshot()
+ 	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+ #elif defined(RENDERER_OGLES)
+ 	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels);	// FIXME: is that correct format?
++#else
++	memset(pixels, 0, g_windowWidth * g_windowHeight * 4);	// RRJ PC: not read back with deko3d / не читаємо назад з deko3d
+ #endif
  
  	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
  
@@ -466,7 +512,7 @@ index 4bf765e..b1550fa 100644
  	SDL_FreeSurface(surface);
  
  	free(pixels);
-@@ -953,6 +1049,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -953,6 +1056,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  			g_cfg_bilinearFiltering ^= 1;
  			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
  			break;
@@ -474,7 +520,7 @@ index 4bf765e..b1550fa 100644
  		case SDL_SCANCODE_F4:
  
  			g_activeKeyboardControllers++;
-@@ -969,6 +1066,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -969,6 +1073,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  		case SDL_SCANCODE_F6:
  			g_cfg_pgxpZBuffer ^= 1;
  			break;
@@ -482,7 +528,7 @@ index 4bf765e..b1550fa 100644
  		}
  	}
  }
-@@ -1031,6 +1129,9 @@ void PsyX_WaitForTimestep(int count)
+@@ -1031,6 +1136,9 @@ void PsyX_WaitForTimestep(int count)
  			emscripten_sleep(0);
  #endif
  			vbl = PsyX_Sys_GetVBlankCount();
@@ -492,6 +538,34 @@ index 4bf765e..b1550fa 100644
  		}
  		while (vbl - swapLastVbl < count);
  
+@@ -1045,8 +1153,9 @@ void PsyX_Exit()
+ 
+ void PsyX_Shutdown()
+ {
+-	if (!g_window)
++	if (!s_psyxUp)
+ 		return;
++	s_psyxUp = 0;
+ 
+ 	PsyX_CDStream_Stop();
+ 
+@@ -1061,10 +1170,15 @@ void PsyX_Shutdown()
+ 		SDL_DestroyMutex(g_intrMutex);
+ 	}
+ 
++	// RRJ PC: the GL objects and the context go first, while the window they draw to still exists (it was destroyed
++	// first, and the context never: the Switch build crashed here)
++	GR_Shutdown();
++	if (SDL_GL_GetCurrentContext())
++		SDL_GL_DeleteContext(SDL_GL_GetCurrentContext());
++
+ 	SDL_DestroyWindow(g_window);
+ 	g_window = NULL;
+ 
+-	GR_Shutdown();
+ 	SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+ 
+ 	SDL_Quit();
 diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
 index 0081875..2070da6 100644
 --- a/src/gpu/PsyX_GPU.cpp
@@ -997,7 +1071,7 @@ index 07c5512..9de1f19 100644
  extern void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive);
  
 diff --git a/src/gte/PsyX_GTE.cpp b/src/gte/PsyX_GTE.cpp
-index a9d42f0..2404a3a 100644
+index a9d42f0..487cbbe 100644
 --- a/src/gte/PsyX_GTE.cpp
 +++ b/src/gte/PsyX_GTE.cpp
 @@ -4,6 +4,8 @@
@@ -1009,7 +1083,7 @@ index a9d42f0..2404a3a 100644
  
  #include <math.h>
  
-@@ -375,6 +377,165 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
+@@ -375,6 +377,168 @@ int PGXP_GetCacheData(PGXPVData* out, uint lookup, ushort indexhint)
  
  #endif // USE_PGXP
  
@@ -1030,6 +1104,9 @@ index a9d42f0..2404a3a 100644
 +extern "C" int g_gtePrecise;
 +int g_gtePrecise = 0;
 +
++// RRJ PC: gteRegs as plain words for the inline register moves of port/include/gte_pc.h
++extern "C" { unsigned int* PortGteRaw = (unsigned int*)&gteRegs; }
++
 +struct PrecVertex
 +{
 +	float x, y, w;
@@ -1038,7 +1115,7 @@ index a9d42f0..2404a3a 100644
 +
 +static PrecVertex s_precFifo[3]; // beside SXY0..SXY2
 +
-+#define PREC_BITS	20
++#define PREC_BITS	17	// RRJ PC: was 20 (32 MB, a cache and TLB miss per access); 4 MB holds a frame's vertices
 +#define PREC_PROBE	16
 +
 +struct PrecRecord
@@ -1175,7 +1252,7 @@ index a9d42f0..2404a3a 100644
  int GTE_RotTransPers(int idx, int lm)
  {
  	int h_over_sz3;
-@@ -392,9 +553,40 @@ int GTE_RotTransPers(int idx, int lm)
+@@ -392,9 +556,40 @@ int GTE_RotTransPers(int idx, int lm)
  	h_over_sz3 = Lm_E(gte_divide(C2_H, C2_SZ3));
  	C2_SXY0 = C2_SXY1;
  	C2_SXY1 = C2_SXY2;
@@ -1219,7 +1296,7 @@ index a9d42f0..2404a3a 100644
  #if USE_PGXP
  	// perform the same but in floating point
  	double fMAC1 = (/*int44*/(double)((float)C2_TRX * 4096.0f) + ((float)C2_R11 * (float)VX(idx)) + ((float)C2_R12 * (float)VY(idx)) + ((float)C2_R13 * (float)VZ(idx)));
-@@ -414,8 +606,16 @@ int GTE_RotTransPers(int idx, int lm)
+@@ -414,8 +609,16 @@ int GTE_RotTransPers(int idx, int lm)
  	temp.pz = fMAC3 * one_by_v * g_pgxpZScale + g_pgxpZOffset;
  
  	// calculate projected values for cache
@@ -1519,7 +1596,7 @@ index 5769c74..98cace9 100644
  	case 15:
  		C2_SXY0 = C2_SXY1;
 diff --git a/src/psx/LIBGPU.C b/src/psx/LIBGPU.C
-index cb8483a..54d4c5b 100644
+index cb8483a..68bc2fb 100644
 --- a/src/psx/LIBGPU.C
 +++ b/src/psx/LIBGPU.C
 @@ -25,6 +25,8 @@ void(*drawsync_callback)(void) = NULL;
@@ -1540,9 +1617,12 @@ index cb8483a..54d4c5b 100644
  	GR_ClearVRAM(rect->x, rect->y, rect->w, rect->h, r, g, b);
  
  	// TODO: clear all affected backbuffers
-@@ -47,11 +51,7 @@ int DrawSync(int mode)
+@@ -45,13 +49,9 @@ int DrawSync(int mode)
+ {
+ 	// Update VRAM seems needed to be here
  	GR_UpdateVRAM();
- 	GR_ReadFramebufferDataToVRAM();
+-	GR_ReadFramebufferDataToVRAM();
++	// RRJ PC: no read back of the shown frame here: it happens when the pixels are needed (GR_ResolveFramebuffer)
  
 -	if (g_splitIndex > 0)// && g_GPUDisabledState == 0) // don't do flips if nothing to draw.
 -	{
@@ -1553,7 +1633,15 @@ index cb8483a..54d4c5b 100644
  
  	if (drawsync_callback != NULL)
  	{
-@@ -130,6 +130,8 @@ int MargePrim(void* p0, void* p1)
+@@ -73,7 +73,6 @@ int LoadImage2(RECT16* rect, u_long* p)
+ 
+ 	// simulate immediate mode
+ 	GR_UpdateVRAM();
+-	GR_ReadFramebufferDataToVRAM();
+ 
+ 	return 0;
+ }
+@@ -130,6 +129,8 @@ int MargePrim(void* p0, void* p1)
  
  int MoveImage(RECT16* rect, int x, int y)
  {
@@ -1562,7 +1650,7 @@ index cb8483a..54d4c5b 100644
  	GR_CopyVRAM(NULL, rect->x, rect->y, rect->w, rect->h, x, y);
  	return 0;
  }
-@@ -167,6 +169,8 @@ int SetGraphDebug(int level)
+@@ -167,6 +168,8 @@ int SetGraphDebug(int level)
  
  int StoreImage(RECT16* rect, u_long* p)
  {
@@ -1571,7 +1659,7 @@ index cb8483a..54d4c5b 100644
  	GR_ReadVRAM((unsigned short*)p, rect->x, rect->y, rect->w, rect->h);
  	return 0;
  }
-@@ -314,16 +318,33 @@ DISPENV* SetDefDispEnv(DISPENV* env, int x, int y, int w, int h)//(F)
+@@ -314,16 +317,33 @@ DISPENV* SetDefDispEnv(DISPENV* env, int x, int y, int w, int h)//(F)
  	return 0;
  }
  
@@ -1608,16 +1696,49 @@ index cb8483a..54d4c5b 100644
  }
  
  DRAWENV* SetDefDrawEnv(DRAWENV* env, int x, int y, int w, int h)//(F)
-@@ -428,6 +449,8 @@ void DrawOTagEnv(u_long* p, DRAWENV* env)
+@@ -428,6 +448,31 @@ void DrawOTagEnv(u_long* p, DRAWENV* env)
  	DrawOTag(p);
  }
  
 +void GTE_PreciseNextFrame(void); // RRJ PC: PsyX_GTE.cpp
 +
++extern int vram_need_update;
++
++// RRJ PC: starts the scene. In a scene already begun, what the game has put into VRAM since (LoadImage) goes to the
++// texture before the new list, as on the PS1, and what was drawn before is drawn first, with the texels of its time.
++// It used to wait for the next scene or DrawSync: after a movie the menu draws two frames into one scene, and its
++// first picture had the new items over the background of the title screen
++// RRJ PC: починає сцену. У вже розпочатій сцені те, що гра відтоді поклала у VRAM (LoadImage), потрапляє в текстуру
++// перед новим списком, як на PS1, а намальоване раніше малюється спершу, зі своїми тогочасними текселями. Раніше це
++// чекало наступної сцени чи DrawSync: після ролика меню малює два кадри в одну сцену, і на першій картинці нові пункти
++// були поверх тла титульного екрана
++static void BeginList(void)
++{
++	if (PsyX_BeginScene())
++	{
++		ClearSplits();
++	}
++	else if (vram_need_update)
++	{
++		FlushSplits();
++		GR_UpdateVRAM();
++	}
++}
++
  void DrawOTag(u_long* p)
  {
  	do
-@@ -447,8 +470,10 @@ void DrawOTag(u_long* p)
+@@ -438,17 +483,16 @@ void DrawOTag(u_long* p)
+ 			return;
+ 		}
+ 
+-		if (PsyX_BeginScene())
+-		{
+-			ClearSplits();
+-		}
++		BeginList();
+ 
+ 		//if (activeDrawEnv.isbg)
  		//	ClearImage(&activeDrawEnv.clip, activeDrawEnv.r0, activeDrawEnv.g0, activeDrawEnv.b0);
  
  		ParsePrimitivesLinkedList(p, 0);
@@ -1629,7 +1750,19 @@ index cb8483a..54d4c5b 100644
  	} while (g_dbg_emulatorPaused);
  }
   
-@@ -516,6 +541,15 @@ void SetLineF3(LINE_F3* p)
+@@ -460,10 +504,7 @@ void DrawPrim(void* p)
+ 		return;
+ 	}
+ 
+-	if (PsyX_BeginScene())
+-	{
+-		ClearSplits();
+-	}
++	BeginList();
+ 
+ 	//if (activeDrawEnv.isbg)
+ 	//	ClearImage(&activeDrawEnv.clip, activeDrawEnv.r0, activeDrawEnv.g0, activeDrawEnv.b0);
+@@ -516,6 +557,15 @@ void SetLineF3(LINE_F3* p)
  	setLineF3(p);
  }
  
@@ -1700,8 +1833,111 @@ index 2c14715..2886d37 100644
  {
  	gte_ldv3(v0, v1, v2);
  	gte_rtpt();
+diff --git a/src/psx/LibPress.c b/src/psx/LibPress.c
+index 53218bd..980b830 100644
+--- a/src/psx/LibPress.c
++++ b/src/psx/LibPress.c
+@@ -15,6 +15,9 @@
+ #include <string.h>
+ 
+ #include "psx/libpress.h"
++#include <SDL.h>
++
++double g_portMdecSec; /* RRJ PC: movie decoding time (RRJ_FPS, port/src/gpu_pc.c) */
+ 
+ #include "../PsyX_main.h"
+ #include "PsyX/PsyX_public.h"
+@@ -219,20 +222,38 @@ static int MDEC_Signed10(int value)
+ 	return value >= 512 ? value - 1024 : value;
+ }
+ 
+-/* the inverse cosine transform, along the lines and then the columns */
++/* the inverse cosine transform, along the lines and then the columns. RRJ PC: the zero coefficients (most of a
++   block) and the all-zero lines are skipped; the non-zero terms are added in the same order, and adding an exact zero
++   changes nothing, so the result is the same, 3-5 times faster */
+ static void MDEC_InverseDCT(const float* in, float* out)
+ {
+ 	float temp[MDEC_BLOCK];
+-	int x, y, i;
++	int nz[8], rows[8];
++	int x, y, i, n, nrows = 0;
+ 
+ 	for (y = 0; y < 8; y++)
+ 	{
++		const float* line = in + y * 8;
++
++		for (n = 0, i = 0; i < 8; i++)
++			if (line[i] != 0.0f)
++				nz[n++] = i;
++
++		if (n == 0)
++		{
++			for (x = 0; x < 8; x++)
++				temp[y * 8 + x] = 0.0f;
++			continue;
++		}
++
++		rows[nrows++] = y;
++
+ 		for (x = 0; x < 8; x++)
+ 		{
+ 			float sum = 0.0f;
+ 
+-			for (i = 0; i < 8; i++)
+-				sum += s_cos[x][i] * in[y * 8 + i];
++			for (i = 0; i < n; i++)
++				sum += s_cos[x][nz[i]] * line[nz[i]];
+ 
+ 			temp[y * 8 + x] = sum;
+ 		}
+@@ -244,8 +265,8 @@ static void MDEC_InverseDCT(const float* in, float* out)
+ 		{
+ 			float sum = 0.0f;
+ 
+-			for (i = 0; i < 8; i++)
+-				sum += s_cos[y][i] * temp[i * 8 + x];
++			for (i = 0; i < nrows; i++)
++				sum += s_cos[y][rows[i]] * temp[rows[i] * 8 + x];
+ 
+ 			out[y * 8 + x] = sum;
+ 		}
+@@ -320,6 +341,7 @@ static void MDEC_DecodeMacroblock(void)
+ {
+ 	float block[6][MDEC_BLOCK];
+ 	u_char* out = s_pixels;
++	const int command = s_command;	/* RRJ PC: read once, not per pixel */
+ 	int x, y, i;
+ 
+ 	for (i = 0; i < 6; i++)
+@@ -336,11 +358,11 @@ static void MDEC_DecodeMacroblock(void)
+ 			const float g = luma - 0.3437f * cb - 0.7143f * cr;
+ 			const float b = luma + 1.772f * cb;
+ 
+-			if (s_command & MDEC_CMD_16BIT)
++			if (command & MDEC_CMD_16BIT)
+ 			{
+ 				int colour = MDEC_Colour5(r) | (MDEC_Colour5(g) << 5) | (MDEC_Colour5(b) << 10);
+ 
+-				if (s_command & MDEC_CMD_STP)
++				if (command & MDEC_CMD_STP)
+ 					colour |= 0x8000;
+ 
+ 				*out++ = (u_char)colour;
+@@ -375,7 +397,12 @@ void PsyX_MDEC_Update(void)
+ 			int size;
+ 
+ 			if (s_pixelsPos == s_pixelsSize)
++			{
++				/* RRJ PC: RRJ_FPS shows the decoding time per second */
++				const Uint64 t0 = SDL_GetPerformanceCounter();
+ 				MDEC_DecodeMacroblock();
++				g_portMdecSec += (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
++			}
+ 
+ 			size = s_pixelsSize - s_pixelsPos;
+ 
 diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
-index 8d7c35b..30148bb 100644
+index 8d7c35b..72b8bdb 100644
 --- a/src/render/PsyX_render.cpp
 +++ b/src/render/PsyX_render.cpp
 @@ -73,6 +73,15 @@ TextureID g_lastBoundTexture = -1;
@@ -1720,7 +1956,171 @@ index 8d7c35b..30148bb 100644
  int g_dbg_wireframeMode = 0;
  int g_dbg_texturelessMode = 0;
  
-@@ -512,6 +521,7 @@ typedef struct
+@@ -80,8 +89,31 @@ int g_cfg_pgxpTextureCorrection = 1;
+ int g_cfg_pgxpZBuffer = 1;
+ int g_cfg_bilinearFiltering = 0;
+ 
+-int vram_need_update = 1;
+-int framebuffer_need_update = 0;
++// RRJ PC: the CPU's VRAM, its changes and the ring of captured frames: shared with the deko3d renderer
++// RRJ PC: VRAM процесора, її зміни й кільце захоплених кадрів: спільні з рендерером deko3d
++#include "PsyX_render_shared.inc"
++
++#if USE_OPENGL
++// GL 3.2 fences: the GL loader here stops at 3.1, so they are looked up at start (GR_InitialiseGLExt); without them a
++// capture counts as finished and mapping it waits / фенси GL 3.2: тутешній завантажувач GL закінчується на 3.1, тож
++// їх шукаємо на старті (GR_InitialiseGLExt); без них захоплення вважаємо закінченим, і його відображення чекає
++#ifndef APIENTRY
++#define APIENTRY
++#endif
++#define RRJ_GL_SYNC_GPU_COMMANDS_COMPLETE	0x9117
++#define RRJ_GL_ALREADY_SIGNALED				0x911A
++#define RRJ_GL_CONDITION_SATISFIED			0x911C
++typedef GLsync (APIENTRY* RrjFenceSyncProc)(GLenum condition, GLbitfield flags);
++typedef GLenum (APIENTRY* RrjClientWaitSyncProc)(GLsync sync, GLbitfield flags, unsigned long long timeout);
++typedef void (APIENTRY* RrjDeleteSyncProc)(GLsync sync);
++static RrjFenceSyncProc s_glFenceSync;
++static RrjClientWaitSyncProc s_glClientWaitSync;
++static RrjDeleteSyncProc s_glDeleteSync;
++
++static GLuint s_fbPbo[FB_RING];			// the captures' pixels / пікселі захоплень
++static int s_fbSize[FB_RING];			// bytes allocated / виділено байтів
++static GLsync s_fbSync[FB_RING];		// signalled when the GPU has written them / сигналізує, коли GPU їх записав
++#endif
+ 
+ #if defined(__EMSCRIPTEN__) || defined(__RPI__) || defined(__ANDROID__)
+ #if defined(RENDERER_OGL)
+@@ -103,6 +135,9 @@ typedef struct
+ 	int width;
+ 	int height;
+ 	int nbytes; /* number of bytes in the pbo buffer. */
++	int copyBytes; /* RRJ PC: bytes worth copying out (the frame, not all of VRAM); 0: nbytes */
++	GLuint readFb; /* RRJ PC: read with glReadPixels from this framebuffer (readW x readH), not glGetTexImage */
++	int readW, readH;
+ 	unsigned char* pixels; /* the downloaded pixels. */
+ } GrPBO;
+ 
+@@ -196,9 +231,29 @@ void PBO_Destroy(GrPBO* pbo)
+ 	pbo->nbytes = 0;
+ }
+ 
+-void PBO_Download(GrPBO* pbo)
++// RRJ PC: starts the read into the bound pack buffer. From a framebuffer, glReadPixels: mesa copies that on the GPU,
++// while glGetTexImage into a buffer waited for the GPU and copied on the CPU (about 7 ms a frame on the Switch)
++static void PBO_Request(GrPBO* pbo)
++{
++#if USE_OPENGL
++	if (pbo->readFb)
++	{
++		GLint prev = 0;
++		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev);
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, pbo->readFb);
++		glReadPixels(0, 0, pbo->readW, pbo->readH, pbo->fmt, GL_UNSIGNED_BYTE, 0);
++		glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev);
++	}
++	else
++		glGetTexImage(GL_TEXTURE_2D, 0, pbo->fmt, GL_UNSIGNED_BYTE, 0);
++#endif
++}
++
++// RRJ PC: 1 if pixels now hold a mapped read / 1, якщо pixels тепер містять відображене читання
++int PBO_Download(GrPBO* pbo)
+ {
+ 	unsigned char* ptr;
++	int got = 0;
+ 	
+ #if USE_PBO
+ 	if (pbo->num_downloads < pbo->num_pbos)
+@@ -210,7 +265,7 @@ void PBO_Download(GrPBO* pbo)
+ 		glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo->pbos[pbo->dx]);
+ 
+ #if defined(RENDERER_OGL)
+-		glGetTexImage(GL_TEXTURE_2D, 0, pbo->fmt, GL_UNSIGNED_BYTE, 0);
++		PBO_Request(pbo);
+ #else
+ 		glReadPixels(0, 0, pbo->width, pbo->height, pbo->fmt, GL_UNSIGNED_BYTE, 0);   /* When a GL_PIXEL_PACK_BUFFER is bound, the last 0 is used as offset into the buffer to read into. */
+ #endif
+@@ -224,16 +279,18 @@ void PBO_Download(GrPBO* pbo)
+ 		ptr = (unsigned char*)glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
+ 		if (NULL != ptr)
+ 		{
+-			memcpy(pbo->pixels, ptr, pbo->nbytes);
++			memcpy(pbo->pixels, ptr, pbo->copyBytes > 0 && pbo->copyBytes < pbo->nbytes ? pbo->copyBytes : pbo->nbytes);
+ 			glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
++			got = 1;
+ 		}
+ 		else
+ 			eprintwarn("Failed to map the buffer\n");
+ 
+ 		/* Trigger the next read. */
+-		glGetTexImage(GL_TEXTURE_2D, 0, pbo->fmt, GL_UNSIGNED_BYTE, 0);
++		PBO_Request(pbo);
+ #else
+ 		glReadPixels(0, 0, pbo->width, pbo->height, GL_RGBA, GL_UNSIGNED_BYTE, pbo->pixels);
++		got = 1;
+ #endif
+ 	}
+ 
+@@ -253,6 +310,7 @@ void PBO_Download(GrPBO* pbo)
+ 	// glBindBuffer(GL_PIXEL_PACK_BUFFER, 0); /* just make sure we're not accidentilly using a PBO. */
+ 	// glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pbo->pixels);
+ #endif
++	return got;
+ }
+ 
+ GLuint		g_glVertexArray[2];
+@@ -273,6 +331,7 @@ static GLuint	s_moveFramebuffer = 0;
+ static GLuint	s_moveBuffer = 0;
+ static RECT16	s_moveRect = { 0,0,0,0 };		// in VRAM
+ static int		s_movePending = 0;
++static unsigned int s_moveFrame;			// the last capture before the copy / останнє захоплення перед копією
+ 
+ #endif
+ 
+@@ -364,6 +423,12 @@ int GR_InitialiseGLExt()
+ 		return 0;
+ #endif
+ 	
++	s_glFenceSync = (RrjFenceSyncProc)SDL_GL_GetProcAddress("glFenceSync");
++	s_glClientWaitSync = (RrjClientWaitSyncProc)SDL_GL_GetProcAddress("glClientWaitSync");
++	s_glDeleteSync = (RrjDeleteSyncProc)SDL_GL_GetProcAddress("glDeleteSync");
++	if (!s_glFenceSync || !s_glClientWaitSync || !s_glDeleteSync)
++		s_glFenceSync = NULL;	// all three or none / усі три або жодного
++
+ 	const char* rend = (const char*)glGetString(GL_RENDERER);
+ 	const char* vendor = (const char*)glGetString(GL_VENDOR);
+ 	eprintf("*Video adapter: %s by %s\n", rend, vendor);
+@@ -417,6 +482,19 @@ void GR_Shutdown()
+ 	glDeleteBuffers(2, g_glVertexBuffer);
+ 
+ 	PBO_Destroy(&g_glFramebufferPBO);
++	if (s_fbPbo[0])
++	{
++		glDeleteBuffers(FB_RING, s_fbPbo);
++		memset(s_fbPbo, 0, sizeof(s_fbPbo));
++		memset(s_fbSize, 0, sizeof(s_fbSize));
++		for (int i = 0; i < FB_RING; i++)
++			if (s_fbSync[i])
++			{
++				s_glDeleteSync(s_fbSync[i]);
++				s_fbSync[i] = 0;
++			}
++		FbRingReset();
++	}
+ 	PBO_Destroy(&g_glOffscreenPBO);
+ 
+ 	if (s_moveTexture)
+@@ -492,9 +570,6 @@ void GR_EndScene()
+ 
+ //----------------------------------------------------------------------------------------
+ 
+-unsigned short vram[VRAM_WIDTH * VRAM_HEIGHT];
+-static u_char rgLUT[LUT_WIDTH * LUT_HEIGHT * sizeof(u_int)];
+-
+ void GR_ResetDevice()
+ {
+ 	GR_UpdateSwapIntervalState(0);
+@@ -512,6 +587,7 @@ typedef struct
  	GLint texelSizeLoc;
  	GLint texLoc;
  	GLint lutLoc;
@@ -1728,7 +2128,7 @@ index 8d7c35b..30148bb 100644
  #endif
  } PSXGPU_Shader;
  
-@@ -525,10 +535,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
+@@ -525,10 +601,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
  GLint u_projectionLoc;
  GLint u_projection3DLoc;
  GLint u_texelSizeLoc;
@@ -1741,7 +2141,7 @@ index 8d7c35b..30148bb 100644
      "       vec2 uv = (tc * vec2(0.25, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
      "       vec2 comp = VRAM(uv);\n"\
      "       int index = int(fract(tc.x / 4.0 + 0.0001) * 4.0);\n"\
-@@ -543,6 +555,7 @@ GLint u_texelSizeLoc;
+@@ -543,6 +621,7 @@ GLint u_texelSizeLoc;
  #define GPU_SAMPLE_TEXTURE_8BIT_FUNC\
  	"	// returns 16 bit colour\n"\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -1749,7 +2149,7 @@ index 8d7c35b..30148bb 100644
  	"		vec2 uv = (tc * vec2(0.5, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 comp = VRAM(uv);\n"\
  	"		vec2 clut_pos = v_page_clut.zw;\n"\
-@@ -554,6 +567,7 @@ GLint u_texelSizeLoc;
+@@ -554,6 +633,7 @@ GLint u_texelSizeLoc;
  
  #define GPU_SAMPLE_TEXTURE_16BIT_FUNC\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -1757,7 +2157,7 @@ index 8d7c35b..30148bb 100644
  	"		vec2 uv = (tc + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 color_rg = VRAM(uv);\n"\
  	"		return color_rg;\n"\
-@@ -564,13 +578,17 @@ GLint u_texelSizeLoc;
+@@ -564,13 +644,17 @@ GLint u_texelSizeLoc;
  #define GPU_FETCH_VRAM_FUNC \
  		"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n"\
  		"	uniform sampler2D s_texture;\n"\
@@ -1777,7 +2177,7 @@ index 8d7c35b..30148bb 100644
  #endif
  
  #if defined(RENDERER_OGL) || (OGLES_VERSION == 3)
-@@ -668,8 +686,12 @@ const char* gpu_shader_32_rgba =
+@@ -668,8 +752,12 @@ const char* gpu_shader_32_rgba =
  		"	vec4 fragPosition = (a_zw.y > 100.0 ? ofsMat * (Projection3D * vec4((a_position.xy + geom_ofs) * vec2(1.0,-1.0) * a_zw.y, a_zw.x, 1.0)) : (Projection * vec4(a_position.xy, 0.5, 1.0)));\n" \
  		"	gl_Position = fragPosition;\n"
  #else
@@ -1791,7 +2191,7 @@ index 8d7c35b..30148bb 100644
  #endif
  
  #define GTE_VERTEX_SHADER \
-@@ -861,9 +883,7 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
+@@ -861,9 +949,7 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
  	glBindAttribLocation(program, a_texcoord, "a_texcoord");
  	glBindAttribLocation(program, a_color, "a_color");
  
@@ -1802,7 +2202,7 @@ index 8d7c35b..30148bb 100644
  
  	glLinkProgram(program);
  	if(GR_Shader_CheckProgramStatus(program) == 0)
-@@ -943,6 +963,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+@@ -943,6 +1029,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
  	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
  	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
  	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
@@ -1810,16 +2210,18 @@ index 8d7c35b..30148bb 100644
  #if USE_PGXP
  	sh->projection3DLoc = glGetUniformLocation(sh->shader, "Projection3D");
  #endif
-@@ -974,6 +995,70 @@ void GR_InitRG8LUT()
- 	}
+@@ -957,21 +1044,68 @@ void GR_InitialisePSXShaders()
+ 	GR_CompilePSXShader(&g_gpu_shader_32_rgba, gpu_shader_32_rgba);
  }
  
+-void GR_InitRG8LUT()
 +// RRJ PC: (re)allocates the scene framebuffer: colour texture, depth and stencil (the mask bit) renderbuffer
 +void GR_SetScissorState(int enable);
 +void GR_SetViewPort(int x, int y, int width, int height);
 +
 +static void GR_ResizeScene(int w, int h)
-+{
+ {
+-	for (u_short y = 0; y < LUT_HEIGHT; y++)
 +#if USE_OPENGL
 +	if (w < 1) w = 1;
 +	if (h < 1) h = 1;
@@ -1829,10 +2231,20 @@ index 8d7c35b..30148bb 100644
 +	const int oldW = g_windowWidth, oldH = g_windowHeight;
 +
 +	if (!g_glSceneFramebuffer)
-+	{
+ 	{
+-		u_char* row = rgLUT + y * (LUT_HEIGHT * 4);
+-		for (u_short x = 0; x < LUT_WIDTH; x++)
+-		{
+-			const u_short c = (y << 8) | x;
+-			u_char* pixel = row + x * 4;
+-			pixel[0] = (u_char)((c & 31)) << 3;
+-			pixel[1] = (u_char)((c >> 5) & 31) << 3;
+-			pixel[2] = (u_char)((c >> 10) & 31) << 3;
+-			pixel[3] = (u_char)((c >> 15) & 1) << 7;
+-		}
 +		glGenFramebuffers(1, &g_glSceneFramebuffer);
 +		glGenRenderbuffers(1, &s_sceneDepth);
-+	}
+ 	}
 +	else
 +		oldColor = s_sceneColor;
 +
@@ -1876,12 +2288,10 @@ index 8d7c35b..30148bb 100644
 +	g_windowWidth = w;
 +	g_windowHeight = h;
 +	GR_SetViewPort(0, 0, w, h);
-+}
-+
+ }
+ 
  int GR_InitialisePSX()
- {
- 	SDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));
-@@ -986,6 +1071,8 @@ int GR_InitialisePSX()
+@@ -986,10 +1120,12 @@ int GR_InitialisePSX()
  	glEnable(GL_STENCIL_TEST);
  	glBlendColor(0.5f, 0.5f, 0.5f, 0.25f);
  
@@ -1889,8 +2299,13 @@ index 8d7c35b..30148bb 100644
 +
  	// gen framebuffer
  	{
++		// RRJ PC: no PBO ring here any more: the frame captures are FbCapture's (about 6 MB less)
  		memset(&g_glFramebufferPBO, 0, sizeof(g_glFramebufferPBO));
-@@ -1014,7 +1101,7 @@ int GR_InitialisePSX()
+-		PBO_Init(&g_glFramebufferPBO, GL_RGBA, VRAM_WIDTH, VRAM_HEIGHT, 2);
+ 		
+ 		// make a special texture
+ 		// it will be resized later
+@@ -1014,7 +1150,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1899,7 +2314,7 @@ index 8d7c35b..30148bb 100644
  		}
  	}
  
-@@ -1045,7 +1132,7 @@ int GR_InitialisePSX()
+@@ -1045,7 +1181,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1908,7 +2323,7 @@ index 8d7c35b..30148bb 100644
  		}
  	}
  
-@@ -1080,7 +1167,7 @@ int GR_InitialisePSX()
+@@ -1080,7 +1216,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -1917,7 +2332,42 @@ index 8d7c35b..30148bb 100644
  		}
  	}
  
-@@ -1266,6 +1353,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1208,34 +1344,6 @@ void GR_SetupClipMode(const RECT16* rect, int enable)
+ #endif
+ }
+ 
+-void PsyX_GetPSXWidescreenMappedViewport(struct _RECT16* rect)
+-{
+-#if USE_PGXP
+-	float psxScreenW, psxScreenH;
+-	float emuScreenAspect;
+-
+-	emuScreenAspect = (float)(g_windowWidth) / (float)(g_windowHeight);
+-
+-	psxScreenW = activeDispEnv.disp.w;
+-	psxScreenH = activeDispEnv.disp.h;
+-
+-	rect->x = activeDispEnv.screen.x;
+-	rect->y = activeDispEnv.screen.y;
+-
+-	rect->w = psxScreenW * emuScreenAspect * PSX_SCREEN_ASPECT; // windowWidth;
+-	rect->h = psxScreenH; // windowHeight;
+-
+-	rect->x -= (rect->w - activeDispEnv.disp.w) / 2;
+-
+-	rect->w += rect->x;
+-#else
+-	rect->x = activeDispEnv.screen.x;
+-	rect->y = activeDispEnv.screen.y;
+-	rect->w = activeDispEnv.disp.w;
+-	rect->h = activeDispEnv.disp.h;
+-#endif
+-}
+-
+ void GR_SetShader(const ShaderID shader)
+ {
+ 	if (g_PreviousShader != shader)
+@@ -1266,6 +1374,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_4.texLoc;
  		lutLoc = g_gpu_shader_4.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1925,7 +2375,7 @@ index 8d7c35b..30148bb 100644
  		break;
  	case TF_8_BIT:
  		GR_SetShader(g_gpu_shader_8.shader);
-@@ -1275,6 +1363,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1275,6 +1384,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_8.texLoc;
  		lutLoc = g_gpu_shader_8.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1933,7 +2383,7 @@ index 8d7c35b..30148bb 100644
  		break;
  	case TF_16_BIT:
  		GR_SetShader(g_gpu_shader_16.shader);
-@@ -1284,6 +1373,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1284,6 +1394,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_16.texLoc;
  		lutLoc = g_gpu_shader_16.lutLoc;
  		u_texelSizeLoc = -1;
@@ -1941,7 +2391,7 @@ index 8d7c35b..30148bb 100644
  		break;
  	case TF_32_BIT_RGBA:
  		GR_SetShader(g_gpu_shader_32_rgba.shader);
-@@ -1293,6 +1383,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1293,6 +1404,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  		texLoc = g_gpu_shader_32_rgba.texLoc;
  		lutLoc = -1;
  		u_texelSizeLoc = g_gpu_shader_32_rgba.texelSizeLoc;
@@ -1949,7 +2399,7 @@ index 8d7c35b..30148bb 100644
  		break;
  	}
  
-@@ -1326,6 +1417,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1326,6 +1438,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  	g_lastBoundTexture = texture;
  }
  
@@ -1965,23 +2415,35 @@ index 8d7c35b..30148bb 100644
  void GR_SetOverrideTextureSize(int width, int height)
  {
  	if(u_texelSizeLoc == -1)
-@@ -1360,8 +1460,14 @@ static void DropScreenMove(int x, int y, int w, int h)
+@@ -1360,34 +1481,11 @@ static void DropScreenMove(int x, int y, int w, int h)
  #endif
  }
  
-+void GR_ReadFramebufferDataToVRAM();
-+
- void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
- {
-+	// RRJ PC: the last shown frame is read back into VRAM later (DrawSync); it must land before this write, not over
-+	// it: a clear before a 192 line movie got the old menu frame back in the rows above and below the picture
-+	GR_ReadFramebufferDataToVRAM();
-+
- 	vram_need_update = 1;
- 	DropScreenMove(x, y, w, h);
- 
-@@ -1387,7 +1493,9 @@ void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g,
- 
+-void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
+-{
+-	vram_need_update = 1;
+-	DropScreenMove(x, y, w, h);
+-
+-	u_short* dst = vram + x + y * VRAM_WIDTH;
+-
+-	if (x + w > VRAM_WIDTH)
+-		w = VRAM_WIDTH - x;
+-
+-	if (y + h > VRAM_HEIGHT)
+-		h = VRAM_HEIGHT - y;
+-
+-	// clear VRAM region with given color
+-	for (int i = 0; i < h; i++)
+-	{
+-		u_short* tmp = dst;
+-
+-		for (int j = 0; j < w; j++)
+-			*tmp++ = r | (g << 5) | (b << 11);
+-
+-		dst += VRAM_WIDTH;
+-	}
+-}
+-
  void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
  {
 -	framebuffer_need_update = 1;
@@ -1991,21 +2453,173 @@ index 8d7c35b..30148bb 100644
  
  #if USE_OPENGL
  	glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
-@@ -1449,9 +1557,11 @@ void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int up
- 		{
- 			uint c = *data_src++;
+@@ -1395,114 +1493,71 @@ void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsi
+ #endif
+ }
  
+-void GR_SaveVRAM(const char* outputFileName, int x, int y, int width, int height, int bReadFromFrameBuffer)
++// GR_StoreFrameBuffer: starts the copy of the frame just blitted to g_glBlitFramebuffer into the next capture
++// GR_StoreFrameBuffer: починає копіювати щойно перенесений у g_glBlitFramebuffer кадр у наступне захоплення
++static void FbCapture(int x, int y, int w, int h)
+ {
+-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+-
+ #if USE_OPENGL
+-
+-#define FLIP_Y (VRAM_HEIGHT - i - 1)
+-
+-#endif
+-
+-	FILE* fp = fopen(outputFileName, "wb");
+-	if (fp == NULL)
++	if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > VRAM_WIDTH || y + h > VRAM_HEIGHT)
+ 		return;
+-
+-	unsigned char TGAheader[12] = { 0,0,2,0,0,0,0,0,0,0,0,0 };
+-	unsigned char header[6];
+-	header[0] = (width % 256);
+-	header[1] = (width / 256);
+-	header[2] = (height % 256);
+-	header[3] = (height / 256);
+-	header[4] = 16;
+-	header[5] = 0;
+-
+-	fwrite(TGAheader, sizeof(unsigned char), 12, fp);
+-	fwrite(header, sizeof(unsigned char), 6, fp);
+-
+-	for (int i = 0; i < VRAM_HEIGHT; i++)
++	if (!s_fbPbo[0])
++		glGenBuffers(FB_RING, s_fbPbo);
++	const int i = FbRingClaim(x, y, w, h);
++
++	GLint prev = 0;
++	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev);
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, g_glBlitFramebuffer);
++	glBindBuffer(GL_PIXEL_PACK_BUFFER, s_fbPbo[i]);
++	// sized to the frame, grown when a bigger one comes / за розміром кадру, більшає, коли приходить більший
++	if (s_fbSize[i] < w * h * 4)
+ 	{
+-		fwrite(vram + VRAM_WIDTH * FLIP_Y, sizeof(short), VRAM_WIDTH, fp);
++		s_fbSize[i] = w * h * 4;
++		glBufferData(GL_PIXEL_PACK_BUFFER, s_fbSize[i], NULL, GL_STREAM_READ);
+ 	}
++	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
++	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev);
+ 
+-	fclose(fp);
+-
+-#undef FLIP_Y
++	// a fence says when the GPU has written it: a capture is "ready" by the GPU, not by a count of frames (a driver
++	// may let the CPU run several frames ahead) / фенс каже, коли GPU його записав: захоплення «готове» за GPU, а не
++	// за лічбою кадрів (драйвер може пустити процесор на кілька кадрів уперед)
++	if (s_fbSync[i])
++		s_glDeleteSync(s_fbSync[i]);
++	s_fbSync[i] = s_glFenceSync ? s_glFenceSync(RRJ_GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : 0;
+ #endif
+ }
+ 
+-void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int update_vram, int flip_y)
++static int FbBackendReady(int i)
+ {
+-	assert(x >= 0);
+-	assert(y >= 0);
+-	assert(x + w <= VRAM_WIDTH);
+-	assert(y + h <= VRAM_WIDTH);
+-
+-	ushort* fb = (ushort*)malloc(w * h * sizeof(ushort));
+-	uint* data_src = (uint*)src;
+-	ushort* data_dst = (ushort*)fb;
+-
+-	for (int i = 0; i < h; i++)
+-	{
+-		for (int j = 0; j < w; j++)
+-		{
+-			uint c = *data_src++;
+-
 -			u_char b = ((c >> 3) & 0x1F);
-+			// RRJ PC: the pixels are GL_RGBA bytes, so red is the low byte (they were taken as BGRA: red and blue
-+			// swapped in every frame read back into VRAM)
-+			u_char r = ((c >> 3) & 0x1F);
- 			u_char g = ((c >> 11) & 0x1F);
+-			u_char g = ((c >> 11) & 0x1F);
 -			u_char r = ((c >> 19) & 0x1F);
-+			u_char b = ((c >> 19) & 0x1F);
- 			//u_char a = ((c >> 24) & 0x1F);
+-			//u_char a = ((c >> 24) & 0x1F);
+-
+-			int a = r == g == b == 0 ? 0 : 1;
+-
+-			*data_dst++ = r | (g << 5) | (b << 10) | (a << 15);
+-		}
+-	}
+-
+-	ushort* ptr = (ushort*)vram + VRAM_WIDTH * y + x;
+-
+-	for (int fy = 0; fy < h; fy++)
+-	{
+-		int py = flip_y ? (h - fy - 1) : fy;
+-		ushort* fb_ptr = fb + (h * py / h) * w;
+-
+-		for (int fx = 0; fx < w; fx++)
+-			ptr[fx] = fb_ptr[w * fx / w];
+-
+-		ptr += VRAM_WIDTH;
+-	}
+-
+-	free(fb);
+-
+-	if (update_vram)
+-		vram_need_update = 1;
++#if USE_OPENGL
++	if (!s_fbSync[i])
++		return 1;
++	const GLenum r = s_glClientWaitSync(s_fbSync[i], 0, 0);
++	return r == RRJ_GL_ALREADY_SIGNALED || r == RRJ_GL_CONDITION_SATISFIED;
++#else
++	return 1;
++#endif
+ }
  
- 			int a = r == g == b == 0 ? 0 : 1;
-@@ -1597,12 +1707,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
+-void GR_ReadFramebufferDataToVRAM()
++static const u_int* FbBackendMap(int i, int row, int rows)
+ {
+-	int x, y, w, h;
+-	if (!framebuffer_need_update)
+-		return;
+-
+-	framebuffer_need_update = 0;
+-
+-	x = g_PreviousFramebuffer.x;
+-	y = g_PreviousFramebuffer.y;
+-	w = g_PreviousFramebuffer.w;
+-	h = g_PreviousFramebuffer.h;
+-
+-	// now we can read it back to VRAM texture
++#if USE_OPENGL
++	const int rowBytes = s_fbRect[i][2] * 4;
++	glBindBuffer(GL_PIXEL_PACK_BUFFER, s_fbPbo[i]);
++	const u_int* p = (const u_int*)glMapBufferRange(GL_PIXEL_PACK_BUFFER, row * rowBytes, rows * rowBytes, GL_MAP_READ_BIT);
++	if (!p)
++		glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++	return p;
++#else
++	return NULL;
++#endif
++}
+ 
+-#if USE_OPENGL && defined(USE_PBO)
+-	// read the texture
+-	if(g_glFramebufferPBO.pixels)
+-	{
+-		glBindTexture(GL_TEXTURE_2D, g_fbTexture);
+-		PBO_Download(&g_glFramebufferPBO);
+-		glBindTexture(GL_TEXTURE_2D, 0);
+-		GR_CopyRGBAFramebufferToVRAM((u_int*)g_glFramebufferPBO.pixels, x, y, w, h, 0, 0);
+-	}
++static void FbBackendUnmap(int i)
++{
++#if USE_OPENGL
++	glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
++	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+ #endif
+ }
+ 
+@@ -1597,12 +1652,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
  								GL_COLOR_BUFFER_BIT, GL_NEAREST);
  
  			// done, unbind
@@ -2021,7 +2635,7 @@ index 8d7c35b..30148bb 100644
  		// copy rendering results to VRAM texture
  		{
  			// reat the texture
-@@ -1644,7 +1754,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1644,7 +1699,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  	// before drawing set source and target
  	{
  		// setup draw and read framebuffers
@@ -2030,7 +2644,7 @@ index 8d7c35b..30148bb 100644
  		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glBlitFramebuffer);
  
  		// the texture has only the screen, not all of VRAM
-@@ -1668,12 +1778,12 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1668,16 +1723,17 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  
  		
  		// done, unbind
@@ -2046,7 +2660,25 @@ index 8d7c35b..30148bb 100644
  	glFlush();
  #endif
  
-@@ -1773,7 +1883,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+-	GR_ReadFramebufferDataToVRAM();
++	// RRJ PC: the frame is only captured here; GR_ResolveFramebuffer converts what is needed
++	FbCapture(x, y, w, h);
+ #endif
+ }
+ 
+@@ -1708,7 +1764,11 @@ static void FinishScreenMove()
+ 		}
+ 
+ 		glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
++		// newer captures already show what was drawn over the copied area / новіші захоплення вже показують
++		// намальоване поверх скопійованої ділянки
+ 		vram_need_update = 1;
++		WidenVramDirty(s_moveRect.x, s_moveRect.y, w, h);
++		FbInvalidate(s_moveRect.x, s_moveRect.y, w, h, s_moveFrame ? s_moveFrame : ~0u);
+ 	}
+ 	else
+ 		eprintwarn("Failed to map the buffer\n");
+@@ -1773,7 +1833,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	// the scissor would cut the copy too; each split sets its own
  	GR_SetScissorState(0);
  
@@ -2055,69 +2687,100 @@ index 8d7c35b..30148bb 100644
  	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_moveFramebuffer);
  
  	if (resize)
-@@ -1789,7 +1899,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1789,53 +1849,15 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
  	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
  
 -	glBindFramebuffer(GL_FRAMEBUFFER, g_PreviousOffscreenState ? g_glOffscreenFramebuffer : 0);
 +	glBindFramebuffer(GL_FRAMEBUFFER, g_PreviousOffscreenState ? g_glOffscreenFramebuffer : g_glSceneFramebuffer);
  
++	s_moveFrame = s_fbFrameNo;
  	s_movePending = 1;
  #else
-@@ -1799,6 +1909,8 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
- 
- void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
- {
-+	GR_ReadFramebufferDataToVRAM();	// RRJ PC: a pending read back of the shown frame goes first (see GR_ClearVRAM)
-+
- 	vram_need_update = 1;
- 	DropScreenMove(dst_x, dst_y, w, h);
- 
-@@ -1812,6 +1924,16 @@ void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int
- 		stride = VRAM_WIDTH;
- 	}
- 
-+	// RRJ PC: like the GPU, never touch memory outside VRAM (the game sends out-of-range rectangles)
-+	if (dst_x < 0 || dst_y < 0 || dst_x >= VRAM_WIDTH || dst_y >= VRAM_HEIGHT || w <= 0 || h <= 0)
-+		return;
-+	if (src == vram && (x < 0 || y < 0 || x >= VRAM_WIDTH || y >= VRAM_HEIGHT))
-+		return;
-+	if (dst_x + w > VRAM_WIDTH) w = VRAM_WIDTH - dst_x;
-+	if (dst_y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - dst_y;
-+	if (src == vram && x + w > VRAM_WIDTH) w = VRAM_WIDTH - x;
-+	if (src == vram && y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - y;
-+
- 	src += x + y * stride;
- 
- 	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
-@@ -1836,6 +1958,26 @@ void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
- 	}
+ 	GR_CopyVRAM(NULL, rect->x, rect->y, rect->w, rect->h, dst_x, dst_y);
+ #endif
  }
  
-+// RRJ PC: a semi-transparent (average) flat rectangle straight in VRAM, as the GPU would draw it there
-+void GR_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b)
-+{
-+	GR_ReadFramebufferDataToVRAM();
-+	vram_need_update = 1;
-+	for (int i = 0; i < h; i++)
-+	{
-+		if (y + i < 0 || y + i >= VRAM_HEIGHT)
-+			continue;
-+		for (int j = 0; j < w; j++)
-+		{
-+			if (x + j < 0 || x + j >= VRAM_WIDTH)
-+				continue;
-+			u_short* p = &vram[(y + i) * VRAM_WIDTH + x + j];
-+			const int pr = (*p & 31) + (r >> 3), pg = ((*p >> 5) & 31) + (g >> 3), pb = ((*p >> 10) & 31) + (b >> 3);
-+			*p = (u_short)((*p & 0x8000) | (pr >> 1) | ((pg >> 1) << 5) | ((pb >> 1) << 10));
-+		}
-+	}
-+}
-+
+-void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
+-{
+-	vram_need_update = 1;
+-	DropScreenMove(dst_x, dst_y, w, h);
+-
+-	int stride = w;
+-
+-	if (!src)
+-	{
+-		framebuffer_need_update = 1;
+-
+-		src = vram;
+-		stride = VRAM_WIDTH;
+-	}
+-
+-	src += x + y * stride;
+-
+-	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
+-
+-	for (int i = 0; i < h; i++) {
+-		SDL_memcpy(dst, src, w * sizeof(short));
+-		dst += VRAM_WIDTH;
+-		src += stride;
+-	}
+-}
+-
+-void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
+-{
+-	unsigned short* src = vram + x + VRAM_WIDTH * y;
+-
+-	FinishScreenMove();
+-
+-	for (int i = 0; i < dst_h; i++) {
+-		SDL_memcpy(dst, src, dst_w * sizeof(short));
+-		dst += dst_w;
+-		src += VRAM_WIDTH;
+-	}
+-}
+-
  void GR_UpdateVRAM()
  {
  	FinishScreenMove();
-@@ -1862,7 +2004,21 @@ void GR_UpdateVRAM()
+@@ -1844,25 +1866,55 @@ void GR_UpdateVRAM()
+ 		return;
+ 
+ 	vram_need_update = 0;
++	Uint64 t0 = SDL_GetPerformanceCounter();
+ 
+ #if USE_OPENGL
+-	g_vramTexture = g_vramTexturesDouble[g_vramTextureIdx];
++	const int idx = g_vramTextureIdx;
++	g_vramTexture = g_vramTexturesDouble[idx];
+ 	g_vramTextureIdx++;
+ 	g_vramTextureIdx &= 1;
+ 
+ 	glBindTexture(GL_TEXTURE_2D, g_vramTexture);
++	g_lastBoundTexture = g_vramTexture;	// RRJ PC: GR_SetTexture skips a texture it thinks is bound / GR_SetTexture пропускає текстуру, яку вважає прив'язаною
+ 
++	// RRJ PC: only the rows changed since this texture's last upload, into the storage made at start (no
++	// reallocation)
++	if (s_vramDirtyY0[idx] < s_vramDirtyY1[idx])
++	{
++		const int y0 = s_vramDirtyY0[idx];
+ #if defined(RENDERER_OGL)
+-	glTexImage2D(GL_TEXTURE_2D, 0, VRAM_INTERNAL_FORMAT, VRAM_WIDTH, VRAM_HEIGHT, 0, VRAM_FORMAT, GL_UNSIGNED_BYTE, vram);
++		// the dirty rectangle only: rows of VRAM_WIDTH pixels apart / лише змінений прямокутник: рядки через VRAM_WIDTH
++		const int x0 = s_vramDirtyX0[idx];
++		glPixelStorei(GL_UNPACK_ROW_LENGTH, VRAM_WIDTH);
++		glTexSubImage2D(GL_TEXTURE_2D, 0, x0, y0, s_vramDirtyX1[idx] - x0, s_vramDirtyY1[idx] - y0, VRAM_FORMAT, GL_UNSIGNED_BYTE, vram + y0 * VRAM_WIDTH + x0);
++		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+ #else
+-	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, VRAM_WIDTH, VRAM_HEIGHT, VRAM_FORMAT, GL_UNSIGNED_BYTE, vram);
++		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, VRAM_WIDTH, s_vramDirtyY1[idx] - y0, VRAM_FORMAT, GL_UNSIGNED_BYTE, vram + y0 * VRAM_WIDTH);
+ #endif
++		s_vramDirtyY0[idx] = s_vramDirtyY1[idx] = 0;
++	}
+ 
+ #endif
++	g_portVramUploads++;
++	g_portVramUploadSec += (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
  }
  
  // Draws a 24 bit display (DISPENV.isrgb24) to the window; x is in 16 bit pixels, w in 24 bit ones. w 0: black
@@ -2139,7 +2802,7 @@ index 8d7c35b..30148bb 100644
  {
  	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
  	framebuffer_need_update = 0;
-@@ -1877,8 +2033,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1877,8 +1929,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  	static GLuint s_framebuffer = 0;
  	static u_char s_pixels[VRAM_WIDTH * VRAM_HEIGHT * 4];
  
@@ -2151,7 +2814,7 @@ index 8d7c35b..30148bb 100644
  
  	if (h > VRAM_HEIGHT - y)
  		h = VRAM_HEIGHT - y;
-@@ -1894,9 +2052,19 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1894,22 +1948,46 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  		for (int j = 0; j < w; j++)
  		{
@@ -2174,7 +2837,38 @@ index 8d7c35b..30148bb 100644
  			*dst++ = 255;
  		}
  	}
-@@ -1923,25 +2091,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+ 
+-	if (!s_texture)
++	// RRJ PC: three textures in turn, each redefined only when the size changes: redefining the one the GPU is still
++	// blitting from made the driver wait for it (18 ms per movie frame on the Switch)
++	static GLuint s_textures[3];
++	static int s_texW[3], s_texH[3], s_texIdx;
++
++	if (!s_framebuffer)
+ 	{
+-		glGenTextures(1, &s_texture);
++		glGenTextures(3, s_textures);
+ 		glGenFramebuffers(1, &s_framebuffer);
+ 	}
+ 
++	s_texIdx = (s_texIdx + 1) % 3;
++	s_texture = s_textures[s_texIdx];
+ 	glBindTexture(GL_TEXTURE_2D, s_texture);
+-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s_pixels);
+-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);	// no mipmaps
++	if (s_texW[s_texIdx] != w || s_texH[s_texIdx] != h)
++	{
++		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, s_pixels);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);	// no mipmaps
++		s_texW[s_texIdx] = w;
++		s_texH[s_texIdx] = h;
++	}
++	else
++		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, s_pixels);
+ 	glBindTexture(GL_TEXTURE_2D, 0);
+ 	g_lastBoundTexture = 0;
+ 
+@@ -1923,25 +2001,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_framebuffer);
  	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture, 0);
@@ -2271,7 +2965,7 @@ index 8d7c35b..30148bb 100644
  void GR_EnableDepth(int enable)
  {
  	if (g_PreviousDepthMode == enable)
-@@ -2059,6 +2296,9 @@ void GR_BindVertexBuffer()
+@@ -2059,6 +2206,9 @@ void GR_BindVertexBuffer()
  {
  #if USE_OPENGL
  	glBindVertexArray(g_glVertexArray[g_curVertexBuffer]);
@@ -2281,7 +2975,7 @@ index 8d7c35b..30148bb 100644
  
  	glEnableVertexAttribArray(a_position);
  	glEnableVertexAttribArray(a_texcoord);
-@@ -2071,7 +2311,10 @@ void GR_BindVertexBuffer()
+@@ -2071,7 +2221,10 @@ void GR_BindVertexBuffer()
  
  	glEnableVertexAttribArray(a_zw);
  #else
@@ -2293,6 +2987,2129 @@ index 8d7c35b..30148bb 100644
  #endif
  	glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->u);
  	glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex*)NULL)->r);
+@@ -2096,6 +2249,9 @@ void GR_UpdateVertexBuffer(const GrVertex* vertices, int num_vertices)
+ 	GR_BindVertexBuffer();
+ 
+ #if USE_OPENGL
++	// RRJ PC: fresh storage first (orphaning): with several flushes a frame the buffer may still be in use by the GPU,
++	// and writing over it made the driver wait or copy
++	glBufferData(GL_ARRAY_BUFFER, sizeof(GrVertex) * MAX_VERTEX_BUFFER_SIZE, NULL, GL_DYNAMIC_DRAW);
+ 	glBufferSubData(GL_ARRAY_BUFFER, 0, num_vertices * sizeof(GrVertex), vertices);
+ #else
+ #error
+diff --git a/src/render/PsyX_render_dk.cpp b/src/render/PsyX_render_dk.cpp
+new file mode 100644
+index 0000000..636d7eb
+--- /dev/null
++++ b/src/render/PsyX_render_dk.cpp
+@@ -0,0 +1,1556 @@
++// RRJ PC: the PsyCross renderer on deko3d, for the Switch (built instead of PsyX_render.cpp when
++// PSYX_RENDERER_DEKO3D is defined, see port/switch/CMakeLists.txt). The same GR_* functions as the OpenGL renderer,
++// with the same results: through deko3d the game talks to the GPU almost directly, without mesa's OpenGL, whose
++// reads of GPU memory and waits for the GPU made the Switch build stutter.
++// RRJ PC: рендерер PsyCross на deko3d, для Switch (збирається замість PsyX_render.cpp, коли визначено
++// PSYX_RENDERER_DEKO3D, див. port/switch/CMakeLists.txt). Ті самі функції GR_*, що й у рендерера OpenGL, з тим самим
++// результатом: через deko3d гра працює з GPU майже напряму, без OpenGL від mesa, чиї читання пам'яті GPU й очікування
++// GPU спричиняли затримки в збірці для Switch.
++//
++// How it works / Як це влаштовано:
++// - Images are stored top row first (deko3d's default upper-left origin): the scene, VRAM and the captures all have
++//   the PS1's row order, so no copy flips anything. The projections are those of the OpenGL renderer.
++// - Commands go into one command buffer; its memory, the vertices and the data to upload come from a ring of three
++//   per-frame slices, each reused only after the GPU has signalled the fence of its frame.
++// - Uniforms are per shader, as in OpenGL: each of the four shaders has its own uniform buffer, written in command
++//   order (dkCmdBufPushConstants).
++// - What the CPU reads back (frame captures, GR_MoveScreenToVRAM, off-screen drawing) is copied by the GPU into
++//   CPU-cached memory, so reading it is as fast as reading any memory once the fence says it is there.
++// - Зображення зберігаються верхнім рядком першим (типовий для deko3d початок координат угорі ліворуч): сцена, VRAM і
++//   захоплення мають порядок рядків PS1, тож жодна копія нічого не перевертає. Проєкції ті самі, що в рендерера OpenGL.
++// - Команди йдуть в один буфер команд; його пам'ять, вершини й дані для вивантаження беруться з кільця трьох
++//   покадрових частин, і кожну знову беремо лише тоді, коли GPU подав фенс її кадру.
++// - Uniform-змінні належать шейдеру, як в OpenGL: кожен із чотирьох шейдерів має власний буфер, який записуємо в
++//   порядку команд (dkCmdBufPushConstants).
++// - Те, що процесор читає назад (захоплення кадрів, GR_MoveScreenToVRAM, малювання поза екраном), GPU копіює в
++//   пам'ять, яку кешує процесор, тож читати її так само швидко, як будь-яку пам'ять, щойно фенс скаже, що дані там.
++
++#include "PsyX/PsyX_public.h"
++
++#include "../platform.h"
++#include "../gpu/PsyX_GPU.h"
++
++#include "PsyX/PsyX_render.h"
++#include "PsyX/PsyX_globals.h"
++#include "PsyX/util/timer.h"
++
++#include <assert.h>
++#include <string.h>
++#include <stdlib.h>
++#include <math.h>
++
++#if defined(RENDERER_DK)
++
++#include <deko3d.h>
++
++extern "C" {
++	// libnx (switch.h would clash with the PSX library names) / libnx (switch.h конфліктує з назвами бібліотеки PSX)
++	void* nwindowGetDefault(void);
++	int appletGetOperationMode(void);	// AppletOperationMode: 0 handheld, 1 docked / 0 у руках, 1 у доку
++
++	// the shaders built by uam (port/switch/shaders) / шейдери, зібрані uam (port/switch/shaders)
++	extern const unsigned char g_dkshPsxVsh[], g_dkshPsx4Fsh[], g_dkshPsx8Fsh[], g_dkshPsx16Fsh[], g_dkshPsx32Fsh[];
++	extern const unsigned int g_dkshPsxVsh_size, g_dkshPsx4Fsh_size, g_dkshPsx8Fsh_size, g_dkshPsx16Fsh_size,
++		g_dkshPsx32Fsh_size;
++
++	void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
++	void Port_DrawOverlay(int drawW, int drawH);
++}
++
++extern SDL_Window* g_window;
++
++#define PSX_SCREEN_ASPECT	(240.0f / 320.0f)			// PSX screen is mapped always to this aspect
++
++int g_PreviousBlendMode = BM_NONE;
++int g_PreviousDepthMode = 0;
++int g_PreviousStencilMode = 0;
++int g_PreviousScissorState = 0;
++int g_PreviousOffscreenState = 0;
++RECT16 g_PreviousFramebuffer = { 0,0,0,0 };
++RECT16 g_PreviousOffscreen = { 0,0,0,0 };
++
++TextureID g_vramTexture;
++TextureID g_whiteTexture;
++
++int g_windowWidth = 0;
++int g_windowHeight = 0;
++
++int g_dbg_wireframeMode = 0;
++int g_dbg_texturelessMode = 0;
++
++int g_cfg_pgxpTextureCorrection = 1;
++int g_cfg_pgxpZBuffer = 1;
++int g_cfg_bilinearFiltering = 0;
++
++#include "PsyX_render_shared.inc"
++
++// ---------------------------------------------------------------- objects / об'єкти
++
++#define SCENE_MAX_W		1920
++#define SCENE_MAX_H		1080
++#define NUM_SWAP		3
++#define OVERLAY_MAX		1024
++
++static const uint32_t kSlices = 3;
++static const uint32_t kSliceSize = 12u << 20;		// per frame: vertices, uploads / на кадр: вершини, вивантаження
++static const uint32_t kCmdSlice = 4u << 20;			// per frame: commands / на кадр: команди
++static const uint32_t kCmdChunk = 256u << 10;
++static const uint32_t kCapBytes = VRAM_WIDTH * VRAM_HEIGHT * 4;
++
++// image ids in the descriptor set (TextureID = id + 1) / номери зображень у наборі дескрипторів (TextureID = номер + 1)
++// two VRAM textures, as the OpenGL renderer: see GR_UpdateVRAM / дві текстури VRAM, як у рендерера OpenGL: див. GR_UpdateVRAM
++enum { IMG_VRAM, IMG_VRAM2, IMG_LUT, IMG_WHITE, IMG_USER0, IMG_COUNT = IMG_USER0 + 8 };
++enum { SMP_NEAREST_REPEAT, SMP_NEAREST_CLAMP, SMP_LINEAR_CLAMP, SMP_COUNT };
++
++static DkDevice s_dev;
++static DkQueue s_queue;
++static DkCmdBuf s_cmd;
++static DkSwapchain s_swapchain;
++static DkMemBlock s_imgMem, s_codeMem, s_dataMem, s_dynMem, s_cmdMem, s_readMem;
++static uint32_t s_imgOff, s_codeOff;
++static uint8_t* s_dynCpu;
++static DkGpuAddr s_dynGpu, s_dataGpu;
++static uint8_t* s_readCpu;
++static DkGpuAddr s_readGpu;
++
++static DkImage s_images[IMG_COUNT];
++static int s_imageUsed[IMG_COUNT];
++static int s_imageLinear[IMG_COUNT];
++static DkImage s_scene, s_sceneTmp, s_depth, s_offImg, s_fbImg, s_moveImg, s_movieImg, s_overlayImg;
++static DkImage s_swap[NUM_SWAP];
++static DkImage* s_target;			// the bound colour target / прив'язана ціль кольору
++static int s_targetDepth;			// it has the depth and stencil buffer / з буфером глибини й трафарету
++static int s_targetW, s_targetH;
++static DkImage* s_curSwap;			// during GR_SwapWindow / під час GR_SwapWindow
++static int s_outW, s_outH;			// the shown part of the swapchain images / показана частина зображень ланцюжка
++static int s_swapInterval = -1;
++
++static DkShader s_vsh, s_fsh[4];
++
++// the static data block / блок постійних даних
++static const uint32_t kDescImgOff = 0, kDescSmpOff = 1024, kUboOff = 2048, kUboSize = 256;
++
++// the readback block / блок читання назад
++static const uint32_t kReadCapOff = 0;
++static const uint32_t kReadMoveOff = FB_RING * kCapBytes;
++static const uint32_t kReadOffOff = kReadMoveOff + kCapBytes;
++static const uint32_t kReadSize = kReadOffOff + kCapBytes;
++
++// ---------------------------------------------------------------- command and data ring / кільце команд і даних
++
++static uint32_t s_slice, s_sliceOff, s_cmdOff;
++static DkFence s_sliceFence[kSlices];
++static int s_sliceFenced[kSlices];
++static uint64_t s_recSeq = 1;		// the list being recorded / список, який записуємо
++static uint64_t s_subSeq = 0;		// the last list submitted / останній поданий список
++static DkMemBlock s_spareMem[16];	// command memory beyond the slice (should never be needed) / пам'ять команд понад частину
++static int s_spareNum;
++
++// command memory of the current frame / пам'ять команд поточного кадру
++static int CmdAlloc(uint32_t size, uint32_t* off)
++{
++	const uint32_t o = (s_cmdOff + DK_CMDMEM_ALIGNMENT - 1) & ~(DK_CMDMEM_ALIGNMENT - 1);
++	if (o + size > kCmdSlice)
++		return 0;
++	*off = s_slice * kCmdSlice + o;
++	s_cmdOff = o + size;
++	return 1;
++}
++
++// data memory of the current frame / пам'ять даних поточного кадру
++static int SliceAlloc(uint32_t size, uint32_t align, uint32_t* off)
++{
++	const uint32_t o = (s_sliceOff + align - 1) & ~(align - 1);
++	if (o + size > kSliceSize)
++		return 0;
++	*off = s_slice * kSliceSize + o;
++	s_sliceOff = o + size;
++	return 1;
++}
++
++// deko3d asks for more command memory / deko3d просить більше пам'яті для команд
++static void CmdAddMem(void* userData, DkCmdBuf cmd, size_t minReqSize)
++{
++	uint32_t size = (uint32_t)((minReqSize + kCmdChunk - 1) / kCmdChunk * kCmdChunk);
++	uint32_t off;
++	if (CmdAlloc(size, &off))
++	{
++		dkCmdBufAddMemory(cmd, s_cmdMem, off, size);
++		return;
++	}
++	// the slice is full in the middle of a command: a block of its own, kept to the end
++	// частина заповнена посеред команди: окремий блок, що живе до кінця
++	DkMemBlockMaker m;
++	size = (size + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
++	dkMemBlockMakerDefaults(&m, s_dev, size);
++	m.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
++	DkMemBlock b = dkMemBlockCreate(&m);
++	if (!b)
++	{
++		eprinterr("deko3d: out of command memory\n");
++		abort();
++	}
++	if (s_spareNum < (int)(sizeof(s_spareMem) / sizeof(s_spareMem[0])))
++		s_spareMem[s_spareNum++] = b;	// more than that are freed with the process / решту звільнить завершення процесу
++	eprintwarn("deko3d: the frame's command memory ran out, %u bytes more\n", size);
++	dkCmdBufAddMemory(cmd, b, 0, size);
++}
++
++// Submits what is recorded so far; recording goes on / Подає записане досі; запис триває далі
++static const char* s_lastOp = "start";	// for the log when the GPU fails / для журналу, коли GPU дає збій
++
++static void Submit()
++{
++	static int s_reported;
++	DkCmdList list = dkCmdBufFinishList(s_cmd);
++	dkQueueSubmitCommands(s_queue, list);
++	dkQueueFlush(s_queue);
++	s_subSeq = s_recSeq++;
++	if (!s_reported && dkQueueIsInErrorState(s_queue))
++	{
++		s_reported = 1;
++		fprintf(stderr, "deko3d: the GPU queue failed (list %llu, last: %s)\n", (unsigned long long)s_subSeq, s_lastOp);
++		fflush(stderr);
++	}
++}
++
++// dkCmdBufClear keeps the command buffer's memory: it gets a fresh chunk of the current slice, or it would go on
++// writing into the old one, which DynAlloc hands out again (vertices over commands: the GPU failed)
++// dkCmdBufClear залишає буферу команд його пам'ять: він отримує свіжий шматок поточної частини, інакше писав би далі
++// у старий, який DynAlloc видає знову (вершини поверх команд: GPU давав збій)
++static void CmdFreshMemory()
++{
++	uint32_t off;
++	dkCmdBufClear(s_cmd);
++	if (CmdAlloc(kCmdChunk, &off))
++		dkCmdBufAddMemory(s_cmd, s_cmdMem, off, kCmdChunk);
++}
++
++// The slice is full: waits for the GPU, then starts the slice over / Частина заповнена: чекаємо на GPU, тоді
++// починаємо частину заново
++static void DynStall()
++{
++	Submit();
++	dkQueueWaitIdle(s_queue);
++	s_sliceOff = 0;
++	s_cmdOff = 0;
++	CmdFreshMemory();
++}
++
++static void* DynAlloc(uint32_t size, uint32_t align, DkGpuAddr* gpu)
++{
++	uint32_t off;
++	if (size + align > kSliceSize)
++		return NULL;
++	if (s_sliceOff + size + align > kSliceSize)
++		DynStall();
++	if (!SliceAlloc(size, align, &off))
++		return NULL;
++	*gpu = s_dynGpu + off;
++	return s_dynCpu + off;
++}
++
++// The end of a frame's commands: the fence of its slice, submitted; the next slice once the GPU is done with it
++// Кінець команд кадру: фенс його частини, подано; наступна частина, щойно GPU з нею закінчить
++static void EndSlice()
++{
++	dkCmdBufSignalFence(s_cmd, &s_sliceFence[s_slice], true);
++	s_sliceFenced[s_slice] = 1;
++	Submit();
++}
++
++static void NextSlice()
++{
++	s_slice = (s_slice + 1) % kSlices;
++	if (s_sliceFenced[s_slice])
++		dkFenceWait(&s_sliceFence[s_slice], -1);
++	s_sliceOff = 0;
++	s_cmdOff = 0;
++	CmdFreshMemory();
++}
++
++// Waits for a fence recorded in list `seq` / Чекає на фенс, записаний у списку seq
++static void WaitRecorded(DkFence* f, uint64_t seq)
++{
++	if (seq > s_subSeq)
++		Submit();
++	dkFenceWait(f, -1);
++}
++
++// ---------------------------------------------------------------- images / зображення
++
++static DkMemBlock MakeBlock(uint32_t size, uint32_t flags)
++{
++	DkMemBlockMaker m;
++	size = (size + DK_MEMBLOCK_ALIGNMENT - 1) & ~(DK_MEMBLOCK_ALIGNMENT - 1);
++	dkMemBlockMakerDefaults(&m, s_dev, size);
++	m.flags = flags;
++	return dkMemBlockCreate(&m);
++}
++
++static int MakeImage(DkImage* img, DkImageFormat fmt, int w, int h, uint32_t flags)
++{
++	DkImageLayoutMaker m;
++	DkImageLayout layout;
++	dkImageLayoutMakerDefaults(&m, s_dev);
++	m.flags = flags;
++	m.format = fmt;
++	m.dimensions[0] = w;
++	m.dimensions[1] = h;
++	dkImageLayoutInitialize(&layout, &m);
++
++	const uint32_t align = dkImageLayoutGetAlignment(&layout);
++	const uint64_t size = dkImageLayoutGetSize(&layout);
++	const uint32_t off = (s_imgOff + align - 1) & ~(align - 1);
++	if (off + size > dkMemBlockGetSize(s_imgMem))
++	{
++		eprinterr("deko3d: out of image memory (%dx%d)\n", w, h);
++		return 0;
++	}
++	dkImageInitialize(img, &layout, s_imgMem, off);
++	s_imgOff = off + (uint32_t)size;
++	return 1;
++}
++
++static DkImageView View(const DkImage* img)
++{
++	DkImageView v;
++	dkImageViewDefaults(&v, img);
++	return v;
++}
++
++static DkImageRect Rect(int x, int y, int w, int h)
++{
++	DkImageRect r;
++	r.x = x; r.y = y; r.z = 0;
++	r.width = w; r.height = h; r.depth = 1;
++	return r;
++}
++
++// The image's descriptor, in command order / Дескриптор зображення, у порядку команд
++static void SetImageDescriptor(int id)
++{
++	DkImageDescriptor d;
++	DkImageView v = View(&s_images[id]);
++	dkImageDescriptorInitialize(&d, &v, false, false);
++	dkCmdBufPushData(s_cmd, s_dataGpu + kDescImgOff + id * sizeof(DkImageDescriptor), &d, sizeof(d));
++	dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
++}
++
++// The GPU waits for the work before a transfer and after it (images drawn, then copied; copied, then sampled)
++// GPU чекає на роботу перед передаванням і після нього (зображення намальоване, потім копіюється; скопійоване, потім
++// його читає шейдер)
++static void TransferBarrier()
++{
++	dkCmdBufBarrier(s_cmd, DkBarrier_Full, DkInvalidateFlags_Image);
++}
++
++// w x h pixels of bpp bytes from src (rows `stride` bytes apart) into img at (x, y)
++// w x h пікселів по bpp байтів із src (рядки через stride байтів) у img у точку (x, y)
++static void Upload(DkImage* img, int x, int y, int w, int h, const void* src, int stride, int bpp)
++{
++	if (w <= 0 || h <= 0)
++		return;
++	DkGpuAddr gpu;
++	uint8_t* dst = (uint8_t*)DynAlloc(w * h * bpp, 256, &gpu);
++	if (!dst)
++	{
++		eprinterr("deko3d: upload of %dx%d too big\n", w, h);
++		return;
++	}
++	if (src)
++	{
++		for (int i = 0; i < h; i++)
++			memcpy(dst + i * w * bpp, (const uint8_t*)src + i * stride, w * bpp);
++	}
++	else
++		memset(dst, 0, w * h * bpp);
++
++	DkCopyBuf cb = { gpu, 0, 0 };
++	DkImageView v = View(img);
++	DkImageRect r = Rect(x, y, w, h);
++	s_lastOp = "upload";
++	TransferBarrier();
++	dkCmdBufCopyBufferToImage(s_cmd, &cb, &v, &r, 0);
++	TransferBarrier();
++}
++
++// Like Upload, but the caller writes the pixels: returns where (w x h tight rows), then UploadEnd
++// Як Upload, але пікселі пише викликач: повертає куди (щільні рядки w x h), далі UploadEnd
++static DkGpuAddr s_upGpu;
++static uint8_t* UploadBegin(int w, int h, int bpp)
++{
++	return (uint8_t*)DynAlloc(w * h * bpp, 256, &s_upGpu);
++}
++
++static void UploadEnd(DkImage* img, int x, int y, int w, int h)
++{
++	DkCopyBuf cb = { s_upGpu, 0, 0 };
++	s_lastOp = "upload (movie)";
++	DkImageView v = View(img);
++	DkImageRect r = Rect(x, y, w, h);
++	TransferBarrier();
++	dkCmdBufCopyBufferToImage(s_cmd, &cb, &v, &r, 0);
++	TransferBarrier();
++}
++
++static void Blit(DkImage* src, int sx, int sy, int sw, int sh, DkImage* dst, int dx, int dy, int dw, int dh, int linear)
++{
++	if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
++		return;
++	DkImageView sv = View(src), dv = View(dst);
++	DkImageRect sr = Rect(sx, sy, sw, sh), dr = Rect(dx, dy, dw, dh);
++	s_lastOp = "blit";
++	TransferBarrier();
++	dkCmdBufBlitImage(s_cmd, &sv, &sr, &dv, &dr, linear ? DkBlitFlag_FilterLinear : DkBlitFlag_FilterNearest, 0);
++	TransferBarrier();
++}
++
++// w x h pixels of img at (x, y) to the readback block at off, as tight RGBA rows
++// w x h пікселів img з точки (x, y) у блок читання назад за зсувом off, щільними рядками RGBA
++static void ReadBack(DkImage* img, int x, int y, int w, int h, uint32_t off)
++{
++	DkImageView v = View(img);
++	DkImageRect r = Rect(x, y, w, h);
++	DkCopyBuf cb = { s_readGpu + off, 0, 0 };
++	s_lastOp = "readback";
++	TransferBarrier();
++	dkCmdBufCopyImageToBuffer(s_cmd, &v, &r, &cb, 0);
++	TransferBarrier();
++}
++
++// The pixels the GPU wrote there, after its fence / Пікселі, які туди записав GPU, після його фенса
++static const u_int* ReadPixels(uint32_t off, uint32_t bytes)
++{
++	dkMemBlockFlushCpuCache(s_readMem, off, bytes);
++	return (const u_int*)(s_readCpu + off);
++}
++
++// ---------------------------------------------------------------- state / стан
++
++struct PsxUniforms
++{
++	float projection[16];
++	float texelSize[2];
++	float pad0[2];
++	int texWindow[4];
++	int bilinearFilter;
++	int pad1[3];
++};
++
++static PsxUniforms s_uni[4], s_uniSent[4];
++static int s_curShader = -1;
++static TextureID s_curTexture = 0;
++
++static int s_scissorOn;
++static DkScissor s_scissorRect = { 0, 0, SCENE_MAX_W, SCENE_MAX_H };
++static int s_blendMode = BM_NONE;
++static int s_depthOn;
++static int s_stencilPrim;
++static float s_polyOffset;
++static int s_wireframe;
++static int s_offscreen;
++
++enum { DIRTY_BLEND = 1, DIRTY_DS = 2, DIRTY_RAST = 4, DIRTY_SCISSOR = 8, DIRTY_ALL = 15 };
++static int s_dirty = DIRTY_ALL;
++
++static DkGpuAddr UboAddr(int shader)
++{
++	return s_dataGpu + kUboOff + shader * kUboSize;
++}
++
++static void PushUniforms()
++{
++	if (s_curShader < 0 || memcmp(&s_uni[s_curShader], &s_uniSent[s_curShader], sizeof(PsxUniforms)) == 0)
++		return;
++	s_uniSent[s_curShader] = s_uni[s_curShader];
++	dkCmdBufPushConstants(s_cmd, UboAddr(s_curShader), kUboSize, 0, sizeof(PsxUniforms), &s_uni[s_curShader]);
++}
++
++static void ApplyScissor()
++{
++	DkScissor s;
++	if (s_scissorOn)
++	{
++		int x0 = (int)s_scissorRect.x, y0 = (int)s_scissorRect.y;
++		int x1 = x0 + (int)s_scissorRect.width, y1 = y0 + (int)s_scissorRect.height;
++		if (x0 < 0) x0 = 0;
++		if (y0 < 0) y0 = 0;
++		if (x1 > s_targetW) x1 = s_targetW;
++		if (y1 > s_targetH) y1 = s_targetH;
++		if (x1 < x0) x1 = x0;
++		if (y1 < y0) y1 = y0;
++		s.x = x0; s.y = y0; s.width = x1 - x0; s.height = y1 - y0;
++	}
++	else
++	{
++		s.x = 0; s.y = 0; s.width = s_targetW; s.height = s_targetH;
++	}
++	dkCmdBufSetScissors(s_cmd, 0, &s, 1);
++}
++
++static void ApplyState()
++{
++	if (s_dirty & DIRTY_BLEND)
++	{
++		DkColorState cs;
++		dkColorStateDefaults(&cs);
++		dkColorStateSetBlendEnable(&cs, 0, s_blendMode != BM_NONE);
++		dkCmdBufBindColorState(s_cmd, &cs);
++
++		if (s_blendMode != BM_NONE)
++		{
++			DkBlendState bs;
++			dkBlendStateDefaults(&bs);
++			dkBlendStateSetOps(&bs, s_blendMode == BM_SUBTRACT ? DkBlendOp_RevSub : DkBlendOp_Add, DkBlendOp_Add);
++			switch (s_blendMode)
++			{
++			case BM_AVERAGE:
++				dkBlendStateSetFactors(&bs, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha, DkBlendFactor_SrcAlpha, DkBlendFactor_InvSrcAlpha);
++				break;
++			case BM_ADD:
++			case BM_SUBTRACT:
++				dkBlendStateSetFactors(&bs, DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One);
++				break;
++			case BM_ADD_QUATER_SOURCE:
++				dkBlendStateSetFactors(&bs, DkBlendFactor_ConstAlpha, DkBlendFactor_One, DkBlendFactor_ConstAlpha, DkBlendFactor_One);
++				break;
++			}
++			dkCmdBufBindBlendStates(s_cmd, 0, &bs, 1);
++			dkCmdBufSetBlendConst(s_cmd, 0.25f, 0.25f, 0.25f, 0.5f);
++		}
++	}
++
++	if (s_dirty & DIRTY_DS)
++	{
++		// OpenGL keeps the stencil test on; the off-screen target has no depth or stencil, so neither is tested there
++		// OpenGL тримає тест трафарету ввімкненим; ціль поза екраном не має глибини й трафарету, тож там їх не перевіряємо
++		DkDepthStencilState ds;
++		dkDepthStencilStateDefaults(&ds);
++		// no depth or stencil test without their buffer (the off-screen target, the swapchain image)
++		// без буфера глибини й трафарету немає й їхніх тестів (ціль поза екраном, зображення ланцюжка показу)
++		ds.depthTestEnable = s_depthOn && g_cfg_pgxpZBuffer && s_targetDepth;
++		ds.depthWriteEnable = s_targetDepth;
++		ds.depthCompareOp = DkCompareOp_Lequal;
++		ds.stencilTestEnable = s_targetDepth;
++		if (s_stencilPrim)
++		{
++			ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Always;
++			ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Replace;
++			ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Replace;
++			ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Replace;
++		}
++		else
++		{
++			ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_NotEqual;
++			ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Replace;
++			ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Keep;
++			ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Keep;
++		}
++		dkCmdBufBindDepthStencilState(s_cmd, &ds);
++		dkCmdBufSetStencil(s_cmd, DkFace_FrontAndBack, 0xFF, 1, s_stencilPrim ? 0x10 : 0xFF);
++	}
++
++	if (s_dirty & DIRTY_RAST)
++	{
++		DkRasterizerState rs;
++		dkRasterizerStateDefaults(&rs);
++		rs.cullMode = DkFace_None;
++		rs.polygonModeFront = rs.polygonModeBack = s_wireframe ? DkPolygonMode_Line : DkPolygonMode_Fill;
++		rs.depthBiasEnableMask = s_polyOffset != 0.0f ? DkPolygonFlag_Fill : 0;
++		dkCmdBufBindRasterizerState(s_cmd, &rs);
++		if (s_polyOffset != 0.0f)
++			dkCmdBufSetDepthBias(s_cmd, s_polyOffset, 0.0f, 0.0f);
++	}
++
++	if (s_dirty & DIRTY_SCISSOR)
++		ApplyScissor();
++
++	s_dirty = 0;
++}
++
++static void BindTarget(DkImage* color, DkImage* depth, int w, int h)
++{
++	DkImageView cv = View(color), dv;
++	DkImageView const* colors[] = { &cv };
++	if (depth)
++		dv = View(depth);
++	dkCmdBufBindRenderTargets(s_cmd, colors, 1, depth ? &dv : NULL);
++	s_target = color;
++	s_targetDepth = depth != NULL;
++	s_targetW = w;
++	s_targetH = h;
++	s_dirty |= DIRTY_SCISSOR | DIRTY_DS;
++}
++
++static void BindScene()
++{
++	BindTarget(&s_scene, &s_depth, g_windowWidth, g_windowHeight);
++}
++
++// Clears with the scissor of the moment, as glClear / Очищує з поточними ножицями, як glClear
++static void ClearTarget(int color, float r, float g, float b, float a, int depth, int stencil)
++{
++	ApplyState();
++	s_lastOp = "clear";
++	if (color)
++		dkCmdBufClearColorFloat(s_cmd, 0, DkColorMask_RGBA, r, g, b, a);
++	if ((depth || stencil) && s_target == &s_scene)
++		dkCmdBufClearDepthStencil(s_cmd, depth != 0, 1.0f, stencil ? 0xFF : 0, 0);
++}
++
++// The same with no scissor / Те саме без ножиць
++static void ClearTargetAll(int color, float r, float g, float b, float a, int depth, int stencil)
++{
++	const int on = s_scissorOn;
++	s_scissorOn = 0;
++	s_dirty |= DIRTY_SCISSOR;
++	ClearTarget(color, r, g, b, a, depth, stencil);
++	s_scissorOn = on;
++	s_dirty |= DIRTY_SCISSOR;
++}
++
++// ---------------------------------------------------------------- init / запуск
++
++void GR_ResetDevice();
++void GR_SetViewPort(int x, int y, int width, int height);
++void GR_SetScissorState(int enable);
++void GR_SetWireframe(int enable);
++void GR_UpdateVRAM();
++
++static void DkDebug(void* userData, const char* context, DkResult result, const char* message)
++{
++	fprintf(stderr, "deko3d: %s: error %d %s (last: %s)\n", context ? context : "", (int)result, message ? message : "",
++		s_lastOp);
++	fflush(stderr);
++}
++
++static void LoadShader(DkShader* sh, const unsigned char* code, unsigned int size)
++{
++	const uint32_t off = (s_codeOff + DK_SHADER_CODE_ALIGNMENT - 1) & ~(DK_SHADER_CODE_ALIGNMENT - 1);
++	memcpy((uint8_t*)dkMemBlockGetCpuAddr(s_codeMem) + off, code, size);
++	s_codeOff = off + size;
++
++	DkShaderMaker m;
++	dkShaderMakerDefaults(&m, s_codeMem, off);
++	dkShaderInitialize(sh, &m);
++	if (!dkShaderIsValid(sh))
++		eprinterr("deko3d: shader at %u is not valid\n", off);
++}
++
++int GR_InitialiseRender(char* windowName, int width, int height, int fullscreen)
++{
++	g_windowWidth = width < SCENE_MAX_W ? width : SCENE_MAX_W;
++	g_windowHeight = height < SCENE_MAX_H ? height : SCENE_MAX_H;
++
++	DkDeviceMaker dm;
++	dkDeviceMakerDefaults(&dm);
++	dm.cbDebug = DkDebug;
++	dm.flags = DkDeviceFlags_DepthMinusOneToOne | DkDeviceFlags_OriginUpperLeft;	// OpenGL's depth range / діапазон глибини OpenGL
++	s_dev = dkDeviceCreate(&dm);
++	if (!s_dev)
++	{
++		eprinterr("deko3d: no device\n");
++		return 0;
++	}
++
++	DkQueueMaker qm;
++	dkQueueMakerDefaults(&qm, s_dev);
++	qm.flags = DkQueueFlags_Graphics | DkQueueFlags_HighPrio;
++	qm.commandMemorySize = 1u << 20;
++	qm.flushThreshold = 256u << 10;
++	qm.perWarpScratchMemorySize = 8 * DK_PER_WARP_SCRATCH_MEM_ALIGNMENT;	// the fragment shaders need 2 KB / фрагментним шейдерам треба 2 КБ
++	s_queue = dkQueueCreate(&qm);
++
++	// about 66 MB of images: 3 swapchain images, the scene, its copy and depth at 1080p, six of VRAM size and the
++	// overlay / близько 66 МБ зображень: 3 зображення ланцюжка показу, сцена, її копія й глибина в 1080p, шість
++	// розміру VRAM і накладка
++	s_imgMem = MakeBlock(80u << 20, DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image);
++	s_codeMem = MakeBlock(256u << 10, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code);
++	s_dataMem = MakeBlock(64u << 10, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
++	// commands as deko3d's examples keep them; the data the CPU writes every frame (vertices, pixels to upload) not in
++	// the GPU's cache, or the GPU reads old copies of it from there (dots all over the textures)
++	// команди так, як їх тримають приклади deko3d; дані, які процесор пише щокадру (вершини, пікселі для вивантаження),
++	// не в кеші GPU, інакше GPU читає звідти їхні старі копії (крапки по всіх текстурах)
++	s_cmdMem = MakeBlock(kSlices * kCmdSlice, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached);
++	s_dynMem = MakeBlock(kSlices * kSliceSize, DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached);
++	s_readMem = MakeBlock(kReadSize, DkMemBlockFlags_CpuCached | DkMemBlockFlags_GpuUncached);
++	if (!s_imgMem || !s_codeMem || !s_dataMem || !s_dynMem || !s_cmdMem || !s_readMem)
++	{
++		eprinterr("deko3d: out of memory\n");
++		return 0;
++	}
++	s_dynCpu = (uint8_t*)dkMemBlockGetCpuAddr(s_dynMem);
++	s_dynGpu = dkMemBlockGetGpuAddr(s_dynMem);
++	s_dataGpu = dkMemBlockGetGpuAddr(s_dataMem);
++	s_readCpu = (uint8_t*)dkMemBlockGetCpuAddr(s_readMem);
++	s_readGpu = dkMemBlockGetGpuAddr(s_readMem);
++	memset(dkMemBlockGetCpuAddr(s_dataMem), 0, 64u << 10);
++
++	DkCmdBufMaker cm;
++	dkCmdBufMakerDefaults(&cm, s_dev);
++	cm.cbAddMem = CmdAddMem;
++	s_cmd = dkCmdBufCreate(&cm);
++
++	// the swapchain: 1080p images, the handheld screen shows their top left 720p (dkSwapchainSetCrop)
++	// ланцюжок показу: зображення 1080p, екран у руках показує їхні верхні ліві 720p (dkSwapchainSetCrop)
++	DkImage const* swapImages[NUM_SWAP];
++	for (int i = 0; i < NUM_SWAP; i++)
++	{
++		if (!MakeImage(&s_swap[i], DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H,
++			DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine))
++			return 0;
++		swapImages[i] = &s_swap[i];
++	}
++	DkSwapchainMaker sm;
++	dkSwapchainMakerDefaults(&sm, s_dev, nwindowGetDefault(), swapImages, NUM_SWAP);
++	s_swapchain = dkSwapchainCreate(&sm);
++	if (!s_swapchain)
++	{
++		eprinterr("deko3d: no swapchain\n");
++		return 0;
++	}
++
++	eprintf("*Video adapter: deko3d (Switch), %d swapchain images\n", NUM_SWAP);
++	return 1;
++}
++
++int GR_InitialisePSX()
++{
++	SDL_memset(vram, 0, VRAM_WIDTH * VRAM_HEIGHT * sizeof(unsigned short));
++	GR_InitRG8LUT();
++
++	// images / зображення
++	const uint32_t rt2d = DkImageFlags_UsageRender | DkImageFlags_Usage2DEngine;
++	if (!MakeImage(&s_scene, DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H, rt2d) ||
++		!MakeImage(&s_sceneTmp, DkImageFormat_RGBA8_Unorm, SCENE_MAX_W, SCENE_MAX_H, rt2d) ||
++		!MakeImage(&s_depth, DkImageFormat_Z24S8, SCENE_MAX_W, SCENE_MAX_H, DkImageFlags_UsageRender) ||
++		!MakeImage(&s_offImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
++		!MakeImage(&s_fbImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
++		!MakeImage(&s_moveImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
++		!MakeImage(&s_movieImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
++		!MakeImage(&s_overlayImg, DkImageFormat_RGBA8_Unorm, OVERLAY_MAX, OVERLAY_MAX, rt2d) ||
++		!MakeImage(&s_images[IMG_VRAM], DkImageFormat_RG8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
++		!MakeImage(&s_images[IMG_VRAM2], DkImageFormat_RG8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
++		!MakeImage(&s_images[IMG_LUT], DkImageFormat_RGBA8_Unorm, LUT_WIDTH, LUT_HEIGHT, 0) ||
++		!MakeImage(&s_images[IMG_WHITE], DkImageFormat_RGBA8_Unorm, 1, 1, 0))
++		return 0;
++	s_imageUsed[IMG_VRAM] = s_imageUsed[IMG_VRAM2] = s_imageUsed[IMG_LUT] = s_imageUsed[IMG_WHITE] = 1;
++	g_vramTexture = IMG_VRAM + 1;
++	g_whiteTexture = IMG_WHITE + 1;
++
++	// shaders / шейдери
++	LoadShader(&s_vsh, g_dkshPsxVsh, g_dkshPsxVsh_size);
++	LoadShader(&s_fsh[TF_4_BIT], g_dkshPsx4Fsh, g_dkshPsx4Fsh_size);
++	LoadShader(&s_fsh[TF_8_BIT], g_dkshPsx8Fsh, g_dkshPsx8Fsh_size);
++	LoadShader(&s_fsh[TF_16_BIT], g_dkshPsx16Fsh, g_dkshPsx16Fsh_size);
++	LoadShader(&s_fsh[TF_32_BIT_RGBA], g_dkshPsx32Fsh, g_dkshPsx32Fsh_size);
++
++	// descriptors and samplers / дескриптори й семплери
++	dkCmdBufBindImageDescriptorSet(s_cmd, s_dataGpu + kDescImgOff, IMG_COUNT);
++	dkCmdBufBindSamplerDescriptorSet(s_cmd, s_dataGpu + kDescSmpOff, SMP_COUNT);
++	for (int id = IMG_VRAM; id <= IMG_WHITE; id++)
++		SetImageDescriptor(id);
++	for (int i = 0; i < SMP_COUNT; i++)
++	{
++		DkSampler smp;
++		DkSamplerDescriptor sd;
++		dkSamplerDefaults(&smp);
++		smp.minFilter = smp.magFilter = i == SMP_LINEAR_CLAMP ? DkFilter_Linear : DkFilter_Nearest;
++		const DkWrapMode wrap = i == SMP_NEAREST_REPEAT ? DkWrapMode_Repeat : DkWrapMode_ClampToEdge;
++		smp.wrapMode[0] = smp.wrapMode[1] = smp.wrapMode[2] = wrap;
++		dkSamplerDescriptorInitialize(&sd, &smp);
++		dkCmdBufPushData(s_cmd, s_dataGpu + kDescSmpOff + i * sizeof(DkSamplerDescriptor), &sd, sizeof(sd));
++	}
++	dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
++
++	// the LUT and the white texel / таблиця кольорів і білий тексель
++	const unsigned int white = 0xFFFFFFFF;
++	Upload(&s_images[IMG_LUT], 0, 0, LUT_WIDTH, LUT_HEIGHT, rgLUT, LUT_WIDTH * 4, 4);
++	Upload(&s_images[IMG_WHITE], 0, 0, 1, 1, &white, 4, 4);
++
++	// the vertex layout of GrVertex / розташування вершини GrVertex
++	static_assert(sizeof(GrVertex) == 32, "GrVertex");
++	DkVtxAttribState attribs[5];
++	memset(attribs, 0, sizeof(attribs));
++	attribs[0].offset = offsetof(GrVertex, x);	attribs[0].size = DkVtxAttribSize_4x32;	attribs[0].type = DkVtxAttribType_Float;	// a_position
++	attribs[1].offset = offsetof(GrVertex, w);	attribs[1].size = DkVtxAttribSize_1x32;	attribs[1].type = DkVtxAttribType_Float;	// a_zw
++	attribs[2].offset = offsetof(GrVertex, u);	attribs[2].size = DkVtxAttribSize_4x8;	attribs[2].type = DkVtxAttribType_Uscaled;	// a_texcoord
++	attribs[3].offset = offsetof(GrVertex, r);	attribs[3].size = DkVtxAttribSize_4x8;	attribs[3].type = DkVtxAttribType_Unorm;	// a_color
++	attribs[4].offset = offsetof(GrVertex, tcx);	attribs[4].size = DkVtxAttribSize_4x8;	attribs[4].type = DkVtxAttribType_Sscaled;	// a_extra
++	DkVtxBufferState vbs = { sizeof(GrVertex), 0 };
++	dkCmdBufBindVtxAttribState(s_cmd, attribs, 5);
++	dkCmdBufBindVtxBufferState(s_cmd, &vbs, 1);
++
++	DkMultisampleState ms;
++	dkMultisampleStateDefaults(&ms);
++	dkCmdBufBindMultisampleState(s_cmd, &ms);
++	DkColorWriteState cws;
++	dkColorWriteStateDefaults(&cws);
++	dkCmdBufBindColorWriteState(s_cmd, &cws);
++
++	// the scene, cleared / сцена, очищена
++	BindScene();
++	GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
++	ClearTargetAll(1, 0.0f, 0.0f, 0.0f, 1.0f, 1, 1);
++
++	Submit();
++	dkQueueWaitIdle(s_queue);
++
++	GR_ResetDevice();
++	return 1;
++}
++
++void GR_Shutdown()
++{
++	if (!s_dev)
++		return;
++	if (s_queue)
++		dkQueueWaitIdle(s_queue);
++	if (s_swapchain)
++		dkSwapchainDestroy(s_swapchain);
++	s_swapchain = NULL;
++	if (s_cmd)
++		dkCmdBufDestroy(s_cmd);
++	if (s_queue)
++		dkQueueDestroy(s_queue);
++	s_cmd = NULL;
++	s_queue = NULL;
++	for (int i = 0; i < s_spareNum; i++)
++		dkMemBlockDestroy(s_spareMem[i]);
++	s_spareNum = 0;
++	DkMemBlock blocks[] = { s_readMem, s_dynMem, s_cmdMem, s_dataMem, s_codeMem, s_imgMem };
++	for (DkMemBlock b : blocks)
++		if (b)
++			dkMemBlockDestroy(b);
++	s_readMem = s_dynMem = s_cmdMem = s_dataMem = s_codeMem = s_imgMem = NULL;
++	dkDeviceDestroy(s_dev);
++	s_dev = NULL;
++	FbRingReset();
++}
++
++void GR_UpdateSwapIntervalState(int swapInterval)
++{
++	if (swapInterval == s_swapInterval || !s_swapchain)
++		return;
++	s_swapInterval = swapInterval;
++	dkSwapchainSetSwapInterval(s_swapchain, swapInterval);
++}
++
++void GR_ResetDevice()
++{
++	GR_UpdateSwapIntervalState(0);
++}
++
++// ---------------------------------------------------------------- scene / сцена
++
++void GR_BeginScene()
++{
++	if (!s_offscreen)
++		ClearTargetAll(0, 0, 0, 0, 0, 1, 1);
++
++	GR_UpdateVRAM();
++	GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
++
++	if (g_dbg_wireframeMode)
++	{
++		GR_SetWireframe(1);
++		ClearTarget(1, 0.1f, 0.1f, 0.1f, 1.0f, 0, 0);
++	}
++}
++
++void GR_EndScene()
++{
++	framebuffer_need_update = 1;
++
++	if (g_dbg_wireframeMode)
++		GR_SetWireframe(0);
++}
++
++// The scene at a new size (the settings): the old picture scaled into it / Сцена нового розміру (налаштування): стара
++// картинка, масштабована в неї
++static void GR_ResizeScene(int w, int h)
++{
++	if (w < 1) w = 1;
++	if (h < 1) h = 1;
++	if (w > SCENE_MAX_W) w = SCENE_MAX_W;
++	if (h > SCENE_MAX_H) h = SCENE_MAX_H;
++
++	const int oldW = g_windowWidth, oldH = g_windowHeight;
++	Blit(&s_scene, 0, 0, oldW, oldH, &s_sceneTmp, 0, 0, w, h, 1);
++	g_windowWidth = w;
++	g_windowHeight = h;
++	BindScene();
++	ClearTargetAll(0, 0, 0, 0, 0, 1, 1);
++	Blit(&s_sceneTmp, 0, 0, w, h, &s_scene, 0, 0, w, h, 0);
++	GR_SetViewPort(0, 0, w, h);
++}
++
++void GR_Ortho2D(float left, float right, float bottom, float top, float znear, float zfar)
++{
++	float a = 2.0f / (right - left);
++	float b = 2.0f / (top - bottom);
++	float c = 2.0f / (znear - zfar);
++
++	float x = (left + right) / (left - right);
++	float y = (bottom + top) / (bottom - top);
++	float z = (znear + zfar) / (znear - zfar);	// -1..1
++
++	const float ortho[16] = {
++		a, 0, 0, 0,
++		0, b, 0, 0,
++		0, 0, c, 0,
++		x, y, z, 1
++	};
++
++	if (s_curShader < 0)
++		return;
++	memcpy(s_uni[s_curShader].projection, ortho, sizeof(ortho));
++	PushUniforms();
++}
++
++void GR_Perspective3D(const float fov, const float width, const float height, const float zNear, const float zFar)
++{
++	// PGXP only, which this build does not use / лише для PGXP, якого ця збірка не використовує
++}
++
++void GR_SetupClipMode(const RECT16* rect, int enable)
++{
++	// [A] isinterlaced dirty hack for widescreen
++	const bool scissorOn = enable && (activeDispEnv.isinter ||
++		(	rect->x - activeDispEnv.disp.x > 0 ||
++			rect->y - activeDispEnv.disp.y > 0 ||
++			rect->w < activeDispEnv.disp.w - 1 ||
++			rect->h < activeDispEnv.disp.h - 1));
++
++	GR_SetScissorState(scissorOn);
++
++	if (!scissorOn)
++		return;
++
++	const float emuScreenAspect = 1.0f;
++
++	const float psxScreenWInv = 1.0f / (float)activeDispEnv.disp.w;
++	const float psxScreenHInv = 1.0f / (float)activeDispEnv.disp.h;
++
++	// first map to 0..1
++	float clipRectX = (float)(rect->x - activeDispEnv.disp.x) * psxScreenWInv;
++	float clipRectY = (float)(rect->y - activeDispEnv.disp.y) * psxScreenHInv;
++	float clipRectW = (float)(rect->w) * psxScreenWInv;
++	float clipRectH = (float)(rect->h) * psxScreenHInv;
++
++	// then map to screen
++	{
++		clipRectX -= 0.5f;
++
++		clipRectX *= emuScreenAspect;
++		clipRectW *= emuScreenAspect;
++
++		clipRectX += 0.5f;
++	}
++
++	// the same rectangle as glScissor's, counted from the top / той самий прямокутник, що й у glScissor, від верху
++	const int crx = (int)(clipRectX * (float)g_windowWidth);
++	const int cry = (int)(clipRectY * (float)g_windowHeight);
++	const int crw = (int)(clipRectW * (float)g_windowWidth);
++	const int crh = (int)(clipRectH * (float)g_windowHeight);
++
++	s_scissorRect.x = crx < 0 ? 0 : crx;
++	s_scissorRect.y = cry < 0 ? 0 : cry;
++	s_scissorRect.width = crw + (crx < 0 ? crx : 0) > 0 ? crw + (crx < 0 ? crx : 0) : 0;
++	s_scissorRect.height = crh + (cry < 0 ? cry : 0) > 0 ? crh + (cry < 0 ? cry : 0) : 0;
++	s_dirty |= DIRTY_SCISSOR;
++}
++
++void GR_SetShader(const ShaderID shader)
++{
++}
++
++ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
++{
++	return 0;	// the shaders are built ahead (uam) / шейдери зібрано заздалегідь (uam)
++}
++
++static DkResHandle TextureHandle(TextureID tex)
++{
++	const int id = tex >= 1 && tex <= IMG_COUNT ? (int)tex - 1 : IMG_WHITE;
++	int smp = SMP_NEAREST_REPEAT;
++	if (id == IMG_LUT)
++		smp = SMP_NEAREST_CLAMP;
++	else if (id >= IMG_USER0)
++		smp = s_imageLinear[id] ? SMP_LINEAR_CLAMP : SMP_NEAREST_CLAMP;
++	return dkMakeTextureHandle(id, smp);
++}
++
++void GR_SetTexture(TextureID texture, TexFormat texFormat)
++{
++	const int sh = (int)texFormat;
++
++	if (g_dbg_texturelessMode)
++		texture = g_whiteTexture;
++
++	if (sh != s_curShader)
++	{
++		DkShader const* shaders[] = { &s_vsh, &s_fsh[sh] };
++		dkCmdBufBindShaders(s_cmd, DkStageFlag_GraphicsMask, shaders, 2);
++		dkCmdBufBindUniformBuffer(s_cmd, DkStage_Vertex, 0, UboAddr(sh), kUboSize);
++		dkCmdBufBindUniformBuffer(s_cmd, DkStage_Fragment, 0, UboAddr(sh), kUboSize);
++		s_curShader = sh;
++	}
++
++	// the uniforms belong to the shader: they are set also when only the shader has changed
++	if (sh != TF_32_BIT_RGBA)
++		s_uni[sh].bilinearFilter = g_cfg_bilinearFiltering;
++	PushUniforms();
++
++	if (s_curTexture == texture)
++		return;
++
++	DkResHandle handles[2] = { TextureHandle(texture), dkMakeTextureHandle(IMG_LUT, SMP_NEAREST_CLAMP) };
++	dkCmdBufBindTextures(s_cmd, DkStage_Fragment, 0, handles, 2);
++	s_curTexture = texture;
++}
++
++// RRJ PC: GP0 E2 texture window: texel = (texel & ~mask) | (offset & mask), mask and offset in texels
++void GR_SetTextureWindow(int maskX, int maskY, int offX, int offY)
++{
++	if (s_curShader < 0 || s_curShader == TF_32_BIT_RGBA)
++		return;
++	int* tw = s_uni[s_curShader].texWindow;
++	tw[0] = maskX; tw[1] = maskY; tw[2] = offX; tw[3] = offY;
++	PushUniforms();
++}
++
++void GR_SetOverrideTextureSize(int width, int height)
++{
++	if (s_curShader != TF_32_BIT_RGBA)
++		return;
++	s_uni[s_curShader].texelSize[0] = 1.0f / (float)width;
++	s_uni[s_curShader].texelSize[1] = 1.0f / (float)height;
++	PushUniforms();
++}
++
++TextureID GR_CreateRGBATexture(int width, int height, u_char* data /*= nullptr*/)
++{
++	for (int id = IMG_USER0; id < IMG_COUNT; id++)
++	{
++		if (s_imageUsed[id])
++			continue;
++		if (!MakeImage(&s_images[id], DkImageFormat_RGBA8_Unorm, width, height, 0))
++			break;
++		s_imageUsed[id] = 1;
++		s_imageLinear[id] = g_cfg_bilinearFiltering;
++		SetImageDescriptor(id);
++		Upload(&s_images[id], 0, 0, width, height, data, width * 4, 4);
++		return id + 1;
++	}
++	eprinterr("deko3d: no room for a %dx%d texture\n", width, height);
++	return g_whiteTexture;
++}
++
++void GR_DestroyTexture(TextureID texture)
++{
++	// the image memory is not reused: such textures are made once / пам'ять зображення не використовуємо знову: такі
++	// текстури створюють один раз
++	const int id = (int)texture - 1;
++	if (id >= IMG_USER0 && id < IMG_COUNT)
++		s_imageUsed[id] = 0;
++	if (s_curTexture == texture)
++		s_curTexture = 0;
++}
++
++// ---------------------------------------------------------------- GR_MoveScreenToVRAM
++
++static RECT16 s_moveRect = { 0,0,0,0 };		// in VRAM
++static int s_movePending = 0;
++static unsigned int s_moveFrame;	// the last capture before the copy / останнє захоплення перед копією
++static DkFence s_moveFence;
++static uint64_t s_moveSeq;
++
++static void DropScreenMove(int x, int y, int w, int h)
++{
++	if (x <= s_moveRect.x && y <= s_moveRect.y &&
++		x + w >= s_moveRect.x + s_moveRect.w && y + h >= s_moveRect.y + s_moveRect.h)
++	{
++		s_movePending = 0;
++	}
++}
++
++// Puts the last GR_MoveScreenToVRAM to VRAM; waits for the GPU if it has not copied it yet
++static void FinishScreenMove()
++{
++	if (!s_movePending)
++		return;
++
++	s_movePending = 0;
++
++	const int w = s_moveRect.w;
++	const int h = s_moveRect.h;
++
++	WaitRecorded(&s_moveFence, s_moveSeq);
++	const u_char* src = (const u_char*)ReadPixels(kReadMoveOff, w * h * 4);
++
++	for (int i = 0; i < h; i++)
++	{
++		u_short* dst = vram + (s_moveRect.y + i) * VRAM_WIDTH + s_moveRect.x;
++
++		for (int j = 0; j < w; j++, src += 4)
++			*dst++ = (src[0] >> 3) | ((src[1] >> 3) << 5) | ((src[2] >> 3) << 10);
++	}
++
++	// newer captures already show what was drawn over the copied area / новіші захоплення вже показують намальоване
++	// поверх скопійованої ділянки
++	vram_need_update = 1;
++	WidenVramDirty(s_moveRect.x, s_moveRect.y, w, h);
++	FbInvalidate(s_moveRect.x, s_moveRect.y, w, h, s_moveFrame ? s_moveFrame : ~0u);
++}
++
++void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, int dst_y)
++{
++	const int w = rect->w;
++	const int h = rect->h;
++
++	if (w <= 0 || h <= 0 || dst_x < 0 || dst_y < 0 || dst_x + w > VRAM_WIDTH || dst_y + h > VRAM_HEIGHT)
++		return;
++
++	// there is room for one copy; one to the same place replaces it
++	DropScreenMove(dst_x, dst_y, w, h);
++	FinishScreenMove();
++
++	s_moveRect.x = dst_x;
++	s_moveRect.y = dst_y;
++	s_moveRect.w = w;
++	s_moveRect.h = h;
++
++	// the place in the scene, from the top / місце у сцені, від верху
++	const float windowX = 0.0f;
++	const float windowW = (float)g_windowWidth;
++	const float scaleX = windowW / (float)screen->w;
++	const float scaleY = (float)g_windowHeight / (float)screen->h;
++
++	int left = (int)(windowX + (rect->x - screen->x) * scaleX);
++	int right = (int)(windowX + (rect->x - screen->x + w) * scaleX);
++	int top = (int)((rect->y - screen->y) * scaleY);
++	int bottom = (int)((rect->y - screen->y + h) * scaleY);
++	// the source lies inside the screen (AddMoveSplit checks it): anything else is skipped, not stretched
++	// джерело лежить у межах екрана (це перевіряє AddMoveSplit): інше пропускаємо, а не розтягуємо
++	if (left < 0 || top < 0 || right > g_windowWidth || bottom > g_windowHeight || right <= left || bottom <= top)
++		return;
++
++	// as the OpenGL renderer: the scissor goes off (it would have cut the copy) / як рендерер OpenGL: ножиці
++	// вимикаються (вони обрізали б копію)
++	GR_SetScissorState(0);
++
++	Blit(&s_scene, left, top, right - left, bottom - top, &s_moveImg, 0, 0, w, h, 0);
++	ReadBack(&s_moveImg, 0, 0, w, h, kReadMoveOff);
++	dkCmdBufSignalFence(s_cmd, &s_moveFence, true);
++	s_moveSeq = s_recSeq;
++
++	s_moveFrame = s_fbFrameNo;
++	s_movePending = 1;
++}
++
++// ---------------------------------------------------------------- frame captures / захоплення кадрів
++
++static DkFence s_fbFence[FB_RING];
++static uint64_t s_fbSeq[FB_RING];
++
++static int FbBackendReady(int i)
++{
++	if (s_fbSeq[i] > s_subSeq)
++		return 0;
++	return dkFenceWait(&s_fbFence[i], 0) == DkResult_Success;
++}
++
++static const u_int* FbBackendMap(int i, int row, int rows)
++{
++	const int rowBytes = s_fbRect[i][2] * 4;
++	WaitRecorded(&s_fbFence[i], s_fbSeq[i]);
++	return ReadPixels(kReadCapOff + i * kCapBytes + row * rowBytes, rows * rowBytes);
++}
++
++static void FbBackendUnmap(int i)
++{
++}
++
++void GR_StoreFrameBuffer(int x, int y, int w, int h)
++{
++	g_PreviousFramebuffer.x = x;
++	g_PreviousFramebuffer.y = y;
++	g_PreviousFramebuffer.w = w;
++	g_PreviousFramebuffer.h = h;
++
++	if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > VRAM_WIDTH || y + h > VRAM_HEIGHT)
++		return;
++
++	// the frame at its VRAM size, then copied for the CPU; GR_ResolveFramebuffer converts what is needed
++	// кадр розміру VRAM, далі копія для процесора; GR_ResolveFramebuffer перетворює те, що потрібно
++	const int i = FbRingClaim(x, y, w, h);
++	Blit(&s_scene, 0, 0, g_windowWidth, g_windowHeight, &s_fbImg, 0, 0, w, h, 0);
++	ReadBack(&s_fbImg, 0, 0, w, h, kReadCapOff + i * kCapBytes);
++	dkCmdBufSignalFence(s_cmd, &s_fbFence[i], true);
++	s_fbSeq[i] = s_recSeq;
++}
++
++// ---------------------------------------------------------------- VRAM
++
++void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
++{
++	// RRJ PC: no read back after a clear: the stored frame is the old one, and reading it back put the menu over the
++	// cleared VRAM (the rows above and below a 192 line movie)
++	framebuffer_need_update = 0;
++	ClearTarget(1, r / 255.0f, g / 255.0f, b / 255.0f, 1.0f, 1, 0);
++}
++
++void GR_UpdateVRAM()
++{
++	FinishScreenMove();
++
++	if (!vram_need_update)
++		return;
++
++	vram_need_update = 0;
++	Uint64 t0 = SDL_GetPerformanceCounter();
++
++	// two VRAM textures in turn, as the OpenGL renderer: a scene is drawn at its end (FlushSplits), so what was put
++	// in it before an upload in the middle of a frame (LoadImage2, DrawSync) keeps the texture it was given, with the
++	// texels of that time; one texture made the menu text flicker. Each texture gets what changed since its last upload
++	// дві текстури VRAM по черзі, як у рендерера OpenGL: сцену малюємо в її кінці (FlushSplits), тож те, що потрапило
++	// в неї до вивантаження посеред кадру (LoadImage2, DrawSync), зберігає дану йому текстуру з тогочасними текселями;
++	// з однією текстурою мерехтів текст меню. Кожна текстура отримує те, що змінилося від її останнього вивантаження
++	static int s_vramIdx;
++	const int idx = s_vramIdx;
++	s_vramIdx ^= 1;
++	g_vramTexture = (idx ? IMG_VRAM2 : IMG_VRAM) + 1;
++	if (s_vramDirtyY0[idx] < s_vramDirtyY1[idx])
++	{
++		// whole 32 pixel columns: rows of the upload a multiple of 64 bytes / цілі стовпці по 32 пікселі: рядки
++		// вивантаження кратні 64 байтам
++		const int x0 = s_vramDirtyX0[idx] & ~31, y0 = s_vramDirtyY0[idx];
++		const int x1 = (s_vramDirtyX1[idx] + 31) & ~31;
++		const int w = (x1 > VRAM_WIDTH ? VRAM_WIDTH : x1) - x0, h = s_vramDirtyY1[idx] - y0;
++		Upload(&s_images[idx ? IMG_VRAM2 : IMG_VRAM], x0, y0, w, h, vram + y0 * VRAM_WIDTH + x0, VRAM_WIDTH * 2, 2);
++		s_vramDirtyY0[idx] = s_vramDirtyY1[idx] = 0;
++	}
++
++	g_portVramUploads++;
++	g_portVramUploadSec += (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
++}
++
++// Draws a display from VRAM to the scene; x is in 16 bit pixels, w in 24 bit ones for is24
++// Малює показ із VRAM у сцену; x у 16-бітних пікселях, w у 24-бітних для is24
++static void GR_ShowVRAM(int x, int y, int w, int h, int is24)
++{
++	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
++	framebuffer_need_update = 0;
++
++	GR_SetScissorState(0);
++	ClearTarget(1, 0.0f, 0.0f, 0.0f, 1.0f, 0, 0);
++
++	if (is24 && w > (VRAM_WIDTH - x) * 2 / 3)
++		w = (VRAM_WIDTH - x) * 2 / 3;
++	if (!is24 && w > VRAM_WIDTH - x)
++		w = VRAM_WIDTH - x;
++
++	if (h > VRAM_HEIGHT - y)
++		h = VRAM_HEIGHT - y;
++
++	if (w <= 0 || h <= 0)
++		return;
++
++	// straight into the upload memory / одразу в пам'ять вивантаження
++	u_char* dst = UploadBegin(w, h, 4);
++	if (!dst)
++		return;
++
++	for (int i = 0; i < h; i++)
++	{
++		const u_char* src = (const u_char*)(vram + (y + i) * VRAM_WIDTH + x);
++		const u_short* src16 = vram + (y + i) * VRAM_WIDTH + x;
++
++		for (int j = 0; j < w; j++)
++		{
++			if (is24)
++			{
++				*dst++ = *src++;
++				*dst++ = *src++;
++				*dst++ = *src++;
++			}
++			else
++			{
++				const u_short c = src16[j];
++				*dst++ = (u_char)((c & 31) << 3);
++				*dst++ = (u_char)(((c >> 5) & 31) << 3);
++				*dst++ = (u_char)(((c >> 10) & 31) << 3);
++			}
++			*dst++ = 255;
++		}
++	}
++	UploadEnd(&s_movieImg, 0, 0, w, h);
++
++	Blit(&s_movieImg, 0, 0, w, h, &s_scene, 0, 0, g_windowWidth, g_windowHeight, g_cfg_bilinearFiltering);
++}
++
++void GR_ShowVRAM24(int x, int y, int w, int h)
++{
++	GR_ShowVRAM(x, y, w, h, 1);
++}
++
++// RRJ PC: a 16 bit display as it is in VRAM, for what the game draws straight into the shown buffer (the loading bar)
++void GR_ShowVRAM16(int x, int y, int w, int h)
++{
++	GR_ReadFramebufferDataToVRAM();	// the shown frame is in VRAM first
++	GR_ShowVRAM(x, y, w, h, 0);
++}
++
++// ---------------------------------------------------------------- off-screen drawing / малювання поза екраном
++
++void GR_SetScissorState(int enable)
++{
++	if (g_PreviousScissorState == enable)
++		return;
++	g_PreviousScissorState = enable;
++	s_scissorOn = enable;
++	s_dirty |= DIRTY_SCISSOR;
++}
++
++void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
++{
++	if (enable)
++		GR_Ortho2D(0, offscreenRect->w, offscreenRect->h, 0, -1.0f, 1.0f);	// setup render target viewport
++	else
++		GR_Ortho2D(0, activeDispEnv.disp.w, activeDispEnv.disp.h, 0, -1.0f, 1.0f);	// setup default viewport
++
++	if (g_PreviousOffscreenState == enable)
++		return;
++
++	g_PreviousOffscreenState = enable;
++	s_offscreen = enable;
++	s_dirty |= DIRTY_DS;
++
++	if (enable)
++	{
++		g_PreviousOffscreen = *offscreenRect;
++		int w = offscreenRect->w, h = offscreenRect->h;
++		if (w > VRAM_WIDTH) w = VRAM_WIDTH;
++		if (h > VRAM_HEIGHT) h = VRAM_HEIGHT;
++
++		BindTarget(&s_offImg, NULL, w, h);
++		GR_SetViewPort(0, 0, w, h);
++
++		// clear it out
++		ClearTarget(1, 0.5f, 0.5f, 0.5f, 0.0f, 0, 0);
++	}
++	else
++	{
++		BindScene();
++		GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
++
++		// the drawing, copied for the CPU now: it goes into VRAM at once, uploaded with the next scene
++		// намальоване, скопійоване для процесора зараз: воно одразу йде у VRAM і вивантажиться з наступною сценою
++		RECT16 r = g_PreviousOffscreen;
++		if (r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.x + r.w > VRAM_WIDTH || r.y + r.h > VRAM_HEIGHT)
++			return;
++		DkFence f;
++		ReadBack(&s_offImg, 0, 0, r.w, r.h, kReadOffOff);
++		dkCmdBufSignalFence(s_cmd, &f, true);
++		WaitRecorded(&f, s_recSeq);
++		GR_CopyRGBAFramebufferToVRAM((u_int*)ReadPixels(kReadOffOff, r.w * r.h * 4), r.x, r.y, r.w, r.h, 1, 0);
++	}
++}
++
++// ---------------------------------------------------------------- the window / вікно
++
++// RRJ PC: shows the scene: black bars around the place the port gives for it, then the port's overlay (the settings
++// menu); a new scene size takes effect after the swap, between two frames
++void GR_SwapWindow()
++{
++	// docked: 1080p, handheld: the top left 720p of the same images / у доку 1080p, у руках верхні ліві 720p тих
++	// самих зображень
++	const int docked = appletGetOperationMode() == 1;
++	const int outW = docked ? 1920 : 1280, outH = docked ? 1080 : 720;
++	if (outW != s_outW || outH != s_outH)
++	{
++		s_outW = outW;
++		s_outH = outH;
++		dkSwapchainSetCrop(s_swapchain, 0, 0, outW, outH);
++	}
++
++	int sceneW = g_windowWidth, sceneH = g_windowHeight, rect[4];
++	Port_VideoLayout(s_outW, s_outH, &sceneW, &sceneH, rect);
++
++	// the scene's commands go first, so they do not wait for a free image / команди сцени йдуть першими, щоб не
++	// чекати на вільне зображення
++	Submit();
++	const Uint64 tAcq = SDL_GetPerformanceCounter();
++	s_lastOp = "acquire";
++	const int slot = dkQueueAcquireImage(s_queue, s_swapchain);
++	const Uint64 tGot = SDL_GetPerformanceCounter();
++	s_curSwap = &s_swap[slot];
++
++	BindTarget(s_curSwap, NULL, s_outW, s_outH);
++	const DkViewport vp = { 0.0f, 0.0f, (float)s_outW, (float)s_outH, 0.0f, 1.0f };
++	dkCmdBufSetViewports(s_cmd, 0, &vp, 1);
++	ClearTargetAll(1, 0.0f, 0.0f, 0.0f, 1.0f, 0, 0);
++
++	const int same = rect[2] == g_windowWidth && rect[3] == g_windowHeight;
++	int rx = rect[0], ry = rect[1], rw = rect[2], rh = rect[3];
++	if (rx < 0) { rw += rx; rx = 0; }
++	if (ry < 0) { rh += ry; ry = 0; }
++	if (rx + rw > s_outW) rw = s_outW - rx;
++	if (ry + rh > s_outH) rh = s_outH - ry;
++	Blit(&s_scene, 0, 0, g_windowWidth, g_windowHeight, s_curSwap, rx, ry, rw, rh, !same);
++
++	Port_DrawOverlay(s_outW, s_outH);
++
++	TransferBarrier();
++	EndSlice();
++	s_lastOp = "present";
++	dkQueuePresentImage(s_queue, s_swapchain, slot);
++	s_curSwap = NULL;
++	const Uint64 tPres = SDL_GetPerformanceCounter();
++	NextSlice();
++	{
++		// a slow show, broken down, in the log (the first 20) / повільний показ, по частинах, у журнал (перші 20)
++		static int s_slowLogs;
++		const double f = 1000.0 / SDL_GetPerformanceFrequency();
++		const double acq = (tGot - tAcq) * f, rest = (tPres - tGot) * f, wait = (SDL_GetPerformanceCounter() - tPres) * f;
++		if (acq + rest + wait > 50.0 && s_slowLogs < 20)
++		{
++			s_slowLogs++;
++			fprintf(stderr, "deko3d: slow show: acquire %.1f ms, blit+present %.1f ms, fence %.1f ms\n", acq, rest, wait);
++		}
++	}
++
++	BindScene();
++	if (sceneW != g_windowWidth || sceneH != g_windowHeight)
++		GR_ResizeScene(sceneW, sceneH);
++	else
++		GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
++
++	// off-screen drawing that goes on after the swap keeps its target / малювання поза екраном, що триває після
++	// показу, зберігає свою ціль
++	if (s_offscreen)
++	{
++		int w = g_PreviousOffscreen.w, h = g_PreviousOffscreen.h;
++		if (w > VRAM_WIDTH) w = VRAM_WIDTH;
++		if (h > VRAM_HEIGHT) h = VRAM_HEIGHT;
++		BindTarget(&s_offImg, NULL, w, h);
++		GR_SetViewPort(0, 0, w, h);
++	}
++}
++
++// RRJ PC: the port's overlay picture (RGBA, top line first) at x, y (from the top left) of the window, scaled by
++// a whole number; only from Port_DrawOverlay
++extern "C" void PsyX_DrawOverlay(const unsigned int* rgba, int w, int h, int x, int y, int scale)
++{
++	if (!s_curSwap || w <= 0 || h <= 0)
++		return;
++	if (w > OVERLAY_MAX) w = OVERLAY_MAX;
++	if (h > OVERLAY_MAX) h = OVERLAY_MAX;
++
++	Upload(&s_overlayImg, 0, 0, w, h, rgba, w * 4, 4);
++
++	int dw = w * scale, dh = h * scale, sw = w, sh = h;
++	if (x < 0 || y < 0 || x >= s_outW || y >= s_outH)
++		return;
++	if (x + dw > s_outW) { sw = (s_outW - x) / scale; dw = sw * scale; }
++	if (y + dh > s_outH) { sh = (s_outH - y) / scale; dh = sh * scale; }
++	Blit(&s_overlayImg, 0, 0, sw, sh, s_curSwap, x, y, dw, dh, 0);
++}
++
++// ---------------------------------------------------------------- draw state / стан малювання
++
++void GR_EnableDepth(int enable)
++{
++	if (g_PreviousDepthMode == enable)
++		return;
++
++	g_PreviousDepthMode = enable;
++	s_depthOn = enable;
++	s_dirty |= DIRTY_DS;
++}
++
++void GR_SetStencilMode(int drawPrim)
++{
++	if (g_PreviousStencilMode == drawPrim)
++		return;
++
++	g_PreviousStencilMode = drawPrim;
++	s_stencilPrim = drawPrim;
++	s_dirty |= DIRTY_DS;
++}
++
++void GR_SetBlendMode(BlendMode blendMode)
++{
++	if (g_PreviousBlendMode == blendMode)
++		return;
++
++	g_PreviousBlendMode = blendMode;
++	s_blendMode = blendMode;
++	s_dirty |= DIRTY_BLEND;
++	GR_EnableDepth(blendMode == BM_NONE);
++}
++
++void GR_SetPolygonOffset(float ofs)
++{
++	if (s_polyOffset == ofs)
++		return;
++	s_polyOffset = ofs;
++	s_dirty |= DIRTY_RAST;
++}
++
++void GR_SetViewPort(int x, int y, int width, int height)
++{
++	const DkViewport vp = { (float)x, (float)y, (float)width, (float)height, 0.0f, 1.0f };
++	dkCmdBufSetViewports(s_cmd, 0, &vp, 1);
++}
++
++void GR_SetWireframe(int enable)
++{
++	if (s_wireframe == enable)
++		return;
++	s_wireframe = enable;
++	s_dirty |= DIRTY_RAST;
++}
++
++void GR_BindVertexBuffer()
++{
++}
++
++void GR_UpdateVertexBuffer(const GrVertex* vertices, int num_vertices)
++{
++	if (num_vertices >= MAX_VERTEX_BUFFER_SIZE)
++	{
++		eprinterr("MAX_VERTEX_BUFFER_SIZE reached, expect rendering errors\n");
++		num_vertices = MAX_VERTEX_BUFFER_SIZE;
++	}
++	if (num_vertices <= 0)
++		return;
++
++	DkGpuAddr gpu;
++	void* dst = DynAlloc(num_vertices * sizeof(GrVertex), 32, &gpu);
++	if (!dst)
++		return;
++	memcpy(dst, vertices, num_vertices * sizeof(GrVertex));
++	dkCmdBufBindVtxBuffer(s_cmd, 0, gpu, num_vertices * sizeof(GrVertex));
++}
++
++void GR_DrawTriangles(int start_vertex, int triangles)
++{
++	if (triangles <= 0)
++		return;
++	ApplyState();
++	s_lastOp = "draw";
++	dkCmdBufDraw(s_cmd, DkPrimitive_Triangles, triangles * 3, 1, start_vertex, 0);
++}
++
++void GR_PushDebugLabel(const char* label)
++{
++}
++
++void GR_PopDebugLabel()
++{
++}
++
++#endif // RENDERER_DK
+diff --git a/src/render/PsyX_render_shared.inc b/src/render/PsyX_render_shared.inc
+new file mode 100644
+index 0000000..5140724
+--- /dev/null
++++ b/src/render/PsyX_render_shared.inc
+@@ -0,0 +1,545 @@
++// RRJ PC: the parts of the renderer that do not depend on the graphics API, shared by the OpenGL renderer
++// (PsyX_render.cpp) and the deko3d one (PsyX_render_dk.cpp, Switch): the CPU's copy of VRAM and the changes to it,
++// what the next upload of the VRAM texture must send, and the ring of captured frames that a read of the shown
++// frame converts from. Included by each renderer after its own declarations; the renderer defines the Fb* and
++// *ScreenMove hooks declared below.
++// RRJ PC: частини рендерера, що не залежать від графічного API, спільні для рендерера OpenGL (PsyX_render.cpp) і
++// рендерера deko3d (PsyX_render_dk.cpp, Switch): копія VRAM у процесора та її зміни, що має надіслати наступне
++// вивантаження текстури VRAM, і кільце захоплених кадрів, з якого перетворює читання показаного кадру. Кожен рендерер
++// підключає цей файл після власних оголошень і визначає оголошені нижче функції Fb* та *ScreenMove.
++
++unsigned short vram[VRAM_WIDTH * VRAM_HEIGHT];
++static u_char rgLUT[LUT_WIDTH * LUT_HEIGHT * sizeof(u_int)];
++
++int vram_need_update = 1;
++int framebuffer_need_update = 0;
++
++// RRJ_FPS statistics: VRAM uploads and frame readbacks per second and their time
++// Статистика RRJ_FPS: вивантаження VRAM і читання кадру за секунду та їхній час
++int g_portVramUploads, g_portFbReads;
++double g_portVramUploadSec, g_portFbReadSec;
++
++// ---- the renderer's hooks / функції рендерера
++
++// The last GR_MoveScreenToVRAM is dropped when new data covers all of its place, finished (put to VRAM) before VRAM
++// is read / Останній GR_MoveScreenToVRAM відкидаємо, коли нові дані вкривають усе його місце, і завершуємо (кладемо
++// у VRAM) перед читанням VRAM
++static void DropScreenMove(int x, int y, int w, int h);
++static void FinishScreenMove();
++
++// Frame capture i: 1 if the GPU has finished it (unused now: the newest capture is always taken); its pixels (RGBA bytes, rows of its rect's width, the top row
++// first) from row `row` for `rows` rows, waiting for the GPU if needed; the end of that read
++// Захоплення кадру i: 1, якщо GPU його закінчив; його пікселі (байти RGBA, рядки завширшки з його ділянку, верхній
++// рядок першим) від рядка row на rows рядків, з очікуванням GPU за потреби; кінець цього читання
++static int FbBackendReady(int i);
++static const u_int* FbBackendMap(int i, int row, int rows);
++static void FbBackendUnmap(int i);
++
++// ---- VRAM changes / зміни VRAM
++
++// Rows of VRAM changed since each of the two VRAM textures was last uploaded ([y0, y1)), and columns, so an upload
++// sends only that rectangle (a full upload on every texture load made the Switch stutter). A renderer with one VRAM
++// texture uses [0] only
++// Рядки VRAM, змінені відтоді, як кожну з двох текстур VRAM востаннє вивантажили ([y0, y1)), і стовпці, тож
++// вивантаження надсилає лише цей прямокутник. Рендерер з однією текстурою VRAM бере лише [0]
++static int s_vramDirtyY0[2] = { 0, 0 }, s_vramDirtyY1[2] = { VRAM_HEIGHT, VRAM_HEIGHT };
++static int s_vramDirtyX0[2] = { 0, 0 }, s_vramDirtyX1[2] = { VRAM_WIDTH, VRAM_WIDTH };
++
++// Widens the rectangle the next upload of each texture sends, without asking for an upload
++// Розширює прямокутник, який надішле наступне вивантаження кожної текстури, не вимагаючи вивантаження
++static void WidenVramDirty(int x, int y, int w, int h)
++{
++	int x1 = x + w, y1 = y + h;
++	if (x < 0) x = 0;
++	if (y < 0) y = 0;
++	if (x1 > VRAM_WIDTH) x1 = VRAM_WIDTH;
++	if (y1 > VRAM_HEIGHT) y1 = VRAM_HEIGHT;
++	if (x >= x1 || y >= y1)
++		return;
++	for (int i = 0; i < 2; i++)
++	{
++		if (s_vramDirtyY0[i] >= s_vramDirtyY1[i])
++		{
++			s_vramDirtyX0[i] = x;
++			s_vramDirtyX1[i] = x1;
++			s_vramDirtyY0[i] = y;
++			s_vramDirtyY1[i] = y1;
++			continue;
++		}
++		if (x < s_vramDirtyX0[i]) s_vramDirtyX0[i] = x;
++		if (x1 > s_vramDirtyX1[i]) s_vramDirtyX1[i] = x1;
++		if (y < s_vramDirtyY0[i]) s_vramDirtyY0[i] = y;
++		if (y1 > s_vramDirtyY1[i]) s_vramDirtyY1[i] = y1;
++	}
++}
++
++static void FbInvalidate(int x, int y, int w, int h, unsigned int upTo = 0);
++
++// A CPU write into VRAM: uploaded with the next scene, and not overwritten by an older captured frame
++// Запис процесора у VRAM: вивантажиться з наступною сценою, і старіший захоплений кадр його не затре
++static void MarkVramDirty(int x, int y, int w, int h)
++{
++	vram_need_update = 1;
++	WidenVramDirty(x, y, w, h);
++	FbInvalidate(x, y, w, h);
++}
++
++// ---- the ring of captured frames / кільце захоплених кадрів
++
++// RRJ PC: every shown frame is copied on the GPU into one of a ring of buffers (no wait), and only the area something
++// asks for is converted into the CPU's VRAM, from the newest capture the GPU has finished: the game reads a 5x5 patch
++// at the sun each frame (SunFlare_ReadVram), the loading bar moves its background. It used to map and convert the
++// whole frame after every frame (about 7 ms a frame on the Switch, races fell to 50 frames/s). What the CPU wrote
++// after a capture is skipped when converting it
++// RRJ PC: кожен показаний кадр копіюємо на GPU в один із кільця буферів (без очікування), а у VRAM процесора
++// перетворюємо лише ту ділянку, яку хтось просить, з найновішого захоплення, яке GPU вже закінчив: гра щокадру читає
++// ділянку 5x5 біля сонця (SunFlare_ReadVram), смуга завантаження переносить своє тло. Раніше після кожного кадру
++// відображали й перетворювали весь кадр (близько 7 мс на кадр на Switch, гонки падали до 50 кадрів/с). Записане
++// процесором після захоплення при перетворенні пропускаємо
++
++// 6: double buffering alternates two rects, so each keeps 3 captures and one of them is finished
++// 6: подвійна буферизація чергує дві ділянки, тож кожна має 3 захоплення, і одне з них уже закінчене
++#define FB_RING 6
++#define FB_OVER 4	// boxes of CPU writes kept per capture / ділянок записів процесора на захоплення
++
++static int s_fbRect[FB_RING][4];				// x, y, w, h in VRAM / у VRAM
++static unsigned int s_fbFrame[FB_RING];			// capture number, 0: empty / номер захоплення, 0: порожнє
++static int s_fbOver[FB_RING][FB_OVER][4];		// CPU writes after the capture (x0, y0, x1, y1) / записи процесора після захоплення
++static int s_fbOverNum[FB_RING];
++static int s_fbDone[FB_RING][4];				// last area converted (x0, y0, x1, y1), x0 >= x1: none / остання перетворена ділянка
++static unsigned int s_fbFrameNo;
++static int s_fbNext;
++
++// A new capture of (x, y, w, h): the slot it goes to / Нове захоплення (x, y, w, h): слот, до якого воно йде
++static int FbRingClaim(int x, int y, int w, int h)
++{
++	const int i = s_fbNext;
++	s_fbNext = (s_fbNext + 1) % FB_RING;
++
++	s_fbRect[i][0] = x;
++	s_fbRect[i][1] = y;
++	s_fbRect[i][2] = w;
++	s_fbRect[i][3] = h;
++	s_fbFrame[i] = ++s_fbFrameNo;
++	if (s_fbFrame[i] == 0)
++		s_fbFrame[i] = ++s_fbFrameNo;	// 0 means empty / 0 означає порожнє
++	s_fbOverNum[i] = 0;
++	s_fbDone[i][0] = s_fbDone[i][2] = 0;
++	return i;
++}
++
++static void FbRingReset()
++{
++	memset(s_fbFrame, 0, sizeof(s_fbFrame));
++	s_fbNext = 0;
++}
++
++static int BoxArea(int x0, int y0, int x1, int y1)
++{
++	return (x1 - x0) * (y1 - y0);
++}
++
++// MarkVramDirty: a newer CPU write must not be overwritten from a capture. Each capture keeps a few boxes; when they
++// run out, the new one joins the box it enlarges least (the gap between two writes is then skipped too, but only
++// what lies between writes so near each other)
++// MarkVramDirty: новіший запис процесора не можна затирати із захоплення. Кожне захоплення тримає кілька ділянок;
++// коли їх бракує, нова приєднується до тієї, яку збільшує найменше (тоді пропускаємо й проміжок між двома записами,
++// але лише між записами, близькими одне до одного)
++// upTo: only the captures up to this number (data taken from the GPU's picture before the later ones); 0: all
++// upTo: лише захоплення до цього номера (дані, взяті з картинки GPU раніше за пізніші); 0: усі
++static void FbInvalidate(int x, int y, int w, int h, unsigned int upTo)
++{
++	if (w <= 0 || h <= 0)
++		return;
++	const int bx0 = x, by0 = y, bx1 = x + w, by1 = y + h;
++
++	for (int i = 0; i < FB_RING; i++)
++	{
++		const int* r = s_fbRect[i];
++		if (!s_fbFrame[i] || bx0 >= r[0] + r[2] || r[0] >= bx1 || by0 >= r[1] + r[3] || r[1] >= by1)
++			continue;
++		if (upTo && (int)(s_fbFrame[i] - upTo) > 0)
++			continue;
++
++		int (*o)[4] = s_fbOver[i];
++		int k;
++		for (k = 0; k < s_fbOverNum[i]; k++)	// already covered / уже вкрито
++			if (bx0 >= o[k][0] && by0 >= o[k][1] && bx1 <= o[k][2] && by1 <= o[k][3])
++				break;
++		if (k < s_fbOverNum[i])
++			continue;
++
++		if (s_fbOverNum[i] < FB_OVER)
++			k = s_fbOverNum[i]++;
++		else
++		{
++			int best = 0, bestGrow = 0x7FFFFFFF;
++			for (k = 0; k < FB_OVER; k++)
++			{
++				const int ux0 = o[k][0] < bx0 ? o[k][0] : bx0, uy0 = o[k][1] < by0 ? o[k][1] : by0;
++				const int ux1 = o[k][2] > bx1 ? o[k][2] : bx1, uy1 = o[k][3] > by1 ? o[k][3] : by1;
++				const int grow = BoxArea(ux0, uy0, ux1, uy1) - BoxArea(o[k][0], o[k][1], o[k][2], o[k][3]);
++				if (grow < bestGrow)
++				{
++					bestGrow = grow;
++					best = k;
++				}
++			}
++			k = best;
++			if (bx0 < o[k][0]) o[k][0] = bx0;
++			if (by0 < o[k][1]) o[k][1] = by0;
++			if (bx1 > o[k][2]) o[k][2] = bx1;
++			if (by1 > o[k][3]) o[k][3] = by1;
++			continue;
++		}
++		o[k][0] = bx0; o[k][1] = by0; o[k][2] = bx1; o[k][3] = by1;
++	}
++}
++
++// Converts capture i's part of the area (x0, y0)-(x1, y1) into the CPU's VRAM
++// Перетворює частину захоплення i в ділянці (x0, y0)-(x1, y1) у VRAM процесора
++static void FbResolveOne(int i, int x0, int y0, int x1, int y1)
++{
++	const int* r = s_fbRect[i];
++	if (x0 < r[0]) x0 = r[0];
++	if (y0 < r[1]) y0 = r[1];
++	if (x1 > r[0] + r[2]) x1 = r[0] + r[2];
++	if (y1 > r[1] + r[3]) y1 = r[1] + r[3];
++	int* d = s_fbDone[i];
++	if (x0 >= x1 || y0 >= y1 || (d[0] < d[2] && x0 >= d[0] && y0 >= d[1] && x1 <= d[2] && y1 <= d[3]))
++		return;	// nothing or already converted / нічого або вже перетворено
++
++	const int (*o)[4] = s_fbOver[i];
++	const int no = s_fbOverNum[i];
++	for (int k = 0; k < no; k++)	// all written by the CPU since: nothing to read / усе записав процесор: нічого читати
++		if (x0 >= o[k][0] && y0 >= o[k][1] && x1 <= o[k][2] && y1 <= o[k][3])
++			return;
++
++	Uint64 t0 = SDL_GetPerformanceCounter();
++	const u_int* src = FbBackendMap(i, y0 - r[1], y1 - y0);
++	if (src)
++	{
++		for (int yy = y0; yy < y1; yy++)
++		{
++			const u_int* row = src + (yy - y0) * r[2] - r[0];
++			u_short* dst = vram + yy * VRAM_WIDTH;
++
++			// the columns of the CPU-written boxes this row crosses / стовпці записаних процесором ділянок, які
++			// перетинає цей рядок
++			int ia[FB_OVER], ib[FB_OVER], n = 0;
++			for (int k = 0; k < no; k++)
++				if (yy >= o[k][1] && yy < o[k][3])
++				{
++					ia[n] = o[k][0];
++					ib[n] = o[k][2];
++					n++;
++				}
++
++			int xx = x0;
++			while (xx < x1)
++			{
++				int end = x1, k;
++				for (k = 0; k < n; k++)
++					if (xx >= ia[k] && xx < ib[k])
++						break;
++				if (k < n)
++				{
++					xx = ib[k];
++					continue;
++				}
++				for (k = 0; k < n; k++)
++					if (ia[k] > xx && ia[k] < end)
++						end = ia[k];
++				for (; xx < end; xx++)
++				{
++					const u_int c = row[xx];
++					const u_char cr = (c >> 3) & 0x1F, cg = (c >> 11) & 0x1F, cb = (c >> 19) & 0x1F;
++					const int a = cr == cg == cb == 0 ? 0 : 1;	// as GR_CopyRGBAFramebufferToVRAM / як GR_CopyRGBAFramebufferToVRAM
++					dst[xx] = cr | (cg << 5) | (cb << 10) | (a << 15);
++				}
++			}
++		}
++		FbBackendUnmap(i);
++		WidenVramDirty(x0, y0, x1 - x0, y1 - y0);
++		d[0] = x0; d[1] = y0; d[2] = x1; d[3] = y1;
++
++		// a newer capture that had converted some of this area must do it again, or this older frame stays there
++		// новіше захоплення, що вже перетворило частину цієї ділянки, мусить зробити це знову, інакше тут лишиться
++		// цей старіший кадр
++		for (int j = 0; j < FB_RING; j++)
++		{
++			int* dj = s_fbDone[j];
++			if (j == i || !s_fbFrame[j] || (int)(s_fbFrame[j] - s_fbFrame[i]) <= 0 || dj[0] >= dj[2])
++				continue;
++			if (x0 < dj[2] && dj[0] < x1 && y0 < dj[3] && dj[1] < y1)
++				dj[0] = dj[2] = 0;
++		}
++	}
++
++	g_portFbReads++;
++	g_portFbReadSec += (double)(SDL_GetPerformanceCounter() - t0) / SDL_GetPerformanceFrequency();
++}
++
++// Converts into the CPU's VRAM the part of (rx, ry, rw, rh) that the captures cover: for each captured rect its
++// newest capture, waited for if the GPU has not finished it (an older one showed the last race frame under the
++// loading screen), older rects first so newer ones win where they overlap
++// Перетворює у VRAM процесора частину (rx, ry, rw, rh), яку покривають захоплення: для кожної захопленої ділянки її
++// найновіше захоплення, з очікуванням, якщо GPU його ще не закінчив (старіше показувало останній кадр гонки під
++// екраном завантаження), старші ділянки першими, щоб новіші перемагали там, де вони перекриваються
++void GR_ResolveFramebuffer(int rx, int ry, int rw, int rh)
++{
++	int pick[FB_RING], n = 0;
++	for (int i = 0; i < FB_RING; i++)
++	{
++		const int* r = s_fbRect[i];
++		if (!s_fbFrame[i] || rx >= r[0] + r[2] || r[0] >= rx + rw || ry >= r[1] + r[3] || r[1] >= ry + rh)
++			continue;
++		int k = 0;
++		while (k < n && memcmp(s_fbRect[pick[k]], r, sizeof(s_fbRect[0])) != 0)
++			k++;
++		if (k == n)
++			pick[n++] = i;
++		else if ((int)(s_fbFrame[i] - s_fbFrame[pick[k]]) > 0)
++			pick[k] = i;
++	}
++	// oldest first (n is at most FB_RING) / найстаріші першими
++	for (int a = 1; a < n; a++)
++		for (int k = a; k > 0 && (int)(s_fbFrame[pick[k]] - s_fbFrame[pick[k - 1]]) < 0; k--)
++		{
++			const int t = pick[k]; pick[k] = pick[k - 1]; pick[k - 1] = t;
++		}
++	for (int k = 0; k < n; k++)
++		FbResolveOne(pick[k], rx, ry, rx + rw, ry + rh);
++}
++
++void GR_ReadFramebufferDataToVRAM()
++{
++	GR_ResolveFramebuffer(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
++}
++
++// ---- the CPU's VRAM / VRAM процесора
++
++void GR_InitRG8LUT()
++{
++	for (u_short y = 0; y < LUT_HEIGHT; y++)
++	{
++		u_char* row = rgLUT + y * (LUT_HEIGHT * 4);
++		for (u_short x = 0; x < LUT_WIDTH; x++)
++		{
++			const u_short c = (y << 8) | x;
++			u_char* pixel = row + x * 4;
++			pixel[0] = (u_char)((c & 31)) << 3;
++			pixel[1] = (u_char)((c >> 5) & 31) << 3;
++			pixel[2] = (u_char)((c >> 10) & 31) << 3;
++			pixel[3] = (u_char)((c >> 15) & 1) << 7;
++		}
++	}
++}
++
++void GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned char g, unsigned char b)
++{
++	// RRJ PC: a write only: the frame captured under it is skipped there (MarkVramDirty)
++	MarkVramDirty(x, y, w, h);
++	DropScreenMove(x, y, w, h);
++
++	if (x < 0) { w += x; x = 0; }
++	if (y < 0) { h += y; y = 0; }
++	if (x + w > VRAM_WIDTH)
++		w = VRAM_WIDTH - x;
++
++	if (y + h > VRAM_HEIGHT)
++		h = VRAM_HEIGHT - y;
++
++	u_short* dst = vram + x + y * VRAM_WIDTH;
++
++	// RRJ PC: ClearImage's colour is 8 bits per channel, VRAM's 5 (it was packed unshifted, blue at bit 11)
++	// RRJ PC: колір ClearImage має 8 бітів на канал, VRAM — 5 (його пакували без зсуву, синій з біта 11)
++	const u_short c = (u_short)((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
++
++	// clear VRAM region with given color
++	for (int i = 0; i < h; i++)
++	{
++		u_short* tmp = dst;
++
++		for (int j = 0; j < w; j++)
++			*tmp++ = c;
++
++		dst += VRAM_WIDTH;
++	}
++}
++
++void GR_SaveVRAM(const char* outputFileName, int x, int y, int width, int height, int bReadFromFrameBuffer)
++{
++#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
++
++#define FLIP_Y (VRAM_HEIGHT - i - 1)
++
++	FILE* fp = fopen(outputFileName, "wb");
++	if (fp == NULL)
++		return;
++
++	unsigned char TGAheader[12] = { 0,0,2,0,0,0,0,0,0,0,0,0 };
++	unsigned char header[6];
++	header[0] = (width % 256);
++	header[1] = (width / 256);
++	header[2] = (height % 256);
++	header[3] = (height / 256);
++	header[4] = 16;
++	header[5] = 0;
++
++	fwrite(TGAheader, sizeof(unsigned char), 12, fp);
++	fwrite(header, sizeof(unsigned char), 6, fp);
++
++	for (int i = 0; i < VRAM_HEIGHT; i++)
++	{
++		fwrite(vram + VRAM_WIDTH * FLIP_Y, sizeof(short), VRAM_WIDTH, fp);
++	}
++
++	fclose(fp);
++
++#undef FLIP_Y
++#endif
++}
++
++void GR_CopyRGBAFramebufferToVRAM(u_int* src, int x, int y, int w, int h, int update_vram, int flip_y)
++{
++	assert(x >= 0);
++	assert(y >= 0);
++	assert(x + w <= VRAM_WIDTH);
++	assert(y + h <= VRAM_HEIGHT);
++
++	// RRJ PC: straight into the VRAM rows: no temporary buffer and no per-pixel divisions (the old second pass scaled
++	// by w / w and h / h)
++	for (int fy = 0; fy < h; fy++)
++	{
++		const uint* data_src = (const uint*)src + (flip_y ? (h - fy - 1) : fy) * w;
++		ushort* ptr = (ushort*)vram + VRAM_WIDTH * (y + fy) + x;
++
++		for (int fx = 0; fx < w; fx++)
++		{
++			uint c = data_src[fx];
++
++			// RRJ PC: the pixels are RGBA bytes, so red is the low byte (they were taken as BGRA: red and blue
++			// swapped in every frame read back into VRAM)
++			u_char r = ((c >> 3) & 0x1F);
++			u_char g = ((c >> 11) & 0x1F);
++			u_char b = ((c >> 19) & 0x1F);
++
++			int a = r == g == b == 0 ? 0 : 1;
++
++			ptr[fx] = r | (g << 5) | (b << 10) | (a << 15);
++		}
++	}
++
++	// the frame was also blitted into the VRAM texture, but as RGBA bytes, not 16 bit texels: the next upload of each
++	// texture puts the correct rows over it (a full upload used to do that), only an explicit update asks for one now
++	if (update_vram)
++		MarkVramDirty(x, y, w, h);
++	else
++		WidenVramDirty(x, y, w, h);
++}
++
++void GR_CopyVRAM(unsigned short* src, int x, int y, int w, int h, int dst_x, int dst_y)
++{
++	// RRJ PC: a copy from the screen reads the captured frame first (GR_ResolveFramebuffer); the destination is a
++	// CPU write (MarkVramDirty)
++	if (!src)
++	{
++		GR_ResolveFramebuffer(x, y, w, h);
++		FinishScreenMove();	// a pending copy from the screen lands first / відкладена копія з екрана лягає першою
++	}
++
++	MarkVramDirty(dst_x, dst_y, w, h);
++	DropScreenMove(dst_x, dst_y, w, h);
++
++	int stride = w;
++
++	if (!src)
++	{
++		src = vram;
++		stride = VRAM_WIDTH;
++	}
++
++	// RRJ PC: like the GPU, never touch memory outside VRAM (the game sends out-of-range rectangles)
++	if (dst_x < 0 || dst_y < 0 || dst_x >= VRAM_WIDTH || dst_y >= VRAM_HEIGHT || w <= 0 || h <= 0)
++		return;
++	if (src == vram && (x < 0 || y < 0 || x >= VRAM_WIDTH || y >= VRAM_HEIGHT))
++		return;
++	if (dst_x + w > VRAM_WIDTH) w = VRAM_WIDTH - dst_x;
++	if (dst_y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - dst_y;
++	if (src == vram && x + w > VRAM_WIDTH) w = VRAM_WIDTH - x;
++	if (src == vram && y + h > VRAM_HEIGHT) h = VRAM_HEIGHT - y;
++
++	src += x + y * stride;
++
++	unsigned short* dst = vram + dst_x + dst_y * VRAM_WIDTH;
++
++	for (int i = 0; i < h; i++) {
++		SDL_memcpy(dst, src, w * sizeof(short));
++		dst += VRAM_WIDTH;
++		src += stride;
++	}
++}
++
++void GR_ReadVRAM(unsigned short* dst, int x, int y, int dst_w, int dst_h)
++{
++	unsigned short* src = vram + x + VRAM_WIDTH * y;
++
++	GR_ResolveFramebuffer(x, y, dst_w, dst_h);	// RRJ PC: StoreImage of the shown frame
++	FinishScreenMove();
++
++	for (int i = 0; i < dst_h; i++) {
++		SDL_memcpy(dst, src, dst_w * sizeof(short));
++		dst += dst_w;
++		src += VRAM_WIDTH;
++	}
++}
++
++// RRJ PC: a semi-transparent (average) flat rectangle straight in VRAM, as the GPU would draw it there
++void GR_BlendRectVRAM(int x, int y, int w, int h, int r, int g, int b)
++{
++	GR_ResolveFramebuffer(x, y, w, h);
++	FinishScreenMove();
++	MarkVramDirty(x, y, w, h);
++	for (int i = 0; i < h; i++)
++	{
++		if (y + i < 0 || y + i >= VRAM_HEIGHT)
++			continue;
++		for (int j = 0; j < w; j++)
++		{
++			if (x + j < 0 || x + j >= VRAM_WIDTH)
++				continue;
++			u_short* p = &vram[(y + i) * VRAM_WIDTH + x + j];
++			const int pr = (*p & 31) + (r >> 3), pg = ((*p >> 5) & 31) + (g >> 3), pb = ((*p >> 10) & 31) + (b >> 3);
++			*p = (u_short)((*p & 0x8000) | (pr >> 1) | ((pg >> 1) << 5) | ((pb >> 1) << 10));
++		}
++	}
++}
++
++void PsyX_GetPSXWidescreenMappedViewport(struct _RECT16* rect)
++{
++#if USE_PGXP
++	float psxScreenW, psxScreenH;
++	float emuScreenAspect;
++
++	emuScreenAspect = (float)(g_windowWidth) / (float)(g_windowHeight);
++
++	psxScreenW = activeDispEnv.disp.w;
++	psxScreenH = activeDispEnv.disp.h;
++
++	rect->x = activeDispEnv.screen.x;
++	rect->y = activeDispEnv.screen.y;
++
++	rect->w = psxScreenW * emuScreenAspect * PSX_SCREEN_ASPECT; // windowWidth;
++	rect->h = psxScreenH; // windowHeight;
++
++	rect->x -= (rect->w - activeDispEnv.disp.w) / 2;
++
++	rect->w += rect->x;
++#else
++	rect->x = activeDispEnv.screen.x;
++	rect->y = activeDispEnv.screen.y;
++	rect->w = activeDispEnv.disp.w;
++	rect->h = activeDispEnv.disp.h;
++#endif
++}
 diff --git a/src/render/glad.c b/src/render/glad.c
 index b36d464..4da3db1 100644
 --- a/src/render/glad.c

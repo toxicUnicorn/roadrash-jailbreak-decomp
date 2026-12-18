@@ -1,14 +1,15 @@
-# Road Rash: Jailbreak — decompilation and PC port
+# Road Rash: Jailbreak — decompilation, PC and Nintendo Switch ports
 
-A matching decompilation of **Road Rash: Jailbreak** for the PlayStation (USA, `SLUS-01053`), plus a native
-Windows port built from the decompiled C code.
+A matching decompilation of **Road Rash: Jailbreak** for the PlayStation (USA, `SLUS-01053`), plus native
+ports to Windows and Nintendo Switch (homebrew) built from the decompiled C code.
 
 - **Matching:** the C code compiles back into byte-identical copies of the original EXE and the three overlays.
-- **PC port:** the same C code, compiled for Windows on top of [PsyCross](https://github.com/OpenDriver2/PsyCross)
-  (a PsyQ SDK replacement on SDL2 + OpenGL).
+- **Ports:** the same C code on top of [PsyCross](https://github.com/OpenDriver2/PsyCross) (a PsyQ SDK replacement on
+  SDL2 + OpenGL); the Switch draws with deko3d. Both platforms are built from the same source and released together
+  under the same version.
 
 > **No game assets are included — not in this repository and not in the release binaries.**
-> `rrj.exe` and `SDL2.dll` contain no graphics, sound, music, video or game code from the original disc.
+> `rrj.exe`, `SDL2.dll` and `rrj.nro` contain no graphics, sound, music, video or game code from the original disc.
 > Everything is read at run time from **your own copy of the game, obtained legally** (a disc image made from a
 > disc you own). This project does not provide, and will not help you obtain, a copy of the game.
 >
@@ -28,20 +29,22 @@ Windows port built from the decompiled C code.
 Make the image from your own disc with a disc-ripping tool (for example, following the Redump dumping guide).
 Other regions (Europe/PAL) are not supported.
 
-## PC port
+## The ports
 
-Download the zip from [Releases](../../releases), unpack it anywhere and run `rrj.exe`.
+Download from [Releases](../../releases): `RoadRashJailbreak-PC-…zip` for Windows, `RoadRashJailbreak-Switch-…zip` for a
+Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo Switch](#nintendo-switch).
 
-**What works**
+**What works** (on both platforms unless noted)
 - intro movies, all menus, memory card saves, music and sound (with reverb);
 - races load (with the track-map loading screen) and run at **60 fps**;
-- **3D is rendered at the window's resolution**: resize or maximize the window and the polygons get sharp (like
-  a raised internal resolution in an emulator). Textures, movies and 2D screens stay at the original PS1
+- **3D is rendered at the window's resolution** (on the Switch 1080p in the dock, 720p in handheld mode): resize or
+  maximize the window and the polygons get sharp (like a raised internal resolution in an emulator). Textures, movies and 2D screens stay at the original PS1
   resolution and are scaled up. The picture keeps its proportions in any window (black bars at the sides);
 - **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
   picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
-- **settings menu** (Esc, or Select+Start on a gamepad): window or full screen, resolution, aspect ratio (4:3,
-  16:9, fit window), draw distance, wobble fix, control scheme (classic or modern); Alt+Enter switches full screen;
+- **settings menu** (Esc, or Select+Start on a gamepad; − and + on the Switch): aspect ratio (4:3, 16:9, fit window),
+  draw distance, wobble fix, control scheme (classic or modern); on Windows also window or full screen and the
+  resolution (Alt+Enter switches full screen);
 - **draw distance** up to 4× the original: cars, riders, the road and the roadside are drawn farther ahead, and models
   keep their detailed versions farther away;
 - **wobble fix**: textures with correct perspective and 3D without the PS1's whole-pixel jitter (like PGXP in
@@ -55,6 +58,10 @@ Download the zip from [Releases](../../releases), unpack it anywhere and run `rr
 differ in places. This is an alpha, so expect bugs.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
+
+### Windows
+
+Unpack the zip anywhere and run `rrj.exe`.
 
 **Finding the disc image.** `rrj.exe` looks for a `.bin` next to itself and in the folders next to it. If it finds
 none, it asks you to choose the `.cue` or `.bin`. You can also drag a `.cue`/`.bin` onto `rrj.exe`. The choice is
@@ -88,6 +95,24 @@ names of the pad you have):
 image and the video settings), `rrj.log` (log of the last run), `Screenshots`.
 
 **Found a bug?** Open an issue and attach `rrj.log` from that folder (right after the run where it happened).
+
+### Nintendo Switch
+
+Needs a Switch that runs homebrew (tested with Atmosphère). It is a homebrew program, not an installable title.
+
+1. Unpack the zip to the root of the SD card: it puts `rrj.nro` into `sdmc:/switch/rrj/`.
+2. Copy your disc image (`.bin`, optionally the `.cue`) to the same folder, or anywhere on the card.
+3. Start **Road Rash: Jailbreak** from the homebrew menu opened with the full memory (hold R while starting a game),
+   not from the album. If there is no image in `switch/rrj`, a file browser opens; the choice is remembered. Hold L
+   while the program starts to choose another image.
+
+The Joy-Con and the Pro Controller use button positions as in the table above (B is Cross, A Circle, Y Square,
+X Triangle; − is Select, + is Start). Press − and + together for the settings menu; its QUIT item returns to the
+homebrew menu. In the Modern scheme the triggers are ZL/ZR; they have no analog travel on the Switch, so the throttle and the brake are
+either on or off. The engine's low hum is hard to hear from the console's own speakers; use headphones or a TV.
+
+Saves, settings and the log are in `sdmc:/switch/rrj/`: `memcard1.mcd`, `rrj.ini`, `rrj.log` (and `rrj.prev.log`, the run
+before). **Found a bug?** Open an issue and attach both logs.
 
 ### Roadmap
 - the original 320×240 look as a resolution option, and a frame rate setting;
@@ -134,13 +159,14 @@ Compiler: GCC 2.8.1 (PsyQ) `-O2 -G8` + maspsx.
 `src/...c` with C, and run `make`. Useful tools: `tools/diff_func.py <function> [main|f|g|i]` (instruction diff
 against the original), `tools/cc_asm.sh`, `tools/try_flags.sh`.
 
-### PC port
+### Ports
 
 Requires the matching build first (the port takes the data symbol addresses from its map files).
 
 ```sh
-bash port/setup.sh   # PsyCross at a pinned commit + port/patches/psycross.patch, SDL2, llvm-mingw (versions: port/versions.env)
+bash port/setup.sh   # PsyCross at a pinned commit + port/patches/psycross.patch, SDL2, llvm-mingw, devkitPro (versions: port/versions.env)
 bash port/build.sh   # → port/build-win32/rrj.exe + SDL2.dll (a 32-bit exe; runs on 64-bit Windows)
+                     #   and port/build-switch/rrj.nro; RRJ_ARCH=i686 or aarch64 builds only one of them
 ```
 
 How the port works, in short:
@@ -149,6 +175,8 @@ How the port works, in short:
   itself.
 - Accesses through NULL + offset (PS1 kernel RAM) are caught by an exception handler and redirected.
 - Own libcd, libapi and SPU mixer (`port/src`); the rest of PsyQ is PsyCross with the patches in `port/patches`.
+- On the Switch (AArch64) the pointers kept in PS1 memory stay 32 bits wide, a small loader puts the game below 4 GB,
+  and the picture goes through deko3d.
 
 Details and debug environment variables: [port/README.md](port/README.md).
 
@@ -160,12 +188,14 @@ Details and debug environment variables: [port/README.md](port/README.md).
 | `nonmatching/` | older drafts of functions that do not match yet |
 | `splat.yaml`, `ovl_*.yaml`, `symbol_addrs*.txt` | splitting configs and symbol names |
 | `tools/` | helper scripts (diffing, renaming, statistics, emulator tests) |
-| `port/` | the PC port: platform layer, PsyCross patch, build scripts |
+| `port/` | the PC and Switch ports: platform layer, PsyCross patch, build scripts |
 
 ## Credits and licences
 
 - Made with the help of **Claude Opus 5.5** (Anthropic) as a coding assistant.
 - [PsyCross](https://github.com/OpenDriver2/PsyCross) (MIT), [SDL2](https://www.libsdl.org/) (zlib),
+  [devkitPro](https://devkitpro.org/) with [libnx](https://github.com/switchbrew/libnx) (ISC) and
+  [deko3d](https://github.com/devkitPro/deko3d) (zlib),
   [splat](https://github.com/ethteck/splat), [maspsx](https://github.com/mkst/maspsx),
   [decomp-permuter](https://github.com/simonlindholm/decomp-permuter), Ghidra.
 - The code in this repository is released under the [MIT License](LICENSE). It does not cover the original game,
@@ -173,6 +203,7 @@ Details and debug environment variables: [port/README.md](port/README.md).
   `include/gte_macros.inc` are generated by splat (MIT); `port/patches/psycross.patch` and the reverb tables in
   `port/src/spu_mix.c` come from PsyCross (MIT, see `port/patches/PsyCross-LICENSE.txt`).
 
-Road Rash is a trademark of Electronic Arts. PlayStation is a trademark of Sony Interactive Entertainment. This is
-an unofficial fan project, not affiliated with or endorsed by Electronic Arts or Sony. Provided "as is", without
+Road Rash is a trademark of Electronic Arts. PlayStation is a trademark of Sony Interactive Entertainment. Nintendo
+Switch is a trademark of Nintendo. This is an unofficial fan project, not affiliated with or endorsed by Electronic Arts,
+Sony or Nintendo. Provided "as is", without
 warranty of any kind.

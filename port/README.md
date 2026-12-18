@@ -12,13 +12,15 @@ bash port/run.sh 20  # (Git Bash on Windows) run for 20 s, log in port/build_sca
 `setup.sh` fetches, with the versions and SHA-256 checksums from `port/versions.env`:
 1. PsyCross at a pinned commit and applies `port/patches/psycross.patch` (all our PsyCross changes live in this
    patch; after editing PsyCross regenerate it with
-   `cd port/third_party/PsyCross && git diff > ../../patches/psycross.patch`);
+   `cd port/third_party/PsyCross && git add -N . && git diff > ../../patches/psycross.patch`; `-N` is for the files we
+   add, such as the deko3d renderer);
 2. SDL2 (mingw devel);
-3. the llvm-mingw toolchain into `~/rrdec-tools`.
+3. the llvm-mingw toolchain into `~/rrdec-tools`;
+4. devkitPro for the Switch, see [below](#nintendo-switch).
 
 `build.sh` builds the game's C into `libgame.a` (`build_game.sh` + `game.mk`: incremental, parallel, header
-dependencies tracked), then PsyCross and `rrj.exe` with CMake. `RRJ_ARCH` picks the target: `i686` (default) or
-`x86_64`. `-DRRJ_DEBUG_WRAPS=ON` (pass it through
+dependencies tracked), then PsyCross and `rrj.exe` with CMake. `RRJ_ARCH` picks the target: `i686`, `x86_64`
+or `aarch64` (the Switch); without it the two release targets, `i686` and `aarch64`, are built. `-DRRJ_DEBUG_WRAPS=ON` (pass it through
 `CMAKE_ARGS` or run CMake yourself) links the GPU/MDEC logging wrappers for `RRJ_GPULOG` and `RRJ_MDECLOG`.
 
 ## How it works
@@ -102,7 +104,7 @@ poll; an Xbox Elite 2 over Bluetooth did not vibrate in testing, through SDL or 
 
 ## Nintendo Switch
 `bash port/build.sh` (without `RRJ_ARCH`) builds both the Windows exe and `port/build-switch/rrj.nro`;
-`RRJ_ARCH=aarch64` builds only the Switch. `setup.sh` unpacks devkitPro (devkitA64, libnx, SDL2, mesa) from the
+`RRJ_ARCH=aarch64` builds only the Switch. `setup.sh` unpacks devkitPro (devkitA64, libnx, deko3d, SDL2) from the
 layers of the pinned `devkitpro/devkita64` Docker image into `~/rrdec-tools/devkitpro`: pkg.devkitpro.org gives files
 only to its pacman. The game's C is compiled by clang (`--target=aarch64-none-elf`, for `__ptr32`), the port and
 PsyCross by devkitA64's GCC; the port's own files reach PS1-data pointers through `PORT_PS1_PTR` (GCC has no
@@ -116,14 +118,24 @@ How it runs:
 - `rrj.nro` is a loader (`port/switch/loader.c`). hbloader maps an NRO at a random address, usually above 4 GB, but
   the game keeps 32-bit pointers to its code and data, so the loader carries the game's NRO (`rrj_game.nro`) and
   maps it below 4 GB the way hbloader maps NROs (a heap copy aliased with `svcMapProcessCodeMemory`). The game gets
-  hbloader's config with the heap shortened by that copy; exceptions are forwarded to it. Quitting ends the whole
-  process (`svcExitProcess`), as a console game does: the port's threads would otherwise outlive the game's code.
+  hbloader's config with the heap shortened by that copy; exceptions are forwarded to it. Quitting stops the
+  port's threads, the sound and the renderer and goes back through the loader to the homebrew menu (`ExitProcessNow` in
+  `main_switch.c`, every step in the log); only if a thread cannot be joined does it end the process (`svcExitProcess`).
 - `main_switch.c` maps PS1 RAM, the scratchpad and the primitive buffer at their PS1 addresses from heap blocks,
-  finds the image (`[disc] image` in `rrj.ini`, else the largest `.bin` in the folder) and runs the game on a 1 MB
+  finds the image (`[disc] image` in `rrj.ini`, else the largest `.bin` in the folder, else a file browser in the text
+  console, which L held at the start opens too) and runs the game on a 1 MB
   stack inside its own NRO (below 4 GB).
 - Accesses through NULL + offset (PS1 kernel RAM) are emulated by the exception handler (`exc_switch.c`,
   `switch_asm.S`): the AArch64 load or store is decoded and performed at 0x80000000 + address.
 - `plat_switch.c` holds the OS services (files, precise waits on libnx condition variables, `rrj.ini`).
+- `char` is unsigned on AArch64 but signed on the PS1 and x86, so everything is built with `-fsigned-char`.
+- `[debug] env=NAME=VALUE …` in `rrj.ini` sets the debug environment variables below. `port/switch/symbolize.sh rrj.log`
+  turns the addresses of a crash into function names.
+- The picture goes through deko3d, not OpenGL: `PsyX_render_dk.cpp` implements the same `GR_*` functions as PsyCross's
+  OpenGL renderer (`PsyX_render.cpp`), and both share `PsyX_render_shared.inc` (the CPU's VRAM, the ring of captured
+  frames). mesa's OpenGL made the Switch stutter: reading a frame back stalled the CPU on uncached GPU memory. The
+  shaders (`port/switch/shaders`) are built by devkitPro's `uam` and linked into the NRO. SDL2 still does sound and
+  input; it opens no window. Docked the swapchain shows 1080p, handheld the top-left 720p of the same images.
 
 ## Debug environment variables
 
@@ -134,9 +146,10 @@ How it runs:
 | `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds) |
 | `RRJ_AUTOPILOT=1` | the game's AI rides player 1's bike in races, as in the demo (it uses the "finished" flag, so race results are not meaningful) |
 | `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |
+| `RRJ_QUIT=<s>` | leaves the game at that second, as the settings menu's Quit does (tests of the exit path) |
 | `RRJ_BURST=<s>,<n>,<ms>` | from second s writes n screenshots `burst_NNN.bmp`, one every ms milliseconds |
 | `RRJ_STATELOG` | game mode changes |
-| `RRJ_CDLOG`, `RRJ_SPULOG`, `RRJ_CARDLOG` | CD, SPU, memory card logs |
+| `RRJ_CDLOG`, `RRJ_SPULOG`, `RRJ_CARDLOG` | CD, SPU, memory card logs (SPU: key-ons and, once a second, the voices that play; `RRJ_SPULOG=2` adds every write to the sound RAM) |
 | `RRJ_MOVELOG`, `RRJ_OFFLOG` | PsyCross MoveImage and off-screen drawing logs |
 | `RRJ_GPULOG=1` or `=<s>`, `RRJ_MDECLOG` | GPU command / MDEC logs (build with `RRJ_DEBUG_WRAPS`) |
 | `RRJ_WAV=<file>` | dump the mixed audio |

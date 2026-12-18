@@ -66,6 +66,25 @@ void PortIrq_Unlock(void) {
     }
     SDL_UnlockMutex(sIrq);
 }
+// Like PortIrq_Lock, but gives up after ms milliseconds (only for leaving the game: a thread stuck with the lock must
+// not hang the exit). 1 — taken
+// Як PortIrq_Lock, але здається через ms мілісекунд (лише для виходу з гри: потік, що застряг із замком, не має
+// вішати вихід). 1 — замок узято
+int PortIrq_LockFor(int ms) {
+    Uint32 start = SDL_GetTicks();
+    while (SDL_TryLockMutex(IrqMutex()) != 0) {
+        if (SDL_GetTicks() - start >= (Uint32)ms) return 0;
+        SDL_Delay(1);
+    }
+    if (sIrqDepth++ == 0) {
+        SDL_AtomicSet(&sIrqOwner, (int)SDL_ThreadID());
+    }
+    return 1;
+}
+// the SDL_threadID of the holder, 0 if free (for the exit log) / SDL_threadID власника, 0 — вільний (для журналу виходу)
+int PortIrq_Owner(void) {
+    return SDL_AtomicGet(&sIrqOwner);
+}
 // 1 if the calling thread holds the lock ("interrupts disabled" in the game's terms)
 // 1, якщо замок тримає потік, що викликав функцію («переривання вимкнено» в термінах гри)
 int PortIrq_HeldByMe(void) {
@@ -115,18 +134,27 @@ u8* CdIntToPos(int i, u8* p) {
 
 // Reads absolute sector lba into out (zeros outside the image or on a read error)
 // Читає абсолютний сектор lba в out (нулі поза образом або в разі помилки читання)
+// Only the drive thread calls it. A seek only when the sector is not the next one: fseek drops the stdio buffer, and
+// reading through that buffer is what keeps it to one SD access per many sectors on the Switch
+// Викликає лише потік приводу. Шукаємо позицію, лише коли сектор не наступний: fseek скидає буфер stdio, а саме
+// читання через буфер дає на Switch один доступ до SD на багато секторів
+static long sNextSector = -1; // sector the file position is at, -1: unknown / сектор, на якому стоїть позиція файлу, -1: невідомо
 static int ReadSector(int lba, u8* out) {
     long n = lba - 150;
 
-    if (sImage == NULL || n < 0 || n >= sImageSectors || fseek(sImage, n * SECTOR, SEEK_SET) != 0 ||
+    if (sImage == NULL || n < 0 || n >= sImageSectors || (n != sNextSector && fseek(sImage, n * SECTOR, SEEK_SET) != 0) ||
         fread(out, 1, SECTOR, sImage) != SECTOR) {
+        sNextSector = -1;
         memset(out, 0, SECTOR);
         return 0;
     }
+    sNextSector = n + 1;
     return 1;
 }
 
 static SDL_threadID sCdThreadId;
+static SDL_Thread* sCdThread;
+static SDL_atomic_t sCdQuit; // PortCd_Close asks the thread to end / PortCd_Close просить потік завершитися
 
 // The drive thread. Sector rate: 75 per second, 150 at double speed. Each sector is due one period after the
 // previous due time (next += period), not after the previous delivery, so the rate does not depend on how long
@@ -139,7 +167,9 @@ static int SDLCALL CdThread(void* arg) {
     double next = 0.0;
     (void)arg;
     sCdThreadId = SDL_ThreadID();
+    fprintf(stderr, "CD: thread %X\n", (unsigned)sCdThreadId); // for the exit log / для журналу виходу
     sLog = getenv("RRJ_CDLOG") != NULL;
+    Plat_WorkerThread();
     for (;;) {
         int deliver = 0, lba;
         CdlCB cb;
@@ -152,6 +182,7 @@ static int SDLCALL CdThread(void* arg) {
         } else {
             Plat_EventWait(sWake, -1.0);
         }
+        if (SDL_AtomicGet(&sCdQuit)) return 0;
 
         if (sPending) {
             PortIrq_Lock();
@@ -221,7 +252,10 @@ void PortCd_Open(const char* path) {
     sWake = Plat_EventCreate();
     sDone = Plat_EventCreate();
     sImage = fopen(path, "rb");
+    sNextSector = -1;
     if (sImage != NULL) {
+        // 64 sectors at a time instead of the small default buffer / 64 сектори за раз замість малого типового буфера
+        setvbuf(sImage, NULL, _IOFBF, 64 * SECTOR);
         fseek(sImage, 0, SEEK_END);
         sImageSectors = ftell(sImage) / SECTOR;
     } else {
@@ -232,7 +266,22 @@ void PortCd_Open(const char* path) {
         fprintf(stderr, "CD: cannot start the drive thread: %s\n", SDL_GetError());
         return;
     }
-    SDL_DetachThread(t);
+    sCdThread = t; // runs until PortCd_Close / працює до PortCd_Close
+}
+
+// Leaving the game cleanly: ends the drive thread and closes the image (the caller does not hold the interrupt lock)
+// Чистий вихід із гри: завершує потік приводу й закриває образ (той, хто викликає, не тримає замка переривань)
+void PortCd_Close(void) {
+    if (sCdThread != NULL) {
+        SDL_AtomicSet(&sCdQuit, 1);
+        Plat_EventSet(sWake);
+        SDL_WaitThread(sCdThread, NULL);
+        sCdThread = NULL;
+    }
+    if (sImage != NULL) {
+        fclose(sImage);
+        sImage = NULL;
+    }
 }
 
 int CdInit(void) {

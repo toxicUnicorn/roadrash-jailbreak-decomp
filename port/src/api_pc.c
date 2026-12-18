@@ -79,14 +79,14 @@ int StopRCnt(unsigned int spec) {
 typedef struct {
     unsigned int desc;
     int spec;
-    long (*fn)(void);
+    int (*fn)(void);
     int used;
     int on;
 } Ev;
 
 static Ev sEv[16];
 
-int OpenEvent(unsigned int desc, int spec, int mode, long (*fn)(void)) {
+int OpenEvent(unsigned int desc, int spec, int mode, int (*fn)(void)) {
     int i;
 
     for (i = 0; i < 16; i++) {
