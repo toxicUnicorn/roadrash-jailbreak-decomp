@@ -5538,52 +5538,24 @@ s32 Racer_NameStrId(Racer* r) {
 INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_NameStrId);
 #endif
 
-#ifdef NON_MATCHING
-// Racer_SpawnSidecar (I): 11 instructions — order of lw gGameState / lhu r->unkAC before the unk8[2 + unkAC] checks,
-// order of copies in the loop prologue and registers in n->unk158 ± r->unk134; needs s32 func_8005DD9C; permuter (600
-// s) — 175
-// 2026-12-13: tried the cnt/i order, cnt = gNumRacers before n->unk144 (79), if/else instead of a ternary (9–10), <= 0
-// ? nd : d (8), ?: of r->unk134 (21), declaration order d/nd, i/cnt — 7
-// 2026-12-13 (2): tried d/nd, e, cnt as block-local variables (7–8), nd = -d; if (x > 0) nd = d; x += nd (10), result
-// in nd via if/else or ?: (10) — 7
-// 2026-12-13 (wave 2): tail as x > 0 ? x + d : x + nd, if/else with +=/-=, k = x, an expression in a block, without
-// d/nd (7–20); cnt = gNumRacers before i = 2, in the loop body, before the if, e = gRacerTbl; e += i (8–30) — 7
-// 2026-12-13 (wave 3): per the greg dump the tail is a matter of global-alloc order: x (n->at.unk10) comes before the
-// result and nd and takes a0 (preferences 4 5); in the original x is a1, the result and nd are a0. Tried: nd/i/cnt/k in
-// the role of -d (11–20), a separate x before or after d with if/else (9–10), result in nd (10), (c ? d : nd) + x (8) —
-// 7
-// Purpose: creates for racer r a linked partner racer n (Racer_Alloc, r->unk358 ↔ n->unk358) with a passenger model
-// (Passenger_Alloc), slot slot in D_800D5758, physics constants, a model variant by team and difficulty; the "monkey"
-// markers (gGameState->monkey, sidecar) set bits of unk23C; copies the route of r, takes offsets unk130/134/138 from a
-// racer in the same state and places n in front of r (Vec3_AddScaledS).
-// Checked against asm 2026-12-14: logic matches.
-// Racer_SpawnSidecar (I): 11 інструкцій — порядок lw gGameState / lhu r->unkAC перед перевірками unk8[2 + unkAC],
-// порядок копій у пролозі циклу й регістри в n->unk158 ± r->unk134; потребує s32 func_8005DD9C; permuter (600 с) — 175
-// 2026-12-13: спробувано порядок cnt/i, cnt = gNumRacers до n->unk144 (79), if/else замість тернарного (9–10), <= 0 ?
-// nd : d (8), ?: від r->unk134 (21), порядок оголошень d/nd, i/cnt — 7
-// 2026-12-13 (2): спробувано d/nd, e, cnt як локальні змінні блоку (7–8), nd = -d; if (x > 0) nd = d; x += nd (10),
-// результат у nd через if/else чи ?: (10) — 7
-// 2026-12-13 (хвиля 2): хвіст як x > 0 ? x + d : x + nd, if/else з +=/-=, k = x, вираз у блоці, без d/nd (7–20); cnt =
-// gNumRacers до i = 2, у тілі циклу, до if, e = gRacerTbl; e += i (8–30) — 7
-// 2026-12-13 (хвиля 3): за дампом greg хвіст — питання порядку global-alloc: x (n->at.unk10) іде раніше за результат і
-// nd і бере a0 (переваги 4 5); в оригіналі x — a1, результат і nd — a0. Спробувано: nd/i/cnt/k у ролі -d (11–20),
-// окрема x до чи після d з if/else (9–10), результат у nd (10), (c ? d : nd) + x (8) — 7
-// Призначення: створює для гонщика r пов'язаного гонщика-напарника n (Racer_Alloc, r->unk358 ↔ n->unk358) з
-// моделлю-пасажиром (Passenger_Alloc), слотом slot у D_800D5758, фізичними сталими, варіантом моделі за командою й
-// складністю; позначки «мавпи» (gGameState->monkey, коляска) ставлять біти unk23C; копіює маршрут r, бере зсуви
-// unk130/134/138 від гонщика того самого стану й ставить n перед r (Vec3_AddScaledS).
-// Звірено з asm 2026-12-14: логіка збігається.
 extern u8 D_800D38B0[];
 extern u8 D_800D38C8[];
+// Creates for racer r a linked partner racer n (Racer_Alloc, r->unk358 ↔ n->unk358) with a passenger model
+// (Passenger_Alloc), slot slot in D_800D5758, physics constants, a model variant by team and difficulty; the "monkey"
+// markers (gGameState->monkey, sidecar) set bits of unk23C; copies the route of r, takes offsets unk130/134/138 from a
+// racer in the same state and places n in front of r (Vec3_AddScaledS)
+// Створює для гонщика r зв'язаного з ним напарника n (Racer_Alloc, r->unk358 ↔ n->unk358) з моделлю пасажира
+// (Passenger_Alloc), слотом slot у D_800D5758, фізичними сталими, варіантом моделі за командою й складністю; позначки
+// «мавпи» (gGameState->monkey, коляска) ставлять біти unk23C; копіює маршрут r, бере зміщення unk130/134/138 у гонщика
+// в такому самому стані й ставить n перед r (Vec3_AddScaledS)
 void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
+    s32 t;
     Racer* n;
     Racer* m;
     Racer* e;
     s32 k;
     s32 i;
-    s32 cnt;
     s32 d;
-    s32 nd;
 
     r->unk358 = (Racer*)Racer_Alloc(id);
     n = r->unk358;
@@ -5593,7 +5565,7 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
     n->unk230 = r->unk230;
     n->unk340 = NULL;
     Racer_ResetPhysics(n);
-    m = (Racer*)Passenger_Alloc(id); // passenger in the racer model list: Passenger has the same prefix as Racer / пасажир у списку моделей гонщиків: Passenger має той самий префікс, що й Racer
+    m = (Racer*)Passenger_Alloc(id);
     n->model = m;
     m->rider = n;
     n->unk43C = (ObjSlotInfo*)&D_800D5758[slot];
@@ -5610,7 +5582,8 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
     if (gGameState->raceMode == 0x2C) {
         m->unk4C = 0x10000;
     }
-    k = func_8005DD9C(r == gPlayer2Racer);
+    t = r == gPlayer2Racer;
+    k = func_8005DD9C(t);
     if (k != -1) {
         m->unk12 = k + 2;
     }
@@ -5641,7 +5614,7 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
     n->unk140 = r->unk140;
     if (gNumRacers >= 3) {
         i = 2;
-        cnt = gNumRacers;
+
         do {
             e = &gRacerTbl[(u16)i++];
             if ((e->state < 9) == (r->state < 9)) {
@@ -5650,7 +5623,7 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
                 r->unk130 = e->unk130;
                 r->unk138 = e->unk138;
             }
-        } while (i < cnt);
+        } while (i < gNumRacers);
     } else {
         r->unk134 = 0xC000;
         r->unk130 = 0x4000;
@@ -5664,12 +5637,9 @@ void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id) {
     n->unk1D4[1] = n->y;
     n->unk1D4[2] = n->z;
     d = r->unk134;
-    nd = -d;
-    n->at.unk10 += n->at.unk10 > 0 ? d : nd;
+    t = -d;
+    n->at.unk10 += n->at.unk10 > 0 ? d : t;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_SpawnSidecar);
-#endif
 
 extern char D_800524B4[];
 

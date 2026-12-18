@@ -2240,30 +2240,12 @@ void Track_UpdateDists(void) {
     }
 }
 
-#ifdef NON_MATCHING
-// 2026-12-13: declaration order r/l, r assigned later, r-> instead of p->route in some places — 38 or worse (l always
-// in s1, while the original has r/d)
 // Racer's distance along the track (>> 4, at least 0): within section l (key >> 16 == 1) counts from its start via
 // TrkData_FindAtPos/Route_AdvanceTo, near the D_800D6170.finish mark — |lim - pos|, otherwise by the direction entry
 // and the offset of the next section
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
-// stores).
-// 2026-12-16: d and l are swapped in s1/s2; duplicating `d = l->unk4` in both branches of the count check (or an
-// early exit with a copy) gives 6, but that is artificial code, so it was not taken
-// 2026-12-13: порядок оголошень r/l, r присвоєно пізніше, r-> замість p->route в окремих місцях — 38 або гірше (l
-// завжди в s1, а в оригіналі r/d)
-// Відстань гонщика вздовж траси (>> 4, не менше 0): у межах ділянки l (key >> 16 == 1) рахує від її початку через
+// Відстань гонщика вздовж траси (>> 4, не менше 0): у межах секції l (key >> 16 == 1) рахує від її початку через
 // TrkData_FindAtPos/Route_AdvanceTo, біля позначки D_800D6170.finish — |lim - pos|, інакше за записом напрямку й
-// зміщенням наступної ділянки
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
-// 2026-12-16: d і l у s1/s2 навпаки; дубль `d = l->unk4` в обох гілках перевірки count (чи ранній вихід з дублем)
-// дає 6, але це штучний код, тому не взято
-// 2026-12-16 (later): ABS_BR at the finish mark gives 4, though the original computes this ABS without a branch and
-// shares the `>> 4` with the def path (sra s1,v0,4). With plain ABS, `d = …; d >>= 4;` after both dir branches gives 7
-// (only the pre-shift value is a separate v0 in the original); a separate variable there brings the l/r swap back.
-// 2026-12-16 (пізніше): ABS_BR біля позначки фінішу дає 4, хоча оригінал рахує цей ABS без розгалуження й ділить
-// `>> 4` зі шляхом def (sra s1,v0,4). Зі звичайним ABS `d = …; d >>= 4;` після обох гілок dir дає 7 (лише значення до
-// зсуву в оригіналі окремо у v0); окрема змінна там повертає обмін l/r.
+// зміщенням наступної секції
 s32 Racer_TrackDist(RacerSub* p) {
     RoutePos* r = &p->route;
     Ent120* l = p->unk100;
@@ -2323,7 +2305,7 @@ s32 Racer_TrackDist(RacerSub* p) {
             if ((q->dir > 0 && r->pos >= q->pos) || (q->dir < 0 && r->pos <= q->pos)) {
                 d = 0;
             } else {
-                d = ABS_BR(-r->pos + D_800D6170.finish->pos) >> 4;
+                d = ABS(-r->pos + D_800D6170.finish->pos) >> 4;
             }
         } else {
             e = Route_FindDir(l, (u16)r->key);
@@ -2345,18 +2327,17 @@ s32 Racer_TrackDist(RacerSub* p) {
             }
         }
     }
-    goto end;
+    if (d < 0) {
+        d = 0;
+    }
+    return d;
 def:
     d = p->route.pos >> 4;
-end:
     if (d < 0) {
         d = 0;
     }
     return d;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Racer_TrackDist);
-#endif
 
 s32 Racer_HasRouteDir(RacerSub* p) {
     s32 r = 0;

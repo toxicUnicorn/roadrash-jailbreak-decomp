@@ -103,6 +103,7 @@ def nrm(x):
     m = re.match(r'^(\$\d+),\$28,%gp_rel\((\w+)\)$', args)
     if op == 'addiu' and m:
         op, args = 'la', m.group(1) + ',' + m.group(2)
+    args = re.sub(r'\$LC\d+', 'STRCONST', args)
     args = re.sub(r'%(hi|lo)\((jtbl_[0-9A-F]+|\$L\d+)\)', 'JTBL', args)
     args = re.sub(r'\bjtbl_[0-9A-F]+\b', 'JTBL', args)
     args = re.sub(r'\.?L[0-9A-F]{8}\b|\$L\d+', lambda m: 'LBL<' + m.group(0).lstrip('.') + '>', args)
@@ -189,10 +190,14 @@ def target(func):
     if not path:
         sys.exit('ERROR: no original .s for %s' % func)
     out = []
+    # strings of the function (rodata in the same file) are $LCn in cc1 output: both become STRCONST
+    # рядки функції (rodata в тому ж файлі) у виводі cc1 — $LCn: обидва стають STRCONST
+    own = re.findall(r'^dlabel (D_[0-9A-F]{8})', open(path, encoding='utf-8').read(), re.M)
+    own = re.compile(r'\b(%s)\b' % '|'.join(own)) if own else None
     for line in open(path, encoding='utf-8'):
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
         if m:
-            n = nrm(m.group(1))
+            n = nrm(own.sub('STRCONST', m.group(1)) if own else m.group(1))
             if n and not n.startswith('.'):
                 out.append(n)
     return fold_lui(out)
