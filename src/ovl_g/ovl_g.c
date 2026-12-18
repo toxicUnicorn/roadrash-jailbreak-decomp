@@ -32065,12 +32065,6 @@ void func_800B11B4(u8* r, u8* b, s32 c, s32 d, s32* e, s16* f) {
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005B948);
 
-static inline s32 Trig_CosS(s32 a) {
-    s16* t = (s16*)gSinCosTbl;
-
-    return t[((a & 0xFFF) << 1) | 1];
-}
-
 s32 func_800AF3B0(Racer* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
 
 // Hit of racer r on track edge o (normal dir, kind c, distance d): handler from Racer_CollideEdges. If r slides along a
