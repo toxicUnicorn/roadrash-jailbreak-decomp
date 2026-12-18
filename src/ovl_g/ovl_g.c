@@ -28960,51 +28960,42 @@ s32 Obj_AlignToNormal(u8* r, s16* dir, s32 b) {
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; D_800D3964 = gEnvTuning + 0x84). Racer_HitObstacle
-// (ovl_g): 28 structural mismatches; branches and calls as in the original (the state condition is inverted, as laid
-// out in the original; the original reads the animation length and the 0x10 threshold before the checks; tbl =
-// gSinCosTbl separately, as in Racer_Bounce). Remaining: the load order in the length expression, the Rand_Next copy in
-// v0, MAX(spd0, force) and lui scheduling. Permuter (20 min): useful hints (tbl, Ev12) applied, the rest are hacks. The
-// normal in 0x204..0x208 is written directly from n[] and flipped by rereading the fields (as in the original: a copy
-// before negu), 489 → 472 instructions
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; D_800D3964 = gEnvTuning + 0x84). Racer_HitObstacle
-// (ovl_g): 28 структурних розбіжностей — гілки й виклики як в оригіналі (умова стану обернена, як розкладено в
-// оригіналі; довжину анімації й поріг 0x10 оригінал читає до перевірок; tbl = gSinCosTbl окремо, як у Racer_Bounce).
-// Лишилися порядок завантажень у виразі довжини, копія Rand_Next у v0, MAX(spd0, force) і планування lui. Permuter (20
-// хв): корисні підказки (tbl, Ev12) застосовано, решта — хаки. Нормаль у 0x204..0x208 пишеться прямо з n[] і міняє знак
-// через перечитування полів (як в оригіналі: копія перед negu), 489 → 472 інструкцій
 void Racer_HitRumble(Racer* r, Racer* a, s32 b, s32 c, s32 d);
 
-// Hit of r on an obstacle with normal n and force force (dir is the motion direction, hit the hit object, mode ≠ 0
+// Hit of r on an obstacle with normal n and force force (dir is the motion direction, hit the hit object, mode != 0
 // forces it). A hard hit (or already airborne, bit 0x40000000 in 0x228): outside state 0x3C..0x3F, a fall animation
-// (0x3C..0x3F by the angle of dir to 0x1BC, or 0x43/0x44 after the current one) or a bounce (force ≥ 0x8F0D9: speed
-// 1.1·force, random direction deviation, new basis and animation 0x2B/0x2E..0x31); in the air, alignment by the normal.
-// A weak hit of a human player on a wall (dot(n, 0x1C2) < 0): push-off from n (0x204, 0x258). Stopping zeroes the
-// speed; after a player's fall, Racer_HitRumble. Returns 1 if a fall has started
-// Удар r об перешкоду з нормаллю n силою force (dir — напрямок руху, hit — об'єкт удару, mode ≠ 0 — примусово). Сильний
+// (0x3C..0x3F by the angle of dir to 0x1BC, or 0x43/0x44 after the current one) or a bounce (force >= 0x8F0D9: speed
+// 1.1 * force, random direction deviation, new basis and animation 0x2B/0x2E..0x31); in the air, alignment by the
+// normal. A weak hit of a human player on a wall (dot(n, 0x1C2) < 0): push-off from n (0x204, 0x258). Stopping zeroes
+// the speed; after a player's fall, Racer_HitRumble. Returns 1 if a fall has started. t is first the event position,
+// then the sign flag of the bounce (one variable in the original too)
+// Удар r об перешкоду з нормаллю n силою force (dir — напрямок руху, hit — об'єкт удару, mode != 0 — примусово). Сильний
 // удар (або вже в повітрі, біт 0x40000000 у 0x228): поза станом 0x3C..0x3F — анімація падіння (0x3C..0x3F за кутом dir
-// до 0x1BC або 0x43/0x44 після поточної) чи відскок (force ≥ 0x8F0D9: швидкість 1.1·force, випадкове відхилення
+// до 0x1BC або 0x43/0x44 після поточної) чи відскок (force >= 0x8F0D9: швидкість 1.1 * force, випадкове відхилення
 // напрямку, новий базис і анімація 0x2B/0x2E..0x31); у повітрі — вирівнювання за нормаллю. Слабкий удар гравця-людини
 // об стіну (dot(n, 0x1C2) < 0) — відштовхування від n (0x204, 0x258). Зупинка обнуляє швидкість; після падіння гравця —
-// Racer_HitRumble. Повертає 1, якщо почалося падіння
+// Racer_HitRumble. Повертає 1, якщо почалося падіння. t — спершу позиція події, потім ознака знака відскоку (в
+// оригіналі це теж одна змінна)
 s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) {
-    u8* o;
+    Racer* o;
     s32 bounce;
     s32 stop;
     s32 res;
     s32 spd0;
     s32 st;
     s32 half;
-    s32 lim;
+    s32 t;
+    Ev12* ev;
     s32 d;
-    s32 pos;
     s32 x;
     s32 a;
+    s32 al;
+    s32 spd;
     u32 k;
+    u32 rnd;
     u32 f;
-    u8* m;
-    u8* pl;
+    Racer* m;
+    Player* pl;
     u8* tbl;
     u16 s;
 
@@ -29017,7 +29008,7 @@ s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) 
     res = 0;
     spd0 = r->speed;
     if ((r->unk228 & 0x40000000) || force > 0x23C36 || mode != 0) {
-        if ((u32)(r->anim - 0x3C) < 4 && mode == 0) {
+        if (r->anim >= 0x3C && r->anim < 0x40 && mode == 0) {
             goto end;
         }
         if (D_800541D4[r->anim][1] == 5) {
@@ -29025,33 +29016,37 @@ s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) 
         }
         res = 1;
         if (r->unk228 & 0x40000000) {
-            a = Obj_AlignToNormal(r, n, 0x80000);
-            if (a == 2) {
+            al = Obj_AlignToNormal(r, n, 0x80000);
+            if (al == 2) {
                 if (r->anim != 0x2B) {
-                    func_800C4550(0x2B, (Racer*)r, 3);
+                    func_800C4550(0x2B, r, 3);
                 }
-            } else if (a == 0) {
+            } else if (al == 0) {
                 res = 0;
             }
         } else {
-            m = ((u8*)r->inst);
-            half = *(u16*)((*(u8* P32* P32*)(*(u8* P32*)(m + 0x28) + 4))[(*(Ev12* P32*)(m + 4))[*(s32*)(m + 0xC)].id] + 0x10) - 1;
-            lim = *(s32*)(m + 0x10);
-            if (mode != 0 || (st = r->anim) == 0x43 || st == 0x44 ||
-                ((u32)(st - 0x45) < 2 && (s16)half / 2 > lim)) {
-                if ((u32)(r->anim - 0x43) >= 2 || ModelEv_IsDone(((u8*)r->inst))) {
+            m = (Racer*)r->inst;
+            ev = ((Ev12*)m->bones) + m->pos[0];
+            half = *(u16*)((*(u8* P32* P32*)(*(u8* P32*)((u8*)m + 0x28) + 4))[ev->id] + 0x10) - 1;
+            t = m->pos[1];
+            if (mode != 0 || r->anim == 0x43 || r->anim == 0x44
+                || ((r->anim == 0x45 || r->anim == 0x46) && (s16)half / 2 > t)) {
+                if ((u32)(r->anim - 0x43) < 2 && !ModelEv_IsDone((u8*)r->inst)) {
+                    stop = 1;
+                } else {
                     s = r->anim;
-                    st = (s == 0x46 || s == 0x33 || s == 0x2D || s == 0x3D || s == 0x3E || s == 0x44 || s == 0x39 ||
-                          s == 0x35) +
-                         0x43;
-                    goto anim;
+                    func_800C4550((s == 0x46 || s == 0x33 || s == 0x2D || s == 0x3D || s == 0x3E || s == 0x44
+                                   || s == 0x39 || s == 0x35)
+                                      + 0x43,
+                                  r, 2);
+                    stop = 1;
                 }
-                stop = 1;
             } else if (force >= 0x8F0D9) {
                 bounce = 1;
             } else {
-                stop = 1;
-                if (!(r->unk228 & 0x20000000)) {
+                if (r->unk228 & 0x20000000) {
+                    stop = 1;
+                } else {
                     d = Vec3_DotS(dir, r->rot[2]);
                     if (d > 0) {
                         st = 0x3D;
@@ -29064,14 +29059,13 @@ s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) 
                             st = 0x3F;
                         }
                     }
-                anim:
-                    func_800C4550(st, (Racer*)r, 2);
+                    func_800C4550(st, r, 2);
                     stop = 1;
                 }
             }
         }
         if (bounce) {
-            pos = Vec3_DotS(dir, r->rot[2]) > 0;
+            t = Vec3_DotS(dir, r->rot[2]) > 0;
             if (!(r->unk228 & 0x20000000)) {
                 Vec3_AddScaledS(&r->x, r->rot[1], -0x10000, &r->x);
             }
@@ -29081,16 +29075,13 @@ s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) 
             r->rot[3][1] = dir[1];
             r->rot[3][2] = dir[2] - ((x * dir[0]) >> 12);
             a = Fix_ArcSin(r->rot[3][1] << 4);
-            // the table entry is 4 bytes (sine, cosine); the cosine is at offset 2
-            // запис таблиці — 4 байти (синус, косинус); косинус лежить за зсувом 2
             tbl = (u8*)gSinCosTbl;
-            func_8007E868(r->rot[3], r->speed, *(s16*)(tbl + ((((0x555 - a) & 0xFFF) << 2) | 2)),
-                          0x8DC28);
+            func_8007E868(r->rot[3], r->speed, *(s16*)(tbl + ((((0x555 - a) & 0xFFF) << 2) | 2)), 0x8DC28);
             Vec3_ScaleS(r->speed, r->rot[3], r->vel);
             r->rot[0][1] = 0;
-            r->rot[2][0] = Select01(pos, (u16)r->rot[3][0], -(u16)r->rot[3][0]);
-            r->rot[2][1] = Select01(pos, (u16)r->rot[3][1], -(u16)r->rot[3][1]);
-            r->rot[2][2] = Select01(pos, (u16)r->rot[3][2], -(u16)r->rot[3][2]);
+            r->rot[2][0] = Select01(t, (u16)r->rot[3][0], -(u16)r->rot[3][0]);
+            r->rot[2][1] = Select01(t, (u16)r->rot[3][1], -(u16)r->rot[3][1]);
+            r->rot[2][2] = Select01(t, (u16)r->rot[3][2], -(u16)r->rot[3][2]);
             r->rot[0][0] = r->rot[2][2];
             r->rot[0][2] = -r->rot[2][0];
             Vec3S_Normalize(r->rot[0]);
@@ -29099,62 +29090,62 @@ s32 Racer_HitObstacle(Racer* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) 
             gte_op12();
             gte_stsv((u8*)r + 0x1B6);
             r->unk228 |= 0xC0000000;
-            if (pos) {
-                k = Rand_Next();
-                s = (k % 3 == 0 ? 0x31 : 0x2E) + (k % 3 == 1);
+            if (t) {
+                rnd = Rand_Next() % 3;
+                s = (rnd == 0 ? 0x31 : 0x2E) + (rnd == 1);
             } else {
                 s = 0x2B;
             }
             if (s != r->anim) {
-                func_800C4550(s, (Racer*)r, 3);
+                func_800C4550(s, r, 3);
             }
             if (o != NULL) {
-                *(u32*)(o + 0x228) |= 0x20;
-                *(s32*)(o + 0x244) = gEnvTuning.brakeDrag;
-                if (((*(u16*)(o + 0xAC) >> 5) == 1) & ((s32)(*(u16*)(o + 0xAC) & 0x1F) < (s32)gGameState->numPlayers)) {
-                    k = *(u16*)(*(u8* P32*)(o + 0x254) + 0xAC);
-                    pl = (u8*)&gPlayers[k];
-                    if (*(s32*)(pl + 0x304) == 0 && !(*(u32*)(pl + 0x224) & 0x8000)) {
-                        *(u32*)(pl + 0x224) |= 0x600000;
-                        *(s32*)(pl + 0x324) = *(s32*)(pl + 0x23C);
-                        *(s32*)(pl + 0x328) = *(s32*)(pl + 0x240);
-                        *(s32*)(pl + 0x32C) = *(s32*)(pl + 0x244);
+                o->unk228 |= 0x20;
+                o->unk244 = gEnvTuning.brakeDrag;
+                if (((o->unkAC >> 5) == 1) & ((s32)(o->unkAC & 0x1F) < (s32)gGameState->numPlayers)) {
+                    k = *(u16*)((u8*)o->rider + 0xAC);
+                    pl = &gPlayers[k];
+                    if (pl->unk304 == 0 && !(pl->flags & 0x8000)) {
+                        pl->flags |= 0x600000;
+                        *(s32*)((u8*)pl + 0x324) = *(s32*)((u8*)pl + 0x23C);
+                        *(s32*)((u8*)pl + 0x328) = *(s32*)((u8*)pl + 0x240);
+                        *(s32*)((u8*)pl + 0x32C) = *(s32*)((u8*)pl + 0x244);
                     }
-                    *(u32*)(pl + 0x224) &= ~0x1E0000;
+                    pl->flags &= ~0x1E0000;
                 }
             }
         }
         goto end;
     }
     if (o != NULL && !(r->unk228 & 0x20000000)) {
-        f = *(u32*)(o + 0x228);
+        f = o->unk228;
         if (f & 0x800) {
-            *(u32*)(o + 0x228) = (f & ~0x100100) | 0x80;
+            o->unk228 = (f & ~0x100100) | 0x80;
         } else {
-            if ((u32)(*(u16*)(o + 0x220) - 0x45) < 2 || (f & 0x100018) || Vec3_DotS(n, (s16*)(o + 0x1C2)) >= 0) {
+            if ((u32)(o->anim - 0x45) < 2 || (f & 0x100018) || Vec3_DotS(n, o->rot[3]) >= 0) {
                 goto end;
             }
-            *(u32*)(o + 0x228) |= 0x100001;
-            if (hit == o + 0xAC) {
-                a = 0x40000;
+            o->unk228 |= 0x100001;
+            if (hit == (u8*)o + 0xAC) {
+                o->unk258 = SDivInl(0x40000, 0x80000);
             } else {
                 a = (r->unk130 + r->unk134) / 2;
+                o->unk258 = SDivInl(a, 0x80000);
             }
-            *(s32*)(o + 0x258) = FIX_DIV_SIGNED(a, 0x80000);
-            d = Vec3_DotS(n, (s16*)(o + 0x204));
-            *(s16*)(o + 0x204) = n[0];
-            *(s16*)(o + 0x206) = n[1];
-            *(s16*)(o + 0x208) = n[2];
-            *(u32*)(o + 0x228) &= ~0x60000;
+            d = Vec3_DotS(n, o->unk204[0]);
+            o->unk204[0][0] = n[0];
+            o->unk204[0][1] = n[1];
+            o->unk204[0][2] = n[2];
+            o->unk228 &= ~0x60000;
             if (d < 0) {
-                *(s16*)(o + 0x204) = -*(s16*)(o + 0x204);
-                *(s16*)(o + 0x206) = -*(s16*)(o + 0x206);
-                *(s16*)(o + 0x208) = -*(s16*)(o + 0x208);
-                *(u32*)(o + 0x228) |= 0x40000;
+                o->unk204[0][0] = -o->unk204[0][0];
+                o->unk204[0][1] = -o->unk204[0][1];
+                o->unk204[0][2] = -o->unk204[0][2];
+                o->unk228 |= 0x40000;
             } else {
-                *(u32*)(o + 0x228) |= 0x20000;
+                o->unk228 |= 0x20000;
             }
-            *(s32*)(o + 0x1E8) = 0;
+            o->unk1E8 = 0;
             goto end;
         }
     }
@@ -29166,30 +29157,27 @@ end:
         r->vel[0] = 0;
         r->speed = 0;
         if (o != NULL) {
-            *(s16*)(o + 0x26E) = n[0];
-            *(s16*)(o + 0x270) = n[1];
-            *(s16*)(o + 0x272) = n[2];
+            *(s16*)&o->u260.mdl.path[6] = n[0];
+            *(s16*)&o->u260.mdl.path[7] = n[1];
+            *(s16*)&o->u260.mdl.path[8] = n[2];
         }
     }
     if (res && o != NULL) {
-        *(u32*)(o + 0x228) &= ~0x100018;
-        (*(u8* P32*)(*(u8* P32*)(o + 0x254) + 0x43C))[0xF] = 0;
-        *(s32*)(o + 0x1E8) = 0;
-        if ((((*(u16*)(o + 0xAC) >> 5) == 1) & ((s32)(*(u16*)(o + 0xAC) & 0x1F) < (s32)gGameState->numPlayers) ||
-             (*(u32*)(o + 0x23C) & 0x60) == 0x20) &&
-            D_8005B220 == 0) {
-            a = spd0;
-            if (a <= force) {
-                a = force;
+        o->unk228 &= ~0x100018;
+        (*(u8* P32*)((u8*)o->rider + 0x43C))[0xF] = 0;
+        o->unk1E8 = 0;
+        if ((((o->unkAC >> 5) == 1) & ((s32)(o->unkAC & 0x1F) < (s32)gGameState->numPlayers)
+             || (*(u32*)&o->unk23C & 0x60) == 0x20)
+            && D_8005B220 == 0) {
+            spd = spd0;
+            if (spd <= force) {
+                spd = force;
             }
-            Racer_HitRumble(*(u8* P32*)(o + 0x254), o, a, 0x165A1C, 2);
+            Racer_HitRumble((u8*)o->rider, o, spd, 0x165A1C, 2);
         }
     }
     return res;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_HitObstacle);
-#endif
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches.

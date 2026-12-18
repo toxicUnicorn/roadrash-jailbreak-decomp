@@ -66,7 +66,9 @@ def nrm(x):
     """One instruction in canonical form (or None). / Одна інструкція в канонічному вигляді (або None)."""
     x = re.sub(r'/\*.*?\*/', '', x)
     x = re.sub(r'\s+', ' ', x.split('#')[0]).strip()
-    if not x or x == 'nop':
+    # GTE commands and moves are `.word` in the macros of inline_c.h, so cc1 output does not show them: left to `make`
+    # Команди й пересилання GTE в макросах inline_c.h записано як `.word`, у виводі cc1 їх не видно: їх перевіряє `make`
+    if not x or x == 'nop' or re.match(r'(ctc2|cfc2|mtc2|mfc2|mvmva|op|sqr|rtp[st]|nclip|avsz[34]) ', x + ' '):
         return None
     x = re.sub(r'\$([a-z][a-z0-9]*)\b', lambda m: '$%d' % REG[m.group(1)] if m.group(1) in REG else m.group(0), x)
     x = re.sub(r'0x[0-9A-Fa-f]+', lambda m: str(int(m.group(0), 16)), x)
@@ -190,6 +192,18 @@ def fold_lui(out):
 BRANCH = re.compile(r'^(b\w+|j|jal|jr|jalr) ')
 
 
+def place_labels(lst):
+    """Remove the `LABEL x` marks and write the position of each label into its users: LBL<x> -> LBL<x@N>.
+    Прибирає позначки `LABEL x` і пише позицію кожної мітки туди, де її вжито: LBL<x> -> LBL<x@N>."""
+    pos, out = {}, []
+    for x in lst:
+        if x.startswith('LABEL '):
+            pos[x[6:]] = len(out)
+        else:
+            out.append(x)
+    return [re.sub(r'LBL<([^>]+)>', lambda m: 'LBL<%s@%s>' % (m.group(1), pos.get(m.group(1), '')), x) for x in out]
+
+
 def target(func):
     """Original instructions of FUNC. / Інструкції FUNC з оригіналу."""
     path = asm_path(func)
@@ -203,6 +217,10 @@ def target(func):
     own = re.findall(r'^dlabel (D_[0-9A-F]{8})', open(path, encoding='utf-8').read(), re.M)
     own = re.compile(r'%%(?:hi|lo)\((%s)([+-]\w+)?\)' % '|'.join(own)) if own else None
     for line in open(path, encoding='utf-8'):
+        m = re.match(r'\s*\.(L[0-9A-F]{8}):', line)
+        if m:
+            out.append('LABEL ' + m.group(1))
+            continue
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
         if m and m.group(1).strip() == 'nop' and out and BRANCH.match(out[-1]) and not slot:
             out[-1] += ' !'
@@ -213,7 +231,7 @@ def target(func):
             n = nrm(own.sub(lambda x: 'LBL<S%s>%s' % (x.group(1)[2:], x.group(2) or ''), m.group(1)) if own else m.group(1))
             if n and not n.startswith('.'):
                 out.append(n)
-    return fold_lui(out)
+    return place_labels(fold_lui(out))
 
 
 FLAGS = None
@@ -277,6 +295,9 @@ def functions(asm):
             cur = m.group(1)
             res[cur] = []
             continue
+        m = re.match(r'^(\$L\d+):', line)
+        if cur and m:
+            res[cur].append('LABEL ' + m.group(1))
         if 'set\tnoreorder' in line or 'set\treorder' in line:
             noreorder = 'noreorder' in line
         if cur and line.startswith('\t') and not line.strip().startswith('.'):
@@ -304,7 +325,7 @@ def functions(asm):
                     res[cur].append('ori %s,%s,%d' % (m.group(1), m.group(1), v & 0xFFFF))
             else:
                 res[cur].append(n)
-    return {k: fold_lui(v) for k, v in res.items()}
+    return {k: place_labels(fold_lui(v)) for k, v in res.items()}
 
 
 def score(a, t):
@@ -320,6 +341,10 @@ def score(a, t):
             for x, y in zip(re.findall(r'LBL<([^>]+)>', a[i1 + k]), re.findall(r'LBL<([^>]+)>', t[j1 + k])):
                 if fw.setdefault(x, y) != y or bw.setdefault(y, x) != x:
                     n += 1
+    if n == 0:  # same instructions: the labels must also stand at the same places
+        for x, y in zip(a, t):
+            for u, v in zip(re.findall(r'LBL<[^>]+@(\d+)>', x), re.findall(r'LBL<[^>]+@(\d+)>', y)):
+                n += u != v
     return n
 
 
