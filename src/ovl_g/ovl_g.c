@@ -16740,6 +16740,35 @@ extern s32 D_800CCFA0[2];
 extern u8 D_800CD0B0[48][24];
 extern s32 D_800CCA68[];
 
+// Node of a grid cell's list: next node (0x80 — end) and object id (type << 5 | number)
+// Вузол списку клітинки сітки: наступний вузол (0x80 — кінець) і id об'єкта (тип << 5 | номер)
+typedef struct {
+    u8 next;
+    u8 id;
+} GridNode;
+#define GRID_NODES ((GridNode*)D_800CCFA8)
+
+// Cell range limits: start not below 0, end not above 24
+// Межі діапазону клітинок: початок не менше 0, кінець не більше 24
+static inline s32 Grid_ClampLo(s32 v) {
+    return v & (((u32)v >> 31) - 1);
+}
+
+static inline s32 Grid_ClampHi(s32 v) {
+    return (v & ((v - 24) >> 31)) | ((((u32)(v - 24) >> 31) - 1) & 24);
+}
+
+// XZ distance between points q and pos (approximation: dx + dz - min / 2)
+// Відстань по XZ між точками q і pos (наближення: dx + dz - min / 2)
+static inline s32 Grid_Dist(s32* q, s32* pos) {
+    s32 dx = q[0] - pos[0];
+    s32 dz = q[2] - pos[2];
+
+    dx = ABS(dx);
+    dz = ABS(dz);
+    return dx + dz - (dx < dz ? dx : dz) / 2;
+}
+
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; info = D_800CCFA8[e * 2 +
 // 1]).
@@ -16754,22 +16783,6 @@ extern s32 D_800CCA68[];
 // 334/357, кількість інструкцій та сама. Типи об'єктів (info >> 5): 0 — gRacerTbl (0x448), 1 — gPassengers (0x274), 2+
 // — список gRacerList[kind] зі зсувом D_800CCA68[kind - 2]. Лишилось: розподіл регістрів (в оригіналі out у t9, n у t0,
 // pos у t5, r у s0, сітка D_800CD0B0 обирається за sel у s8; у нас sel іде в стек), порядок обчислень на початку.
-
-// XZ distance to pos (approximation: dx + dz - min/2)
-// Відстань по XZ до pos (наближення: dx + dz - min/2)
-static inline s32 Grid_Dist(s32 x, s32 z, s32* pos) {
-    s32 dx = x - pos[0];
-    s32 dz = z - pos[2];
-    s32 m;
-
-    dx = ABS(dx);
-    dz = ABS(dz);
-    m = dz;
-    if (dx < dz) {
-        m = dx;
-    }
-    return dx + dz - m / 2;
-}
 
 void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
     s32 n = 0;
@@ -16831,7 +16844,7 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
                 case 0:
                     p = (u8*)gRacerTbl;
                     p += (u16)info * 0x448;
-                    if (*(u16*)(p + 0xAC) == self || Grid_Dist(*(s32*)(p + 0xB8), *(s32*)(p + 0xC0), pos) > r) {
+                    if (*(u16*)(p + 0xAC) == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
                         continue;
                     }
                     for (i = 0; i != n; i++) {
@@ -16846,7 +16859,7 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
                     break;
                 case 1:
                     p = (u8*)&gPassengers[info & 0x1F];
-                    if (*(u16*)(p + 0xAC) == self || Grid_Dist(*(s32*)(p + 0xB8), *(s32*)(p + 0xC0), pos) > r) {
+                    if (*(u16*)(p + 0xAC) == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
                         continue;
                     }
                     for (i = 0; i != n; i++) {
@@ -16864,7 +16877,7 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
 
                     p = (u8*)l->first + l->stride * (info & 0x1F) + D_800CCA68[kind - 2];
                     id = *(u16*)p;
-                    if (id == self || Grid_Dist(*(s32*)(p + 0xC), *(s32*)(p + 0x14), pos) > r) {
+                    if (id == self || Grid_Dist((s32*)(p + 0xC), pos) > r) {
                         continue;
                     }
                     for (i = 0; i != n; i++) {
@@ -16891,26 +16904,14 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Grid_QueryRadius);
 #endif
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; differences: branches
-// instead of xor/and).
-// Draft of Grid_FindNearest (the object nearest to pos by type mask in the grid; rings n = 1, 3, 5…): 255 mismatches
-// (2026-12-13, g6b; previously did not compile: the grid extern was missing). Structurally: for us n = 1 before label
-// found is a known constant, and `((gz < 24) ^ n) & (gz < …)` becomes branches; the original has two separate `li
-// s0,1`, branch-free xor/and, base in s8, then j to the loop check at the bottom. Frame 0x38 vs our 0x40 (in the
-// original mask is in argument slot sp+0x3C, best/bestd in t7/t3)
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; відмінності — розгалуження
-// замість xor/and).
-// Чернетка Grid_FindNearest (найближчий до pos об'єкт за маскою типів у сітці; кільця n = 1, 3, 5…): 255 розбіжних
-// (2026-12-13, g6b; раніше не компілювалась — бракувало extern сітки). Структурно: у нас n = 1 перед міткою found —
-// відома стала, і `((gz < 24) ^ n) & (gz < …)` стає розгалуженнями; в оригіналі два окремі `li s0,1`, xor/and без
-// переходів, base у s8, далі j на перевірку циклу внизу. Кадр 0x38 проти нашого 0x40 (mask в оригіналі — у слоті
-// аргументу sp+0x3C, best/bestd у t7/t3)
-extern s32 D_800CCF98[2];
-extern s32 D_800CCFA0[2];
-extern s32 D_800CCA68[];
-
+// Nearest object to point p (u16 id, position at +0xC) among the types in mask: goes through the grid cells of p's
+// player in growing squares (side n = 1, 3, 5…) until one gives an object; passengers count only in state 4. Returns the
+// object's id, 0xE0 if there is none.
+// Найближчий до точки p (u16 id, позиція з +0xC) об'єкт серед типів з mask: обходить клітинки сітки гравця дедалі
+// більшими квадратами (сторона n = 1, 3, 5…), доки якийсь не дасть об'єкт; пасажири враховуються лише в стані 4.
+// Повертає id об'єкта або 0xE0, якщо нікого немає.
 s32 Grid_FindNearest(u8* p, s32 mask) {
+    s32 x0;
     u16 best;
     s32 bestd;
     u16 id;
@@ -16918,20 +16919,16 @@ s32 Grid_FindNearest(u8* p, s32 mask) {
     s32 gz;
     s32 n;
     s32 base;
-    s32 x0;
     s32 x1;
     s32 z1;
     s32 x;
     s32 z;
-    s32 k;
+    u8 k;
     s32 e;
     s32 t;
     u8* o;
-    s32 dx;
-    s32 dz;
-    s32 lo;
     s32 d;
-    RacerList* list;
+    s32 bit;
     u16 oid;
     s32* pos;
 
@@ -16939,35 +16936,29 @@ s32 Grid_FindNearest(u8* p, s32 mask) {
     bestd = 0x7FFF0000;
     pos = (s32*)(p + 0xC);
     id = *(u16*)p;
-    gx = (pos[0] - D_800CCF98[0]) >> 21;
-    gx += 11;
+    gx = ((pos[0] - D_800CCF98[0]) >> 21) + 11;
     gz = ((pos[2] - D_800CCFA0[0]) >> 21) + 11;
-    if (gGameState->numPlayers != 1) {
-        if ((u32)gx < 24 && (u32)gz < 24) {
-            n = 1;
-            goto found;
-        }
-        gz = ((pos[2] - D_800CCFA0[1]) >> 21) + 11;
+    if (gGameState->numPlayers != 1 && ((u32)gx >= 24 || (u32)gz >= 24)) {
         gx = ((pos[0] - D_800CCF98[1]) >> 21) + 11;
+        gz = ((pos[2] - D_800CCFA0[1]) >> 21) + 11;
         gz += 24 << (gz >> 31);
     }
     n = 1;
-found:
-    base = -(((gz < 24) ^ n) & (gz < (24 << (gGameState->numPlayers - 1)))) & 24;
+    base = (gz >= 24) & (gz < (24 << (gGameState->numPlayers - 1)));
+    base = -base & 24;
     gz -= base;
     while ((u32)gx < 24 || (u32)gz < 24 || (u32)(gx + n) < 24 || (u32)(gz + n) < 24) {
-        z = gz & ((u32)gz >> 31) - 1;
-        x0 = gx & ((u32)gx >> 31) - 1;
-        x1 = gx + n;
-        x1 = (x1 & ((x1 - 24) >> 31)) | ((((u32)(x1 - 24) >> 31) - 1) & 24);
-        z1 = gz + n;
-        z1 = (z1 & ((z1 - 24) >> 31)) | ((((u32)(z1 - 24) >> 31) - 1) & 24);
+        z = Grid_ClampLo(gz);
+        x0 = Grid_ClampLo(gx);
+        x1 = Grid_ClampHi(gx + n);
+        z1 = Grid_ClampHi(gz + n);
         for (; z < z1; z++) {
             for (x = x0; x < x1; x++) {
-                for (k = D_800CD0B0[base + z][x]; k != 0x80; k = D_800CCFA8[k * 2]) {
-                    e = D_800CCFA8[k * 2 + 1];
+                for (k = D_800CD0B0[base + z][x]; k != 0x80; k = GRID_NODES[k].next) {
+                    e = GRID_NODES[k].id;
                     t = e >> 5;
-                    if (!(mask & (1 << t))) {
+                    bit = 1 << t;
+                    if (!(mask & bit)) {
                         continue;
                     }
                     switch (t) {
@@ -16977,8 +16968,11 @@ found:
                             if (oid == id) {
                                 continue;
                             }
-                            dx = *(s32*)(o + 0xB8) - pos[0];
-                            dz = *(s32*)(o + 0xC0) - pos[2];
+                            d = Grid_Dist((s32*)(o + 0xB8), pos);
+                            if (d < bestd) {
+                                bestd = d;
+                                best = oid;
+                            }
                             break;
                         case 1:
                             o = (u8*)&gPassengers[e & 0x1F];
@@ -16986,32 +16980,25 @@ found:
                             if (oid == id || *(s32*)(o + 0x25C) != 4) {
                                 continue;
                             }
-                            dx = *(s32*)(o + 0xB8) - pos[0];
-                            dz = *(s32*)(o + 0xC0) - pos[2];
+                            d = Grid_Dist((s32*)(o + 0xB8), pos);
+                            if (d < bestd) {
+                                bestd = d;
+                                best = oid;
+                            }
                             break;
                         default:
-                            list = gRacerList;
-                            o = (u8*)list[t].first + (e & 0x1F) * list[t].stride;
-                            o += D_800CCA68[t - 2];
+                            o = (u8*)gRacerList[(u8)e >> 5].first + gRacerList[(u8)e >> 5].stride * (e & 0x1F);
+                            o += D_800CCA68[(e >> 5) - 2];
                             oid = *(u16*)o;
                             if (oid == id) {
                                 continue;
                             }
-                            dx = *(s32*)(o + 0xC) - pos[0];
-                            dz = *(s32*)(o + 0x14) - pos[2];
+                            d = Grid_Dist((s32*)(o + 0xC), pos);
+                            if (d < bestd) {
+                                bestd = d;
+                                best = oid;
+                            }
                             break;
-                    }
-                    dx = ABS(dx);
-                    dz = ABS(dz);
-                    lo = dz;
-                    if (dx < lo) {
-                        lo = dx;
-                    }
-                    d = dx + dz;
-                    d -= lo / 2;
-                    if (d < bestd) {
-                        bestd = d;
-                        best = oid;
                     }
                 }
             }
@@ -17025,9 +17012,6 @@ found:
     }
     return best;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Grid_FindNearest);
-#endif
 
 // Nearest other racer by track position (0x144); skips bots (id >= numPlayers) of type 2 without bit 0x10 in 0x3A0. If
 // func_80095410(r) returns nonzero, considers only racers with the same segment 0x168. Returns NULL if there is none
