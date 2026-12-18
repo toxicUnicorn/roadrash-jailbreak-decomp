@@ -28,6 +28,7 @@ is the same; the final word is still `make` (4×OK).
 код; останнє слово все одно за `make` (4×OK).
 """
 import difflib
+import functools
 import glob
 import os
 import re
@@ -62,6 +63,7 @@ def symaddr(m):
     return '@%X' % (a + off)
 
 
+@functools.lru_cache(maxsize=1 << 18)
 def nrm(x):
     """One instruction in canonical form (or None). / Одна інструкція в канонічному вигляді (або None)."""
     x = re.sub(r'/\*.*?\*/', '', x)
@@ -144,6 +146,10 @@ def fold_lui(out):
     res, i = [], 0
     while i < len(out):
         x = out[i]
+        if not x.startswith('lui '):
+            res.append(x)
+            i += 1
+            continue
         nx = out[i + 1] if i + 1 < len(out) else ''
         m = MEM.match(nx)
         if x.startswith('lui ') and m:
@@ -182,7 +188,7 @@ def fold_lui(out):
     # A %lo(sym) offset left after a shared lui: `@ADDR($r)` ↔ the number `lo($r)` in the original
     # Зсув %lo(sym) після спільного lui: `@ADDR($r)` ↔ число `lo($r)` в оригіналі
     res = [re.sub(r'@([0-9A-F]+)\((\$\d+)\)', lambda m: '%d(%s)' % (signed_lo(int(m.group(1), 16)), m.group(2)), x)
-           for x in res]
+           if '@' in x else x for x in res]
     # Unfolded `lui $1` of assembler macros is dropped / Незгорнутий `lui $1` макросів асемблера відкидаємо
     return [x for x in res if not x.startswith('lui $1,')]
 
@@ -201,7 +207,8 @@ def place_labels(lst):
             pos[x[6:]] = len(out)
         else:
             out.append(x)
-    return [re.sub(r'LBL<([^>]+)>', lambda m: 'LBL<%s@%s>' % (m.group(1), pos.get(m.group(1), '')), x) for x in out]
+    return [re.sub(r'LBL<([^>]+)>', lambda m: 'LBL<%s@%s>' % (m.group(1), pos.get(m.group(1), '')), x) if 'LBL<' in x else x
+            for x in out]
 
 
 def target(func):
@@ -265,18 +272,19 @@ def merge_labels(asm):
     # локальні мітки шаблонів інструкцій (abs: `bgez $3,1f ... 1:`) стають звичайними унікальними
     out, nloc = [], 0
     for line in asm.split('\n'):
-        line = re.sub(r'\b1f\b', '$L%d' % (900000 + nloc), line)
-        if re.match(r'^\s*1:', line):
+        if '1f' in line:
+            line = re.sub(r'\b1f\b', '$L%d' % (900000 + nloc), line)
+        if '1:' in line and re.match(r'^\s*1:', line):
             line = '$L%d:' % (900000 + nloc)
             nloc += 1
         out.append(line)
     asm = '\n'.join(out)
     alias, prev = {}, []
     for line in asm.split('\n'):
-        m = re.match(r'^(\$L\d+):', line)
+        m = re.match(r'^(\$L\d+):', line) if line.startswith('$L') else None
         if m:
             prev.append(m.group(1))
-        elif line.startswith('\t') and re.match(r'#nop|[a-z]', line.strip()):
+        elif prev and line.startswith('\t') and re.match(r'#nop|[a-z]', line.strip()):
             for x in prev[1:]:
                 alias[x] = prev[0]
             prev = []
@@ -285,46 +293,51 @@ def merge_labels(asm):
     return re.sub(r'\$L\d+\b(?!:)', lambda m: alias.get(m.group(0), m.group(0)), asm)
 
 
+@functools.lru_cache(maxsize=1 << 18)
+def expand(line, noreorder):
+    """Normalized instructions of one line of cc1 output. / Нормалізовані інструкції одного рядка виводу cc1."""
+    if line.strip().startswith('.'):
+        return ()
+    n = nrm(line)
+    if not n:
+        return ()
+    if BRANCH.match(n) and not noreorder:
+        n += ' !'
+    # gas macros of cc1 output: 3-operand div, shifts by a register
+    # макроси gas у виводі cc1: div на 3 операнди, зсуви на регістр
+    m = re.match(r'^(divu?) (\$\d+),(\$\d+),(\$\d+)$', n)
+    if m:
+        return '%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mflo ' + m.group(2)
+    m = re.match(r'^rem(u?) (\$\d+),(\$\d+),(\$\d+)$', n)
+    if m:
+        return 'div%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mfhi ' + m.group(2)
+    n = re.sub(r'^(sll|srl|sra) (\$\d+,\$\d+,\$\d+)$', r'\1v \2', n)
+    m = re.match(r'^li (\$\d+),(-?\d+)$', n)
+    if m and not -0x8000 <= int(m.group(2)) <= 0xFFFF:
+        v = int(m.group(2)) & 0xFFFFFFFF
+        hi = 'lui %s,%d' % (m.group(1), v >> 16)
+        return (hi, 'ori %s,%s,%d' % (m.group(1), m.group(1), v & 0xFFFF)) if v & 0xFFFF else (hi,)
+    return (n,)
+
+
 def functions(asm):
     """Normalized instructions of every function in cc1 output. / Нормалізовані інструкції кожної функції."""
     res, cur, noreorder = {}, None, False
-    asm = merge_labels(asm)
-    for line in asm.split('\n'):
-        m = re.match(r'^(\w+):', line)
-        if m and not re.match(r'^(LM|LBB|LBE|Le|Lb)\d', line):
-            cur = m.group(1)
-            res[cur] = []
-            continue
-        m = re.match(r'^(\$L\d+):', line)
-        if cur and m:
-            res[cur].append('LABEL ' + m.group(1))
-        if 'set\tnoreorder' in line or 'set\treorder' in line:
-            noreorder = 'noreorder' in line
-        if cur and line.startswith('\t') and not line.strip().startswith('.'):
-            n = nrm(line)
-            if not n:
-                continue
-            if BRANCH.match(n) and not noreorder:
-                n += ' !'
-            # gas macros of cc1 output: 3-operand div, shifts by a register
-            # макроси gas у виводі cc1: div на 3 операнди, зсуви на регістр
-            m = re.match(r'^(divu?) (\$\d+),(\$\d+),(\$\d+)$', n)
-            if m:
-                res[cur] += ['%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mflo ' + m.group(2)]
-                continue
-            m = re.match(r'^rem(u?) (\$\d+),(\$\d+),(\$\d+)$', n)
-            if m:
-                res[cur] += ['div%s $0,%s,%s' % (m.group(1), m.group(3), m.group(4)), 'mfhi ' + m.group(2)]
-                continue
-            n = re.sub(r'^(sll|srl|sra) (\$\d+,\$\d+,\$\d+)$', r'\1v \2', n)
-            m = re.match(r'^li (\$\d+),(-?\d+)$', n)
-            if m and not -0x8000 <= int(m.group(2)) <= 0xFFFF:
-                v = int(m.group(2)) & 0xFFFFFFFF
-                res[cur].append('lui %s,%d' % (m.group(1), v >> 16))
-                if v & 0xFFFF:
-                    res[cur].append('ori %s,%s,%d' % (m.group(1), m.group(1), v & 0xFFFF))
-            else:
-                res[cur].append(n)
+    for line in merge_labels(asm).split('\n'):
+        if line.startswith('\t'):
+            if 'set\tnoreorder' in line or 'set\treorder' in line:
+                noreorder = 'noreorder' in line
+            if cur:
+                res[cur] += expand(line, noreorder)
+        elif line.startswith('$L'):
+            m = re.match(r'^(\$L\d+):', line)
+            if cur and m:
+                res[cur].append('LABEL ' + m.group(1))
+        else:
+            m = re.match(r'^(\w+):', line)
+            if m and not re.match(r'^(LM|LBB|LBE|Le|Lb)\d', line):
+                cur = m.group(1)
+                res[cur] = []
     return {k: place_labels(fold_lui(v)) for k, v in res.items()}
 
 
