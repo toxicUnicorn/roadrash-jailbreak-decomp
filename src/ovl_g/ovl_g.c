@@ -32360,32 +32360,8 @@ void Racer_CollideGround(Racer* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// Racer_PushOutOfGround (ovl_g): 9 structural mismatches. Remaining: the dep store (sp+0x48) after Vec3_DotS comes
-// later, lui gGameState before lhu 0xAC after the 0x1FC store, and in the Rand_Next() % 3 branch the original copies
-// the choice through one more register. Order 1B6, 1B8, 1BA and goto tail: as in the assembly (Ghidra shows it
-// differently).
-// With `u16 c` the registers are almost as in the original (79 mismatched instructions instead of 205), but andi 0xFFFF
-// lands after the switch branches merge (13 structural); a separate variable for 0x36/0x35 before `- 2` changes
-// nothing.
-// 2026-12-13 (wave 7, g7d): with alignment 16 → 9: u16 c and a chain of block variables t (ternary 0x35/0x36) → u (−2)
-// → c gives the same copy through one more register (move v1,a1 / move a0,v1). Remaining: andi 0xFFFF (the original has
-// it before the func_800C4550 call, ours at the switch merge; with u32 c the andi is right, but the t → u → c chain
-// merges into one register) and two scheduling spots above. Did not help: u16 t/u, inline Pick3, a single t without u
-// (12).
-// Racer_PushOutOfGround (ovl_g): 9 структурних розбіжностей. Лишилися: запис dep (sp+0x48) після Vec3_DotS іде пізніше,
-// lui gGameState перед lhu 0xAC після запису 0x1FC, і в гілці Rand_Next() % 3 оригінал копіює вибір через ще один
-// регістр. Порядок 1B6, 1B8, 1BA і goto tail — так в асемблері (Ghidra показує інакше).
-// З `u16 c` регістри майже як в оригіналі (79 розбіжних інструкцій замість 205), але andi 0xFFFF стає після злиття
-// гілок switch (13 структурних); окрема змінна для 0x36/0x35 перед `- 2` нічого не змінює.
-// 2026-12-13 (хвиля 7, g7d): з вирівнюванням 16 → 9 — u16 c і ланцюг змінних блоку t (тернарний 0x35/0x36) → u (−2) → c
-// дає ту саму копію через ще один регістр (move v1,a1 / move a0,v1). Лишились andi 0xFFFF (оригінал — перед викликом
-// func_800C4550, у нас — на злитті switch; з u32 c andi правильно, але ланцюг t → u → c зливається в один регістр) і
-// два місця планування вище. Не допомогли u16 t/u, inline Pick3, одна t без u (12).
 extern u32 D_8005435C;
 
-// Dot product of v with normal 0x20A (4.12)
-// Скалярний добуток v на нормаль 0x20A (4.12)
 static inline s32 Obj_DotDir20A(s32* v, u8* r) {
     s32 x = Fix_MulInl(v[0], *(s16*)(r + 0x20A) << 4);
     s32 y = Fix_MulInl(v[1], *(s16*)(r + 0x20C) << 4);
@@ -32398,17 +32374,14 @@ static inline s32 Obj_DotDir20A(s32* v, u8* r) {
 // a player (and a bike with bit 0x20 in 0x23C), mark ObjNode_AddKind7. On water (0x216 == 4) or after a dive, the 0x1C8
 // velocity stops and flags 0x228; otherwise push-out to the depth (Obj_Translate), alignment by the normal
 // (Obj_AlignToNormal, event 0x2B) or, on a steep slope, height 0x1FC above the plane and reflection of direction 0x1B6.
-// Checked against asm 2026-12-14: logic matches.
 // Зіткнення r із землею: найглибша з 8 точок 0xC4 уздовж -0x20A (Plane_FindDeepestOf8; жодної — вихід). Гравцеві (і
 // мотоциклу з бітом 0x20 у 0x23C) — мітка ObjNode_AddKind7. На воді (0x216 == 4) чи після занурення — зупинка швидкості
 // 0x1C8 і прапорці 0x228; інакше виштовхування на глибину (Obj_Translate), вирівнювання за нормаллю (Obj_AlignToNormal,
 // подія 0x2B) або, на крутому схилі, висота 0x1FC над площиною й відбиття напрямку 0x1B6.
-// Звірено з asm 2026-12-14: логіка збігається.
 void Racer_PushOutOfGround(Racer* r) {
     u8* p;
     u8* o;
     Ev12* e;
-    u16 c;
     u32 k;
     s32 x;
     s32 v[4];
@@ -32475,29 +32448,21 @@ void Racer_PushOutOfGround(Racer* r) {
             switch (r->anim) {
                 case 0x2E:
                     k = Rand_Next() % 3;
-                    {
-                        s32 t = k == 0 ? 0x35 : 0x36;
-                        s32 u = t;
-
-                        if (k == 1) {
-                            u -= 2;
-                        }
-                        c = u;
-                    }
+                    k = (k == 0 ? 0x35 : 0x36) - (k == 1 ? 2 : 0);
                     break;
                 case 0x2B:
-                    c = 0x2D;
+                    k = 0x2D;
                     break;
                 case 0x2F:
-                    c = 0x3A;
+                    k = 0x3A;
                     break;
                 default:
-                    c = r->anim;
+                    k = r->anim;
                     break;
             }
-            if (c == 0x30) {
+            if (k == 0x30) {
                 *(s32*)(((u8*)r->inst) + 0x18) = 4;
-            } else if (c == 0x31) {
+            } else if (k == 0x31) {
                 *(s32*)(((u8*)r->inst) + 0x18) = 8;
                 o = ((u8*)r->inst);
                 e = &(*(Ev12* P32*)(o + 4))[*(s32*)(o + 0xC)];
@@ -32506,7 +32471,7 @@ void Racer_PushOutOfGround(Racer* r) {
                             D_8005B3E4 ? *(s32*)(D_8005B3E4 + 0xC4) : 0);
                 Racer_SetAnim(0x31, (Racer*)r, 0);
             } else {
-                func_800C4550((u16)c, (Racer*)r, 2);
+                func_800C4550((u16)k, (Racer*)r, 2);
             }
             if (p != NULL) {
                 *(s32*)(p + 0x258) = 0x30000;
@@ -32538,9 +32503,6 @@ void Racer_PushOutOfGround(Racer* r) {
         gPlayers[*(u16*)(*(u8* P32*)(p + 0x254) + 0xAC)].unk314 = 0;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_PushOutOfGround);
-#endif
 
 // If Racer_HitObstacle fired and |r+0x1E0| / 0x20000 (clamped to 0..4) is not 0, plays sound 0x13 at point (x, z)
 // Якщо Racer_HitObstacle спрацювала і |r+0x1E0| / 0x20000 (обмежене 0..4) не 0, грає звук 0x13 у точці (x, z)
