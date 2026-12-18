@@ -21126,7 +21126,7 @@ s32 func_80095410(Racer* r) {
     return 0;
 }
 
-s32 func_80096818(u8* r, s32 a);
+s32 func_80096818(Racer* r, s32 a);
 
 // v clamped to lo..hi
 // v, обмежене межами lo..hi
@@ -21175,7 +21175,7 @@ void func_800954A0(u8* r, s32 a) {
             return;
         }
         if (gGameState->raceMode & 1) {
-            if (func_80096818(r, a) == 0) {
+            if (func_80096818((Racer*)r, a) == 0) {
                 return;
             }
             if (gPlayers[*(u16*)(r + 0xAC)].unk21C != gPlayers[*(u16*)(r + 0xAC)].unk220) {
@@ -21626,25 +21626,6 @@ void Racer_RouteDir(Racer* r) {
     RoutePos_FromAt((u8*)r + 0x210, (RouteAt*)((u8*)r + 0x148), (RoutePos*)((u8*)r + 0x168));
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; switch via a table, as in
-// the original).
-// Finish step of player r by state D_8005AD48: place (Race_GetPlace), counter 0x39C from the difficulty tables, sound
-// Sfx_StartAmbient, check of the motion direction relative to the route (|dot| < 0xF333) and a hit history entry.
-// Returns 0/1.
-// func_80096818 (G): 38 structural mismatches. The racer loop is as in HitHist_TryFinish (RacerList* l); n + 1
-// separately (fold otherwise gives (a − 1) − n); in the dir < 0 branch the original writes all three components of d
-// and again d[1] = y. Remaining: the choice of 2/0 for Sfx_StartAmbient (GCC does xori/sltu, the original branches),
-// the order of the 0x39C and D_8005B2EC stores, the D_800D6198 base.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; switch через таблицю, як в
-// оригіналі).
-// Крок фінішу гравця r за станом D_8005AD48: місце (Race_GetPlace), лічильник 0x39C з таблиць складності, звук
-// Sfx_StartAmbient, перевірка напрямку руху щодо маршруту (|dot| < 0xF333) і запис в історію ударів. Повертає 0/1.
-// func_80096818 (G): 38 структурних розбіжностей. Цикл гонщиків — як у HitHist_TryFinish (RacerList* l); n + 1 окремо
-// (fold інакше дає (a − 1) − n); у гілці dir < 0 оригінал пише всі три компоненти d і знову d[1] = y. Лишилися: вибір
-// 2/0 для Sfx_StartAmbient (GCC робить xori/sltu, в оригіналі перехід), порядок запису 0x39C і D_8005B2EC, база
-// D_800D6198.
-
 extern s32 D_8005B2EC;
 extern s32 D_8005B2B0;
 extern s32 D_8005303C[];
@@ -21655,7 +21636,13 @@ extern s32 D_80053168[];
 extern s32 D_800530F0[];
 extern s32 D_8005ACD0;
 
-s32 func_80096818(u8* r, s32 dt) {
+// Step of player r by state D_8005AD48 (1, 2, 4, 8, 0x10): place (Race_GetPlace), counter 0x39C from the
+// difficulty tables, sound Sfx_StartAmbient, check of the motion direction relative to the route (|dot| < 0xF333) and
+// the last hit history entry. Returns 0/1
+// Крок гравця r за станом D_8005AD48 (1, 2, 4, 8, 0x10): місце (Race_GetPlace), лічильник 0x39C з таблиць складності,
+// звук Sfx_StartAmbient, перевірка напрямку руху щодо маршруту (|dot| < 0xF333) і останній запис історії ударів.
+// Повертає 0/1
+s32 func_80096818(Racer* r, s32 dt) {
     s32 n;
     s32 i;
     Racer* o;
@@ -21674,15 +21661,15 @@ s32 func_80096818(u8* r, s32 dt) {
         case 1:
             D_8005B2EC = 0;
             Sfx_StartAmbient(4);
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2) {
+            if ((r->unk43C->unk1 & 0xF) != 2) {
                 if (D_8005B2B0 == 0) {
-                    *(s32*)(r + 0x39C) = D_8005303C[gGameState->difficulty];
+                    r->unk39C = D_8005303C[gGameState->difficulty];
                 } else {
-                    *(s32*)(r + 0x39C) = D_80053054[gGameState->difficulty];
+                    r->unk39C = D_80053054[gGameState->difficulty];
                 }
                 return 0;
             }
-            (*(ObjSlotInfo* P32*)(r + 0x43C))->place = Race_GetPlace((Racer*)r, 0);
+            r->unk43C->place = Race_GetPlace(r, 0);
             l = gRacerList;
             i = *l->lastIndex;
             o = l->first;
@@ -21693,37 +21680,37 @@ s32 func_80096818(u8* r, s32 dt) {
                 o = (Racer*)((u8*)o + l->stride);
             }
             ahead = n + 1;
-            if ((*(ObjSlotInfo* P32*)(r + 0x43C))->place < gNumRacers - ahead - D_80053168[gGameState->difficulty]) {
+            if (r->unk43C->place < gNumRacers - ahead - D_80053168[gGameState->difficulty]) {
                 if (D_8005B2B0 == 0) {
-                    *(s32*)(r + 0x39C) = D_80053030[gGameState->difficulty];
+                    r->unk39C = D_80053030[gGameState->difficulty];
                 } else {
-                    *(s32*)(r + 0x39C) = D_80053048[gGameState->difficulty];
+                    r->unk39C = D_80053048[gGameState->difficulty];
                 }
                 return 0;
             }
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2 && *(u32*)(*(u8* P32*)(r + 0x354) + 0x25C) < 3 &&
-                !((*(u32*)(r + 0x24) >> 27) & 1)) {
-                ObjNode_AddKind5(r);
+            if ((r->unk43C->unk1 & 0xF) == 2 && r->model->u25C.animClass < 3 && !((*(u32*)((u8*)r + 0x24) >> 27) & 1)) {
+                ObjNode_AddKind5((u8*)r);
                 SpuStrm_Pause(0);
             }
-            e = Route_FindDir(*(Ent120* P32*)(r + 0x1AC), *(u16*)(r + 0x168));
+            e = Route_FindDir(r->unk1AC, *(u16*)&r->route.key);
             if (e != NULL) {
-                d[0] = *(s16*)(*(u8* P32*)(r + 0x154) + 0xE);
-                y = *(s16*)(*(u8* P32*)(r + 0x154) + 0x10);
+                d[0] = *(s16*)((u8*)r->at.node + 0xE);
+                y = *(s16*)((u8*)r->at.node + 0x10);
                 d[1] = y;
-                d[2] = *(s16*)(*(u8* P32*)(r + 0x154) + 0x12);
+                d[2] = *(s16*)((u8*)r->at.node + 0x12);
                 if (e->dir < 0) {
                     d[0] = -d[0];
                     d[1] = -d[1];
                     d[2] = -d[2];
                     d[1] = y;
                 }
-                if (ABS(Vec3_DotS((s16*)(r + 0x1BC), d)) < 0xF333) {
+                if (ABS(Vec3_DotS(r->rot[2], d)) < 0xF333) {
                     if (D_8005B2B0 == 0) {
-                        *(s32*)(r + 0x39C) = D_80053030[gGameState->difficulty];
+                        k = D_80053030[gGameState->difficulty];
                     } else {
-                        *(s32*)(r + 0x39C) = D_80053048[gGameState->difficulty];
+                        k = D_80053048[gGameState->difficulty];
                     }
+                    r->unk39C = k;
                     if (D_8005B220 == 0) {
                         return 0;
                     }
@@ -21732,79 +21719,79 @@ s32 func_80096818(u8* r, s32 dt) {
             D_8005ACD0 = gGameState->frame;
             break;
         case 2:
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2) {
+            if ((r->unk43C->unk1 & 0xF) != 2) {
                 goto skip;
             }
-            D_800D6198[*(u16*)(r + 0xAC)].unk74 = gGameState->frame;
-            D_800D6198[*(u16*)(r + 0xAC)].unk6C = 0;
+            D_800D6198[r->unkAC].unk74 = gGameState->frame;
+            D_800D6198[r->unkAC].unk6C = 0;
             D_8005B2EC = 0;
-            if (*(u16*)(r + *(s8*)(r + 0x3B2) * 8 + 0x3B4) > 2) {
+            if ((r->hits + r->numHits - 1)->type > 2) {
                 D_8005AD48 = (D_8005AD48 & ~2) | 4;
                 return 0;
             }
             break;
         case 4:
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2) {
+            if ((r->unk43C->unk1 & 0xF) != 2) {
                 goto skip;
             }
-            fin = (u8)((*(ObjSlotInfo* P32*)(r + 0x43C))->place + 4) < 2;
+            fin = (u8)(r->unk43C->place + 4) < 2;
             D_8005B2EC += dt;
-            if (D_8005B2EC > 20000 && !fin && *(u32*)(r + 0xB4) > 0x11) {
+            if (D_8005B2EC > 20000 && !fin && r->state > 0x11) {
                 Sfx_StartAmbient(1);
             }
             if (D_8005B2EC >= D_800530F0[gGameState->difficulty] >> 1) {
                 D_8005AD48 &= ~4;
                 if (fin) {
-                    k = 2;
-                    if ((*(ObjSlotInfo* P32*)(r + 0x43C))->place == 0xFC) {
-                        k = 0;
+                    if (r->unk43C->place == 0xFC) {
+                        Sfx_StartAmbient(0);
+                    } else {
+                        Sfx_StartAmbient(2);
                     }
                     D_8005AD48 |= 0x10;
-                    Sfx_StartAmbient(k);
                     return 0;
                 }
                 D_8005AD48 |= 8;
-                D_800D6198[*(u16*)(r + 0xAC)].unk74 = gGameState->frame;
                 D_8005B2EC = 0;
+                D_800D6198[r->unkAC].unk74 = gGameState->frame;
+                return 0;
             }
             return 0;
         case 8:
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2) {
+            if ((r->unk43C->unk1 & 0xF) != 2) {
                 goto skip;
             }
-            if (D_8005B2EC + dt <= D_800530F0[gGameState->difficulty] >> 1) {
-                D_8005B2EC += dt;
-                return 0;
+            D_8005B2EC += dt;
+            if (D_8005B2EC > D_800530F0[gGameState->difficulty] >> 1) {
+                D_8005AD48 &= ~8;
+                D_8005B2EC = 0;
             }
-            D_8005AD48 &= ~8;
-            D_8005B2EC = 0;
             return 0;
         case 0x10:
-            if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2) {
+            if ((r->unk43C->unk1 & 0xF) != 2) {
                 goto skip;
             }
             return 0;
     }
-    if (((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2) {
+    if ((r->unk43C->unk1 & 0xF) == 2) {
         D_8005AD48 &= ~7;
     }
 skip:
-    if (D_8005B220 == 0 && (*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 == 0 && gPlayers[*(u16*)(r + 0xAC)].unk304 == 0 &&
-        !(gPlayers[*(u16*)(r + 0xAC)].flags & 0x2008)) {
-        h = &((HitHist*)(r + 0x3BC))[*(s8*)(r + 0x3B2) - 1];
-        ok = 0;
-        if (h->type == 3) {
-            ok = h->id >> 5 == 3;
-        }
-        if (*(s32*)(r + 0x1E0) <= 0x6B4A1 || (!ok && *(u16*)(r + 0x16A) == 0)) {
-            *(u32*)(r + 0x230) &= 0xD7FFFFFF;
+    if (D_8005B220 == 0 && r->unk43C->unk28 == 0) {
+        Player* pl = &gPlayers[r->unkAC];
+
+        if (pl->unk304 == 0 && !(pl->flags & 0x2008)) {
+            h = r->hits + r->numHits - 1;
+            ok = 0;
+            if (h->type == 3) {
+                ok = h->id >> 5 == 3;
+            }
+            if (r->speed <= 0x6B4A1 || (!ok && ((u16*)&r->route.key)[1] == 0)) {
+                r->unk230 &= 0xD7FFFFFF;
+            }
         }
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_80096818);
-#endif
 
 extern s32 D_80053048[];
 void func_80097308(u8* p);
