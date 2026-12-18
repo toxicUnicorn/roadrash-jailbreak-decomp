@@ -9,8 +9,8 @@ set -e
 cd "$(dirname "$0")"
 . ./versions.env
 if [ -z "$RRJ_ARCH" ]; then
-  RRJ_ARCH=i686 bash "$0" "$@"
-  RRJ_ARCH=aarch64 bash "$0" "$@"
+  RRJ_ARCH=i686 bash ./build.sh "$@"
+  RRJ_ARCH=aarch64 bash ./build.sh "$@"
   exit
 fi
 export RRJ_ARCH
