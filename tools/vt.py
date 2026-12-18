@@ -223,9 +223,26 @@ def compile_tu(src, text):
     return r.stdout, errs
 
 
+def merge_labels(asm):
+    """Give labels that stand at the same address one name. / Мітки за однією адресою дістають одну назву."""
+    alias, prev = {}, []
+    for line in asm.split('\n'):
+        m = re.match(r'^(\$L\d+):', line)
+        if m:
+            prev.append(m.group(1))
+        elif line.startswith('\t') and nrm(line) and not line.strip().startswith('.'):
+            for x in prev[1:]:
+                alias[x] = prev[0]
+            prev = []
+    if not alias:
+        return asm
+    return re.sub(r'\$L\d+\b(?!:)', lambda m: alias.get(m.group(0), m.group(0)), asm)
+
+
 def functions(asm):
     """Normalized instructions of every function in cc1 output. / Нормалізовані інструкції кожної функції."""
     res, cur = {}, None
+    asm = merge_labels(asm)
     for line in asm.split('\n'):
         m = re.match(r'^(\w+):', line)
         if m and not re.match(r'^(LM|LBB|LBE|Le|Lb)\d', line):

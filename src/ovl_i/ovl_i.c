@@ -4217,48 +4217,18 @@ char* Str_CopyLine(char* dst, s32 n, u8* src) {
     return dst;
 }
 
-#ifdef NON_MATCHING
-// Str_ParseInt (ovl_i): 10 mismatches — in the original the atoi result is copied into s0 (`move s0,v0` after the *out
-// write) and checked from there; ours — straight from v0.
-// 2026-12-13: tried (standalone cc1) if ((*out = atoi(s)) == 0 …), *out == 0, return (char*)v — v is still in v0: in
-// the original v lives across the strchr call (s0), i.e. it is probably used later — 10
-// 2026-12-13 (wave 2): result in variable p (NULL/else), nested if (v == 0), s instead of p in the loops, *out = v =
-// atoi, if ((*out = atoi(s)) == 0 …), p = (char*)atoi — 10–21; per Ghidra v is not used after strchr, so s0 for v
-// remains a mystery
-// 2026-12-13 (wave 3): s0 for v means v lives across the strchr call (otherwise global-alloc would give v0). Tried:
-// return (char*)v in the NULL branch (and with v = 0), nested if, v = strchr(…) in the same variable (as a separate if
-// and in the condition), strchr first (20) — 10
-// 2026-12-13 (wave 6): in the original v takes the s0 of parameter out (out is dead after *out = v); out = (s32*)v in
-// the role of v, return (char*)v in the NULL branch — 10
-// 2026-12-13 (wave 7): if (v == 0) { p = strchr; if (p == NULL) return p; }, *out = atoi; v = *out, v = 0; return
-// (char*)v, everything via p = NULL and if (v || strchr), inline wrappers of atoi+*out and of the check — 10 (qd 4…18)
-// Purpose: parses an integer from string s: *out = atoi(s); if the result is 0 and the string has no digit "0" —
-// returns NULL; otherwise returns a pointer to the character after the number (skips everything up to the first digit
-// or "-", then the digits).
-// Checked against asm 2026-12-14: logic matches.
-// Str_ParseInt (ovl_i): 10 розбіжностей — в оригіналі результат atoi копіюється в s0 (`move s0,v0` після запису *out) і
-// перевіряється звідти; у нас — одразу з v0.
-// 2026-12-13: спробувано (окремий cc1) if ((*out = atoi(s)) == 0 …), *out == 0, return (char*)v — v однаково у v0: в
-// оригіналі значення v потрібне й після виклику strchr (s0), тобто, певно, використовується далі — 10
-// 2026-12-13 (хвиля 2): результат у змінній p (NULL/else), вкладений if (v == 0), s замість p у циклах, *out = v =
-// atoi, if ((*out = atoi(s)) == 0 …), p = (char*)atoi — 10–21; за Ghidra v не використовується після strchr, тож s0 для
-// v лишається загадкою
-// 2026-12-13 (хвиля 3): s0 для v означає, що значення v потрібне й після виклику strchr (інакше global-alloc дав би
-// v0). Спробувано: return (char*)v у гілці NULL (і з v = 0), вкладений if, v = strchr(…) у тій самій змінній (окремим
-// if і в умові), strchr першим (20) — 10
-// 2026-12-13 (хвиля 6): в оригіналі v бере s0 параметра out (out мертвий після *out = v); out = (s32*)v у ролі v,
-// return (char*)v у гілці NULL — 10
-// 2026-12-13 (хвиля 7): if (v == 0) { p = strchr; if (p == NULL) return p; }, *out = atoi; v = *out, v = 0; return
-// (char*)v, усе через p = NULL і if (v || strchr), inline-обгортки atoi+*out і перевірки — 10 (qd 4…18)
-// Призначення: розбирає ціле число з рядка s: *out = atoi(s); якщо вийшов 0, а цифри «0» у рядку немає — повертає NULL;
-// інакше повертає покажчик на символ після числа (пропускає все до першої цифри чи «-», потім цифри).
-// Звірено з asm 2026-12-14: логіка збігається.
+// Parses an integer from string s: *out = atoi(s); if the result is 0 and the string has no digit "0", returns NULL;
+// otherwise returns a pointer to the character after the number. The minus sign and the first digit are skipped in
+// separate branches: in the original the parsed value is still needed after strchr
+// Розбирає ціле число з рядка s: *out = atoi(s); якщо вийшов 0, а цифри «0» у рядку немає, повертає NULL; інакше
+// повертає покажчик на символ після числа. Мінус і перша цифра пропускаються в окремих гілках: в оригіналі розібране
+// значення потрібне й після strchr
 char* Str_ParseInt(char* s, s32* out) {
     s32 v;
     char* p;
 
-    v = atoi(s);
-    *out = v;
+    *out = atoi(s);
+    v = *out;
     if (v == 0 && strchr(s, '0') == NULL) {
         return NULL;
     }
@@ -4266,15 +4236,16 @@ char* Str_ParseInt(char* s, s32* out) {
     while ((u8)(*p - '0') >= 10 && *p != '-') {
         p++;
     }
-    p++;
+    if (v < 0) {
+        p++;
+    } else {
+        p++;
+    }
     while ((u8)(*p - '0') < 10) {
         p++;
     }
     return p;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Str_ParseInt);
-#endif
 
 // Parses the number "[-]integer[.fraction]" from string s into 16.16 format (*out); returns a pointer past the number.
 // The fraction divisor is taken from the number of significant digits, so leading zeros are lost ("1.05" gives 1.5)

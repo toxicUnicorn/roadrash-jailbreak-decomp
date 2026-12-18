@@ -52,30 +52,14 @@ extern u16 D_80052C20[]; // default values for the codes / типові знач
 u8* P32 D_8005ADAC;
 u8* P32 D_8005ADB0;
 
-#ifdef NON_MATCHING
-// Vlc_BuildTables (vlc, restored 2026-10-29 from an old draft): 33 structural; with the C version the data shifts
-// (D_80052C20 0x18 earlier), the original has frame -8 with s0 and separate givs for D_800528A0[i] (len and code)
-// Builds direct decoding tables: a — by 13 bits (length + u16 value from a + 0x2000),
-// b — by 9 bits (b + 0x200); vals — code values (NULL — defaults). -1 if there are no tables
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-16: len in its own variable and code read as u16 element 2i + 1 (the original keeps i and an offset giv
-// 2 + 4i): vt 98 -> 46 (with the .code field — 48); remaining: register numbering and the code giv as a pointer
-// Vlc_BuildTables (vlc, відновлено 2026-10-29 зі старої чернетки): 33 структурних; з C-версією дані зсуваються
-// (D_80052C20 на 0x18 раніше), в оригіналі кадр -8 з s0 і окремі giv для D_800528A0[i] (len і code)
+// Builds direct decoding tables: a — by 13 bits (length + u16 value from a + 0x2000), b — by 9 bits (b + 0x200); vals —
+// code values (NULL — defaults). -1 if there are no tables
 // Будує таблиці прямого декодування: a — за 13 бітами (довжина + значення u16 з a + 0x2000), b — за 9 бітами (b +
 // 0x200); vals — значення кодів (NULL — типові). -1, якщо таблиць немає
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: len в окремій змінній і code як u16-елемент 2i + 1 (оригінал тримає i та giv зсуву 2 + 4i): vt 98 ->
-// 46 (з полем .code — 48); лишилось: нумерація регістрів і giv для code як покажчик
 s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
     s32 r = -1;
     s32 i;
-    s32 j;
-    s32 n;
-    u16 v;
-    u32 base;
     u16* tv;
-    u8 len;
 
     D_8005ADAC = a;
     D_8005ADB0 = b;
@@ -85,12 +69,20 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
             vals = D_80052C20;
         }
         for (i = 0; i < 96; i++) {
+            s32 j;
+            s32 n;
+            s32 k;
+            u16 v;
+            u32 base;
+            u8 len;
+
             v = *vals++;
             len = D_800528A0[i].len;
             n = 1 << (13 - len);
             // == D_800528A0[i].code (VlcCode is 4 bytes, code at offset 2)
             // == D_800528A0[i].code (VlcCode — 4 байти, code на зміщенні 2)
-            base = ((u16*)D_800528A0)[i * 2 + 1] >> 3;
+            k = i * 2 + 1;
+            base = ((u16*)D_800528A0)[k] >> 3;
             for (j = 0; j < n; j++) {
                 a[base | j] = len;
                 tv[base | j] = v;
@@ -99,12 +91,20 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
         a = b;
         tv = (u16*)(a + 0x200);
         for (i = 0; i < 128; i++) {
+            s32 j;
+            s32 n;
+            s32 k;
+            u16 v;
+            u32 base;
+            u8 len;
+
             v = *vals++;
             len = D_80052A20[i].len;
             n = 1 << (9 - len);
             // == D_80052A20[i].code (VlcCode is 4 bytes, code at offset 2)
             // == D_80052A20[i].code (VlcCode — 4 байти, code на зміщенні 2)
-            base = ((u16*)D_80052A20)[i * 2 + 1] >> 7;
+            k = i * 2 + 1;
+            base = ((u16*)D_80052A20)[k] >> 7;
             for (j = 0; j < n; j++) {
                 a[base | j] = len;
                 tv[base | j] = v;
@@ -114,9 +114,6 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
     }
     return r;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/vlc", Vlc_BuildTables);
-#endif
 
 #ifdef NON_MATCHING
 // Vlc_Decode (vlc): the structure, blocks and instruction order match, 64 of 112 mismatches —
