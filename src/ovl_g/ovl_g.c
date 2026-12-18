@@ -5506,10 +5506,10 @@ static inline s32 Clip_Flags(u32 sxy, s32 z) {
     s32 c;
 
     a = Depth_Bit(z);
-    y = (s32)sxy >> 16;
     if (z < 0x2800) {
         a |= 0x10;
     }
+    y = (s32)sxy >> 16;
     b = a;
     if (y < 0) {
         b |= 8;
@@ -5672,7 +5672,6 @@ static inline void Prim_AddGT4(SubVtx* a, SubVtx* b, SubVtx* d, SubVtx* c) {
     p[12] = c->uv;
 }
 
-#ifdef NON_MATCHING
 extern s32 D_800CCA40[];
 
 extern u32* P32 D_1F800020;
@@ -5680,43 +5679,12 @@ extern u32* P32 D_1F800028;
 extern u32 D_1F800034;
 extern u32 D_1F800038;
 
-// 2026-12-13: 227 → 67 — flags via the new Clip_Flags, the POLY_GT4 write in inline Prim_AddGT4 with constant addresses
-// (GCC splits symbols D_1F8000xx into hi/lo), the D_800D4CA8 base in variable pal. Remaining, as in TriGT_Subdivide:
-// registers mid (t2), z/h (a2) and h * 2 (t0) in the first loop, the lbu order in the second; h instead of z (z = (z +
-// 0x80) >> 8) — 75.
-// 2026-12-13: 227 → 67 — прапорці через нову Clip_Flags, запис POLY_GT4 в inline Prim_AddGT4 зі сталими адресами
-// (символи D_1F8000xx GCC розбиває на hi/lo), база D_800D4CA8 у змінній pal. Лишилося, як у TriGT_Subdivide: регістри
-// mid (t2), z/h (a2) і h * 2 (t0) у першому циклі, порядок lbu у другому; h замість z (z = (z + 0x80) >> 8) — 75.
-
-// 2026-12-13 (wave 6): a separate variable e for the table write in the second loop — 67 → 65. Registers z/h (a2): z is
-// a global pseudo (lives across the if), takes preference v0; did not help: z instead of h (75), h2, sx/sy, z2 = -z2, h
-// << 1 / h + h, h from mid->z, h as a block variable, another line order (67–95); D_800CCA40[i], q++ in the body,
-// do-while — 158–194. The color in variable rgb (as in Quad_Subdivide) — no change
-// 2026-12-13 (wave 7, aligned diff): 57 → 31 — the second loop as in the twin TriGT_Subdivide, which already matches:
-// `e = D_800CCA40[i]`, parameter ids again takes the indices (ids = ia; ids |= …), one variable k for ib/ic/id — the
-// second loop matched. Remaining: the registers of the first loop (z/h in a2, h * 2 in t0) and Clip_Flags (ours one
-// register further); z from mid->z, ox/oy as in the twin — 31, z = (z + 0x80) >> 8 — 39. The form z = (z + 0x80) >> 8
-// (z and h in one register, as in the original) puts z before mid in global-alloc: z → t2, mid → t1 — 39; with h = z *
-// 2, ox/oy, another declaration place of mid — 39. In the original z (a2) does not take preference v0 from `sra`
-// Purpose: recursive subdivision of a textured Gouraud quad (SUB_VTX vertices in scratchpad, ids — four indices): the
-// edge midpoints (uv, shade, position with correction h = (z + 0x80) >> 8) are projected by the GTE; subquads are split
-// further by the depth and clip flags (up to n < 0x13), otherwise a POLY_GT4 is added to the OT (Prim_AddGT4).
-// Rendering.
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13 (хвиля 6): окрема змінна e для запису таблиці в другому циклі — 67 → 65. Регістри z/h (a2): z — глобальний
-// pseudo (живий і після if), бере перевагу v0; не допомогли z замість h (75), h2, sx/sy, z2 = -z2, h << 1 / h + h, h з
-// mid->z, змінна блоку h, інший порядок рядків (67–95); D_800CCA40[i], q++ у тілі, do-while — 158–194. Колір у змінній
-// rgb (як у Quad_Subdivide) — без змін
-// 2026-12-13 (хвиля 7, вирівняне порівняння): 57 → 31 — другий цикл як у близнюка TriGT_Subdivide, що вже збігся: `e =
-// D_800CCA40[i]`, параметр ids знову бере індекси (ids = ia; ids |= …), одна змінна k для ib/ic/id — другий цикл
-// збігся. Лишилося: регістри першого циклу (z/h у a2, h * 2 у t0) і Clip_Flags (у нас на регістр далі); z з mid->z,
-// ox/oy як у близнюка — 31, z = (z + 0x80) >> 8 — 39. Форма z = (z + 0x80) >> 8 (z і h в одному регістрі, як в
-// оригіналі) ставить z перед mid у global-alloc: z → t2, mid → t1 — 39; з h = z * 2, ox/oy, іншим місцем оголошення mid
-// — 39. В оригіналі z (a2) не бере переваги v0 від `sra`
-// Призначення: рекурсивний поділ чотирикутника гуро з текстурою (вершини SUB_VTX у scratchpad, ids — чотири індекси):
-// середини ребер (uv, відтінок, позиція з поправкою h = (z + 0x80) >> 8) проєктує GTE; підквадрати ділить далі за
-// прапорцями глибини й відсікання (до n < 0x13), інакше додає POLY_GT4 в OT (Prim_AddGT4). Малювання.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Recursive subdivision of a textured Gouraud quad (SUB_VTX vertices in scratchpad, ids — four indices): the edge
+// midpoints (uv, shade, position with correction (z + 0x80) >> 8) are projected by the GTE; subquads are split further
+// by the depth and clip flags (up to n < 0x13), otherwise a POLY_GT4 is added to the OT (Prim_AddGT4).
+// Рекурсивний поділ чотирикутника гуро з текстурою (вершини SUB_VTX у scratchpad, ids — чотири індекси): середини
+// ребер (uv, відтінок, позиція з поправкою (z + 0x80) >> 8) проєктує GTE; підквадрати ділить далі за прапорцями
+// глибини й відсікання (до n < 0x13), інакше додає POLY_GT4 в OT (Prim_AddGT4).
 void Quad_SubdivideGT4(s32 n, u32 ids, s32 depth) {
     u8 v[16];
     u32 t;
@@ -5817,33 +5785,9 @@ void Quad_SubdivideGT4(s32 n, u32 ids, s32 depth) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Quad_SubdivideGT4);
-#endif
 
-#ifdef NON_MATCHING
-extern s32 D_800CCA40[];
-
-extern u32* P32 D_1F800020;
-extern u32* P32 D_1F800028;
-extern u32 D_1F800034;
-extern u32 D_1F800038;
-
-// 2026-12-13: 221 → 141 (new Clip_Flags) → 67 — the POLY_GT4 write in inline Prim_AddGT4 (constant addresses instead of
-// symbols D_1F8000xx), the D_800D4CA8 base in variable pal. Remaining is the same as in Quad_SubdivideGT4: registers
-// mid, z/h and h * 2.
-// 2026-12-13 (wave 6): a separate variable e for the table write — 67 → 65; the rest as in Quad_SubdivideGT4
-// 2026-12-13 (wave 7): the second loop as in TriGT_Subdivide (ids and k for the indices) — 57 → 31 (aligned), as in
-// Quad_SubdivideGT4
-// Purpose: the same as Quad_SubdivideGT4, for road strips: correction (z + 0x40) >> 8 and limit n < 0xE. Rendering.
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13: 221 → 141 (нова Clip_Flags) → 67 — запис POLY_GT4 в inline Prim_AddGT4 (сталі адреси замість символів
-// D_1F8000xx), база D_800D4CA8 у змінній pal. Лишилося те саме, що в Quad_SubdivideGT4: регістри mid, z/h і h * 2.
-// 2026-12-13 (хвиля 6): окрема змінна e для запису таблиці — 67 → 65; решта як у Quad_SubdivideGT4
-// 2026-12-13 (хвиля 7): другий цикл як у TriGT_Subdivide (ids і k для індексів) — 57 → 31 (вирівняно), як у
-// Quad_SubdivideGT4
-// Призначення: те саме, що Quad_SubdivideGT4, для смуг дороги: поправка (z + 0x40) >> 8 і межа n < 0xE. Малювання.
-// Звірено з asm 2026-12-14: логіка збігається.
+// The same as Quad_SubdivideGT4, for road strips: correction (z + 0x40) >> 8 and limit n < 0xE
+// Те саме, що Quad_SubdivideGT4, для смуг дороги: поправка (z + 0x40) >> 8 і межа n < 0xE
 void Quad_SubdivideGT4Road(s32 n, u32 ids, s32 depth) {
     u8 v[16];
     u32 t;
@@ -5947,9 +5891,6 @@ void Quad_SubdivideGT4Road(s32 n, u32 ids, s32 depth) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Quad_SubdivideGT4Road);
-#endif
 
 extern u32 D_800CCA50[];
 
