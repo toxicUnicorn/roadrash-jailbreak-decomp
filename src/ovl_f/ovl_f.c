@@ -7026,72 +7026,39 @@ s32 MenuItem_GotoMapped(MenuScreen* r) {
     return res;
 }
 
-#ifdef NON_MATCHING
-// Menu_ConfirmBack (F): 0 structural, 16 instructions (2026-10-30; was 17/43) — only r/i swapped in s2/s1. Found via
-// Ghidra: branch 0x4A jumps into branch 0x52 to the write of p+0xA (goto set), r = 1 — in each branch before the write,
-// not after.
-// Did not help: declaration order of r/i, a moving pointer e (21), &arr[i * 0xC0].
-// 2026-12-13: `r = 0` before the loop (not in the declaration) puts r/i in s1/s2, as in the original; what remains is
-// the place of the zeroing (in the original — in the delay slot before the Menu_SelectById call). Declaration order,
-// break instead of the loop condition, gPads[i] without e, a separate `return 2`, r in the call, branches per Ghidra —
-// 16–49 — 14
-// 2026-12-13 (2): `r = 0` before the first if and r as the Menu_SelectById argument give move s1,zero in the slot and
-// move a1,r, as in the original, but r/i swap registers again (longer r lifetime) — 16. Also with this step: i in a
-// separate block, r in a nested block, confirmYes = r, 0 instead of r in the call (GCC still takes r) — 16
-// 2026-12-13 (3): r = 0 before if + r in the call — a clean s1/s2 swap (16); g/e at function level, a separate return 2
-// — 16–28 — 14
-// 2026-12-13 (wave 6): r = 0 before if with confirmYes = r or r in the call (and with a repeated r = 0 before the
-// loop), return r ? … : 2, r == 0 first in the condition, r++ in set — 16 (s1/s2 swap)
-// 2026-12-13 (wave 7): greg dump — r (10 references, 46 insn) loses to i (11/40). Two cross branches with r = 1 in each
-// (cross-jump merges them) raise r to 12/49 against 11/44 — almost (0.735 vs 0.75), but still 16; with a repeated r =
-// 0, MenuSfx_Play in each branch — 16…23
-// Checked against asm 2026-12-14: the logic matches.
-// Menu_ConfirmBack (F): 0 структурних, 16 інструкцій (2026-10-30; було 17/43) — лише r/i у s2/s1 навпаки. Знайдено за
-// Ghidra: гілка 0x4A стрибає в гілку 0x52 на запис p+0xA (goto set), r = 1 — у кожній гілці перед записом, а не після.
-// Не допомогли: порядок оголошень r/i, рухомий покажчик e (21), &arr[i * 0xC0].
-// 2026-12-13: `r = 0` перед циклом (а не в оголошенні) дає r/i у s1/s2, як в оригіналі; лишилося саме місце обнулення
-// (в оригіналі — у слоті затримки перед викликом Menu_SelectById). Порядок оголошень, break замість умови циклу,
-// gPads[i] без e, `return 2` окремо, r у виклику, гілки за Ghidra — 16–49 — 14
-// 2026-12-13 (2): `r = 0` перед першим if і r як аргумент Menu_SelectById дають move s1,zero у слоті й move a1,r, як в
-// оригіналі, але r/i знову міняються регістрами (довше життя r) — 16. Ще з цим кроком: i в окремому блоці, r у
-// вкладеному блоці, confirmYes = r, 0 замість r у виклику (GCC однаково бере r) — 16
-// 2026-12-13 (3): r = 0 перед if + r у виклику — чистий обмін s1/s2 (16); g/e на рівні функції, return 2 окремо — 16–28
-// — 14
-// 2026-12-13 (хвиля 6): r = 0 перед if з confirmYes = r чи r у виклику (і з повторним r = 0 перед циклом), return r ? …
-// : 2, r == 0 першим в умові, r++ у set — 16 (обмін s1/s2)
-// 2026-12-13 (хвиля 7): дамп greg — r (10 звертань, 46 insn) програє i (11/40). Дві гілки хреста з r = 1 у кожній
-// (cross-jump зливає) піднімають r до 12/49 проти 11/44 — майже (0.735 проти 0.75), але ще 16; з повторним r = 0,
-// MenuSfx_Play у кожній гілці — 16…23
-// Звірено з asm 2026-12-14: логіка збігається.
+// Input step of the “yes/no” screen: at the start resets the choice (menu 36); cross — with “yes” to the back screen,
+// with “no” to the parent screen, triangle — to the parent screen. Returns 1 — chosen, 2 — nothing pressed
+// Крок уведення екрана «так/ні»: на початку скидає вибір (меню 36); хрестик — з «так» на екран повернення, з «ні» на
+// батьківський, трикутник — на батьківський. Повертає 1 — вибрано, 2 — нічого не натиснуто
 s32 Menu_ConfirmBack(MenuScreen* p) {
     s32 r;
     s32 i;
     s32 snd;
 
+    r = 0;
     if (p->timer != 0) {
         MS->confirmYes = 0;
         Menu_SelectById(gMenuDescs[36], 0);
     }
-    r = 0;
     for (i = (s8)p->firstPlayer; i < (s8)p->firstPlayer + (s8)p->numPlayers && r == 0; i++) {
         MenuState* g = &gMenuState;
         PadCtl* e = &gPads[i];
 
         if (e->ent[PADK_CROSS].pressed > 0) {
             snd = 2;
-            if (g->confirmYes == 0) {
-                goto set;
+            if (g->confirmYes) {
+                r = 1;
+                g->next = g->backScreen;
+            } else {
+                r = 1;
+                g->next = (u16)p->parent;
             }
-            r = 1;
-            g->next = g->backScreen;
-        } else {
+        } else if (e->ent[PADK_TRIANGLE].pressed > 0) {
             snd = 3;
-            if (e->ent[PADK_TRIANGLE].pressed <= 0) {
-                continue;
-            }
-        set:
             r = 1;
             g->next = (u16)p->parent;
+        } else {
+            continue;
         }
         MenuSfx_Play(snd);
     }
@@ -7100,9 +7067,6 @@ s32 Menu_ConfirmBack(MenuScreen* p) {
     }
     return r;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Menu_ConfirmBack);
-#endif
 
 s32 func_8006AC80(MenuScreen* p) {
     s32 r = 0;
