@@ -103,7 +103,8 @@ def nrm(x):
     m = re.match(r'^(\$\d+),\$28,%gp_rel\((\w+)\)$', args)
     if op == 'addiu' and m:
         op, args = 'la', m.group(1) + ',' + m.group(2)
-    args = re.sub(r'%(?:hi|lo)\(\$(LC\d+)\)|\$(LC\d+)', lambda m: 'LBL<%s>' % (m.group(1) or m.group(2)), args)
+    args = re.sub(r'%(?:hi|lo)\(\$(LC\d+)([+-]\d+)?\)', r'LBL<\1>\2', args)
+    args = re.sub(r'\$(LC\d+)', r'LBL<\1>', args)
     args = re.sub(r'%(hi|lo)\((jtbl_[0-9A-F]+|\$L\d+)\)', 'JTBL', args)
     args = re.sub(r'\bjtbl_[0-9A-F]+\b', 'JTBL', args)
     args = re.sub(r'\.?L[0-9A-F]{8}\b|\$L\d+', lambda m: 'LBL<' + m.group(0).lstrip('.') + '>', args)
@@ -195,11 +196,11 @@ def target(func):
     # рядки функції (rodata в тому ж файлі) у виводі cc1 — $LCn; обидва стають мітками, тож score() перевіряє їхню
     # взаємну однозначність
     own = re.findall(r'^dlabel (D_[0-9A-F]{8})', open(path, encoding='utf-8').read(), re.M)
-    own = re.compile(r'%%(?:hi|lo)\((%s)\)' % '|'.join(own)) if own else None
+    own = re.compile(r'%%(?:hi|lo)\((%s)([+-]\w+)?\)' % '|'.join(own)) if own else None
     for line in open(path, encoding='utf-8'):
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
         if m:
-            n = nrm(own.sub(lambda x: 'LBL<S%s>' % x.group(1)[2:], m.group(1)) if own else m.group(1))
+            n = nrm(own.sub(lambda x: 'LBL<S%s>%s' % (x.group(1)[2:], x.group(2) or ''), m.group(1)) if own else m.group(1))
             if n and not n.startswith('.'):
                 out.append(n)
     return fold_lui(out)
