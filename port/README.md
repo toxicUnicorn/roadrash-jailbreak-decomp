@@ -134,16 +134,17 @@ How it runs:
 - `plat_switch.c` holds the OS services (files, precise waits on libnx condition variables, `rrj.ini`).
 - `char` is unsigned on AArch64 but signed on the PS1 and x86, so everything is built with `-fsigned-char`.
 - `[debug] env=NAME=VALUE …` in `rrj.ini` sets the debug environment variables below. `port/switch/symbolize.sh rrj.log`
-  turns the addresses of a crash into function names.
+  turns the addresses of a crash into function names. `RRJ_PROF` works there too (30 seconds by default); its `prof.txt`
+  lies beside the log.
 - The picture goes through deko3d, not OpenGL: `PsyX_render_dk.cpp` implements the same `GR_*` functions as PsyCross's
   OpenGL renderer (`PsyX_render.cpp`), and both share `PsyX_render_shared.inc` (the CPU's VRAM, the ring of captured
   frames). mesa's OpenGL made the Switch stutter: reading a frame back stalled the CPU on uncached GPU memory. The
   shaders (`port/switch/shaders`) are built by devkitPro's `uam` and linked into the NRO. SDL2 still does sound and
   input; it opens no window. Docked the swapchain shows 1080p, handheld the top-left 720p of the same images.
-- Handheld the scene always fits 1280x720 (4:3 pictures 960x720) and the menu does not change it (`Plat_ResolutionLocked`). Docked the resolution in
-  the settings is the size the scene is drawn at, and the last choice comes back with the dock: AUTO (the screen's), the display's modes, and
-  2560x1440 and 3840x2160 (`Plat_SupersampleMode`, Switch only), which are scaled down to the screen — smoother edges for
-  more GPU work. With `fps=1` in `[debug]` the log shows the scene's size and the GPU's time per frame.
+- Handheld the scene always fits 1280x720 (4:3 pictures 960x720) and the menu does not change it
+  (`Plat_ResolutionLocked`). Docked the resolution in the settings is the size the scene is drawn at, and the last choice
+  comes back with the dock: AUTO (the screen's), the display's modes, and 2560x1440 and 3840x2160
+  (`Plat_SupersampleMode`, Switch only), which are scaled down to the screen — smoother edges for more GPU work. With `fps=1` in `[debug]` the log shows the scene's size and the GPU's time per frame.
 
 ## Debug environment variables
 
