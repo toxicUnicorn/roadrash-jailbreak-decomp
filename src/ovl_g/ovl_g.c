@@ -21281,33 +21281,6 @@ void func_80095AEC(Racer* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block: Bot_Target, the last-lap branch, early returns,
-// counter 0x2C0; burst table D_800531AC structurally). Timing: thresholds in gGameState->frame frames (300 frames, `t *
-// 300 >> 16`).
-// Draft (solo, 2026-10-28, from Ghidra): 94 structural of 603 (was 110; 2026-10-29: n = (place − 1) / 2 before the
-// counter condition). The bot target is inline Bot_Target with early returns (the original does not merge “return
-// gPlayer1Racer” after the player 2 check with the final one, because there it takes the already loaded value), unk39 ≥
-// 4 is an early return, counter 0x2C0 first (frame < threshold), Race_LevelIdx with a single read of unk3C. Remaining:
-// the evaluation order in the counter condition (the original computes the place before the table and computes n again
-// in the body, with a fresh read of 0x43C; an inline condition with parameter r gives 112–158), block D_800531AC and
-// the unk39 1/3 checks.
-// Speed of bot r (limit 0x22C+0xE0) with catch-up to player o (Bot_Target): on the last lap with bit 0x10 in 0x3A0, the
-// limit is lowered over time by the level tables; otherwise, within gNumRacers places, bursts by the tables, braking
-// next to the player (0x45/128), acceleration 0x3A1 by D_800531AC; outside, counter 0x2C0
-// Звірено з asm 2026-12-14: логіка збігається (поблоково — Bot_Target, гілка останнього кола, ранні return, лічильник
-// 0x2C0; таблиця ривків D_800531AC — структурно). Таймінг: пороги в кадрах gGameState->frame (300 кадрів, `t * 300 >>
-// 16`).
-// Чернетка (соло, 2026-10-28, з Ghidra): 94 структурні з 603 (було 110; 2026-10-29 — n = (місце − 1) / 2 перед умовою
-// лічильника). Ціль бота — inline Bot_Target з ранніми return (оригінал не зливає «return gPlayer1Racer» після
-// перевірки гравця 2 з кінцевим, бо там бере вже завантажене значення), unk39 ≥ 4 — ранній return, лічильник 0x2C0
-// першим (frame < поріг), Race_LevelIdx з одним читанням unk3C. Лишилося: порядок обчислення в умові лічильника
-// (оригінал обчислює місце до таблиці й у тілі обчислює n ще раз, зі свіжим читанням 0x43C; inline-умова з параметром r
-// дає 112–158), блок D_800531AC і перевірки unk39 1/3.
-// Швидкість бота r (межа 0x22C+0xE0) з підтягуванням до гравця o (Bot_Target): на останньому колі з бітом 0x10 у 0x3A0
-// — зниження межі з часом за таблицями рівня; інакше в межах gNumRacers місць — ривки за таблицями, гальмування поруч
-// із гравцем (0x45/128), розгін 0x3A1 за D_800531AC; поза межами — лічильник 0x2C0
-extern s32 D_80053030[];
 extern s32 D_80053030[];
 extern s32 D_8005303C[];
 extern s32 D_80053054[];
@@ -21335,50 +21308,32 @@ static inline s32 Race_LevelIdx(void) {
     return l + 6;
 }
 
-// The player bot r catches up to: in two-player mode, the one still in the race; if both are, by r's place relative to
-// the midpoint between them (lead: player 2 is ahead)
-// Гравець, до якого підтягується бот r: у грі вдвох — той, хто ще в гонці; якщо обидва — за місцем r щодо середини між
-// ними (lead — гравець 2 попереду)
-static inline u8* Bot_Target(u8* r) {
-    ObjSlotInfo* a;
-    ObjSlotInfo* b;
-    s32 lead;
-    s32 gap;
+// Value from a difficulty table
+// Значення з таблиці складності
+static inline s32 Race_LevelVal(s32* t) {
+    s32* p = t + Race_LevelIdx();
 
-    if (gGameState->numPlayers == 2) {
-        a = *(ObjSlotInfo* P32*)((u8*)gPlayer1Racer + 0x43C);
-        if (a->unk28 != 0 || a->place >= 0xF8) {
-            return (u8*)gPlayer2Racer;
-        }
-        b = *(ObjSlotInfo* P32*)((u8*)gPlayer2Racer + 0x43C);
-        if (b->unk28 != 0 || b->place >= 0xF8) {
-            return (u8*)gPlayer1Racer;
-        }
-        lead = *(s32*)((u8*)gPlayer1Racer + 0x144) < *(s32*)((u8*)gPlayer2Racer + 0x144);
-        gap = a->place - b->place;
-        gap = ABS(gap);
-        return (u8*)gRacers[lead != ((*(ObjSlotInfo* P32*)(r + 0x43C))->place
-                                    < (*(ObjSlotInfo* P32*)((u8*)gRacers[lead] + 0x43C))->place - gap / 2)];
-    }
-    return (u8*)gPlayer1Racer;
+    return *p;
 }
 
-// 2026-12-19: 460 -> 71, the target choice written in the body, one return v: registers of v and d are left
-// 2026-12-19: 460 → 71, вибір цілі в самому тілі, один return v: лишилися регістри v і d
-static inline s32 LevelVa2(s32* t) {
-    s32 l = gGameState->difficulty;
-    s32 i;
-
-    if (!(gGameState->raceMode & 4)) {
-        i = l + (-(gGameState->raceMode & 1) & 3);
-    } else {
-        i = l + 6;
-    }
-    return t[i];
-}
-static inline s32 Pair(u8* r) {
+// Number of the pair of places that r holds: 1–2 → 0, 3–4 → 1…
+// Номер пари місць, яку займає r: 1–2 → 0, 3–4 → 1…
+static inline s32 Bot_Pair(u8* r) {
     return ((*(ObjSlotInfo* P32*)(r + 0x43C))->place - 1) / 2;
 }
+
+// Speed limit of bot r (dt — frame time), mostly model[0xE0] with catch-up to the player o: in a two-player race, the
+// one still racing, or if both are, by r's place against the midpoint between them.
+// Lap state 2 with bit 0x10 in 0x3A0: the limit goes down with time by the level tables (while unk39 < 4).
+// At the start of a race (D_80052FD0 seconds) the pairs of places get a boost for the time left in 0x2C0, in turn.
+// Later: with profile bit 8 — near the player's speed; next to the player — 0x45/128 of the limit; otherwise the limit
+// is scaled by 0x3A1, which D_800531AC gives by the player's place, the gap in places and the part of the race.
+// Межа швидкості бота r (dt — час кадру): здебільшого model[0xE0] з підтягуванням до гравця o: у грі вдвох — до того,
+// хто ще їде, а якщо їдуть обидва — за місцем r щодо середини між ними.
+// Стан кола 2 з бітом 0x10 у 0x3A0: межа знижується з часом за таблицями рівня (поки unk39 < 4).
+// На початку гонки (D_80052FD0 секунд) пари місць по черзі дістають ривок на час із 0x2C0.
+// Далі: з бітом 8 у профілі — близько до швидкості гравця; поруч із гравцем — 0x45/128 межі; інакше межа множиться на
+// 0x3A1, яке D_800531AC дає за місцем гравця, відривом у місцях і частиною гонки.
 s32 Bot_UpdateSpeed(u8* r, s32 dt) {
     HitHist* h;
     u8* o;
@@ -21483,9 +21438,10 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
                 *(s32*)(r + 0x2C0) = left;
             }
         } else {
-            pos = Pair(r) + 1;
-            if (pos * (LevelVa2(D_80052FF4) * 300 >> 16) < gGameState->frame && !(**(u8* P32*)(r + 0x43C) & 2)) {
-                *(s32*)(r + 0x2C0) = lim - Pair(r) * (LevelVa2(D_80052FF4) << 1);
+            pos = Bot_Pair(r) + 1;
+            d = pos * (Race_LevelVal(D_80052FF4) * 300 >> 16);
+            if (d < gGameState->frame && !(**(u8* P32*)(r + 0x43C) & 2)) {
+                *(s32*)(r + 0x2C0) = lim - Bot_Pair(r) * (Race_LevelVal(D_80052FF4) << 1);
                 *(u32*)(r + 0x234) |= 0x200;
                 **(u8* P32*)(r + 0x43C) |= 2;
             }
@@ -21531,7 +21487,8 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
             }
             cnt = n;
             if (gap < 0) {
-                cnt = D_8005B1FC - n;
+                cnt = -cnt;
+                cnt += D_8005B1FC;
             }
             side = 0;
             if (gap < 0) {
@@ -21541,7 +21498,8 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
             x = D_800531AC[side + col * 4 + row * 0x14];
             y = D_800531AC[(side ^ 1) + col * 4 + row * 0x14];
             r[0x3A0] &= ~8;
-            r[0x3A1] = (x * (g - 1) + y * (cnt - g + 1)) / cnt;
+            d = (x * (g - 1) + y * (cnt - g + 1)) / cnt;
+            r[0x3A1] = d;
         }
         v = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) * ((s8)r[0x3A1] + 0x80) / 128;
         if (*(s16*)(r + 0x140) == 0) {
@@ -21550,9 +21508,6 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
     }
     return v;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Bot_UpdateSpeed);
-#endif
 
 void Vec3_NormalizeFix(s32* v);
 
