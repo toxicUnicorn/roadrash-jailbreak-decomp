@@ -1935,35 +1935,6 @@ s32 Dash_LoadLayout(char* name) {
 INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Dash_LoadLayout);
 #endif
 
-#ifdef NON_MATCHING
-// TexRef_SetPageClut (ovl_i): 14 mismatches — only register allocation in the second computation of x (k&3 and
-// D_8005B2B4).
-// Needs extern u16 D_8005B2B4, D_8005B2BC. Struct TexRef is needed so that the read of D_8005B2B4 comes before the
-// write of p->page.
-// 2026-12-13: tried a separate variable x = D_8005B2B4 + (k & 3) * 64 at the start (14), x = (k & 3) * 64 and x +=
-// D_8005B2B4 (14–17), another order of the r.x/r.y/p->page writes (14–18) — 14
-// 2026-12-13 (wave 2): ((k & 3) * 64 + D_8005B2B4), (s32) cast, << 6, x at the start, x in a block, the first r.x via a
-// block variable — 13–17
-// 2026-12-13 (wave 3): per the lreg dump the sum is a global pseudo (division by 4 with correction gives two branches),
-// so only the local-alloc order decides: in the original %hi(D_8005B2B4) is in v0, the value in a1, (k & 3) * 64 in a0.
-// Tried: t = (k & 3) * 64 separately (D + t — 17, t + D — 14, t at the start — 17), t = D; t += … (13), u16/s16 x =
-// D_8005B2B4 with both term orders (13–16) — 13
-// Purpose: for a texture entry (8 bytes) computes the texture page from the u coordinate (0x3C0 + x/4) and the CLUT for
-// palette k (column (k & 3)·64 from D_8005B2B4, row D_8005B2BC + k/4), writes page and clut. Render: tpage/CLUT.
-// Checked against asm 2026-12-14: logic matches.
-// TexRef_SetPageClut (ovl_i): 14 розбіжностей — лише розподіл регістрів у другому обчисленні x (k&3 і D_8005B2B4).
-// Потрібні extern u16 D_8005B2B4, D_8005B2BC. Структура TexRef потрібна, щоб читання D_8005B2B4 йшло до запису p->page.
-// 2026-12-13: спробувано окрему змінну x = D_8005B2B4 + (k & 3) * 64 на початку (14), x = (k & 3) * 64 і x +=
-// D_8005B2B4 (14–17), інший порядок записів r.x/r.y/p->page (14–18) — 14
-// 2026-12-13 (хвиля 2): ((k & 3) * 64 + D_8005B2B4), (s32)-каст, << 6, x на початку, x у блоці, перший r.x через змінну
-// блоку — 13–17
-// 2026-12-13 (хвиля 3): за дампом lreg сума — глобальний pseudo (ділення на 4 з поправкою дає дві гілки), тож вирішує
-// лише порядок local-alloc: в оригіналі %hi(D_8005B2B4) у v0, значення в a1, (k & 3) * 64 у a0. Спробувано: t = (k & 3)
-// * 64 окремо (D + t — 17, t + D — 14, t на початку — 17), t = D; t += … (13), u16/s16 x = D_8005B2B4 з обома порядками
-// доданків (13–16) — 13
-// Призначення: для запису текстури (8 байтів) рахує сторінку текстури з u-координати (0x3C0 + x/4) і CLUT для палітри k
-// (стовпець (k & 3)·64 від D_8005B2B4, рядок D_8005B2BC + k/4), пише page і clut. Малювання: tpage/CLUT.
-// Звірено з asm 2026-12-14: логіка збігається.
 typedef struct {
     u16 page;
     u16 clut;
@@ -1971,22 +1942,24 @@ typedef struct {
     u8 y;
 } TexRef;
 
-// 2026-12-13 (wave 6): the first r.x via a block variable (s32/s16/u16), (u16) cast in page — 14
-// 2026-12-13 (хвиля 6): перший r.x через змінну блоку (s32/s16/u16), (u16)-каст у page — 14
+// For a texture entry (8 bytes), computes the texture page from the u coordinate and the CLUT address from its number k
+// (column (k & 3)·64 from D_8005B2B4, row D_8005B2BC + k/4) and stores page and clut.
+// Для запису текстури (8 байтів) рахує сторінку текстури з u-координати й адресу CLUT за її номером k (стовпець
+// (k & 3)·64 від D_8005B2B4, рядок D_8005B2BC + k/4), пише page і clut.
 void TexRef_SetPageClut(u8* q, s32 k) {
     TexRef* p = (TexRef*)q; // D_800D49B0 entry (8 bytes) / запис D_800D49B0 (8 байтів)
     Point16 r;
+    u32 t;
 
     r.x = (p->x >> 2) + 0x3C0;
-    r.y = p->y;
-    p->page = (r.x & 0x3FF) >> 6;
+    t = p->y;
+    r.y = t;
+    t = r.x;
+    p->page = (t & 0x3FF) >> 6;
     r.x = (D_8005B2B4 + (k & 3) * 64) / 4 + 0x3C0;
     r.y = D_8005B2BC + (k >> 2);
     p->clut = GetClut(r.x, r.y);
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", TexRef_SetPageClut);
-#endif
 
 INCLUDE_RODATA("asm/ovl_i/nonmatchings/ovl_i", D_8005B6F8);
 
