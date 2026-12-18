@@ -29000,49 +29000,22 @@ s32 Racer_HeadingFromMove(Racer* r) {
     return 0;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Side contact of point k (frame 0xC4 of object r) with plane b+0x1B0 for hits of kind 1/3 with 0x200: if the point is
-// in the band ±(¾·b130 … 9/8·b130) on the right side (sign cr), shifts d by the push-out vector (replace or add, by the
-// distance between planes 0x1BC). Returns the new kind 0x202/0x200 or fl unchanged. Coll_SidePlanePush (G): 107
-// instructions: s-register allocation (fl, b, d are s2/s0/s1 in the original), ABS and limit 0x134; permuter 735 → 440
-// only by permutations
-// 2026-10-30: an early `if (!(fl & 0x200)) return fl;` per Ghidra: 107; `-(b130 / 8) - b130`: 104, but 9 blocks (the
-// original computes `-b130 - b130 / 8`, as here); k is s32, as in the prototype for the call (matching code passes
-// int), the index byte is taken at the point of use (andi a0,0xFF)
-// 2026-12-13 (g7c): 107 → 92 (the rest is a 1-instruction shift). One condition (fl & 0x200) && (… == 3 || … == 1)
-// instead of the early return: fl has one fewer reference, and the s-registers (b/d/fl in s0/s1/s2) match; `m = ABS(m)`
-// on a separate line gives the move a1,v0 copy, as in the original. Remaining: b130 in a2 and w in a1 (ours a1 and v1),
-// so move a1,s3 goes into the blez slot (the original has slt there, one instruction longer); -b130 in a1 instead of v1
-// in the second condition. Tried: a separate variable res for 0x202/0x200 (fl and res in different s-registers), h =
-// b130, w /= 4 separately: no change
-// Object points: 8 vectors from 0xC4
-// Звірено з asm 2026-12-14: логіка збігається.
-// Бічний дотик точки k (рамка 0xC4 об'єкта r) до площини b+0x1B0 для ударів виду 1/3 з 0x200: якщо точка в смузі
-// ±(¾·b130 … 9/8·b130) з потрібного боку (знак cr), зсуває d на вектор відштовхування (заміна або додавання — за
-// відстанню між площинами 0x1BC). Повертає новий вид 0x202/0x200 або fl без змін.
-// Coll_SidePlanePush (G): 107 інструкцій — розподіл s-регістрів (fl, b, d в оригіналі s2/s0/s1), ABS і межа 0x134;
-// permuter 735 → 440 лише перестановками
-// 2026-10-30: ранній `if (!(fl & 0x200)) return fl;` за Ghidra — 107; `-(b130 / 8) - b130` — 104, але 9 блоків
-// (оригінал рахує `-b130 - b130 / 8`, як тут); k — s32, як у прототипі для виклику (код, що збігається, передає int),
-// байт індексу береться в місці використання (andi a0,0xFF)
-// 2026-12-13 (g7c): 107 → 92 (решта — зсув на 1 інструкцію). Одна умова (fl & 0x200) && (… == 3 || … == 1) замість
-// раннього return — у fl на звертання менше, і s-регістри (b/d/fl у s0/s1/s2) збіглися; `m = ABS(m)` окремим рядком дає
-// копію move a1,v0, як в оригіналі. Лишилось: b130 у a2 і w у a1 (у нас a1 і v1), через це move a1,s3 іде в слот blez
-// (в оригіналі там slt — на одну інструкцію довше); -b130 в a1 замість v1 у другій умові. Пробувано: окрема змінна res
-// для 0x202/0x200 (fl і res у різних s-регістрах), h = b130, w /= 4 окремо — без змін
-// Точки об'єкта: 8 векторів від 0xC4
 typedef struct {
     /* 0x00 */ u8 pad0[0xC4];
     /* 0xC4 */ Vec3i pts[8];
 } PtsC4;
 
+// Side contact of point k (frame 0xC4 of object r) with plane b+0x1B0 for hits of kind 1/3 with 0x200: if the point is
+// in the band ±(¾·b130 … 9/8·b130) on the right side (sign cr), shifts d by the push-out vector (replace or add, by the
+// distance between planes 0x1BC). Returns the new kind 0x202/0x200 or fl unchanged
+// Бічний дотик точки k (рамка 0xC4 об'єкта r) до площини b+0x1B0 для ударів виду 1/3 з 0x200: якщо точка в смузі
+// ±(¾·b130 … 9/8·b130) з потрібного боку (знак cr), зсуває d на вектор відштовхування (заміна або додавання — за
+// відстанню між площинами 0x1BC). Повертає новий вид 0x202/0x200 або fl без змін
 s32 Coll_SidePlanePush(s32 k, s32 fl, u8* r, u8* b, s32* d) {
     s32 v[3];
     s32 cr;
     s32 t;
     s32 w;
-    s32 m;
 
     if ((fl & 0x200) && ((fl & 0xFF) == 3 || (fl & 0xFF) == 1)) {
         v[0] = d[0] + ((PtsC4*)r)->pts[k & 0xFF].unk0;
@@ -29060,9 +29033,9 @@ s32 Coll_SidePlanePush(s32 k, s32 fl, u8* r, u8* b, s32* d) {
         } else {
             return fl;
         }
-        m = Plane_SignedDist(r + 0x1D4, b + 0x1BC, b + 0x1D4);
-        m = ABS(m);
-        if (m < *(s32*)(b + 0x134) + *(s32*)(r + 0x134) - 0x1000) {
+        w = Plane_SignedDist(r + 0x1D4, b + 0x1BC, b + 0x1D4);
+        w = ABS(w);
+        if (w < *(s32*)(b + 0x134) + *(s32*)(r + 0x134) - 0x1000) {
             d[0] = v[0];
             d[1] = v[1];
             d[2] = v[2];
@@ -29074,9 +29047,6 @@ s32 Coll_SidePlanePush(s32 k, s32 fl, u8* r, u8* b, s32* d) {
     }
     return fl;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_SidePlanePush);
-#endif
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches.
@@ -40771,43 +40741,10 @@ void Viewport_SetDrArea(s32 i);
 void Viewport_SetFullDrArea(s32 i);
 void Map_DrawRacerMarkers(Racer* o, s32 c, s32 a, s32 i);
 
-// Heading display for player i (except D_8005B220 and D_8005B288[i]): the controlled object o is r itself or its model
-// if its animClass is at least 3; heading angle 0x1BC/0x1C0 (Fix_Atan2, within 0..0xFFF) is passed to
-// Map_DrawRacerMarkers between Viewport_SetFullDrArea and Viewport_SetDrArea
-// Показ напрямку руху для гравця i (крім D_8005B220 і D_8005B288[i]): керований об'єкт o — сам r або його модель, якщо
-// її animClass не менше 3; кут напрямку 0x1BC/0x1C0 (Fix_Atan2, у межах 0..0xFFF) передається Map_DrawRacerMarkers між
-// Viewport_SetFullDrArea і Viewport_SetDrArea
-#ifdef NON_MATCHING
-// 3 mismatches: pointer r->model is in a0 in the original, in v1 in ours (forms with if, ternary, local variable,
-// inline and permuter did not help; 2026-10-30 — nested ifs per Ghidra 5, `o = … > 2 ? r->model : r` and local m — the
-// same 3)
-// Separate test file (cpp | cc1, 10 forms: ternaries, if/else, inline Ctrl(r), separate returns, nested ifs) — the
-// pointer is always v1 or s0, never a0
-// 2026-12-13: parameter as r->model (`void f(Racer* m, s32 i) { r = m; … m = r->model; if (… < 3) o = r; else o = m;
-// }`) gives model in a0, as in the original, but s1/s2 and branch direction swapped — 11; other forms with m (ternary,
-// o = r + if, goto) — 9–12
-// 2026-12-13 (g3b): per the -dg dump the model pointer does not conflict with v1 and has no preferences — it takes the
-// first free v1; to get a0, something must occupy v1 or prefer it during its lifetime. `o = r; if (… >= 3) o = m;`
-// gives the right branch direction
-// Render: map markers for the viewport of player i (outside D_8005B220 and D_8005B288[i]): full drawing area
-// (Viewport_SetFullDrArea), racer heading angle (Fix_Atan2 of 0x1BC/0x1C0, 0..0xFFF), Map_DrawRacerMarkers and
-// restoring the viewport area (Viewport_SetDrArea).
-// Checked against asm 2026-12-14: logic matches.
-// 3 розбіжності: покажчик r->model в оригіналі в a0, у нас у v1 (форми з if, тернарним виразом, локальною змінною,
-// inline і permuter не допомогли; 2026-10-30 — вкладені if за Ghidra 5, `o = … > 2 ? r->model : r` і локальна m — ті
-// самі 3)
-// Окремий тест-файл (cpp | cc1, 10 форм: тернарні, if/else, inline Ctrl(r), окремі return, вкладені if) — покажчик
-// завжди v1 або s0, не a0
-// 2026-12-13: параметр як r->model (`void f(Racer* m, s32 i) { r = m; … m = r->model; if (… < 3) o = r; else o = m; }`)
-// дає model в a0, як оригінал, але s1/s2 і напрям гілки навпаки — 11; інші форми з m (тернарний, o = r + if, goto) —
-// 9–12
-// 2026-12-13 (g3b): за дампом -dg покажчик моделі не конфліктує з v1 і не має переваг — бере перший вільний v1; щоб
-// узяти a0, у його проміжку життя щось має займати v1 або віддавати йому перевагу. `o = r; if (… >= 3) o = m;` дає
-// потрібний напрям гілки
-// Малювання: маркери мапи для в'юпорта гравця i (поза D_8005B220 і D_8005B288[i]): повна область малювання
-// (Viewport_SetFullDrArea), кут напрямку гонщика (Fix_Atan2 від 0x1BC/0x1C0, 0..0xFFF), Map_DrawRacerMarkers і
-// повернення області в'юпорта (Viewport_SetDrArea).
-// Звірено з asm 2026-12-14: логіка збігається.
+// Map markers for the viewport of player i (outside D_8005B220 and D_8005B288[i]): the controlled object o is r itself
+// or its model if its animClass is at least 3; its heading (0x1BC/0x1C0, 0..0xFFF) goes to Map_DrawRacerMarkers
+// Маркери мапи для в'юпорта гравця i (поза D_8005B220 і D_8005B288[i]): керований об'єкт o — сам r або його модель, якщо
+// її animClass не менше 3; його напрямок (0x1BC/0x1C0, 0..0xFFF) отримує Map_DrawRacerMarkers
 void Map_DrawForViewport(Racer* r, s32 i) {
     Racer* o;
     s32 a;
@@ -40815,11 +40752,19 @@ void Map_DrawForViewport(Racer* r, s32 i) {
     if (D_8005B220 != 0 || D_8005B288[i] != 0) {
         return;
     }
-    o = r->model->u25C.animClass < 3 ? r : r->model;
-    if (o == NULL || o->unk140 == 0) {
-        return;
+    if (r->model->u25C.animClass < 3) {
+        o = r;
+        if (o == NULL || o->unk140 == 0) {
+            return;
+        }
+        Viewport_SetFullDrArea(i);
+    } else {
+        o = r->model;
+        if (o == NULL || o->unk140 == 0) {
+            return;
+        }
+        Viewport_SetFullDrArea(i);
     }
-    Viewport_SetFullDrArea(i);
     a = Fix_Atan2(*(s16*)((u8*)o + 0x1BC) << 4, *(s16*)((u8*)o + 0x1C0) << 4);
     if (a < 0) {
         a += 0x1000;
@@ -40827,9 +40772,6 @@ void Map_DrawForViewport(Racer* r, s32 i) {
     Map_DrawRacerMarkers(o, r->unk43C->unk1, a, i);
     Viewport_SetDrArea(i);
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Map_DrawForViewport);
-#endif
 
 // Rectangle D_800D63E8 (12 bytes each) and a point in it (map center, Map_DrawMarker)
 // Прямокутник D_800D63E8 (по 12 байтів) і точка в ньому (центр карти, Map_DrawMarker)

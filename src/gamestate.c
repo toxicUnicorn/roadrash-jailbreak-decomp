@@ -508,35 +508,10 @@ add:
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Pano_Unregister (gamestate): 9 differences at the end — in the original the temporary register for numSlots-- is v0,
-// and li v0,1 sits in the jr slot; with volatile numSlots 5 remain, but then Pano_Register (lh) does not match. Did not
-// help (2026-10-30): local PanoState* per Ghidra (47), a single return 2 branch at the end (46), numSlots-- before
-// zeroing (19), success inside the if (11/3 structural), return found (17), u8/s16 found (23), s16 i (24), separate ifs
-// for cur/prev (34), order of zeroing key/verts/obj (11), local PanoState* before zeroing (9)
-// 2026-12-13: success in a nested if, goto fail, three separate ifs, -= 1, n/i/found as the temporary for numSlots — li
-// v0,1 always goes before the stores (GCC puts it in the beq slot), the temporary stays v1 — 9
-// 2026-12-13 (wave 7): result variable res (2, in the nested if — 1) — the temporary for numSlots-- is now v0, as in
-// the original, but the failing branches go to a common end with li a1,2, and sched1 puts res = 1 into the lhu slot (in
-// the original li v0,1 is after sh) — 6.
-// The cause: sched1 fills the lhu delay with the return-value store; with return 1 and return found it is the same
-// Checked against asm 2026-12-14: the logic matches.
-// Pano_Unregister (gamestate): 9 розбіжностей у кінці — в оригіналі тимчасовий регістр для numSlots-- це v0, а li v0,1
-// стоїть у слоті jr; з volatile numSlots лишається 5, але тоді не збігається Pano_Register (lh).
-// Не допомогли (2026-10-30): локальний PanoState* за Ghidra (47), одна гілка return 2 наприкінці (46), numSlots-- перед
-// обнуленням (19), успіх усередині if (11/3 структурні), return found (17), u8/s16 found (23), s16 i (24), окремі if
-// для cur/prev (34), порядок обнулення key/verts/obj (11), локальний PanoState* перед обнуленням (9)
-// 2026-12-13: успіх у вкладеному if, goto fail, три окремі if, -= 1, n/i/found як тимчасова для numSlots — li v0,1
-// завжди йде до записів (GCC ставить його в слот beq), тимчасова лишається v1 — 9
-// 2026-12-13 (хвиля 7): змінна-результат res (2, у вкладеному if — 1) — тимчасова для numSlots-- тепер v0, як в
-// оригіналі, але невдалі гілки йдуть на спільний кінець із li a1,2, а res = 1 sched1 ставить у слот lhu (в оригіналі li
-// v0,1 після sh) — 6.
-// Причина — sched1 заповнює затримку lhu записом повернення; з return 1 і return found — те саме
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: failed checks return 2 directly (the original jumps to the shared `return 2` at the top) — 5: only
-// li v0,1 is scheduled above the slot stores (the original has it in the jr delay slot).
-// 2026-12-15: невдалі перевірки повертають 2 одразу (оригінал стрибає на спільний `return 2` угорі) — 5: лишився
-// лише li v0,1, який стоїть вище за записи слота (в оригіналі — у слоті затримки jr).
+// Frees the panorama slot of obj; returns 1, or 2 if panoramas are off, obj is not a panorama, it has no slot or the
+// slot is the current or previous one
+// Звільняє слот панорами obj; повертає 1 або 2, якщо панорами вимкнено, obj не панорама, слота немає або він поточний
+// чи попередній
 s32 Pano_Unregister(Unk13828* obj) {
     PanoSlot* s;
     s32 n;
@@ -562,18 +537,19 @@ s32 Pano_Unregister(Unk13828* obj) {
             i++;
         }
     } while (n != 0 && !found);
-    if (!found || i == gPanoState->cur || i == gPanoState->prev) {
+    if (found) {
+        if (i == gPanoState->cur || i == gPanoState->prev) {
+            return 2;
+        }
+        s->obj = NULL;
+        s->verts = NULL;
+        s->key = 0;
+        gPanoState->numSlots--;
+    } else {
         return 2;
     }
-    s->obj = NULL;
-    s->verts = NULL;
-    s->key = 0;
-    gPanoState->numSlots--;
     return 1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/gamestate", Pano_Unregister);
-#endif
 
 s32 func_8003B96C(Racer*);
 
