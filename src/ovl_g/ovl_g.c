@@ -38152,15 +38152,8 @@ void Stats_Inc(u8* r, s32 b, s32 c) {
     }
 }
 
-#ifdef NON_MATCHING
-// func_800BFF04 (G): 179 mismatched instructions of 278, 12 blocks: control flow, calls and the frame match. The
-// differences are the s4/s5 swap (fl and code) and scheduling: the original reads *st and sets li 0x61 earlier, and srl
-// for k later; after the if on unk2E < 8 it reads r->unk43C again, while GCC takes the value from a register (if/else
-// instead of a single if only makes it worse).
-// func_800BFF04 (G): 179 розбіжних інструкцій із 278, 12 блоків — керування, виклики й кадр збігаються. Відмінності —
-// обмін s4/s5 (fl і code) і планування: оригінал читає *st і ставить li 0x61 раніше, а srl для k — пізніше; після if за
-// unk2E < 8 він знову читає r->unk43C, а GCC бере значення з регістра (if/else замість одного if лише погіршує
-// результат).
+s32 func_800C2E9C(Racer* r, u8 k);
+void AnimSeq_FillTail(Racer* r);
 
 // Interaction of racer r with opponent o (at least one is a player or has bit 0x20 in the model's 0x23C): when o's
 // model has kind 3, o's profile has bit 0x80 in 0x3C and func_800C2E9C allows it, compares o's animation time (t) with
@@ -38175,17 +38168,10 @@ void Stats_Inc(u8* r, s32 b, s32 c) {
 // взаємні 0x46/0x47, Stats_Inc для обох, звук 0x60/0x61, 0x3C = 0x8E/0x20, анімація 0x10 моделі o, ModelSlot_Alloc для
 // моделі r. Якщо модель o мала біт 0x80 — переносить лічильник 0x2F (тетради 0x30) з o до r і займає слот моделі
 // (ObjNode_Add). Наприкінці — подія code моделі r (Model_OnEvent) і AnimSeq_FillTail
-s32 func_800C2E9C(Racer* r, u8 k);
-void AnimSeq_FillTail(Racer* r);
-
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: the sound id in a variable (0x61 by default), k = the 0x23C byte shifted right before the sound call —
-// 30 → 19: *st is loaded later than in the original, and around the 0x2F/0x30 nibble update registers differ.
-// 2026-12-15: номер звуку в змінній (типово 0x61), k = байт 0x23C, зсунутий перед викликом звуку — 30 → 19: *st
-// читається пізніше, ніж в оригіналі, а біля оновлення тетрад 0x2F/0x30 інші регістри.
-// 2026-12-19: 4 left: the flag OR must not reuse the register of sv, and the 0x58 argument sits at the start of the else arm
-// 2026-12-19: лишилося 4: накладання прапорця не має змінювати регістр sv, а аргумент 0x58 стоїть на початку гілки else
+// v first holds the flags *st, then the sound number.
+// v спершу тримає прапорці *st, а потім номер звуку.
 void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
     Racer* m = r->model;
     s32 hit = 0;
@@ -38195,7 +38181,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
         hit = 1;
     }
     if (hit && D_800541D4[o->model->anim][1] == 3 && (o->unk43C->unk3C & 0x80) && func_800C2E9C(m, o->unk43C->unk2E)) {
-        u32 sv = *st;
+        u32 v = *st;
         u8* a = *(u8* P32*)((u8*)o->model + 0x21C);
         u8* b = *(u8* P32*)(a + 0x28);
         u8* f = *(u8* P32*)(a + 4) + *(s32*)(a + 0xC) * 12;
@@ -38203,8 +38189,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
         s32 t = *(s32*)(a + 0x10);
 
         if (t * 4 > n * 3) {
-            sv |= 0x40;
-            *st = sv;
+            *st = v | 0x40;
         }
         if (!(*st & 0x40)) {
             if (n < t * 2) {
@@ -38212,7 +38197,6 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 u32 k;
                 u16 code;
                 s8 i;
-                u8 snd;
 
                 *st |= 0x80;
                 r->unk43C->unk2E = o->unk43C->unk2E;
@@ -38227,12 +38211,12 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 k = om->unk23C;
                 i = om->animQueue[om->u238.anim.step];
                 code = D_8005AD4C[om->u238.anim.grp].recs[i].anim;
-                snd = 0x61;
+                v = 0x61;
                 k >>= 7;
                 if (!(r->unk43C->unk1 & 0xF)) {
-                    snd = 0x60;
+                    v = 0x60;
                 }
-                Sfx_PlayWorld(r->x, r->z, snd, 0);
+                Sfx_PlayWorld(r->x, r->z, v, 0);
                 r->unk43C->unk3C = 0x8E;
                 o->unk43C->unk3C = 0x20;
                 func_800C4550(0x10, o->model, ((fl & ~0xF) ^ 0x100) | 0x10);
@@ -38263,9 +38247,6 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800BFF04);
-#endif
 
 extern s32 D_80052F74;
 s32 RacerModel_StepAnimQueue(Racer* r);
