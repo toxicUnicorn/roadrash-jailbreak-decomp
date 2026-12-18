@@ -123,7 +123,7 @@ before). **Found a bug?** Open an issue and attach both logs.
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - playing the game through to the end and fixing what turns up;
-- the full decompilation: matching the remaining 188 functions, so that all 1720 equal the original byte for byte.
+- the full decompilation: matching the remaining 170 functions, so that all 1720 equal the original byte for byte.
 
 ## Decompilation status
 
@@ -131,11 +131,11 @@ before). **Found a bug?** Open an issue and attach both logs.
 
 | Part | Functions matching | Bytes matching |
 |---|---|---|
-| EXE (`SLUS_010.53`, game code) | 629 / 675 | 77.5% |
+| EXE (`SLUS_010.53`, game code) | 638 / 675 | 79.6% |
 | Overlay F (`RASHCDF.BIN`, frontend/menus) | 305 / 319 | 73.9% |
-| Overlay G (`RASHCDG.BIN`, race) | 419 / 529 | 43.6% |
-| Overlay I (`RASHCDI.BIN`) | 179 / 197 | 68.4% |
-| **Total** | **1532 / 1720** | **58.2%** |
+| Overlay G (`RASHCDG.BIN`, race) | 424 / 529 | 44.1% |
+| Overlay I (`RASHCDI.BIN`) | 183 / 197 | 71.6% |
+| **Total** | **1550 / 1720** | **59.1%** |
 
 Every function that does not match yet still has equivalent C under `#ifdef NON_MATCHING` (the matching build
 uses the original assembly for it); the PC port compiles that C. See [STATUS.md](STATUS.md) for a short overview.
