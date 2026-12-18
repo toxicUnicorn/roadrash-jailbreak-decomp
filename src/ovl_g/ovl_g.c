@@ -38184,6 +38184,8 @@ void AnimSeq_FillTail(Racer* r);
 // 30 → 19: *st is loaded later than in the original, and around the 0x2F/0x30 nibble update registers differ.
 // 2026-12-15: номер звуку в змінній (типово 0x61), k = байт 0x23C, зсунутий перед викликом звуку — 30 → 19: *st
 // читається пізніше, ніж в оригіналі, а біля оновлення тетрад 0x2F/0x30 інші регістри.
+// 2026-12-19: 4 left: the flag OR must not reuse the register of sv, and the 0x58 argument sits at the start of the else arm
+// 2026-12-19: лишилося 4: накладання прапорця не має змінювати регістр sv, а аргумент 0x58 стоїть на початку гілки else
 void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
     Racer* m = r->model;
     s32 hit = 0;
@@ -38193,14 +38195,16 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
         hit = 1;
     }
     if (hit && D_800541D4[o->model->anim][1] == 3 && (o->unk43C->unk3C & 0x80) && func_800C2E9C(m, o->unk43C->unk2E)) {
+        u32 sv = *st;
         u8* a = *(u8* P32*)((u8*)o->model + 0x21C);
         u8* b = *(u8* P32*)(a + 0x28);
         u8* f = *(u8* P32*)(a + 4) + *(s32*)(a + 0xC) * 12;
         s16 n = *(u16*)((*(u8* P32* P32*)(b + 4))[*f] + 0x10) - 1;
         s32 t = *(s32*)(a + 0x10);
 
-        if (n * 3 < t * 4) {
-            *st |= 0x40;
+        if (t * 4 > n * 3) {
+            sv |= 0x40;
+            *st = sv;
         }
         if (!(*st & 0x40)) {
             if (n < t * 2) {
@@ -38208,7 +38212,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 u32 k;
                 u16 code;
                 s8 i;
-                s32 snd;
+                u8 snd;
 
                 *st |= 0x80;
                 r->unk43C->unk2E = o->unk43C->unk2E;
@@ -38224,20 +38228,24 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 i = om->animQueue[om->u238.anim.step];
                 code = D_8005AD4C[om->u238.anim.grp].recs[i].anim;
                 snd = 0x61;
+                k >>= 7;
                 if (!(r->unk43C->unk1 & 0xF)) {
                     snd = 0x60;
                 }
-                k >>= 7;
                 Sfx_PlayWorld(r->x, r->z, snd, 0);
                 r->unk43C->unk3C = 0x8E;
                 o->unk43C->unk3C = 0x20;
                 func_800C4550(0x10, o->model, ((fl & ~0xF) ^ 0x100) | 0x10);
                 ModelSlot_Alloc((u8*)m, fl & 0x100);
                 if (k) {
+                    s32 ammo;
+
                     o->model->unk23C &= 0x7F;
-                    k = o->unk43C->unk2F;
+                    ammo = o->unk43C->unk2F;
                     if (r->unk43C->unk2E < 8) {
                         k = (((u32)r->unk43C->unk30 >> (r->unk43C->unk2E * 4)) & 0xF) + o->unk43C->unk2F;
+                    } else {
+                        k = ammo;
                     }
                     r->unk43C->unk30 &= ~(0xF << (r->unk43C->unk2E * 4));
                     r->unk43C->unk30 |= (k & 0xF) << (r->unk43C->unk2E * 4);

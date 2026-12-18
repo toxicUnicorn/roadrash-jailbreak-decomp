@@ -12166,6 +12166,8 @@ extern u8* P32 D_8009C52C;
 // gMenuDescs[31] loads before the song list loop.
 // 2026-12-15: d1.x і saved після покажчиків OT (пошук порядку) — 14 → 11: решта — планування завантажень
 // gMenuDescs[31] перед циклом списку пісень.
+// 2026-12-19: 9 left: the original loads the saved song id after the three header strings
+// 2026-12-19: лишилося 9: оригінал завантажує збережений номер пісні після трьох рядків заголовка
 s32 Jukebox_Draw(u16* m, u8* e) {
     Rect16 r;
     ImgDesc d2;
@@ -12178,14 +12180,16 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     s32 sel;
     s32 saved;
     s32 i;
+    u8* base;
     s16* str;
 
+    base = D_8009CFC8;
     d1.col = d2.col = 0x808080;
     g = MS;
     s = e + 0x10;
-    ot = (u32*)(D_8009CFC8 + (g->otLayer * 4 + 4));
-    ot3 = D_8009CFC8 + (g->otLayer * 4 + 0xC);
-    ot4 = D_8009CFC8 + (g->otLayer * 4 + 0x10);
+    ot = (u32*)(base + (g->otLayer * 4 + 4));
+    ot3 = base + (g->otLayer * 4 + 0xC);
+    ot4 = base + (g->otLayer * 4 + 0x10);
     d1.x = 0x1B;
     saved = g->song;
     gFonts[gMenuFontSlots[1]].clut = 0;
