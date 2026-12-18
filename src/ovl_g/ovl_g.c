@@ -20673,21 +20673,6 @@ void func_80094184(u8* r) {
 
 #undef SLOT
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; `*(s16*)(r + 0x3BC) == 1` is equivalent to lhu in
-// the original).
-// Draft (solo, 2026-10-29): 61 structural of 879 (first version from Ghidra: 165; 63 → 61: the 0x228 store by ordperm,
-// 2026-10-31). Puts racer r on the route (start, restart, unk39 modes): kind mode, position 0x158/0x170, basis
-// 0x1B0–0x1C0 from node 0x154, copy onto bike 0x354, tail for bots. Found: place == 0xFE unsigned; o is if/else; the
-// failure branch is an else at the end (no goto); fw for unk39 >= 3 is `((AC >> 1) - 1) & 1`; branches mode & 2, rt !=
-// NULL, mode & 8, v > 0xA0000 and “bot on lap 2” come first; the history index via pointer e, as in the twins.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; `*(s16*)(r + 0x3BC) == 1` рівнозначне lhu в
-// оригіналі).
-// Чернетка (соло, 2026-10-29): 61 структурна з 879 (перша версія за Ghidra — 165; 63 → 61 — запис 0x228 за ordperm,
-// 2026-10-31). Ставить гонщика r на маршрут (старт, рестарт, режими unk39): вид mode, позиція 0x158/0x170, базис
-// 0x1B0–0x1C0 з вузла 0x154, копія на мотоцикл 0x354, хвіст для ботів. Знайдено: place == 0xFE беззнаково; o — if/else;
-// гілка відмови — else наприкінці (без goto); fw для unk39 >= 3 — `((AC >> 1) - 1) & 1`; гілки mode & 2, rt != NULL,
-// mode & 8, v > 0xA0000 і «бот на колі 2» перші; індекс історії через вказівник e, як у близнюках.
 extern RaceMark* P32 D_800D6188;
 void func_8003DF54(Obj1F0* o, s32 reset, s32 x);
 void func_80012858(ModelInst* inst, s32 arg1);
@@ -20698,17 +20683,26 @@ s32 HitHist_Push(s16* q, s32 a, Racer* e);
 void Obj_SetBasisFromSeg(u8* r);
 void func_80068D20(u8* r, u8* e, s32 c);
 
-void Racer_PlaceOnRoute(Racer* p) {
-    u8* r = (u8*)p;
-    u8* m;
+// Puts racer r on the route (start, restart, the unk39 modes). mode bits: 1 place, 2 keep the lateral offset, 4 beside
+// the road edge, 8/0x80 lying down, 0x10 turn by ang, 0x20 leave the model alone, 0x40 reset the history entry. Finds
+// the route location from position 0x168, sets the basis from the route node (turned by the travel direction; a bot of
+// kind 2 is turned against the nearest player), copies it all to model 0x354, and for bots of kind 2 pushes a hit
+// history entry. If no place is found, the racer is removed from the race (0x140 = 0).
+// Ставить гонщика r на маршрут (старт, рестарт, режими unk39). Біти mode: 1 — поставити, 2 — лишити бічне зміщення, 4 —
+// біля краю дороги, 8/0x80 — лежачи, 0x10 — повернути на ang, 0x20 — моделі не чіпати, 0x40 — скинути запис історії.
+// Знаходить місце на маршруті за позицією 0x168, бере базис із вузла маршруту (повернутий за напрямком руху; бота виду
+// 2 повертає назустріч найближчому гравцеві), копіює все в модель 0x354, а для ботів виду 2 додає запис в історію
+// ударів. Якщо місця не знайдено, прибирає гонщика з гонки (0x140 = 0).
+void Racer_PlaceOnRoute(Racer* r) {
+    Racer* m;
     u8* n;
     u8* s;
-    u8* o;
+    Racer* o;
     TrackDirEnt* rt;
     s32 ok;
     s32 ang;
     s32 lat;
-    s32 v;
+    s32 pos;
     s32 i;
     s32 hi;
     s32 lo;
@@ -20716,7 +20710,6 @@ void Racer_PlaceOnRoute(Racer* p) {
     s32 fw;
     u32 mode;
     u32 pl;
-    s8 g;
     HitHist h;
     u8* e;
     s16 mat[12];
@@ -20730,27 +20723,26 @@ void Racer_PlaceOnRoute(Racer* p) {
         return;
     }
     if (gGameState->raceMode == 0x2C && gGameState->unk39 == 0) {
-        *(s16*)(r + 0x140) = 0;
+        r->unk140 = 0;
     }
-    if (*(s16*)(r + 0x140) == 0) {
+    if (r->unk140 == 0) {
         return;
     }
-    if ((gGameState->raceMode & 1) && *(u16*)(r + 0xAC) >= gGameState->numPlayers
-        && (*(ObjSlotInfo* P32*)(r + 0x43C))->place == 0xFE) {
+    if ((gGameState->raceMode & 1) && r->unkAC >= gGameState->numPlayers && r->unk43C->place == 0xFE) {
         mode = 0x3D;
         ang = Fix_Mul64(0xA0000, 0xB);
-        *(u32*)(r + 0x230) |= 0x20000000;
+        r->unk230 |= 0x20000000;
     } else if (gGameState->unk39 == 1) {
         mode = 0x43;
         if (gPlayer1Racer->unk43C->unk28 == 0) {
             mode = 0x7B;
         }
-        lat = *(s32*)(r + 0x158);
-        ang = *(s32*)(r + 0x124);
-        *(s32*)(r + 0x39C) = 0;
+        lat = r->at.unk10;
+        ang = r->unk124;
+        r->unk39C = 0;
     } else {
-        if (gGameState->unk39 > 2 && *(u16*)(r + 0xAC) >= gGameState->numPlayers) {
-            s = *(u8* P32*)(r + 0x43C);
+        if (gGameState->unk39 > 2 && r->unkAC >= gGameState->numPlayers) {
+            s = (u8*)r->unk43C;
             mode = 0x55;
             if ((s[1] & 0xF) == (gPlayer1Racer->unk43C->unk1 & 0xF)) {
                 s[0] |= 0x10;
@@ -20759,24 +20751,23 @@ void Racer_PlaceOnRoute(Racer* p) {
             }
         }
         mode = 1;
-        if (*(u32*)(*(u8* P32*)(r + 0x354) + 0x25C) > 2 && *(s16*)(*(u8* P32*)(r + 0x354) + 0x140) != 0) {
+        if (*(u32*)((u8*)r->model + 0x25C) > 2 && *(s16*)((u8*)r->model + 0x140) != 0) {
             mode = 0xA1;
         }
-        if (*(u16*)(r + 0xAC) >= gGameState->numPlayers) {
+        if (r->unkAC >= gGameState->numPlayers) {
             if (gGameState->numPlayers == 2) {
-                o = (u8*)gRacers[gRacers[1]->unk144 < gRacers[0]->unk144];
+                o = gRacers[gRacers[1]->unk144 < gRacers[0]->unk144];
             } else {
-                o = (u8*)gPlayer1Racer;
+                o = gPlayer1Racer;
             }
-            if ((*(ObjSlotInfo* P32*)(o + 0x43C))->place <= gNumRacers
-                && (*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 != 0) {
-                if ((*(ObjSlotInfo* P32*)(r + 0x43C))->place <= (8 >> (gGameState->numPlayers - 1))) {
-                    v = D_800D6188->pos;
-                    *(s32*)(r + 0x170) = v;
-                    pl = (*(ObjSlotInfo* P32*)(r + 0x43C))->place;
+            if (o->unk43C->place <= gNumRacers && r->unk43C->unk28 != 0) {
+                if (r->unk43C->place <= (8 >> (gGameState->numPlayers - 1))) {
+                    pos = D_800D6188->pos;
+                    r->route.pos = pos;
+                    pl = r->unk43C->place;
                     mode |= 0x3C;
-                    *(u32*)(r + 0x230) |= 0x20000000;
-                    *(s32*)(r + 0x170) = v + (pl >> 1) * (1 - (pl & 1) * 2) * 0x30000;
+                    r->unk230 |= 0x20000000;
+                    r->route.pos = pos + (pl >> 1) * (1 - (pl & 1) * 2) * 0x30000;
                 } else {
                     mode = 0;
                 }
@@ -20785,14 +20776,14 @@ void Racer_PlaceOnRoute(Racer* p) {
     }
 found:
     if (mode != 0) {
-        ok = Route_AtFromPos(r + 0x168, r + 0x148);
+        ok = Route_AtFromPos((u8*)r + 0x168, (u8*)r + 0x148);
     }
     if (ok != 0 && mode != 0) {
-        rt = Route_FindDir(*(Ent120* P32*)(r + 0x1AC), *(s32*)(*(u8* P32*)(r + 0x14C) + 0xC));
+        rt = Route_FindDir(r->unk1AC, *(s32*)(*(u8* P32*)((u8*)r + 0x14C) + 0xC));
         Route_UpdateMove(r, 1, 0, -1);
         if (mode & 4) {
             if (gGameState->unk39 >= 3) {
-                fw = ((*(u16*)(r + 0xAC) >> 1) - 1) & 1;
+                fw = ((r->unkAC >> 1) - 1) & 1;
                 if (!fw) {
                     ang = -ang;
                 }
@@ -20803,72 +20794,69 @@ found:
                 }
             }
             if (fw) {
-                *(s32*)(r + 0x158) = *(s32*)(r + 0x19C) - *(s32*)(r + 0x134) * 2;
+                r->at.unk10 = r->unk188[5] - r->unk134 * 2;
             } else {
-                *(s32*)(r + 0x158) = *(s32*)(r + 0x190) + *(s32*)(r + 0x134) * 2;
+                r->at.unk10 = r->unk188[2] + r->unk134 * 2;
             }
-            *(s32*)(r + 0x39C) = 0;
+            r->unk39C = 0;
         }
-        e = r + ((s8)r[0x3B2] - 1) * 8;
+        e = (u8*)r + ((s8)((u8*)r)[0x3B2] - 1) * 8;
         h.type = *(u16*)(e + 0x3BC);
         if (mode & 2) {
-            *(s32*)(r + 0x158) = lat;
+            r->at.unk10 = lat;
         } else {
-            if (!(mode & 4)
-                && (*(u16*)(r + 0xAC) < gGameState->numPlayers || ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) != 2)
-                && h.type != 1) {
-                *(s32*)(r + 0x158) = 0;
-            } else if (*(u16*)(r + 0xAC) >= gGameState->numPlayers
-                       && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2 && h.type == 1) {
-                if (*(s32*)(r + 0x16C) > 0) {
-                    *(s32*)(r + 0x158) = *(s32*)(r + 0x1A0);
+            if (!(mode & 4) && (r->unkAC < gGameState->numPlayers || (r->unk43C->unk1 & 0xF) != 2) && h.type != 1) {
+                r->at.unk10 = 0;
+            } else if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2 && h.type == 1) {
+                if (r->route.dir > 0) {
+                    r->at.unk10 = r->unk188[6];
                 } else {
-                    *(s32*)(r + 0x158) = *(s32*)(r + 0x194);
+                    r->at.unk10 = r->unk188[3];
                 }
             }
         }
-        n = *(u8* P32*)(r + 0x154);
-        Vec3_AddScaledS((s32*)(n + 0x14), (s16*)(n + 0xE), *(s32*)(r + 0x15C), (s32*)(r + 0xB8));
-        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(n + 2), *(s32*)(r + 0x158), (s32*)(r + 0xB8));
-        *(s32*)(r + 0x1F8) = *(s32*)(r + 0xB8);
-        *(s32*)(r + 0x1FC) = *(s32*)(r + 0xBC);
-        *(s32*)(r + 0x200) = *(s32*)(r + 0xC0);
-        *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
-        *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
-        *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
+        n = (u8*)r->at.node;
+        Vec3_AddScaledS((s32*)(n + 0x14), (s16*)(n + 0xE), r->at.unk14, &r->x);
+        Vec3_AddScaledS(&r->x, (s16*)(n + 2), r->at.unk10, &r->x);
+        r->unk1F8[0] = r->x;
+        r->unk1F8[1] = r->y;
+        r->unk1F8[2] = r->z;
+        r->unk1D4[0] = r->x;
+        r->unk1D4[1] = r->y;
+        r->unk1D4[2] = r->z;
         func_80037450((Unk36614*)r);
         func_8003DF54((Obj1F0*)r, 1, -1);
-        *(s16*)(r + 0x1B0) = *(s16*)(n + 2);
-        *(s16*)(r + 0x1B2) = *(s16*)(n + 4);
-        *(s16*)(r + 0x1B4) = *(s16*)(n + 6);
-        *(s16*)(r + 0x1B6) = *(s16*)(n + 8);
-        *(s16*)(r + 0x1B8) = *(s16*)(n + 0xA);
-        *(s16*)(r + 0x1BA) = *(s16*)(n + 0xC);
-        *(s16*)(r + 0x1B6) = -*(s16*)(r + 0x1B6);
-        *(s16*)(r + 0x1B8) = -*(s16*)(r + 0x1B8);
-        *(s16*)(r + 0x1BA) = -*(s16*)(r + 0x1BA);
-        *(s16*)(r + 0x1BC) = *(s16*)(n + 0xE);
-        *(s16*)(r + 0x1BE) = *(s16*)(n + 0x10);
-        *(s16*)(r + 0x1C0) = *(s16*)(n + 0x12);
+        r->rot[0][0] = *(s16*)(n + 2);
+        r->rot[0][1] = *(s16*)(n + 4);
+        r->rot[0][2] = *(s16*)(n + 6);
+        r->rot[1][0] = *(s16*)(n + 8);
+        r->rot[1][1] = *(s16*)(n + 0xA);
+        r->rot[1][2] = *(s16*)(n + 0xC);
+        r->rot[1][0] = -r->rot[1][0];
+        r->rot[1][1] = -r->rot[1][1];
+        r->rot[1][2] = -r->rot[1][2];
+        r->rot[2][0] = *(s16*)(n + 0xE);
+        r->rot[2][1] = *(s16*)(n + 0x10);
+        r->rot[2][2] = *(s16*)(n + 0x12);
         if (rt != NULL) {
-            *(s32*)(r + 0x16C) = rt->dir;
+            r->route.dir = rt->dir;
             if (rt->dir < 0) {
-                *(s16*)(r + 0x1BC) = -*(s16*)(r + 0x1BC);
-                *(s16*)(r + 0x1BE) = -*(s16*)(r + 0x1BE);
-                *(s16*)(r + 0x1C0) = -*(s16*)(r + 0x1C0);
-                *(s16*)(r + 0x1B0) = -*(s16*)(r + 0x1B0);
-                *(s16*)(r + 0x1B2) = -*(s16*)(r + 0x1B2);
-                *(s16*)(r + 0x1B4) = -*(s16*)(r + 0x1B4);
+                r->rot[2][0] = -r->rot[2][0];
+                r->rot[2][1] = -r->rot[2][1];
+                r->rot[2][2] = -r->rot[2][2];
+                r->rot[0][0] = -r->rot[0][0];
+                r->rot[0][1] = -r->rot[0][1];
+                r->rot[0][2] = -r->rot[0][2];
             }
         } else {
-            *(s32*)(r + 0x16C) = 1;
+            r->route.dir = 1;
         }
-        if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2) {
-            o = (u8*)gPlayer1Racer;
+        if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2) {
             if (gGameState->numPlayers == 2) {
                 for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-                    hi = *(s16*)(r + 0xBA) - *(s16*)((u8*)gRacers[i] + 0xBA);
-                    lo = *(s16*)(r + 0xC2) - *(s16*)((u8*)gRacers[i] + 0xC2);
+                    o = gRacers[i];
+                    hi = ((Fixed*)&r->x)->i - ((Fixed*)&o->x)->i;
+                    lo = ((Fixed*)&r->z)->i - ((Fixed*)&o->z)->i;
                     hi = ABS(hi);
                     lo = ABS(lo);
                     if (hi < lo) {
@@ -20879,147 +20867,138 @@ found:
                     t = lo + (lo >> 1);
                     dist[i] = hi - (hi >> 5) - (hi >> 7) + (t >> 2) + (t >> 6);
                 }
-                o = (u8*)gRacers[dist[1] < dist[0]];
+                o = gRacers[dist[1] < dist[0]];
+            } else {
+                o = gPlayer1Racer;
             }
-            if (*(s32*)(o + 0x168) == *(s32*)(r + 0x168) && (*(s32*)(r + 0x16C) ^ *(s32*)(o + 0x16C)) < 0) {
-                *(s16*)(r + 0x1BC) = -*(s16*)(r + 0x1BC);
-                *(s16*)(r + 0x1BE) = -*(s16*)(r + 0x1BE);
-                *(s16*)(r + 0x1B2) = -*(s16*)(r + 0x1B2);
-                *(s16*)(r + 0x1B0) = -*(s16*)(r + 0x1B0);
-                *(s32*)(r + 0x16C) = -*(s32*)(r + 0x16C);
-                *(s16*)(r + 0x1B4) = -*(s16*)(r + 0x1B4);
-                *(s16*)(r + 0x1C0) = -*(s16*)(r + 0x1C0);
+            if (o->route.key == r->route.key && (r->route.dir ^ o->route.dir) < 0) {
+                r->rot[2][0] = -r->rot[2][0];
+                r->rot[2][1] = -r->rot[2][1];
+                r->rot[2][2] = -r->rot[2][2];
+                r->rot[0][0] = -r->rot[0][0];
+                r->rot[0][1] = -r->rot[0][1];
+                r->rot[0][2] = -r->rot[0][2];
+                r->route.dir = -r->route.dir;
             }
         }
         if (mode & 0x10) {
             Mat3_RotAxisS((s16*)(n + 8), ang, mat);
-            Mat3_MulS((s16*)(r + 0x1B0), mat, (s16*)(r + 0x1B0));
+            Mat3_MulS(r->rot[0], mat, r->rot[0]);
         }
-        *(s16*)(r + 0x204) = *(s16*)(r + 0x1B0);
-        *(s16*)(r + 0x206) = *(s16*)(r + 0x1B2);
-        *(s16*)(r + 0x208) = *(s16*)(r + 0x1B4);
-        *(s16*)(r + 0x20A) = *(s16*)(r + 0x1B6);
-        *(s16*)(r + 0x20C) = *(s16*)(r + 0x1B8);
-        *(s16*)(r + 0x20E) = *(s16*)(r + 0x1BA);
-        *(s16*)(r + 0x210) = *(s16*)(r + 0x1BC);
-        *(s16*)(r + 0x212) = *(s16*)(r + 0x1BE);
-        *(s16*)(r + 0x214) = *(s16*)(r + 0x1C0);
+        r->unk204[0][0] = r->rot[0][0];
+        r->unk204[0][1] = r->rot[0][1];
+        r->unk204[0][2] = r->rot[0][2];
+        r->unk204[1][0] = r->rot[1][0];
+        r->unk204[1][1] = r->rot[1][1];
+        r->unk204[1][2] = r->rot[1][2];
+        r->unk204[2][0] = r->rot[2][0];
+        r->unk204[2][1] = r->rot[2][1];
+        r->unk204[2][2] = r->rot[2][2];
         Racer_ResetPhysics(r);
         if (mode & 0x88) {
             if (mode & 8) {
-                *(s32*)(r + 0x27C) = 0x6FB3;
-                *(s32*)(r + 0x28C) = *(s32*)(r + 0x29C) + 0x6FB3;
+                r->u260.bike.unk27C = 0x6FB3;
+                r->u260.bike.unk28C = r->u260.bike.unk29C + 0x6FB3;
             } else {
-                *(s32*)(r + 0x28C) = 0x1921F;
-                *(s32*)(r + 0x27C) = 0x1921F - *(s32*)(r + 0x29C);
+                r->u260.bike.unk28C = 0x1921F;
+                r->u260.bike.unk27C = 0x1921F - r->u260.bike.unk29C;
             }
-            Mat3_RotAxisS((s16*)(r + 0x1BC), *(s32*)(r + 0x28C) * 0x28C >> 16, mat);
-            Mat3_MulS((s16*)(r + 0x1B0), mat, (s16*)(r + 0x1B0));
-            *(u32*)(r + 0x238) |= 0x100;
+            Mat3_RotAxisS(r->rot[2], r->u260.bike.unk28C * 0x28C >> 16, mat);
+            Mat3_MulS(r->rot[0], mat, r->rot[0]);
+            r->u238.flags |= 0x100;
         }
         if (mode & 0x20) {
-            func_80068D20(r, *(u8* P32*)(r + 0x354), 0);
+            func_80068D20(r, (u8*)r->model, 0);
         }
-        func_8008BA18((Racer*)r);
-        *(s32*)(r + 0x124) = Fix_Atan2(*(s16*)(r + 0x1BC) << 4, *(s16*)(r + 0x1C0) << 4);
-        *(s32*)(r + 0x128) = Trig_SinCosInl(*(s32*)(r + 0x124), 1);
-        *(s32*)(r + 0x12C) = Trig_SinCosInl(*(s32*)(r + 0x124), 0);
-        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x210), *(s32*)(r + 0x134) << 1, (s32*)(r + 0x370));
-        *(s16*)(r + 0x332) = *(s16*)(r + 0x1B4);
-        v = *(s32*)(r + 0x39C);
-        *(s16*)(r + 0x1C2) = *(s16*)(r + 0x1BC);
-        *(s32*)(r + 0x240) = v;
-        *(s16*)(r + 0x1C4) = *(s16*)(r + 0x1BE);
-        *(s16*)(r + 0x1C6) = *(s16*)(r + 0x1C0);
-        *(s16*)(r + 0x32E) = *(s16*)(r + 0x1B0);
-        *(s16*)(r + 0x330) = *(s16*)(r + 0x1B2);
-        *(s32*)(r + 0x1E0) = v;
-        if (v > 0xA0000) {
-            g = *(s8*)(*(u8* P32*)(r + 0x22C) + 0x1BC) - 1;
-        } else {
-            g = 0;
-        }
-        r[0x351] = g;
-        if ((mode & 0x40) && *(s16*)(r + 0x3BC) == 1) {
-            *(s16*)(r + 0x3C0) = 1;
-            *(u32*)(r + 0x234) &= ~0x200;
+        func_8008BA18(r);
+        r->unk124 = Fix_Atan2(r->rot[2][0] << 4, r->rot[2][2] << 4);
+        r->unk128 = Trig_SinCosInl(r->unk124, 1);
+        r->unk12C = Trig_SinCosInl(r->unk124, 0);
+        Vec3_AddScaledS(&r->x, r->unk204[2], r->unk134 << 1, (s32*)((u8*)r + 0x370));
+        r->rot[3][0] = r->rot[2][0];
+        r->rot[3][1] = r->rot[2][1];
+        r->rot[3][2] = r->rot[2][2];
+        r->unk32E[0] = r->rot[0][0];
+        r->unk32E[1] = r->rot[0][1];
+        r->unk32E[2] = r->rot[0][2];
+        r->unk240 = r->speed = r->unk39C;
+        ((u8*)r)[0x351] = r->speed > 0xA0000 ? *(s8*)((u8*)r->unk22C + 0x1BC) - 1 : 0;
+        if ((mode & 0x40) && *(u16*)((u8*)r + 0x3BC) == 1) {
+            *(s16*)((u8*)r + 0x3C0) = 1;
+            r->unk234 &= ~0x200;
         }
         if (!(mode & 0x20)) {
-            m = *(u8* P32*)(r + 0x354);
-            Mem_Copy32(m + 0x148, r + 0x148, 0x20);
-            *(s32*)(m + 0xB8) = *(s32*)(r + 0xB8);
-            *(s32*)(m + 0xBC) = *(s32*)(r + 0xBC);
-            *(s32*)(m + 0xC0) = *(s32*)(r + 0xC0);
-            *(s32*)(m + 0x1D4) = *(s32*)(r + 0xB8);
-            *(s32*)(m + 0x1D8) = *(s32*)(r + 0xBC);
-            *(s32*)(m + 0x1DC) = *(s32*)(r + 0xC0);
-            *(s16*)(m + 0x140) = *(s16*)(r + 0x140);
-            *(s32*)(m + 0x228) = 0;
+            m = (Racer*)r->model;
+            Mem_Copy32((u8*)m + 0x148, (u8*)r + 0x148, 0x20);
+            m->x = r->x;
+            m->y = r->y;
+            m->z = r->z;
+            m->unk1D4[0] = r->x;
+            m->unk1D4[1] = r->y;
+            m->unk1D4[2] = r->z;
+            m->unk140 = r->unk140;
+            *(s32*)&m->unk228 = 0;
             if (!(mode & 8)) {
                 Obj_SetBasisFromSeg(r);
             }
             func_80012838(r, m, 2, 0);
-            v = *(s32*)(r + 0x39C);
-            r[0x48] = 0;
-            *(s32*)(r + 0x1E0) = v;
-            *(s32*)(r + 0x240) = v;
-            *(s32*)(r + 0x244) = Fix_Mul64(v, v);
-            g = *(s32*)(r + 0x1E0) > 0xA0000 ? *(s8*)(*(u8* P32*)(r + 0x22C) + 0x1BC) - 1 : 0;
-            r[0x351] = g;
-            *(s16*)(m + 0x1BC) = *(s16*)(r + 0x1BC);
-            *(s16*)(m + 0x1BE) = *(s16*)(r + 0x1BE);
-            *(s16*)(m + 0x1C0) = *(s16*)(r + 0x1C0);
-            *(s16*)(m + 0x1B6) = *(s16*)(r + 0x1B6);
-            *(s16*)(m + 0x1B8) = *(s16*)(r + 0x1B8);
-            *(s16*)(m + 0x1BA) = *(s16*)(r + 0x1BA);
-            *(s16*)(m + 0x1B0) = *(s16*)(r + 0x1B0);
-            *(s16*)(m + 0x1B2) = *(s16*)(r + 0x1B2);
-            *(s16*)(m + 0x1B4) = *(s16*)(r + 0x1B4);
-            if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2
-                && *(ModelInst* P32*)(m + 0x21C) == NULL) {
-                *(ModelInst* P32*)(m + 0x21C) = InstPool_Alloc(&gInstPool, (Racer*)m);
+            r->kind = 0;
+            r->unk240 = r->speed = r->unk39C;
+            r->unk244 = Fix_Mul64(r->unk240, r->unk240);
+            ((u8*)r)[0x351] = r->speed > 0xA0000 ? *(s8*)((u8*)r->unk22C + 0x1BC) - 1 : 0;
+            m->rot[2][0] = r->rot[2][0];
+            m->rot[2][1] = r->rot[2][1];
+            m->rot[2][2] = r->rot[2][2];
+            m->rot[1][0] = r->rot[1][0];
+            m->rot[1][1] = r->rot[1][1];
+            m->rot[1][2] = r->rot[1][2];
+            m->rot[0][0] = r->rot[0][0];
+            m->rot[0][1] = r->rot[0][1];
+            m->rot[0][2] = r->rot[0][2];
+            if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2 && m->inst == NULL) {
+                m->inst = InstPool_Alloc(&gInstPool, m);
             }
-            func_80012858(*(ModelInst* P32*)(m + 0x21C), D_800CE190[0]);
-            if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2
-                && !(r[0x3A0] & 0x10)) {
-                *(u32*)(m + 0x25C) = 0;
-                v = 4;
+            func_80012858(m->inst, D_800CE190[0]);
+            if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2 && !(((u8*)r)[0x3A0] & 0x10)) {
+                *(u32*)((u8*)m + 0x25C) = 0;
+                func_800C4550(4, m, 1);
             } else {
-                *(u32*)(m + 0x25C) = 1;
-                v = 0xB;
+                *(u32*)((u8*)m + 0x25C) = 1;
+                func_800C4550(0xB, m, 1);
             }
-            func_800C4550(v, (Racer*)m, 1);
         }
-        *(u32*)(r + 0x238) |= 0x8000000;
+        r->u238.flags |= 0x8000000;
     } else {
-        *(s16*)(r + 0x140) = 0;
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
+        r->unk140 = 0;
+        if (r->unkAC < gGameState->numPlayers) {
             return;
         }
     }
-    if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2) {
-        if (*(s16*)(r + 0x140) == 0 || !(r[0x3A0] & 0x10)) {
+    if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2) {
+        if (r->unk140 == 0 || !(((u8*)r)[0x3A0] & 0x10)) {
             func_8009DAF8(1);
-            r[0x3A0] = (r[0x3A0] & ~0x20) | 0x10;
-            Obj_SetRouteEnt((Unk3AF9C*)(r + 0xAC), 0, (Racer*)o);
-            (*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 = 0;
+            ((u8*)r)[0x3A0] |= 0x10;
+            ((u8*)r)[0x3A0] &= ~0x20;
+            Obj_SetRouteEnt((Unk3AF9C*)((u8*)r + 0xAC), 0, o);
+            r->unk43C->unk28 = 0;
             func_800BCD10(r);
-            h.type = 1;
-            if (*(s16*)(r + 0x140) == 0) {
+
+            if (r->unk140 == 0) {
                 h.type = 4;
+            } else {
+                h.type = 1;
             }
+            h.id = 0xE0;
+            HitHist_Push((s16*)&h, 1, r);
         } else {
             func_800BCD10(r);
             h.type = 4;
+            h.id = 0xE0;
+            HitHist_Push((s16*)&h, 1, r);
         }
-        h.id = 0xE0;
-        HitHist_Push((s16*)&h, 1, (Racer*)r);
         ObjNode_AddKind5(r);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_PlaceOnRoute);
-#endif
 
 void func_800950E8(void) {
     RacerList* l = gRacerList;
