@@ -12772,27 +12772,15 @@ void func_8007F08C(u8* p) {
     }
 }
 
-#ifdef NON_MATCHING
-// Racer_Move (G, 2026-10-28, from Ghidra): 19 structural of 612 (was 39) (angles via Trig_SinCosInl2, as in
-// Steer_UpdateList). The original loads 0x238 earlier for air and state 0x1F (before the position store), takes the
-// gSinCosTbl address earlier in the steer branch and stores the 64-bit product on the stack in the roll branch.
-// Vec_ScaleInl and Vec_AddScaledInl32 are new inline helpers (modeled on Vec_AddScaledInl from cddir.h): the original
-// addresses these vectors via pointer parameters.
-// 2026-10-29: the vertical 0x210 from 0x1C2/0x32E is inline Vec_MixInl with six s64 products (the original does all
-// multiplications first, one product on the stack); 0x238 is read once into st for air and `& 0x1F`. Remaining: the st
-// load after the position store (the original has it before), register a0/v1 for 0x234.
-// Racer_Move (G, 2026-10-28, з Ghidra): 19 структурних з 612 (було 39) (кути через Trig_SinCosInl2, як у
-// Steer_UpdateList). Оригінал раніше завантажує 0x238 для air і стану 0x1F (до запису позиції), раніше бере адресу
-// gSinCosTbl у гілці steer і зберігає 64-бітний добуток у стек у гілці roll. Vec_ScaleInl і Vec_AddScaledInl32 — нові
-// inline-помічники (за зразком Vec_AddScaledInl з cddir.h): оригінал адресує ці вектори через вказівники-параметри.
-// 2026-10-29: вертикаль 0x210 з 0x1C2/0x32E — inline Vec_MixInl з шістьма s64-добутками (в оригіналі спершу всі
-// множення, один добуток у стеку); 0x238 читається один раз у st для air і `& 0x1F`. Лишилось: завантаження st після
-// запису позиції (в оригіналі до), регістр a0/v1 для 0x234.
+// gSinCosTbl[a] as 16.16: c = 0 — sine, 1 — cosine
+// gSinCosTbl[a] у форматі 16.16: c = 0 — синус, 1 — косинус
 static inline s32 Trig_SinCosInl2(s32 a, s32 c) {
     s16* t = (s16*)gSinCosTbl;
 
     return t[((a & 0xFFF) << 1) + c] << 4;
 }
+// c ? b : a without a branch
+// c ? b : a без розгалуження
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 // out = k * d (d is a 4.12 direction)
 // out = k * d (d — напрямок 4.12)
@@ -12809,6 +12797,24 @@ static inline void Vec_AddScaledInl32(s32* v, s32 k, s32* org, s32* out) {
     out[2] = Fix_MulInl(v[2], k) + org[2];
 }
 
+// out = c·a + s·b (1.12 angles): all six 64-bit products first, then the sums
+// out = c·a + s·b (кути 1.12): спершу всі шість 64-бітних добутків, потім суми
+static inline void Vec_MixInl(s16* a, s16* b, s32 c, s32 s, s16* out) {
+    s64 a0 = (s64)c * (a[0] << 4);
+    s64 b0 = (s64)s * (b[0] << 4);
+    s64 a1 = (s64)c * (a[1] << 4);
+    s64 b1 = (s64)s * (b[1] << 4);
+    s64 a2 = (s64)c * (a[2] << 4);
+    s64 b2 = (s64)s * (b[2] << 4);
+    s32 x = a0 >> 16;
+    s32 y = a1 >> 16;
+    s32 z = a2 >> 16;
+
+    out[0] = (x + (s32)(b0 >> 16)) >> 4;
+    out[1] = (y + (s32)(b1 >> 16)) >> 4;
+    out[2] = (z + (s32)(b2 >> 16)) >> 4;
+}
+
 // Motion step of racer r over time dt (if it moves, spins or has angle 0x2A4) and the write into the frame list
 // 0x1F800000. An attached one (0x600 in 0x238) moves point 0x310 with velocity 0x1C8 and sets the position at 0x570A
 // along axis 0x1B6 (with trailer 0x358, another −2·0x130 along 0x1B0). Otherwise: velocity 0x1C8 = 0x240 · direction
@@ -12822,33 +12828,6 @@ static inline void Vec_AddScaledInl32(s32* v, s32 k, s32* org, s32* out) {
 // швидкістю (у повітрі з бітом 18 у 0x234 — лише проєкції на осі 0x104/0x110 супутника 0x340 у 0x308/0x30C, у стані 0xF
 // чи з бітом 3 — через 0x310), позиція = опора + зсув 0x31C. Вертикаль 0x210 повертає до 0x204 на кут 0x2E8 чи 0x1E8 ·
 // dt (у стані 0x1F) або обчислює з 0x1C2/0x32E за кутом 0x2A4; опору зсуває на −0x134 уздовж 0x210
-// out = c·a + s·b (1.12 angles): all six 64-bit products first, then the sums
-// out = c·a + s·b (кути 1.12): спершу всі шість 64-бітних добутків, потім суми
-static inline void Vec_MixInl(s16* a, s16* b, s32 c, s32 s, s16* out) {
-    s64 a0 = (s64)c * (a[0] << 4);
-    s64 b0 = (s64)s * (b[0] << 4);
-    s64 a1 = (s64)c * (a[1] << 4);
-    s64 b1 = (s64)s * (b[1] << 4);
-    s64 a2 = (s64)c * (a[2] << 4);
-    s64 b2 = (s64)s * (b[2] << 4);
-
-    out[0] = ((s32)(a0 >> 16) + (s32)(b0 >> 16)) >> 4;
-    out[1] = ((s32)(a1 >> 16) + (s32)(b1 >> 16)) >> 4;
-    out[2] = ((s32)(a2 >> 16) + (s32)(b2 >> 16)) >> 4;
-}
-
-// 2026-12-13: the st load is moved by sched1 (insn 683 in .lreg is before the B8 stores, in .sched after; there is no
-// memory conflict, it is scheduler priority). Vec_AddInl with pointers: 294; x/y/z from 31C… in block variables,
-// st/steer/air after the stores or in a different order: 72
-// 2026-12-13 (g6b): 0x1F8 via a pointer (s32* o, in a block or with three pointers): 294–301: an extra base register,
-// st is still loaded after the B8 stores
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-13: st-завантаження переносить sched1 (insn 683 у .lreg стоїть до записів B8, у .sched — після; конфлікту
-// пам'яті немає, це пріоритет планувальника). Vec_AddInl з покажчиками — 294; x/y/z з 31C… у змінних блоку,
-// st/steer/air після записів чи в іншому порядку — 72
-// 2026-12-13 (g6b): 0x1F8 через покажчик (s32* o, у блоці чи з трьома покажчиками) — 294–301: зайвий регістр бази, st
-// однаково завантажується після записів B8
-// Звірено з asm 2026-12-14: логіка збігається.
 void Racer_Move(Racer* r, s32 dt) {
     u32 st;
     s32 att;
@@ -12888,7 +12867,8 @@ void Racer_Move(Racer* r, s32 dt) {
                 func_800723FC(r);
                 r->u238.flags |= 0x8000000;
             }
-            held = r->unk234 >> 18 & 1;
+            held = r->unk234 >> 18;
+            held &= 1;
             if ((r->u238.flags & 0xF) || (r->unk234 & 8)) {
                 Vec3_AddScaled(r->unk310, r->vel, dt, r->unk310);
                 Vec3_AddScaledS(r->unk310, r->unk204[2], -r->unk134, r->unk1F8);
@@ -12921,12 +12901,14 @@ void Racer_Move(Racer* r, s32 dt) {
                 || r->u260.bike.unk2A4 != 0) {
                 roll = 1;
             }
-            t = dt;
             if ((r->u238.flags & 0xF) && !air) {
                 r->unk2D4 += dt;
+                t = dt;
                 if (r->unk2D8 < r->unk2D4) {
                     t = dt + (r->unk2D8 - r->unk2D4);
                 }
+            } else {
+                t = dt;
             }
             if (steer) {
                 a = r->unk2E8;
@@ -12957,9 +12939,6 @@ void Racer_Move(Racer* r, s32 dt) {
     }
 }
 #undef SEL01
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_Move);
-#endif
 
 #ifdef NON_MATCHING
 // Racer_MoveOnPlane (G): 50 structural mismatches (2026-10-29, from Ghidra). The two inlined roots are the asm macros
