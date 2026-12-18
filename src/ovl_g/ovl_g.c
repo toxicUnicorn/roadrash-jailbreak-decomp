@@ -28838,60 +28838,35 @@ s32 Coll_SidePlanePush(s32 k, s32 fl, u8* r, u8* b, s32* d) {
     return fl;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Crash damage for r: a = spd·5 / the profile's top speed (0x22C → +0xE0), clamped to 0..4; hit sound 0x1A/0x1B/0x1C by
-// side k if the bike is in state 1 and not in animations 0x1A..0x25; with 0x22C in 0x238 reduces health o[0x25] (o =
-// 0x43C) by a·b >> 16 and sets bit 0x40 in o[0x44] when crossing thresholds 0x80/0x40. Returns a.
-// Racer_ApplyCrashDamage (G): 78 instructions: a (and the result) must be in s0, now s4; the tail with profile
-// 0x25/0x44 (register copies). Needs a prototype with u32 k (switch without a slti tree)
-// 2026-12-13: the quotient a * 5 / … is first assigned to a, then Clamp0: div lands in s0, as in the original (78 →
-// 67). Remaining: registers a/b/m (s0/s1/s2 in the original) and the copies of o and o[0x25] (move a3,v1 / move a2,a0)
-// in the v > 0 branch; a separate variable for o[0x25] (u8 or s32) and inline for the 0x40 mark give no copies
-// 2026-12-13 (g6c): 67 → 5. The o/o[0x25] copies come from a separate block variable p = o in the v > 0 branch (else is
-// a branch target, cse does not reach there); the CLAMP0 macro instead of inline Clamp0 gives temporaries a0/v1 as in
-// the original; `a *= 5; a /= …` adds references to a, and global-alloc puts a/b/m into s0/s1/s2. Remaining: a*5 is
-// computed in s0 instead of the temporary v0. A separate parameter spd with `a = spd * 5 / …` and `if (!hit) return
-// a;`: a and b are tied (8 references / 76 insn), b goes first: 17
-// 2026-12-13 (g7c): `a = a * 5 / …` (or `{ s32 t = a * 5; a = t / …; }`) gives the product in temporary v0, as in the
-// original, but a has 10 references / 112 insn and loses to b (8/76) and m (8/81): a in s2. Fix_SDivInl for b, `if
-// (!hit) return a;`: no change
-// Звірено з asm 2026-12-14: логіка збігається.
-// Шкода від удару для r: a = spd·5 / найбільша швидкість профілю (0x22C → +0xE0), обмежено 0..4; звук удару
-// 0x1A/0x1B/0x1C за боком k, якщо мотоцикл у стані 1 і не в анімаціях 0x1A..0x25; з 0x22C у 0x238 зменшує здоров'я
-// o[0x25] (o = 0x43C) на a·b >> 16 і ставить біт 0x40 в o[0x44] у разі перетину порогів 0x80/0x40. Повертає a.
-// Racer_ApplyCrashDamage (G): 78 інструкцій — a (і результат) має бути в s0, зараз s4; хвіст із 0x25/0x44 профілю
-// (копії регістрів). Потрібен прототип з u32 k (switch без дерева slti)
-// 2026-12-13: частку a * 5 / … спершу присвоєно a, потім Clamp0 — div лягає в s0, як в оригіналі (78 → 67). Лишились
-// регістри a/b/m (s0/s1/s2 в оригіналі) і копії o та o[0x25] (move a3,v1 / move a2,a0) у гілці v > 0; окрема змінна для
-// o[0x25] (u8 чи s32) і inline для позначки 0x40 — копій не дають
-// 2026-12-13 (g6c): 67 → 5. Копії o/o[0x25] дає окрема змінна блоку p = o у гілці v > 0 (else — ціль переходу, cse туди
-// не доходить); макрос CLAMP0 замість inline Clamp0 дає тимчасові a0/v1 як в оригіналі; `a *= 5; a /= …` додає звертань
-// до a, і global-alloc ставить a/b/m у s0/s1/s2. Лишилось: a*5 рахується в s0 замість тимчасового v0. Окремий параметр
-// spd з `a = spd * 5 / …` і `if (!hit) return a;` — a і b нарівні (8 звертань / 76 insn), b іде першим — 17
-// 2026-12-13 (g7c): `a = a * 5 / …` (чи `{ s32 t = a * 5; a = t / …; }`) дає добуток у тимчасовому v0, як в оригіналі,
-// але a має 10 звертань / 112 insn і поступається b (8/76) та m (8/81) — a у s2. Fix_SDivInl для b, `if (!hit) return
-// a;` — без змін
+// Crash damage for r: dmg = a * 5 / the profile's top speed (0x22C -> +0xE0), clamped to 0..4; hit sound 0x1A/0x1B/0x1C
+// by side k if the bike is in state 1 and not in animations 0x1A..0x25; with 0x22C in 0x238 reduces the bar o[0x25]
+// (o = 0x43C) by dmg * b >> 16 and sets bit 0x40 in o[0x44] when it drops below 0x80 or 0x40. Returns dmg.
+// Шкода від удару для r: dmg = a * 5 / найбільша швидкість профілю (0x22C -> +0xE0), обмежено 0..4; звук удару
+// 0x1A/0x1B/0x1C за боком k, якщо мотоцикл у стані 1 і не в анімаціях 0x1A..0x25; з 0x22C у 0x238 зменшує шкалу o[0x25]
+// (o = 0x43C) на dmg * b >> 16 і ставить біт 0x40 в o[0x44], коли вона падає нижче 0x80 чи 0x40. Повертає dmg.
 s32 Racer_ApplyCrashDamage(Racer* r, s32 a, s32 b, s32 c, u32 k) {
     s32 hi = 0;
     u8* m = ((u8*)r->model);
     s32 hit = (r->u238.flags & 0x22C) != 0;
     s32 snd = 0x15;
     s32 v;
+    s32 dmg;
     u8* o;
     u8 f;
 
     if (hit && c != 0x10000) {
         b = FIX_DIV_SIGNED(b, c);
     }
-    a *= 5;
-    a /= *(s32*)(((u8*)r->unk22C) + 0xE0);
-    a = CLAMP0(a, 4);
+    a = a * 5 / *(s32*)(((u8*)r->unk22C) + 0xE0);
+    dmg = CLAMP0(a, 4);
     if (k == 0) {
         hi = 0x100;
     }
-    if (*(s32*)(m + 0x25C) == 1 && !(*(u16*)(m + 0x220) >= 0x1A && *(u16*)(m + 0x220) < 0x26) && D_800541D4[*(u16*)(m + 0x220)][1] != 3
-        && (*(u16*)(m + 0x260) == 0 || (!(*(u16*)(m + 0x262) >= 0x1A && *(u16*)(m + 0x262) < 0x26) && D_800541D4[*(u16*)(m + 0x262)][1] != 3))) {
+    if (*(s32*)(m + 0x25C) == 1 && !(*(u16*)(m + 0x220) >= 0x1A && *(u16*)(m + 0x220) < 0x26)
+        && D_800541D4[*(u16*)(m + 0x220)][1] != 3
+        && (*(u16*)(m + 0x260) == 0
+            || (!(*(u16*)(m + 0x262) >= 0x1A && *(u16*)(m + 0x262) < 0x26)
+                && D_800541D4[*(u16*)(m + 0x262)][1] != 3))) {
         switch (k) {
             case 0:
             case 2:
@@ -28908,7 +28883,7 @@ s32 Racer_ApplyCrashDamage(Racer* r, s32 a, s32 b, s32 c, u32 k) {
     }
     if (hit) {
         o = ((u8*)r->unk43C);
-        v = o[0x25] - (a * b >> 16);
+        v = o[0x25] - (dmg * b >> 16);
         if (v <= 0) {
             o[0x25] = 0;
         } else {
@@ -28922,11 +28897,8 @@ s32 Racer_ApplyCrashDamage(Racer* r, s32 a, s32 b, s32 c, u32 k) {
             (((u8*)r->unk43C))[0x25] = v;
         }
     }
-    return a;
+    return dmg;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_ApplyCrashDamage);
-#endif
 
 s32 Vec_ReflectPlane(s16* n, s16* v, s32* spd, s32* out, s32 k, s32 min, s32 flat);
 
