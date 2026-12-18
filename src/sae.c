@@ -374,33 +374,7 @@ s32 Blk_GrabPlayer(BlkSlot* P32* out, s32 n, s32 force, s32 g) {
 }
 
 // Number of free slots of player k; in a single-player game the first two free ones stay in reserve
-// Кількість вільних слотів гравця k; в одиночній грі два перші вільні лишаються в запасі
-#ifdef NON_MATCHING
-// 4 mismatches: only kept/n (a3/a2) swapped. The shape as in Blk_UnloadPassed (first/last from gBlkTbl, without the
-// local t) removed the i/e pair; kept = n = 0 gives the correct prologue. Declaration order, n = kept = 0, the continue
-// form, the inverted condition do not help; permuter (5 min) — only hacks. Also (2026-10-30): initializers in
-// declarations (4–6), `kept = n = 0` after e (4); permuter 15 min — only a variant that swaps kept and n (different
-// semantics)
-// 2026-10-31 (vars.py, 13 forms): types u32/s16/u8 for kept and n (4–6), continue forms (4); inverted condition
-// `numPlayers != 1 || kept >= 2` — 3 (only the kept/n registers remain; a3/a2 in the original)
-// Permuter 30 min (2026-10-31) from this form: best — only with do { n++; } while (0) (a forbidden trick)
-// 2026-12-13: tried `numPlayers == 1 && kept < 2` / the inverted condition with 4 initialization orders and 2
-// declaration orders (cc1 bench) — kept is always in a2, as before; 4
-// 2026-12-13 (wave 5): greg dump — kept (7 refs/25 insns) has a higher priority than n (6/31) and takes a2; n = kept
-// after e, kept = 0 / n = 0 separately, n = 0 in for, && with both orders — 3…6
-// Checked against asm 2026-12-14: the logic matches.
-// 4 розбіжності: лише kept/n (a3/a2) переставлено. Форма як у Blk_UnloadPassed (first/last з gBlkTbl, без локальної t)
-// зняла пару i/e; kept = n = 0 дає правильний пролог. Порядок оголошень, n = kept = 0, continue-форма, обернена умова
-// не допомагають; permuter (5 хв) — лише хаки. Також (2026-10-30): ініціалізатори в оголошеннях (4–6), `kept = n = 0`
-// після e (4); permuter 15 хв — лише варіант, що міняє kept і n місцями (інша семантика)
-// 2026-10-31 (vars.py, 13 форм): типи u32/s16/u8 для kept і n (4–6), continue-форми (4); обернена умова `numPlayers !=
-// 1 || kept >= 2` — 3 (лишилися тільки регістри kept/n; a3/a2 в оригіналі)
-// Permuter 30 хв (2026-10-31) від цієї форми: найкраще — лише з do { n++; } while (0) (заборонений прийом)
-// 2026-12-13: спробувано `numPlayers == 1 && kept < 2` / обернену умову з 4 порядками ініціалізації й 2 порядками
-// оголошень (стенд cc1) — kept завжди в a2, як і раніше; 4
-// 2026-12-13 (хвиля 5): дамп greg — kept (7 звертань/25 insns) має пріоритет вищий за n (6/31) і бере a2; n = kept
-// після e, kept = 0 / n = 0 окремо, n = 0 в for, && з обома порядками — 3…6
-// Звірено з asm 2026-12-14: логіка збігається.
+// Кількість вільних слотів гравця k; в одиночній грі перші два вільні лишаються в запасі
 s32 Blk_CountFree(s32 g) {
     u32 first = gBlkTbl->range[g].first;
     u32 last = gBlkTbl->range[g].last;
@@ -409,22 +383,21 @@ s32 Blk_CountFree(s32 g) {
     u32 i;
     BlkSlot* e;
 
-    kept = n = 0;
+    n = kept = 0;
     e = &gBlkTbl->ent[first];
     for (i = first; i <= last; i++, e++) {
         if (e->flags == 0) {
-            if (gGameState->numPlayers != 1 || kept >= 2) {
+            if (gGameState->numPlayers != 1) {
                 n++;
-            } else {
+            } else if (kept < 2) {
                 kept++;
+            } else {
+                n++;
             }
         }
     }
     return n;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/sae", Blk_CountFree);
-#endif
 
 void Blk_Activate(BlkSlot* e, s32 f) {
     e->flags = f | 4;

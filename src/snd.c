@@ -565,25 +565,10 @@ s32 Sfx_Play(s32 i, s32 grp, s32 j, s32 own, SfxParams* p) {
     return h;
 }
 
-#ifdef NON_MATCHING
-// Snd_StartRawVoice (snd): 114 instructions — the same pan formula as in Sfx_SetVolPitch: the original loads pan into a
-// variable that it later modifies, and keeps a copy in t0; a different register allocation of the constants in the loop
-// and l/r (s1/s3)
-// 2026-12-13 (wave 4): following Ghidra (raw = p->pan; pan = raw; the product in pan, d in the role of r) — 52; l = …;
-// r = l in mono, raw/pan order, adsr1 as a ternary, through pointer s — 23…25; loop constants: the original loads
-// 0x5FCE earlier than 0x98FF
-// 2026-12-13 (wave 5): pan holds d >> 6, as in the matching Sfx_Play/Sfx_SetVolPitch — p->pan is now in a0 (94 → 91);
-// remaining: raw in v1 (t0 in the original, v1 is for pan − 64), l/r (s3/s1 the other way round) and the loop constant
-// registers
-// Checked against asm 2026-12-14: the logic matches.
-// Snd_StartRawVoice (snd): 114 інструкцій — та сама формула панорами, що й у Sfx_SetVolPitch: оригінал вантажить pan у
-// змінну, яку потім змінює, а копію тримає в t0; інший розподіл регістрів констант у циклі й l/r (s1/s3)
-// 2026-12-13 (хвиля 4): за Ghidra (raw = p->pan; pan = raw; добуток у pan, d у ролі r) — 52; l = …; r = l у моно,
-// порядок raw/pan, adsr1 тернарним, через вказівник s — 23…25; константи циклу: оригінал вантажить 0x5FCE раніше за
-// 0x98FF
-// 2026-12-13 (хвиля 5): pan тримає d >> 6, як у збіжних Sfx_Play/Sfx_SetVolPitch — p->pan тепер у a0 (94 → 91);
-// лишилися raw у v1 (в оригіналі t0, v1 — під pan − 64), l/r (s3/s1 навпаки) і регістри сталих циклу
-// Звірено з asm 2026-12-14: логіка збігається.
+// Starts a voice with raw sample data at SPU address addr (volume and pan from p, reverb on; rev picks the ADSR preset);
+// the sample description takes one of the 3 gSnd.unk1C entries. Returns the sound handle or 0
+// Запускає голос із сирими даними семпла за адресою SPU addr (гучність і панорама з p, реверберацію ввімкнено; rev
+// вибирає набір ADSR); опис семпла займає один із 3 записів gSnd.unk1C. Повертає дескриптор звуку або 0
 u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
     u32 h = 0;
     s32 pan;
@@ -599,7 +584,9 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
     if (gSnd.mono == 0) {
         SND_PAN_LR(p->pan, p->vol << 7, v, l, r, raw, pan, d, t);
     } else {
-        r = l = p->vol << 7;
+        v = p->vol << 7;
+        l = v;
+        r = v;
     }
     c = Snd_AllocVoice(1);
     if (c != NULL) {
@@ -614,10 +601,11 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
                 gSnd.unk1C[i].s.pad1 = 0x7F;
                 if (rev) {
                     gSnd.unk1C[i].s.adsr1 = 0xB9FF;
+                    gSnd.unk1C[i].s.adsr2 = 0x5FCE;
                 } else {
                     gSnd.unk1C[i].s.adsr1 = 0x98FF;
+                    gSnd.unk1C[i].s.adsr2 = 0x5FCE;
                 }
-                gSnd.unk1C[i].s.adsr2 = 0x5FCE;
                 c->sample = &gSnd.unk1C[i].s;
                 break;
             }
@@ -627,16 +615,13 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
             h = 0;
         } else {
             c->pitch = p->pitch;
-            c->volR = r;
             c->volL = l;
+            c->volR = r;
             SpuSetReverbVoice(0, 1 << c->voice);
         }
     }
     return h;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/snd", Snd_StartRawVoice);
-#endif
 
 void Sfx_StopList(s32 n, u32* h) {
     s32 i;

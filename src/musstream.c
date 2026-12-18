@@ -263,39 +263,28 @@ void Music_OpenIntro(void) {
     D_800CD670.pos += D_8005365C[D_8005B1F0] << 14;
 }
 
-#ifdef NON_MATCHING
-// 21 differences: different s0/s1 allocation and evaluation order of D_8005B520 (the original loads it after the srl).
-// Did not help (2026-10-30): declaration order, a separate variable for the difference (20), after = st->pos (21),
-// u32/s32 casts, volatile probes of pos and D_8005B520 (19–21); permuter (5 min, 580 → 90) — only with do {} while (0)
-// and new_var
-// 2026-12-13: s32 before with a (u32) cast, st as a separate assignment, reversed declarations, volatile reads of pos
-// and D_8005B520 together — 21 (some differences are a 4-byte data shift due to the function length)
-// 2026-12-13 (wave 2): before in a block, st in a block, if/else for st, st->unk0 in the condition, goto, register, the
-// difference in before — 18…20 (s0/s1 swapped, D_8005B520 is loaded before the srl)
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, store sizes and
-// offsets).
-// 21 розбіжність: інший розподіл s0/s1 і порядок обчислення D_8005B520 (оригінал завантажує його після srl).
-// Не допомогли (2026-10-30): порядок оголошень, окрема змінна для різниці (20), after = st->pos (21), касти u32/s32,
-// volatile-проби pos і D_8005B520 (19–21); permuter (5 хв, 580 → 90) — лише з do {} while (0) і new_var
-// 2026-12-13: s32 before з (u32)-кастом, st окремим присвоєнням, оголошення навпаки, volatile-читання pos і D_8005B520
-// разом — 21 (частина розбіжностей — зсув даних на 4 байти через довжину функції)
-// 2026-12-13 (хвиля 2): before у блоці, st у блоці, if/else для st, st->unk0 в умові, goto, register, різниця в before
-// — 18…20 (s0/s1 навпаки, D_8005B520 завантажено до srl)
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// Queues n blocks of the music stream: of the song file D_800D7F90 if it is open, otherwise (or in a mode with bit 1 of
+// raceMode) of the main file D_800CD670; D_8005B520 counts down the blocks (16 KB) still to be queued
+// Ставить у чергу n блоків музичного потоку: з файлу пісні D_800D7F90, якщо його відкрито, інакше (або в режимі з бітом
+// 1 у raceMode) з основного файлу D_800CD670; D_8005B520 зменшується на кількість поставлених блоків (по 16 КБ)
 void MusStrm_Feed(s32 n) {
     Strm* st = &D_800D7F90;
     u32 before;
+    s32 blocks;
 
     if (D_800D7F90.unk0 < 0 || (gGameState->raceMode & 1)) {
-        st = (Strm*)&D_800CD670;
+        Strm* music = (Strm*)&D_800CD670;
+
+        before = music->pos;
+        Strm_QueueBlocks(music, n, 0, 0);
+        blocks = (music->pos - before) >> 14;
+    } else {
+        before = st->pos;
+        Strm_QueueBlocks(st, n, 0, 0);
+        blocks = (st->pos - before) >> 14;
     }
-    before = st->pos;
-    Strm_QueueBlocks(st, n, 0, 0);
-    D_8005B520 -= (st->pos - before) >> 14;
+    D_8005B520 -= blocks;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/musstream", MusStrm_Feed);
-#endif
 
 s32 func_80024EF4(s32 i) {
     s32 start;

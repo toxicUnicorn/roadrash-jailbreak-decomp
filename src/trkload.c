@@ -2970,48 +2970,47 @@ fail:
 }
 
 
-#ifdef NON_MATCHING
-// trkload.c, ~73 mismatches: the original computes (and does not use) &gRacers[side ^ 1] before the loop; a different
-// allocation of induction variables
 // Unregisters id for side side: if the other side still holds the entry, only clears its own value (returns the index
-// if the entry passes to the other side, otherwise 6); if not — frees the entry (-1)
-// Checked against asm 2026-12-14: the logic matches.
-// trkload.c, ~73 розбіжності: оригінал обчислює (і не використовує) &gRacers[side ^ 1] перед циклом; інший розподіл
-// індукційних змінних
-// Знімає реєстрацію id стороною side: якщо інша сторона ще тримає запис, лише чистить своє значення (повертає індекс,
-// якщо запис переходить до іншої сторони, інакше 6); якщо ні — звільняє запис (-1)
-// Звірено з asm 2026-12-14: логіка збігається.
+// if the entry passes to the other side, otherwise 6); if not — frees the entry (-1). The gRacers test has the same
+// result both ways, and so it was in the original: GCC merged the branches, but the address &gRacers[side ^ 1] is still
+// computed before the loop
+// Знімає id з обліку для сторони side: якщо запис ще тримає інша сторона, лише очищає своє значення (повертає індекс,
+// якщо запис переходить до іншої сторони, інакше 6); якщо ні — звільняє запис (-1). Перевірка gRacers дає однаковий
+// результат в обох випадках, і так було в оригіналі: GCC злив гілки, але адреса &gRacers[side ^ 1] і далі обчислюється
+// перед циклом
 s32 TrkSlot_Release(s32 id, s32 side) {
     s32 i;
-    TrkSlot* e;
 
-    for (i = 0, e = gTrkSlots; i <= D_8005B31C; i++, e++) {
-        if (e->id == -1 || e->id != id) {
-            continue;
-        }
-        if (gTrkSlots[i].buf[side ^ 1] != 0) {
-            gTrkSlots[i].buf[side] = 0;
-            if (e->side == side) {
-                e->side = side ^ 1;
+    for (i = 0; i <= D_8005B31C; i++) {
+        if (gTrkSlots[i].id != -1 && gTrkSlots[i].id == id) {
+            if (gTrkSlots[i].buf[side ^ 1] != 0) {
+                gTrkSlots[i].buf[side] = 0;
+                if (gRacers[side ^ 1] != NULL) {
+                    if (gTrkSlots[i].side != side) {
+                        goto keep;
+                    }
+                } else if (gTrkSlots[i].side != side) {
+                    goto keep;
+                }
+                gTrkSlots[i].side = side ^ 1;
                 return i;
+            keep:
+                return 6;
             }
-            return 6;
-        }
-        e->buf[0] = 0;
-        e->id = -1;
-        e->buf[1] = 0;
-        D_8005B320--;
-        if (i >= D_8005B31C && D_8005B31C != -1) {
-            while (gTrkSlots[D_8005B31C].id == -1 && --D_8005B31C != -1) {
+            gTrkSlots[i].id = -1;
+            gTrkSlots[i].buf[0] = 0;
+            gTrkSlots[i].buf[1] = 0;
+            D_8005B320--;
+            if (i >= D_8005B31C) {
+                while (D_8005B31C != -1 && gTrkSlots[D_8005B31C].id == -1) {
+                    D_8005B31C--;
+                }
             }
+            return -1;
         }
-        return -1;
     }
     return -1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", TrkSlot_Release);
-#endif
 
 // Picks one of the n positions at: an opponent (not a player, mode 2 in unk43C->unk1, speed < 0x83) takes the one that
 // leads to the section of the last racer in its list unk3BE; otherwise — the one that leads to a random section from

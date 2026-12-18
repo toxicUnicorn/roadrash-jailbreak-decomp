@@ -162,8 +162,7 @@ typedef struct {
     if (pan > 128) {                                      \
         pan = 256 - pan;                                  \
     }                                                     \
-    v = (vexpr);                                          \
-    d = (pan - 64) * v;                                   \
+    d = (pan - 64) * (v = (vexpr));                       \
     pan = d >> 6;                                         \
     t = (v - (pan & ((-pan) >> 31))) ^ (raw >> 31);       \
     if (raw > 128) {                                      \
