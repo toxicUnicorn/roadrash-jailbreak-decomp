@@ -9666,35 +9666,21 @@ static inline void Dir_SetYInl(s16* v, s32 b, s16 y, s32 a) {
     }
 }
 
-#ifdef NON_MATCHING
-// Draft (overlay G): 53 differing instructions (2026-12-13: per Ghidra — one exit `return hit` at the end instead of
-// early returns, c and d — one variable d: 72 → 53; the Fix_Mul64 quotient also in d — 72). Registers remain: hit in s5
-// instead of s6, hoisted out of the loop dir[1] << 4 in t3 instead of s0, h in the 33C branch
-// 2026-12-13 (2): base merged with d (d = (dir[1] - …) << 4, like s0 in the original) — 53 → 48. Remaining: hit in s5
-// instead of s6 (global-alloc priority: hit 11 references / 202 insns is above v in Dir_SetYInl, the original is the
-// other way round), py/0x16 in s1/s0 swapped. py = d and 0x16 in another variable (py, h, k) — 60–70; if (!hit) {…}
-// else air = 1 — 148; py = air — 80
-// Purpose: takeoff check of racer r on a crest with normal n at speed spd: high speed, flight (bit 0 in 0x184),
-// direction angle to the plane over m+0x1B8 or ramp 0x33C — sets 0xC00 in 0x238 and, if not airborne, raises direction
-// 0x1C2 by an angle depending on speed (Dir_SetYInl). Returns 1 on takeoff.
-// Checked against asm 2026-12-14: the logic matches.
-// Чернетка (оверлей G): 53 розбіжні інструкції (2026-12-13: за Ghidra — один вихід `return hit` наприкінці замість
-// ранніх return, c і d — одна змінна d: 72 → 53; частка Fix_Mul64 теж у d — 72). Лишилися регістри: hit у s5 замість
-// s6, винесене з циклу dir[1] << 4 у t3 замість s0, h у 33C-гілці
-// 2026-12-13 (2): base злито з d (d = (dir[1] - …) << 4, як s0 в оригіналі) — 53 → 48. Лишилося: hit у s5 замість s6
-// (пріоритет global-alloc: hit 11 звертань / 202 insns вище за v у Dir_SetYInl, а в оригіналі навпаки), py/0x16 у s1/s0
-// навпаки. py = d і 0x16 в іншій змінній (py, h, k) — 60–70; if (!hit) {…} else air = 1 — 148; py = air — 80
-// Призначення: перевірка злету гонщика r на перегині з нормаллю n за швидкості spd: велика швидкість, політ (біт 0 у
-// 0x184), кут напрямку до площини понад m+0x1B8 чи трамплін 0x33C — ставить 0xC00 у 0x238 і, якщо не в повітрі,
-// піднімає напрям 0x1C2 на кут за швидкістю (Dir_SetYInl). Повертає 1 у разі злету.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Takeoff check of racer r on a crest with normal n at speed spd: high speed, flight (bit 0 in 0x184), direction angle
+// to the plane over m+0x1B8 or ramp 0x33C — sets 0xC00 in 0x238 and, if not airborne, raises direction 0x1C2 by an
+// angle depending on speed (Dir_SetYInl). Returns 1 on takeoff.
+// Перевірка злету гонщика r на перегині з нормаллю n за швидкості spd: велика швидкість, політ (біт 0 у 0x184), кут
+// напрямку до площини понад m+0x1B8 чи трамплін 0x33C — ставить 0xC00 у 0x238 і, якщо не в повітрі, піднімає напрям
+// 0x1C2 на кут за швидкістю (Dir_SetYInl). Повертає 1 у разі злету.
 s32 func_80075628(Racer* r, s16* n, s32 spd) {
     s32 hit;
     s32 air;
+    s16* tbl;
     s32 d;
+    s32 pitch;
+    s32 side;
     s32 k;
     s32 h;
-    s32 py;
     s32 ang[2];
     s32 e;
     s16* dir;
@@ -9721,33 +9707,32 @@ s32 func_80075628(Racer* r, s16* n, s32 spd) {
             } else if (((u8*)r->markNode) != NULL) {
                 d = Vec3_DotS((s16*)(((u8*)r->at.node) + 0xE), r->rot[3]);
                 h = *(s16*)(((u8*)r->markNode) + 0x32);
-                if ((h ^ r->route.dir) >= 0 && ABS(h) < *(s16*)((u8*)r + 0x1E2)) {
-                    hit = ABS(d) > 0xB4FD;
+                if ((h ^ r->route.dir) >= 0 && *(s16*)((u8*)r + 0x1E2) > ABS(h)) {
+                    side = ABS(d);
+                    hit = side > 0xB4FD;
                 }
             }
             if (hit) {
                 r->u238.flags |= 0xC00;
                 if (!air) {
-                    py = r->rot[3][1] << 4;
+                    d = r->rot[3][1] << 4;
                     if (r->speed <= 0x35A510) {
                         if (r->speed <= 0x23C360) {
-                            d = 0x16;
+                            pitch = 0x16;
                         } else {
-                            d = Fix_Mul64(0x13AF5, 0x35A511 - r->speed) >> 16;
+                            pitch = Fix_Mul64(0x13AF5, 0x35A511 - r->speed) >> 16;
                         }
-                        e = Fix_ArcSin(py);
-                        py = Trig_CosInl(d + (0x400 - e));
+                        e = Fix_ArcSin(d);
+                        tbl = (s16*)gSinCosTbl;
+                        d = tbl[(((pitch + (0x400 - e)) & 0xFFF) << 1) | 1] << 4;
                     }
-                    Dir_SetYInl(r->rot[3], r->unk240, (u32)py >> 4, 0x1BAFFFE);
+                    Dir_SetYInl(r->rot[3], r->unk240, (u32)d >> 4, 0x1BAFFFE);
                 }
             }
         }
     }
     return hit;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_80075628);
-#endif
 
 s32 func_80075B08(Racer* r, s16* v) {
     if (r->u238.flags & 0x60F) {
