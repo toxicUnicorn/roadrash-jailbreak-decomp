@@ -3693,67 +3693,48 @@ void RaceSnd_Free(void) {
     File_CloseFd(D_800D6858.unk0);
 }
 
-#ifdef NON_MATCHING
-// AnimNoiz_Load (I): ~50 instructions — the original compares pointers as s32 (slt) and keeps copies of d/e/end in
-// different registers; the permuter gets nowhere near a match
-// 2026-12-13: 52 → 12. The copies of e/d (move after addiu) come from the chained assignment e = D_8005B408 = d + 8,
-// and the copies of the loop bounds from a bound expression in the condition (d + n + 8), which loop.c hoists out of
-// the loop. Remaining: the original also keeps a copy of d for the first loop body (move a0,v1) and computes the body
-// pointer from it (d + 0x10), hence registers v1/a0/a2 in the header
-// 2026-12-13 (wave 2): body via s32* f, ((s32*)e)[2], struct Ent12 { a, b, ptr } with += d or += D_8005B428, b = d in
-// the body, e = d + 8 separately from D_8005B408, bound from D_8005B428 — 11–20; in the original the body giv is
-// computed from the copy of d (d + 0x10), ours from e
-// 2026-12-13 (wave 3): in the first loop a write via a struct (MEM_IN_STRUCT) and += D_8005B428 or += (s32)buf — loop.c
-// hoists the read out of the loop, but CSE2 reduces it to d, and the result is the same (11); in the body *(s32*)(e +
-// 8) += (s32)buf — 20
-// Purpose: loads DATA\ANIMNOIZ.DAT once (probably animation sounds: slots with a bank field are nearby) into D_8005B428
-// and converts offsets into addresses: in the table of 12-byte entries (D_8005B408, field +8) and in the next pointer
-// table (D_8005B3E4); zero offsets stay zero.
-// Checked against asm 2026-12-14: logic matches.
-// AnimNoiz_Load (I): ~50 інструкцій — оригінал порівнює вказівники як s32 (slt) і тримає копії d/e/end у різних
-// регістрах; permuter до збігу й близько не доходить
-// 2026-12-13: 52 → 12. Копії e/d (move після addiu) дає ланцюгове присвоєння e = D_8005B408 = d + 8, а копії меж циклу
-// — межа, записана в умові виразом (d + n + 8), який loop.c виносить із циклу. Лишилось: оригінал тримає ще й копію d
-// для тіла першого циклу (move a0,v1) і рахує вказівник тіла від неї (d + 0x10), звідси регістри v1/a0/a2 у заголовку
-// 2026-12-13 (хвиля 2): тіло через s32* f, ((s32*)e)[2], структура Ent12 { a, b, ptr } з += d чи += D_8005B428, b = d у
-// тілі, e = d + 8 окремо від D_8005B408, межа від D_8005B428 — 11–20; в оригіналі giv тіла рахується від копії d (d +
-// 0x10), у нас від e
-// 2026-12-13 (хвиля 3): у першому циклі запис через структуру (MEM_IN_STRUCT) і += D_8005B428 чи += (s32)buf — loop.c
-// виносить читання з циклу, але CSE2 зводить його до d, і результат той самий (11); у тілі *(s32*)(e + 8) += (s32)buf —
-// 20
-// Призначення: один раз завантажує DATA\ANIMNOIZ.DAT (певно, звуки анімацій: поруч слоти з полем bank) у D_8005B428 і
-// перетворює зміщення на адреси: у таблиці записів по 12 байтів (D_8005B408, поле +8) і в наступній таблиці покажчиків
-// (D_8005B3E4); нульові зміщення лишає нулями.
-// Звірено з asm 2026-12-14: логіка збігається.
+
+// Entry of the first table of ANIMNOIZ.DAT (12 bytes): ptr — offset from the start of the file, an address after loading
+// Запис першої таблиці ANIMNOIZ.DAT (12 байтів): ptr — зміщення від початку файлу, після завантаження — адреса
+typedef struct {
+    /* 0x0 */ s32 unk0;
+    /* 0x4 */ s32 count;
+    /* 0x8 */ s32 ptr;
+} AnimNoizEnt;
+
+// Loads DATA\\ANIMNOIZ.DAT once (probably animation sounds: slots with a bank field are nearby) into D_8005B428 and
+// converts offsets into addresses: in the table of 12-byte entries (D_8005B408) and in the pointer table after it
+// (D_8005B3E4; its size is in the entry that follows the first table); zero offsets stay zero
+// Завантажує DATA\\ANIMNOIZ.DAT один раз (імовірно, звуки анімацій: поруч слоти з полем банку) у D_8005B428 і
+// перетворює зміщення на адреси: у таблиці 12-байтових записів (D_8005B408) і в таблиці покажчиків після неї
+// (D_8005B3E4; її розмір — у записі, що йде за першою таблицею); нульові зміщення лишаються нульовими
 void AnimNoiz_Load(void) {
     void* P32 buf;
     s32 size;
     s32 d;
-    s32 e;
+    AnimNoizEnt* e;
+    s32 q;
     s32 n;
 
     if (D_8005B428 == NULL && File_LoadAllocOnDevice("DATA\\ANIMNOIZ.DAT", gFileDevice, &buf, &size, 0) > 0) {
         d = (s32)buf;
-        n = *(s32*)(u32)(d + 4);
+        n = ((AnimNoizEnt*)(u32)d)->count;
         D_8005B428 = (void*)(u32)d;
-        e = D_8005B408 = d + 8;
-        for (; e < d + n + 8; e += 12) {
-            if (*(s32*)(u32)(e + 8) != 0) {
-                *(s32*)(u32)(e + 8) += d;
+        D_8005B408 = d + 8;
+        for (e = (AnimNoizEnt*)(u32)(d + 8); (s32)e < d + n + 8; e++) {
+            if (e->ptr != 0) {
+                e->ptr += (s32)D_8005B428;
             }
         }
-        n = *(s32*)(u32)(e + 4);
-        d = D_8005B3E4 = e + 8;
-        for (; d < e + n + 8; d += 4) {
-            if (*(s32*)(u32)d != 0) {
-                *(s32*)(u32)d += (s32)D_8005B428;
+        n = e->count;
+        q = D_8005B3E4 = (s32)e + 8;
+        for (; q < (s32)e + n + 8; q += 4) {
+            if (*(s32*)(u32)q != 0) {
+                *(s32*)(u32)q += (s32)D_8005B428;
             }
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", AnimNoiz_Load);
-#endif
 
 void func_8006326C(void) {
     if (D_8005B428 != NULL) {

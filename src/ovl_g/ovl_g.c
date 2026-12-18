@@ -42367,35 +42367,16 @@ void Race_PlaceStartObjects(s32 k) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Race_PlaceStartObjects);
 #endif
 
-#ifdef NON_MATCHING
-// 8 mismatches, registers only: the original keeps the D_8005ADF0 base in s1 and %hi(gGameState) in s2 (swapped here).
-// Needs u8 unk39 in GameState (lbu). Permuter found nothing better in 10 min.
-// Did not help (2026-10-30): a local copy of gPlayer1Racer (8 or 85), other term orders of d (118–121), d with two
-// assignments (10). Semantics checked against Ghidra (clearing the already cleared bit 0x80000 — as in the original)
-// Movement of player gPlayer1Racer at the start: distance to the line (D_8005ADF0.dist and D_80053174[unk39 - 1].pos
-// minus 0x170). Far — force from profile 0x45 and 0x22C+0xE0 and a Vec3_AddScaledS step along 0x154; near — force 0,
-// step by 0x134, bit 18 in 0x230, reset of 0x394/0x398; for two players and slow movement — Player_OnCrashEvent(0)
-// 2026-12-13 (wave 4): -dl -dg dump — base D_8005ADF0 (3 refs / 84 insn) and %hi(gGameState) (3 / 82) are almost equal
-// in priority; for the base to get s1 it needs a shorter lifetime (≤ 81) or %hi a longer one. Local StartCfg* p — no
-// change
-// 8 розбіжностей, лише регістри: базу D_8005ADF0 оригінал тримає в s1, а %hi(gGameState) — у s2 (тут навпаки). Потребує
-// u8 unk39 у GameState (lbu). Permuter за 10 хв кращого не знайшов.
-// Не допомогли (2026-10-30): локальна копія gPlayer1Racer (8 або 85), інші порядки доданків d (118–121), d двома
-// присвоєннями (10). Семантику звірено з Ghidra (зняття вже знятого біта 0x80000 — як в оригіналі)
-// Рух гравця gPlayer1Racer на старті: відстань до рубежу (D_8005ADF0.dist і D_80053174[unk39 - 1].pos мінус 0x170).
-// Далеко — сила з профілю 0x45 і 0x22C+0xE0 та крок Vec3_AddScaledS уздовж 0x154; близько — сила 0, крок за 0x134, біт
-// 18 у 0x230, скидання 0x394/0x398; для двох гравців і повільного руху — Player_OnCrashEvent(0)
-// 2026-12-13 (хвиля 4): дамп -dl -dg — база D_8005ADF0 (3 звертання / 84 insn) і %hi(gGameState) (3 / 82) майже рівні
-// за пріоритетом; щоб база дістала s1, їй треба коротше життя (≤ 81) чи %hi довше. Локальний StartCfg* p — без змін
-
 #define RR ((u8*)gPlayer1Racer)
 
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-16: `d = D_8005ADF0.push;` before the second Vec3_AddScaledS (reusing d, scale `d << 16`) gives an exact
-// match (permuter); not taken, since it reuses d for another value. A fresh local or `d = push << 16` stays at 8.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: `d = D_8005ADF0.push;` перед другим Vec3_AddScaledS (повторне використання d, масштаб `d << 16`) дає
-// точний збіг (permuter); не взято, бо d отримує інше значення. Нова локальна змінна чи `d = push << 16` — 8.
+// Movement of player gPlayer1Racer at the start: distance to the line (D_8005ADF0.dist and D_80053174[unk39 - 1].pos
+// minus 0x170). Far — force from profile 0x45 and 0x22C+0xE0 and a Vec3_AddScaledS step along 0x154; near — force 0,
+// step by 0x134, bit 18 in 0x230, reset of 0x394/0x398; for two players and slow movement — Player_OnCrashEvent(0).
+// Clearing the already cleared bit 0x80000 — as in the original
+// Рух гравця gPlayer1Racer на старті: відстань до лінії (D_8005ADF0.dist і D_80053174[unk39 - 1].pos мінус 0x170).
+// Далеко — сила з профілю 0x45 і 0x22C+0xE0 та крок Vec3_AddScaledS уздовж 0x154; близько — сила 0, крок на 0x134, біт
+// 18 у 0x230, скидання 0x394/0x398; для двох гравців і повільного руху — Player_OnCrashEvent(0). Скидання вже скинутого
+// біта 0x80000 — як в оригіналі
 void func_800C9E74(void) {
     s32 d = (D_8005ADF0.dist << 16) - *(s32*)(RR + 0x170) + (D_80053174[gGameState->unk39 - 1].pos << 16);
 
@@ -42405,7 +42386,8 @@ void func_800C9E74(void) {
             Vec3_AddScaledS((s32*)(*(u8* P32*)(RR + 0x154) + 0x14), (s16*)(*(u8* P32*)(RR + 0x154) + 0xE), 0x280000, (s32*)(RR + 0x370));
         } else {
             Vec3_AddScaledS((s32*)(*(u8* P32*)(RR + 0x154) + 0x14), (s16*)(*(u8* P32*)(RR + 0x154) + 0xE), d, (s32*)(RR + 0x370));
-            Vec3_AddScaledS((s32*)(RR + 0x370), (s16*)(*(u8* P32*)(RR + 0x154) + 2), D_8005ADF0.push << 16, (s32*)(RR + 0x370));
+            d = D_8005ADF0.push;
+            Vec3_AddScaledS((s32*)(RR + 0x370), (s16*)(*(u8* P32*)(RR + 0x154) + 2), d << 16, (s32*)(RR + 0x370));
         }
     } else {
         *(s32*)(RR + 0x39C) = 0;
@@ -42426,10 +42408,8 @@ void func_800C9E74(void) {
         }
     }
 }
+
 #undef RR
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C9E74);
-#endif
 
 extern s32 D_8005ADE8;
 extern s32 D_8005ADEC;
