@@ -35379,7 +35379,7 @@ void Race_StepPlayers(s32 dt) {
     }
 }
 
-s32 func_800B9958(u8* r);
+s32 func_800B9958(Racer* r);
 
 // Marks in mask (bit i) the racers to be skipped: players, those whose profile type (0x43C)[1] is not 2, and those with
 // bit 0x10 in 0x3A0. For them clears bit 25 in the model's 0x228, bit 18 in 0x230 and bit 6 in 0x3A0; with profile
@@ -35401,7 +35401,7 @@ void Racers_BuildSkipMask(u32* mask) {
             *(u32*)(m + 0x228) &= ~0x2000000;
             *(u32*)(r + 0x230) &= ~0x40000;
             r[0x3A0] &= 0xBF;
-            if (*(s32*)(q + 0x28) != 0 || func_800B9958(r) != 0) {
+            if (*(s32*)(q + 0x28) != 0 || func_800B9958((Racer*)r) != 0) {
                 if (q[0x27] < 0xF7 || q[0x27] == 0xFA || q[0x27] == 0xFE || q[0x27] == 0xFF) {
                     *(u32*)(r + 0x230) |= 0x8000000;
                 }
@@ -35429,43 +35429,28 @@ typedef struct {
 } RoutePt;
 extern RoutePt D_80053174[];
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 50 structural of 619 (first version: 161). Found: the D_800D6182 != -1 branch first; “at
-// the checkpoint” and “on the finish section” are bits 2 and 1 of one variable fl; the search result and fin are one
-// variable; the finish section check is inline Finish_Passed with `ok = 0; if (…) ok = 1;`; the tail is in `if (fin) {
-// … return 1; } return 0;`; direction 0x16C is variable dir before d; min(0x2C, 0x30) << 10 is written into d (the same
-// stack slot). Remaining: merging `fin = 1` in the time limit check (0x2C / 0x1A5E0), a register copy of d in the fl &
-// 2 branch, the order of reading places when the players are swapped.
-// Чернетка (соло, 2026-10-29): 50 структурних з 619 (перша версія — 161). Знайдено: гілка D_800D6182 != -1 перша; «на
-// контрольній точці» і «на фінішній ділянці» — біти 2 і 1 однієї змінної fl; результат пошуку й fin — одна змінна;
-// перевірка фінішної ділянки — inline Finish_Passed з `ok = 0; if (…) ok = 1;`; хвіст у `if (fin) { … return 1; }
-// return 0;`; напрямок 0x16C — змінна dir до d; min(0x2C, 0x30) << 10 записується в d (той самий слот стека). Лишилося:
-// злиття `fin = 1` у перевірці ліміту часу (0x2C / 0x1A5E0), копія d у регістр у гілці fl & 2, порядок читання місць
-// під час обміну гравців.
 extern RaceMark* P32 D_800D6188;
 extern s32 D_800D9C4C;
 s32 func_800C8D4C(void);
 void func_800C92F8(void);
 
-// Position d (relative to boundary D_800D6188->pos) is already past the finish in direction dir, and section seg is a
-// finish one (or any)
-// Позиція d (відносно межі D_800D6188->pos) уже за фінішем у напрямку dir, і ділянка seg — фінішна (або будь-яка)
-static inline s32 Finish_Passed(Ent120* seg, s32 d) {
-    s32 ok = 0;
-
-    if (((seg != NULL && seg->id == D_800D6188->seg) || D_800D6188->seg == -1) && (D_800D6188->dir ^ d) >= 0) {
-        ok = 1;
-    }
-    return ok;
-}
-
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-s32 func_800B9958(u8* r) {
+// Has racer r finished? Returns 1 and records the finish time e->unk28 (e is r's slot 0x43C) if so. A human player also
+// finishes by the time limit (0x1A5E0, or 0x34BC0 in mode 0x2C) or the mode's own limit D_8005ACC8 (place 0xFA).
+// Otherwise the position is checked: fl bit 1, r is on the finish segment D_800D6188 (or, off the bike, its model is);
+// bit 2, r is at checkpoint D_80053174[unk39] of mode 0x2C (the next one is taken, func_800C8D4C); without a finish mark,
+// the end of the route. Then the place is set (0xFA, 0xFB, 0xFE or Race_GetPlace), Results_Record is called, and if both
+// players finished in the same frame, the one farther past the line gets the better place.
+// Чи фінішував гонщик r? Якщо так, повертає 1 і записує час фінішу e->unk28 (e — слот 0x43C гонщика). Гравець-людина
+// фінішує й за лімітом часу (0x1A5E0 або 0x34BC0 у режимі 0x2C) чи за власним лімітом режиму D_8005ACC8 (місце 0xFA).
+// Інакше перевіряє позицію: біт 1 у fl — r на фінішній ділянці D_800D6188 (або його модель, якщо він не на мотоциклі);
+// біт 2 — r на контрольній точці D_80053174[unk39] режиму 0x2C (береться наступна, func_800C8D4C); без позначки фінішу —
+// кінець маршруту. Далі ставить місце (0xFA, 0xFB, 0xFE або Race_GetPlace), викликає Results_Record, а якщо обидва
+// гравці фінішували в тому самому кадрі, краще місце дістає той, хто далі за лінією.
+s32 func_800B9958(Racer* r) {
     ObjSlotInfo* e;
     ObjSlotInfo* o;
-    u8* m;
-    u8* q;
+    Racer* m;
+    Racer* q;
     Ent120* seg;
     s32 fin;
     s32 fl;
@@ -35473,8 +35458,10 @@ s32 func_800B9958(u8* r) {
     s32 pos;
     RouteAt* at;
     s32 on;
+    s32 off;
+    s32 now;
     s32 t;
-    s32 dir;
+    s32 gap;
     u32 p1;
     u32 p2;
     s32 pt[4];
@@ -35486,18 +35473,18 @@ s32 func_800B9958(u8* r) {
     if (r == NULL) {
         return 0;
     }
-    e = *(ObjSlotInfo* P32*)(r + 0x43C);
-    m = *(u8* P32*)(r + 0x354);
+    e = r->unk43C;
+    m = r->model;
     if (e->unk28 != 0) {
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers && !(*(u32*)(r + 0x230) & 0x8000000)) {
-            *(u32*)(r + 0x230) |= 0x8000000;
+        if (r->unkAC < gGameState->numPlayers && !(r->unk230 & 0x8000000)) {
+            r->unk230 |= 0x8000000;
         }
         return 1;
     }
-    if (*(u16*)(r + 0xAC) < gGameState->numPlayers && gGameState->raceMode != 0x21) {
+    if (r->unkAC < gGameState->numPlayers && gGameState->raceMode != 0x21) {
         if (D_8005B220 != 0 && D_8005B220 < 3 && gGameState->frame > 0x1A5E0) {
             fin = 1;
-        } else if (gGameState->raceMode == 0x24 && D_8005ACC8 < gGameState->frame) {
+        } else if (gGameState->raceMode == 0x24 && gGameState->frame > D_8005ACC8) {
             fin = 1;
             e->place = 0xFA;
         } else if ((gGameState->raceMode & 1) && D_8005ACC8 - (gGameState->frame - D_8005ACD0) <= 0) {
@@ -35505,73 +35492,78 @@ s32 func_800B9958(u8* r) {
             e->place = 0xFA;
         } else if (gGameState->raceMode & 4) {
             t = gGameState->frame;
-            if (gGameState->raceMode == 0x2C) {
-                if (t > 0x34BC0) {
-                    fin = 1;
-                }
-            } else if (t > 0x1A5E0) {
+            if (gGameState->raceMode == 0x2C ? t > 0x34BC0 : t > 0x1A5E0) {
                 fin = 1;
             }
         }
     }
     if (!fin) {
         if (D_800D6182[0] != -1) {
-            if (gGameState->raceMode == 0x2C && *(u16*)(r + 0xAC) < gGameState->numPlayers) {
-                if (D_80053174[gGameState->unk39].key == *(u32*)(r + 0x168)) {
+            if (gGameState->raceMode == 0x2C && r->unkAC < gGameState->numPlayers) {
+                if (D_80053174[gGameState->unk39].key == r->route.key) {
                     fl = 2;
                 }
-                if (gGameState->unk39 == 0 && D_8005ACC8 < gGameState->frame && !(*(u32*)(r + 0x230) & 0x8000000)) {
-                    if (fl != 0 && ABS(*(s16*)(r + 0x172) - D_80053174[gGameState->unk39].pos) < 400) {
-                        *(u32*)(r + 0x230) |= 0x28000000;
+                if (gGameState->unk39 == 0 && gGameState->frame > D_8005ACC8 && !(r->unk230 & 0x8000000)) {
+                    if (fl != 0 && ABS(((Fixed*)&r->route.pos)->i - D_80053174[gGameState->unk39].pos) < 400) {
+                        r->unk230 |= 0x28000000;
                     } else {
                         e->place = 0xFA;
                         fin = 1;
                     }
                 }
             }
-            if (*(u32*)(m + 0x25C) < 3) {
-                key = (u32*)(r + 0x168);
-                seg = *(Ent120* P32*)(r + 0x1AC);
+            if (m->u25C.animClass < 3) {
+                key = &r->route.key;
+                seg = ((Ent120*)r->unk1AC);
             } else {
-                key = (u32*)(m + 0x168);
-                seg = *(Ent120* P32*)(m + 0x1AC);
+                key = &m->route.key;
+                seg = ((Ent120*)m->unk1AC);
             }
             on = 0;
             if (*key == D_800D6188->id && seg != NULL) {
-                on = (seg->players >> *(u16*)(r + 0xAC)) & 1;
+                on = (seg->players >> r->unkAC) & 1;
             }
             fl |= on;
             if (fl) {
-                if (*(u32*)(m + 0x25C) < 3) {
-                    if (*(s16*)(r + 0x140) != 0) {
-                        Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), *(s32*)(r + 0x134), pt);
-                        RouteNode_Project(pt, *(RouteNode* P32*)(r + 0x154), NULL, &d);
-                        pos = *(s32*)(*(u8* P32*)(r + 0x154) + 0x28) + d;
+                if (m->u25C.animClass < 3) {
+                    if (r->unk140 != 0) {
+                        Vec3_AddScaledS(r->unk1F8, r->unk204[2], r->unk134, pt);
+                        RouteNode_Project(pt, r->at.node, NULL, &d);
+                        pos = *(s32*)((u8*)r->at.node + 0x28) + d;
                     } else {
-                        pos = *(s32*)(r + 0x170);
+                        pos = r->route.pos;
                     }
                 } else {
-                    pos = *(s32*)(m + 0x170);
+                    pos = m->route.pos;
                 }
             }
             if (fl & 1) {
-                d = pos - D_800D6188->pos;
-                fin = Finish_Passed(seg, d);
-                if (*(u8*)(*(u8* P32*)(r + 0x354) + 0x23C) & 0x10) {
-                    q = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
-                    if (*(u32*)(q + 0x25C) - 3 < 2) {
-                        d = *(s32*)(q + 0x170) - D_800D6188->pos;
-                        if ((*(u32*)(q + 0x168) >> 16) == 0 && (*(u32*)(q + 0x168) & 0xFFFF) == D_800D6188->id) {
-                            fin |= Finish_Passed(*(Ent120* P32*)(q + 0x1AC), d);
+                fin = 0;
+                off = d = pos - D_800D6188->pos;
+                if (((seg != NULL && seg->id == D_800D6188->seg) || D_800D6188->seg == -1)
+                    && (D_800D6188->dir ^ off) >= 0) {
+                    fin = 1;
+                }
+                if (((Racer*)r->model)->unk23C & 0x10) {
+                    q = ((Racer*)r->unk358)->model;
+                    if (q->u25C.animClass - 3 < 2) {
+                        off = d = q->route.pos - D_800D6188->pos;
+                        if (q->route.key >> 16 == 0 && (q->route.key & 0xFFFF) == D_800D6188->id) {
+                            on = 0;
+                            if (((((Ent120*)q->unk1AC) != NULL && ((Ent120*)q->unk1AC)->id == D_800D6188->seg)
+                                 || D_800D6188->seg == -1)
+                                && (D_800D6188->dir ^ off) >= 0) {
+                                on = 1;
+                            }
+                            fin |= on;
                         }
                     }
                 }
             }
             if (fl & 2) {
-                dir = *(s32*)(r + 0x16C);
-                d = pos;
-                d -= D_80053174[gGameState->unk39].pos << 16;
-                if ((dir ^ D_8005B2E8) >= 0 && (dir ^ d) >= 0) {
+                on = r->route.dir;
+                off = d = pos - (D_80053174[gGameState->unk39].pos << 16);
+                if ((on ^ D_8005B2E8) >= 0 && (on ^ off) >= 0) {
                     gGameState->unk39++;
                     fin = func_800C8D4C();
                 }
@@ -35580,24 +35572,24 @@ s32 func_800B9958(u8* r) {
                 }
             }
         } else {
-            at = (RouteAt*)(r + 0x148);
-            if (*(s16*)(r + 0x140) != 0 && (at->node->idx == 0 || at->node->idx == at->seg->count - 1)
-                && Route_IsEndInDir(at, *(s32*)(r + 0x16C)) != 0) {
+            at = &r->at;
+            if (r->unk140 != 0 && (at->node->idx == 0 || at->node->idx == at->seg->count - 1)
+                && Route_IsEndInDir(at, r->route.dir) != 0) {
                 fin = 1;
             }
         }
     }
     if (fin) {
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
-            if (!(*(u32*)(r + 0x230) & 0x8000000)) {
-                *(u32*)(r + 0x230) |= 0x8000000;
+        if (r->unkAC < gGameState->numPlayers) {
+            if (!(r->unk230 & 0x8000000)) {
+                r->unk230 |= 0x8000000;
                 D_8005B230 = 0;
             }
             if (gGameState->raceMode == 0x24 && e->place < 0xF7 && gGameState->frame <= D_8005ACC8) {
                 e->place = 0xFB;
             } else if (gGameState->raceMode == 0x21) {
                 e->place = 0xFA;
-            } else if ((gGameState->raceMode & 1) && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2) {
+            } else if ((gGameState->raceMode & 1) && (r->unk43C->unk1 & 0xF) == 2) {
                 e->place = 0xFA;
             } else if (gGameState->unk39 == 1) {
                 e->place = 0xFA;
@@ -35605,62 +35597,50 @@ s32 func_800B9958(u8* r) {
                 e->place = 0xFE;
             } else if (gGameState->raceMode & 4) {
                 D_800D9C4C = gGameState->frame;
-                if (gGameState->raceMode == 0x2C) {
-                    if (gGameState->frame > 0x34BC0) {
-                        e->place = 0xFA;
-                    }
-                } else if (gGameState->frame > 0x1A5E0) {
+                now = gGameState->frame;
+                if (gGameState->raceMode == 0x2C ? now > 0x34BC0 : now > 0x1A5E0) {
                     e->place = 0xFA;
                 }
             }
             if (gGameState->raceMode == 0x11 && (e->unk1 & 0xF) != 2) {
-                o = gRacers[*(u16*)(r + 0xAC) == 0]->unk43C;
+                o = gRacers[r->unkAC == 0]->unk43C;
                 if (o->unk28 == 0 && o->place < 0xF8) {
                     o->unk28 = gGameState->frame;
                 }
             }
         }
         if (e->place < 0xF7) {
-            e->place = Race_GetPlace((Racer*)r, 1);
+            e->place = Race_GetPlace(r, 1);
         }
         e->unk28 = gGameState->frame;
         func_800BC7CC(r);
-        Results_Record(*(u16*)(r + 0xAC), 1);
-        if (r == (u8*)gPlayer2Racer && !(gGameState->raceMode & 1) && gPlayer1Racer->unk43C->unk28 == gGameState->frame
+        Results_Record(r->unkAC, 1);
+        if (r == gPlayer2Racer && !(gGameState->raceMode & 1) && gPlayer1Racer->unk43C->unk28 == gGameState->frame
             && e->place < 0xF7 && (p2 = gPlayer1Racer->unk43C->place) < 0xF7) {
             p1 = e->place;
-            t = gPlayer1Racer->route.pos - D_800D6188->pos;
-            if (ABS(d) < ABS(t)) {
+            gap = gPlayer1Racer->route.pos - D_800D6188->pos;
+            if (ABS(gap) > ABS(d)) {
                 e->place = p2;
                 gPlayer1Racer->unk43C->place = p1;
-                D_800D5DA8[e->place - 1].id = *(u16*)(r + 0xAC);
+                D_800D5DA8[e->place - 1].id = r->unkAC;
                 D_800D5DA8[p1 - 1].id = gPlayer1Racer->unkAC;
             }
         }
-        if (gGameState->numPlayers != 2) {
-            return 1;
-        }
-        if (*(s16*)(r + 0x140) == 0) {
-            return 1;
-        }
-        if (*(u32*)(m + 0x25C) < 2 && *(u16*)(r + 0xAC) >= 2) {
-            t = *(s32*)(r + 0x30);
-            if (*(s32*)(r + 0x2C) < t) {
-                t = *(s32*)(r + 0x2C);
+        if (gGameState->numPlayers == 2 && r->unk140 != 0 && m->u25C.animClass < 2 && r->unkAC >= 2) {
+            t = r->playerDist[1];
+            if (r->playerDist[0] < t) {
+                t = r->playerDist[0];
             }
             d = t << 10;
             if (d > 0xC80) {
-                *(s16*)(r + 0x140) = 0;
-                *(s16*)(m + 0x140) = 0;
+                r->unk140 = 0;
+                m->unk140 = 0;
             }
         }
         return 1;
     }
     return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B9958);
-#endif
 
 void func_800954A0(u8* r, s32 a);
 s32 func_800BD388(u8* r);
