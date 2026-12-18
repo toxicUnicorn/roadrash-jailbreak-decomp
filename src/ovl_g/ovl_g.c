@@ -32065,9 +32065,6 @@ void func_800B11B4(u8* r, u8* b, s32 c, s32 d, s32* e, s16* f) {
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005B948);
 
-#ifdef NON_MATCHING
-// Cosine of angle a (4096 steps per circle) in 4.12 format
-// Косинус кута a (4096 кроків на коло) у форматі 4.12
 static inline s32 Trig_CosS(s32 a) {
     s16* t = (s16*)gSinCosTbl;
 
@@ -32081,30 +32078,29 @@ s32 func_800AF3B0(Racer* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
 // (Vec3_ScaleS). Otherwise temporarily sets o+4 = d (0x640000 for d < 0), calls func_800AF3B0 and on a hit
 // Racer_ApplyCrashDamage (force), a sound by kind c (0xD/4/0xC/0x11 or a random 0x32..0x36, overridden by the high
 // nibble of c), rumble for the player, mark ObjNode_AddKind1 by the hit side (0 → 4, 2 → 3); at the end returns o+4.
-// Checked against asm 2026-12-14: logic matches.
+// kind is first the push-off flags, then the bounce factor, then the damage (one variable in the original too)
 // Удар гонщика r об ребро доріжки o (нормаль dir, вид c, відстань d) — обробник із Racer_CollideEdges. Якщо r ковзає
 // вздовж стіни в стрибку (0x400 у 0x238), лише повертає напрям 0x360 до стіни (func_8007E868) і швидкість 0x1C8
 // (Vec3_ScaleS). Інакше тимчасово ставить o+4 = d (0x640000 для d < 0), викликає func_800AF3B0 і в разі удару —
 // Racer_ApplyCrashDamage (сила), звук за видом c (0xD/4/0xC/0x11 або випадковий 0x32..0x36, перекритий старшою тетрадою
-// c), вібрацію гравцеві, мітку ObjNode_AddKind1 за боком удару (0 → 4, 2 → 3); наприкінці повертає o+4.
-// Звірено з asm 2026-12-14: логіка збігається.
+// c), вібрацію гравцеві, мітку ObjNode_AddKind1 за боком удару (0 → 4, 2 → 3); наприкінці повертає o+4. kind — спершу
+// прапорці відштовхування, потім множник відскоку, потім шкода (в оригіналі це теж одна змінна)
 void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
     s32 slide;
-    s32 kind;
+    s32 ang;
+    u8* tbl;
     s32 dot;
+    s32 kind;
     s32 side;
     s32 save;
-    s32 n;
     s32 vol;
     s16* p;
 
-    if (((u8*)r->unk340) == (u8*)r + 0xAC && !(r->unk234 & 0x8000)) {
+    if ((u8*)r->unk340 == (u8*)r + 0xAC && !(r->unk234 & 0x8000)) {
         return;
     }
-    slide = !(r->unk230 & 0x8000000) && !(c & 0x200) && (r->u184.flags & 0x10) &&
-            r->speed > gEnvTuning.slideSpdMin;
+    slide = !(r->unk230 & 0x8000000) && !(c & 0x200) && (r->u184.flags & 0x10) && r->speed > gEnvTuning.slideSpdMin;
     if (slide && (r->u238.flags & 0x400)) {
-        p = r->unk360;
         if (!(r->u238.flags & 0x2000000)) {
             r->unk360[0] = r->rot[3][0];
             r->unk360[1] = r->rot[3][1];
@@ -32112,14 +32108,21 @@ void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
             r->unk35C = r->speed;
             r->u238.flags |= 0x2000000;
         }
-        func_8007E868(p, r->unk240, Trig_CosS(0x555 - Fix_ArcSin(p[1] << 4)), 0x6A51E);
+        p = r->unk360;
+        ang = Fix_ArcSin(p[1] << 4);
+        tbl = (u8*)gSinCosTbl;
+        func_8007E868(p, r->unk240, *(s16*)(tbl + ((((0x555 - ang) & 0xFFF) << 2) | 2)), 0x6A51E);
         Vec3_ScaleS(r->unk35C, p, r->vel);
         return;
     }
-    kind = (c & 0x400) ? (slide << 3) | 1 : (slide << 3) | 5;
+    kind = (slide << 3) | 1;
+    if (!(c & 0x400)) {
+        kind = (slide << 3) | 5;
+    }
     dot = Vec3_DotS(r->rot[3], dir);
-    side = 3;
-    if (dot >= -0xDDB2) {
+    if (dot < -0xDDB2) {
+        side = 3;
+    } else {
         side = (r->rot[3][0] * dir[2] >= r->rot[3][2] * dir[0]) << 1;
     }
     save = *(s32*)(o + 4);
@@ -32132,9 +32135,9 @@ void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
         if ((c & 0xF) == 8) {
             kind = 0;
         } else {
-            kind = ((c & 0xF) == 2 || (c & 0x400)) ? 4 : 6;
+            kind = Select01((c & 0xF) == 2 || (c & 0x400), 4, 6);
         }
-        n = Racer_ApplyCrashDamage(r, dot, kind << 16, 0x10000, side);
+        kind = Racer_ApplyCrashDamage(r, dot, kind << 16, 0x10000, side);
         if (r->speed > 0x1017E) {
             switch (c & 0xF) {
                 case 2:
@@ -32148,7 +32151,7 @@ void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
                     break;
                 case 3:
                 case 5:
-                    if (n >= 3) {
+                    if (kind >= 3) {
                         vol = 0x11;
                         break;
                     }
@@ -32171,10 +32174,10 @@ void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
                     break;
             }
             Sfx_PlayWorld(r->x, r->z, vol, 0);
-            if (r->unkAC < gGameState->numPlayers && *(u32*)(((u8*)r->model) + 0x25C) < 2 && D_8005B220 == 0) {
+            if (r->unkAC < gGameState->numPlayers && *(u32*)((u8*)r->model + 0x25C) < 2 && D_8005B220 == 0) {
                 Racer_HitRumble(r, NULL, r->speed, 0x165A1C, 1);
             }
-            if (n >= 2) {
+            if (kind >= 2) {
                 Sfx_PlayWorld(r->x, r->z, 0x31, 0);
             }
         }
@@ -32186,9 +32189,6 @@ void Racer_HitTrackEdge(Racer* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
     }
     *(s32*)(o + 4) = save;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_HitTrackEdge);
-#endif
 
 // Clamps v to 0..hi without branches; v is evaluated several times (as in CLAMP31 from ovl_i)
 // Обмеження v до 0..hi без розгалужень; v обчислюється кілька разів (як у CLAMP31 з ovl_i)
