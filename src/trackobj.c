@@ -561,7 +561,6 @@ typedef struct {
     /* 0x0 */ s16 v[3];
 } SVec3;
 
-
 s32 RotAverage4(SVec16* v0, SVec16* v1, SVec16* v2, SVec16* v3, s32* sxy0, s32* sxy1, s32* sxy2, s32* sxy3,
                 s32* p, s32* flag);
 
@@ -1054,7 +1053,6 @@ void ObjNode_AddKind2(TrackObj* o, s32* pos, s32 a) {
     TrackObj_ListAppend(o, i);
 }
 
-
 static inline s32 Fix12_MulInl(s32 a, s32 b) {
     return ((s64)a * b) >> 12;
 }
@@ -1287,7 +1285,6 @@ typedef struct Unk2AB14 {
     /* 0x60 */ s8 tex;
     /* 0x61 */ s8 col;
 } Unk2AB14;
-
 
 void ObjNode_DrawSprite(TrackObj* o, Unk2AB14* e);
 void TrackObjNode_Draw(TrackObj* o, ObjNode* e, u32 dt, s32 a, s32* res);
@@ -1539,7 +1536,6 @@ void Quad_RotatedVerts(s16* out, s16* c, s32 ang, s32 size) {
     out[9] = c[1] - s;
     out[10] = c[2];
 }
-
 
 // Four vertices of a segment: p and the point from Cam_WorldToView (height at least 0x40), each offset by ±13 in x
 // Чотири вершини відрізка: p і точка з Cam_WorldToView (висота не менша за 0x40), кожна зі зсувом ±13 за віссю x

@@ -1007,7 +1007,6 @@ s32 func_8005DA38(u8* p) {
     return 0;
 }
 
-
 extern ModelVarTbl gModelVarTbl;
 
 // Uploads 128×1 pixels of data to VRAM into slot n (x — from entry D_80053254 for the current player count,
@@ -5441,7 +5440,6 @@ done:
 #else
 INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_Spawn);
 #endif
-
 
 #ifdef NON_MATCHING
 // Racer_NameStrId (ovl_i, string number with the name/phrase for racer r by mode gGameState->raceMode): 152/184. The

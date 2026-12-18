@@ -3326,7 +3326,6 @@ void Pano_Draw(void) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pano_Draw);
 #endif
 
-
 extern s32 D_8005AD24;
 extern s32 D_8005AD28;
 extern s32 D_8005B308;
@@ -4697,7 +4696,6 @@ static inline s32 Select01(s32 c, s32 a, s32 b) {
     return b + (-c & (a - b));
 }
 
-
 void Obj_DrawTree(u8* a, s32 b);
 
 // Temporarily shifts point m from func_80066A84 (fields 2 and 4) by the vector from entry a+0x22C (0x100/0x104 for a
@@ -5831,7 +5829,6 @@ extern u32* P32 D_1F800028;
 extern u32 D_1F800034;
 extern u32 D_1F800038;
 
-
 // 2026-12-13: 221 → 141 (new Clip_Flags) → 67 — the POLY_GT4 write in inline Prim_AddGT4 (constant addresses instead of
 // symbols D_1F8000xx), the D_800D4CA8 base in variable pal. Remaining is the same as in Quad_SubdivideGT4: registers
 // mid, z/h and h * 2.
@@ -6673,7 +6670,6 @@ extern u8* P32 D_800CCE34;
 #define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
 #endif // PC_PORT
 
-
 #define SP_FACE ((SpFace*)0x1F80003C)
 #define SP_W48 (*(u32*)0x1F800048)
 #define SP_W4C (*(u32*)0x1F80004C)
@@ -6683,8 +6679,6 @@ extern u32* P32 D_1F800020;
 #define SXY(v) (((u32*)gVertSxy)[v])
 #define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-
-
 
 // Gouraud variant of Faces_DrawTextured: faces of group i of model o as POLY_GT3 (0x30 bytes) and POLY_GT4 (0x3C) with
 // a color per vertex from vertex table D_800CCE34 (+6 — index into D_800D4CA8) and tpage from 0x1F800078 by bits 4..7
@@ -7202,7 +7196,6 @@ extern u32 D_800523AC[];
 #define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
 #endif // PC_PORT
 
-
 // Face in scratchpad (0x1F80003C): header (bits 0..3 of word 2 — strip kind), uv and vertex numbers
 // Грань у scratchpad (0x1F80003C): заголовок (біти 0..3 слова 2 — вид смуг), uv і номери вершин
 typedef struct {
@@ -7538,7 +7531,6 @@ extern u32 D_800523AC[];
 #define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
 #endif // PC_PORT
 
-
 // Face in scratchpad (0x1F80003C): header (bits 0..3 of word 2 — strip kind), uv and vertex numbers
 // Грань у scratchpad (0x1F80003C): заголовок (біти 0..3 слова 2 — вид смуг), uv і номери вершин
 
@@ -7792,7 +7784,6 @@ extern u32 D_1F800038;
 #define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
 #endif // PC_PORT
 
-
 // Face in scratchpad (0x1F80003C) in the POLY_FT4 layout (uv, clut, tpage) and vertex numbers
 // Грань у scratchpad (0x1F80003C) у розкладці POLY_FT4 (uv, clut, tpage) і номери вершин
 typedef struct {
@@ -8015,7 +8006,6 @@ void Mat_SetTransposed(Mat* a, s32* v, Mat* o) {
     o->t[2] = v[2] >> 10;
     Mat_Transpose(a, o);
 }
-
 
 // Spherical interpolation of quaternions a and b (2.14) with parameter t (16.16): weights sin((1−t)·θ)/sin θ and
 // sin(t·θ)/sin θ, where θ = 0x400 − Fix_ArcSin(|a·b|); if the angle is small — linear; with a negative product the
@@ -8793,7 +8783,6 @@ static inline s32 Fix_Atan2Inl(s32 a, s32 b) {
 // розподіл регістрів і збереження на стек: оригінал тримає active у s8 (і бере його як зсув 1 для dist), rev у s7, lim
 // і slow — на стеку. Permuter (20 хв) — лише штучні прийоми (new_var для r+0x1E0, active = on).
 extern s32 D_800CE540[][2];
-
 
 // Squared length of vector v (16.16)
 // Квадрат довжини вектора v (16.16)
@@ -10966,11 +10955,9 @@ INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racers_UpdatePhysics);
 // b, якщо c (0 чи 1), інакше a — без розгалужень (a обчислюється двічі)
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 
-
 // Sets v[1] = y, no less than -a/b when a < b, and rescales v[0], v[2] to unit length (inlined func_8007E868)
 // Задає v[1] = y, не менше за -a/b, коли a < b, і перемасштабовує v[0], v[2] до одиничної довжини (вбудована
 // func_8007E868)
-
 
 // 2026-12-13: the old measurement of 0 was false: the draft itself does not link (Dir_SetYInl is defined in a disabled
 // block of another draft); with the helper added: 757 mismatches (branch target shifts from the start)
@@ -11645,7 +11632,6 @@ static inline void Steer_SetRatio(Racer* r, s32 d, s32 lo, s32 hi) {
         r->u260.bike.unk2A0 = 0x10000;
     }
 }
-
 
 void func_8008CF74(u8* r);
 
@@ -15047,7 +15033,6 @@ typedef struct {
 } KeyTbl;
 extern KeyTbl D_800D83B0;
 
-
 // Parses path script s (kind by s[1]) into keys r->key: 0 is keys with hold up to marker 5, 1 a mirrored path
 // (CamPath_MirrorKeys), 2 keys relative to the first one, 3 a single key; state r->state 0xB–0xE
 // The point pointer p is one function variable for all KEY_LOAD expansions (with a separate variable in each block,
@@ -15914,7 +15899,6 @@ typedef struct {
     u32 b8 : 1;
     u32 hi : 23;
 } Bits88140;
-
 
 // Flips the sign of r->unk158 for the duration of the func_8003A9D8(r) call; if bit 8 in r->unk24 was set before the
 // call, it stays set after it (OR)
@@ -17213,7 +17197,6 @@ found:
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Grid_FindNearest);
 #endif
 
-
 // Nearest other racer by track position (0x144); skips bots (id >= numPlayers) of type 2 without bit 0x10 in 0x3A0. If
 // func_80095410(r) returns nonzero, considers only racers with the same segment 0x168. Returns NULL if there is none
 // Найближчий за позицією на трасі (0x144) інший гонщик; ботів (id >= numPlayers) типу 2 без біта 0x10 у 0x3A0
@@ -17768,7 +17751,6 @@ void Pools_FreeByKey(s32 key, u32 player) {
 #else
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pools_FreeByKey);
 #endif
-
 
 // The active racer from list gRacerList[2] farthest along the track from gPlayer1Racer (the fallback fb stays NULL: it
 // is assigned only when it is already not NULL); func_8008C000(…, 2) for it, returns its inst or NULL
@@ -21261,7 +21243,6 @@ void Racer_UpdateMountState(Racer* r, s32 k) {
     }
     Racer_SetSide(r, old);
 }
-
 
 // Switches racer r to side side (bit 0 in 0x140): if it is on the bike, puts it back on the route and resets the state;
 // if on foot and the bike (0x254) is still on the track, returns it to the bike and sends events 4 and 0x12; otherwise
@@ -24992,7 +24973,6 @@ s32 Racer_CanInteract(Racer* a, Racer* b, s32 x, s32 y) {
     return res;
 }
 
-
 void Racer_EliminateCrash(u8* a, Racer* r);
 void func_8009FC80(u16 mm);
 // Reaction of racer r to a hit from id = HitHist_GetAttacker(r) (racer o from gRacerTbl). Without hit history, event 4
@@ -25229,7 +25209,6 @@ s32 Dist_Approx2D(u8* a, u8* b) {
     d <<= 16;
     return ABS(d);
 }
-
 
 // Racer r drops out after a collision with a: resets the speeds of r and its bike 0x354 (and bits 0x228), place 0xFE,
 // func_8001B3C8 for both numbers; takes the player position from point 0x1F8 (bike in state < 3) or from the bike, sets
@@ -26355,7 +26334,6 @@ s32 Obj_PlaceOnRoute(u8* a, u8* s, s32 k, s32 b) {
     return fail ^ 1;
 }
 
-
 extern u8* P32 gHazardObjs;
 void func_800A1318(u8* p, s32* v, u8* q);
 
@@ -27422,7 +27400,6 @@ void Props_Step(s32 dt) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Props_Step);
 #endif
 
-
 // Recovery after a collision: takes the point and normal from Road_FindContact (bit 0 in 0x184, result in 0x218) or
 // from segment 0x154; with a negative result and zero speed sets 0x1E0 = 0x1C9C4. If the result is not negative and the
 // normal's y < −0x266, normal 0x20A = −n, otherwise point 0x1F8 and n = −0x20A; then 0x1F8 = position + 0x20A · ((point
@@ -27584,7 +27561,6 @@ void Obj_BasisFromDesc(u8* d, u8* o) {
         }
     }
 }
-
 
 #define U16(o) (*(u16*)((u8*)r + (o)))
 
@@ -30528,7 +30504,6 @@ void func_800AC5BC(Racer* r, u8* q) {
     }
 }
 
-
 // Hit sound volume by strength n (Racer_ApplyCrashDamage): 0x30 for a hard one (n ≥ 3) or with flag 0x8000 in 0x234,
 // 0x12 for n == 2, otherwise 0x32 + random 0..3 (GetRCnt counter)
 // Гучність звуку удару за силою n (Racer_ApplyCrashDamage): 0x30 для сильного (n ≥ 3) чи з прапорцем 0x8000 у 0x234,
@@ -31979,7 +31954,6 @@ end:
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800AF3B0);
 #endif
 
-
 // d · v, where v is a 4.12 direction (s16[3])
 // d · v, де v — напрямок 4.12 (s16[3])
 #define DOT_S4(d, v) (Fix_MulInl((d)[0], (v)[0] << 4) + Fix_MulInl((d)[1], (v)[1] << 4) + Fix_MulInl((d)[2], (v)[2] << 4))
@@ -33368,7 +33342,6 @@ s32 Ray_PlaneDist(s32* p, s16* dir, s16* n, s32* q);
         (v)[1] = -(v)[1];                                                                                              \
         (v)[2] = -(v)[2];                                                                                              \
     }
-
 
 s32 Racer_CollideEdges(Racer* r, s32 a) {
     s16 nrm[3];
@@ -36235,7 +36208,6 @@ void func_800BADB8(u8* r, HitHist* h) {
     u8* q;
     u8* o;
     u8* m;
-
 
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers && (gGameState->unk39 == 1 || gGameState->unk39 == 2)) {
         func_800C9E74();
@@ -39726,7 +39698,6 @@ s32 func_800C2E9C(Racer* r, u8 k) {
     return 0;
 }
 
-
 // Event id for model r->unk22C: the current one (r->anim) — Model_Reset, events 0x91..0xB9 — ModelEv_SetFromTable
 // Подія id для моделі r->unk22C: поточна (r->anim) — Model_Reset, події 0x91..0xB9 — ModelEv_SetFromTable
 void Model_OnEvent(u16 id, Racer* r, u8 b, s32 c) {
@@ -39810,7 +39781,6 @@ void func_800C3104(Racer* r, s32 k) {
     }
 }
 
-
 // Animation model r+0x21C (pointer not cached: the original rereads it in every statement)
 // Модель анімації r+0x21C (без кешування покажчика: оригінал перечитує його в кожному операторі)
 #define ANIM (*(u8* P32*)((u8*)r + 0x21C))
@@ -39857,7 +39827,6 @@ void Anim_FrameByAngle(u8* r) {
     }
 }
 
-
 // Attaches r to q = r+0x254 (or to q+0x358 if r+0x23C has bit 0x20): offset r+0x244 = q+0xB8 − q+0x1F8, copy of the
 // matrix; if q+0x26C < 0 and q+0x268 ≥ −0xB2B8, the frame of the current event is taken as |q+0x268|·1.43 (at most 1)
 // of its length, otherwise the frame advances by the event length and Racer_UpdateKnockdown is called
@@ -39901,27 +39870,25 @@ void Model_AttachToRider(Racer* r) {
 
 #undef ANIM
 
-#ifdef NON_MATCHING
-// Rider_AnimFallByLean (G): 17 instructions — registers only: r and n in s0/s1 swapped. Changing the declaration order
-// of f/n gives the same result; permuter (600 s, 2026-10-30) — only 15 via new_var (hack). Also (2026-10-30): s16 n
-// (43), *(s16*) without cast (74), n-- separately (95), n and f before x (95)
-// 2026-12-13 (wave 4): -dl -dg dump — n 4 refs / 27 insn (0.30) outranks r 11 / 146 (0.23); in the original r comes
-// first, i.e. n must have 3 refs or a longer lifetime (≥ 36 insn)
-// Rider_AnimFallByLean (G): 17 інструкцій — лише регістри: r і n у s0/s1 навпаки. Зміна порядку оголошень f/n дає те
-// саме; permuter (600 с, 2026-10-30) — лише 15 через new_var (хак). Також (2026-10-30): s16 n (43), *(s16*) без
-// приведення типу (74), n-- окремо (95), n і f до x (95)
-// 2026-12-13 (хвиля 4): дамп -dl -dg — n 4 звертання / 27 insn (0.30) випереджає r 11 / 146 (0.23); в оригіналі r
-// першим, тобто n має мати 3 звертання чи довше життя (≥ 36 insn)
 void Racer_UpdateKnockdown(Racer* r);
 
 #define MDL(r) (*(u8* P32*)((u8*)(r) + 0x21C))
 
+// Sets the frame of animation 0x21C of racer r to t (16.16): flag 8, whole frame, its remainder in ticks (0x18 per
+// frame), zero speed
+// Ставить кадр анімації 0x21C гонщика r у t (16.16): прапорець 8, цілий кадр, його залишок у тактах (0x18 на кадр),
+// нульова швидкість
+static inline void Anim_SetFrame16(Racer* r, s32 t) {
+    *(u32*)(MDL(r) + 0x24) |= 8;
+    *(s32*)(MDL(r) + 0x10) = t >> 16;
+    *(s32*)(MDL(r) + 0x20) = (*(s32*)(MDL(r) + 0x18) * (t - (*(s32*)(MDL(r) + 0x10) << 16))) >> 16;
+    *(s32*)(MDL(r) + 0x1C) = 0;
+}
+
 // Rider fall animation r: frame of animation 0x21C is proportional to the bike lean |0x28C| (0xB2B8..0x138C2 → 0..n);
-// beyond the limit — the last frame and Racer_UpdateKnockdown.
-// Checked against asm 2026-12-14: logic matches.
+// beyond the limit — the last frame and Racer_UpdateKnockdown
 // Анімація падіння вершника r: кадр анімації 0x21C пропорційний нахилу |0x28C| мотоцикла (0xB2B8..0x138C2 → 0..n); за
-// межею — останній кадр і Racer_UpdateKnockdown.
-// Звірено з asm 2026-12-14: логіка збігається.
+// межею — останній кадр і Racer_UpdateKnockdown
 void Rider_AnimFallByLean(Racer* r) {
     u8* f;
     s32 n;
@@ -39935,21 +39902,12 @@ void Rider_AnimFallByLean(Racer* r) {
         t = Fix_Mul64(x - 0xB2B8, 0x1E8EC);
         t = CLAMP0(t, 0x10000);
         t *= n;
-        *(u32*)(MDL(r) + 0x24) |= 8;
-        *(s32*)(MDL(r) + 0x10) = t >> 16;
-        *(s32*)(MDL(r) + 0x20) = (*(s32*)(MDL(r) + 0x18) * (t - (*(s32*)(MDL(r) + 0x10) << 16))) >> 16;
-        *(s32*)(MDL(r) + 0x1C) = 0;
+        Anim_SetFrame16(r, t);
     } else {
-        *(u32*)(MDL(r) + 0x24) |= 8;
-        *(s32*)(MDL(r) + 0x10) = n;
-        *(s32*)(MDL(r) + 0x20) = (*(s32*)(MDL(r) + 0x18) * ((n - *(s32*)(MDL(r) + 0x10)) << 16)) >> 16;
-        *(s32*)(MDL(r) + 0x1C) = 0;
+        Anim_SetFrame16(r, n << 16);
         Racer_UpdateKnockdown(r);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Rider_AnimFallByLean);
-#endif
 
 #ifdef NON_MATCHING
 // 2026-10-30: `p[i + 1] = D_800CCBBC[off + i + 1]` in a plain for — 60 (was 67); n = D[off] without + 2 and u8/s32 n —
@@ -41631,7 +41589,6 @@ void Results_DrawVersus(void) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Results_DrawVersus);
 #endif
 
-
 // Two-player results table in rectangle r: for podium players from ids — saves time and place (Results_SavePlayer),
 // then both players in two columns a and b: labels 0xAB/0xAC (with bit 8 in gGameState->raceMode — 0xA9/0xAA and
 // counters gPlayerRecs[0..1] together with [2..3]), strings 0xAD–0xB2: place, time and counter pairs "%d / %d". If
@@ -41933,7 +41890,6 @@ void Frame_SwapBuffers(void) {
     D_8005B598 = ot;
 }
 
-
 // Starts the frame of player i: ordering table D_8005B59C from the current buffer, frame start D_800CD660 (the draw
 // buffer for the first player until the frame is shown, otherwise the display buffer); for two players — clears the
 // player's output area, then the background, Marker_Draw and, if the frame is shown, DrawOTag right away (D_8005B588 =
@@ -41964,7 +41920,6 @@ void Frame_BeginPlayer(s32 i) {
         D_8005B588 = 1;
     }
 }
-
 
 // Draws the HUD ordering table of player i (before that, if needed, adds the sun glare at point pos[i])
 // Малює таблицю впорядкування HUD гравця i (перед тим, якщо треба, додає сяйво сонця в точці pos[i])
@@ -42180,7 +42135,6 @@ void func_80068D20(u8* r, u8* e, s32 c);
 s32 ModelSlot_Alloc(Racer* r, s32 flag);
 void Racer_PlaceOnRoute(Racer* p);
 u8* func_800A2630(u8* a, s32 b);
-
 
 void Race_PlaceStartObjects(s32 k) {
     u8 desc[0x40];

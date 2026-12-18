@@ -1520,7 +1520,6 @@ s32 TrkObj_Matches(Unk39CFC* a, Unk39CFCb* b) {
     return 0;
 }
 
-
 // Searches for the entry that corresponds to b: first the current entry of o, then all gTrkSlots entries.
 // For an object that does not belong to an on-screen player the current entry takes priority
 // Шукає запис, що відповідає b: спершу поточний запис o, далі всі записи gTrkSlots.
@@ -2055,7 +2054,6 @@ void Obj_SetRouteEnt(Unk3AF9C* p, s32 flag, Racer* x) {
     }
 }
 
-
 // Initially assigns the route entry (Ent120) to p->unk100: by racer e (and marks it in the entry),
 // for k == 1 — by the slot's racer, otherwise by direction p->unkBC or by the entry of object x
 // Початково призначає p->unk100 запис маршруту (Ent120): за гонщиком e (і позначає його в записі),
@@ -2487,7 +2485,6 @@ s32 IdTables_CollectValsById(s32 id, s32 kind, s32* out, s32 max) {
     return n;
 }
 
-
 // Searches the group for the entry (kind, sub): *val gets its value from refs, *found the entry itself;
 // returns the data address (0x1C bytes each) or 0
 // Шукає в групі запис (kind, sub): у *val його значення з refs, у *found сам запис;
@@ -2558,7 +2555,6 @@ u8* TrkData_FindAtPos(Unk3BD2C* a, s32 pos, s32 sub, s32* val) {
     }
     return res;
 }
-
 
 // If the object is on a regular route near a node (Route_NextJunction), tries the neighbouring sections of the node
 // (Ent104 of the track file): switches to the first one where its node is closer than on the current one
@@ -2759,7 +2755,6 @@ s32 Obj_RouteHudFlags(Unk36614* o) {
     return fl;
 }
 
-
 s32 Plane_SignedDist(void* pt, u8* a, u8* b);
 
 // Advances the cursor over the group's segments while point pt lies beyond the boundary of the next segment
@@ -2920,7 +2915,6 @@ set:
 fail:
     return 0;
 }
-
 
 // Unregisters id for side side: if the other side still holds the entry, only clears its own value (returns the index
 // if the entry passes to the other side, otherwise 6); if not — frees the entry (-1). The gRacers test has the same
@@ -3156,7 +3150,6 @@ s32 TrkFile_Parse(s32 a, u16 id) {
     }
     return 1;
 }
-
 
 // The track file is moved from old to new: shifts by new - old the pointers of all objects standing on it (players,
 // racers with trailers and models, lists gRacerList[2..6])
@@ -3503,7 +3496,6 @@ void Obj_StepRouteAll(void) {
     }
 }
 
-
 // The road block (RoadSect) at the edge of route section id in list l (only for l with one neighbour in the edge
 // direction, unk10 == 1, unkC == 0): the first zone of the section if the Ent24 boundary leads forward (unk2 > 0),
 // otherwise the last one; *dir — the boundary direction. NULL — there is no block
@@ -3543,7 +3535,6 @@ RoadSect* func_8003E1E8(Ent20List* l, s32 id, s32* dir) {
     }
     return res;
 }
-
 
 // Ent20List.edgeList
 typedef struct Edge18List {
@@ -3906,7 +3897,6 @@ s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* s
     out->flags = (out->flags & ~0xF) | res;
     return 0;
 }
-
 
 s32 func_8003EE68(Obj1F0* o, UnkEE68* a, UnkEE68b* b, s32 c) {
     u8 r = 0;
