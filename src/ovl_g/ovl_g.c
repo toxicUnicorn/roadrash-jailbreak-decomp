@@ -9118,39 +9118,49 @@ static inline s32 SDivInl(s32 a, s32 b) {
     return FIX_DIV_SIGNED(a, b);
 }
 
-#ifdef NON_MATCHING
-// Racer_UpdateTurn (G): 77 structural differences (2026-10-29; was 82 — one division via inline SDivInl). Registers
-// differ from the very start: in the original r — s0, m — s2, speed v — s4 (lives across a call), bit 27 of flags 0x230
-// — s5, dv — in argument slot sp+0x40. The branch order is already as in the original (0x268 || fly first, x >= d
-// first, 0x20000 → 0x10000 → the rest), cosine via +1 (Trig_SinCosInl, here copy TrigSC_T). AddIfT/TrigSC_T are copies
-// of AddIf and Trig_SinCosInl, which are defined below in ovl_g.c: move them above before inserting.
-// Racer_UpdateTurn (G): 77 структурних розбіжностей (2026-10-29; було 82 — одне ділення через inline SDivInl). Регістри
-// інші з самого початку: в оригіналі r — s0, m — s2, швидкість v — s4 (переживає виклик), біт 27 прапорців 0x230 — s5,
-// dv — у слоті аргументу sp+0x40. Порядок гілок уже як в оригіналі (0x268 || fly першою, x >= d першою, 0x20000 →
-// 0x10000 → решта), косинус — через +1 (Trig_SinCosInl, тут копія TrigSC_T). AddIfT/TrigSC_T — копії AddIf і
-// Trig_SinCosInl, які в ovl_g.c визначено нижче: перед вставкою перенести їх вище.
-static inline s32 TrigSC_T(s32 a, s32 c) {
+// Signed 16.16 division; unlike FIX_DIV_SIGNED, the first branch tests b <= 0 (as a macro and inline)
+// Знакове ділення 16.16; на відміну від FIX_DIV_SIGNED, перша гілка перевіряє b <= 0 (макросом і inline)
+#define TURN_DIV(a, b) \
+    ((a) > 0 ? ((b) <= 0 ? -Fix_Div(a, -(b)) : Fix_Div(a, b)) : ((b) > 0 ? -Fix_Div(-(a), b) : Fix_Div(-(a), -(b))))
+
+// Offset of the sine (c = 0) or cosine (c = 1) of angle a in gSinCosTbl
+// Зміщення синуса (c = 0) чи косинуса (c = 1) кута a в gSinCosTbl
+static inline s32 TurnIdx(s32 a, s32 c) {
+    return ((a & 0xFFF) << 1) + c;
+}
+
+static inline s32 TurnDiv(s32 a, s32 b) {
+    if (a > 0) {
+        if (b <= 0) {
+            return -Fix_Div(a, -b);
+        }
+        return Fix_Div(a, b);
+    }
+    if (b > 0) {
+        return -Fix_Div(-a, b);
+    }
+    return Fix_Div(-a, -b);
+}
+
+// Cosine (16.16) of an angle in 16.16 radians
+// Косинус (16.16) кута в радіанах 16.16
+static inline s32 TurnCos(s32 x) {
     s16* t = (s16*)gSinCosTbl;
 
-    return t[((a & 0xFFF) << 1) + c] << 4;
+    return t[TurnIdx((x * 652) >> 16, 1)] << 4;
 }
 
-static inline s32 AddIfT(s32 c, s32 d, s32 b) {
-    return b + (-c & d);
-}
-
-// Purpose: turning of racer r for frame dt (att — has partner 0x358, dv — addition from the player's steering): in
-// turnaround mode (0x8000 without 0x100000) runs timer 0x2C8 and angle 0x27C (linearly, by cosine of a half or full
-// circle) and Racer_Steer; otherwise moves steering 0x1E8 toward target 0xC4 at speed 0x248 · dt within ±m+0xE8 and
-// computes minimum speed 0x39C.
-// Checked against asm 2026-12-14: the logic matches.
-// Призначення: поворот гонщика r за кадр dt (att — є напарник 0x358, dv — додаток від керма гравця): у режимі розвороту
-// (0x8000 без 0x100000) веде таймер 0x2C8 і кут 0x27C (лінійно, косинусом півкола чи повного кола) і Racer_Steer;
-// інакше наближає кермо 0x1E8 до цілі 0xC4 зі швидкістю 0x248 · dt у межах ±m+0xE8 і рахує мінімальну швидкість 0x39C.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Turning of racer r for frame dt (att — has partner 0x358, dv — addition from the player's steering): in turnaround
+// mode (0x8000 without 0x100000) runs timer 0x2C8 and angle 0x27C (linearly, by cosine of a half or full circle) and
+// Racer_Steer; otherwise moves steering 0x1E8 toward target 0xC4 at speed 0x248 · dt within ±m+0xE8 and computes
+// minimum speed 0x39C.
+// Поворот гонщика r за кадр dt (att — є напарник 0x358, dv — додаток від керма гравця): у режимі розвороту (0x8000 без
+// 0x100000) веде таймер 0x2C8 і кут 0x27C (лінійно, косинусом півкола чи повного кола) і Racer_Steer; інакше наближає
+// кермо 0x1E8 до цілі 0xC4 зі швидкістю 0x248 · dt у межах ±m+0xE8 і рахує мінімальну швидкість 0x39C.
 void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
     u8* m;
     u32 f;
+    u32 u;
     s32 hold;
     s32 fly;
     s32 v;
@@ -9161,66 +9171,78 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
     s32 lim;
     s32 tgt;
     s32 hit;
-    s32 lo;
     s32 q;
-    s32 aq;
-    s32 a;
+    s32 angle;
+    s32 accel;
+    s32 start;
+    s32 timer;
+    s32 total;
+    s32 period;
+    s32 absAccel;
+    s32 accelMin;
+    s32 top;
+    s32 d;
+    s32 sum;
 
     f = r->unk230;
-    hold = (f >> 27) & 1;
+    m = (u8*)r->unk22C;
+    hold = f >> 27;
     fly = (r->u238.flags & 0x600) != 0;
-    v = AddIfT(fly, r->speed - r->unk240, r->unk240);
-    m = ((u8*)r->unk22C);
+    v = r->unk240 + (-fly & (r->speed - r->unk240));
+    hold &= 1;
     if ((f & 0x108000) == 0x8000) {
         if (f & 0x80) {
-            r->u260.bike.unk2C8 = (f & 0x10000) ? 0 : -*(s32*)(m + 0x1A0);
+            if (!(f & 0x10000)) {
+                start = -*(s32*)(m + 0x1A0);
+            } else {
+                start = 0;
+            }
+            r->u260.bike.unk2C8 = start;
             r->unk248 = 0;
             r->unk230 &= ~0x80;
             r->unk234 &= ~2;
         }
         t = r->u260.bike.unk2C8;
         if (t < 0) {
-            t += dt;
-            r->u260.bike.unk2C8 = t;
-            if (t > 0) {
-                t = 0;
+            timer = t + dt;
+            r->u260.bike.unk2C8 = timer;
+            if (timer > 0) {
+                timer = 0;
             }
-            r->u260.bike.unk2C8 = t;
+            r->u260.bike.unk2C8 = timer;
         } else if (r->u260.bike.unk27C != 0) {
             if (t == 0) {
                 if (v < *(s32*)(m + 0x164)) {
-                    v = *(s32*)(m + 0x16C);
+                    d = *(s32*)(m + 0x16C);
                 } else if (v > *(s32*)(m + 0x168)) {
-                    v = *(s32*)(m + 0x170);
+                    d = *(s32*)(m + 0x170);
                 } else {
-                    v = *(s32*)(m + 0x16C) + Fix_Mul64(v - *(s32*)(m + 0x164), *(s32*)(m + 0x174));
+                    d = *(s32*)(m + 0x16C) + Fix_Mul64(v - *(s32*)(m + 0x164), *(s32*)(m + 0x174));
                 }
                 r->u260.bike.unk284 = r->u260.bike.unk27C;
-                aq = ABS_BR(r->u260.bike.unk284);
-                v = SDivInl(aq, v);
-                r->unk2D8 = v;
-                if (v < 0x2666) {
-                    r->unk230 |= 0x20000;
+                angle = ABS(r->u260.bike.unk284);
+                period = TURN_DIV(angle, d);
+                r->unk2D8 = period;
+                u = r->unk230;
+                if (period < 0x2666) {
+                    u |= 0x20000;
                 }
+                r->unk230 = u;
             }
-            v = r->unk2D8;
-            x = r->u260.bike.unk2C8 + dt;
-            r->u260.bike.unk2C8 = x;
-            if (x >= v) {
+            d = r->unk2D8;
+            k = r->u260.bike.unk2C8 + dt;
+            r->u260.bike.unk2C8 = k;
+            if (k >= d) {
                 r->u260.bike.unk27C = 0;
             } else {
-                v = FIX_DIV_SIGNED(x, v);
+                q = TurnDiv(k, d);
                 if (r->unk230 & 0x20000) {
-                    v = 0x10000 - v;
-                    k = r->u260.bike.unk284;
+                    r->u260.bike.unk27C = Fix_Mul64(r->u260.bike.unk284, 0x10000 - q);
                 } else if (r->unk230 & 0x10000) {
-                    v = TrigSC_T((Fix_Mul64(0x1921F, v) * 652) >> 16, 1);
-                    k = r->u260.bike.unk284;
+                    r->u260.bike.unk27C = Fix_Mul64(r->u260.bike.unk284, TurnCos(Fix_Mul64(0x1921F, q)));
                 } else {
-                    v = TrigSC_T((Fix_Mul64(0x3243F, v) * 652) >> 16, 1) + 0x10000;
-                    k = r->u260.bike.unk284 >> 1;
+                    r->u260.bike.unk27C = Fix_Mul64(r->u260.bike.unk284 >> 1, TurnCos(Fix_Mul64(0x3243F, q)) + 0x10000);
                 }
-                r->u260.bike.unk27C = Fix_Mul64(k, v);
             }
         }
         Racer_Steer(r);
@@ -9230,12 +9252,13 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
         if (att) {
             *(s32*)(((u8*)r->unk358) + 0x1E8) = r->unk1E8;
         }
-        if (dv == 0) {
-            return;
+        if (dv != 0) {
+            sum = r->unk1E8 + dv;
+            r->unk1E8 = sum;
+            top = *(s32*)(m + 0xE8);
+            r->unk1E8 = CLAMP_LOHI(sum, -top, top);
+            Racer_LeanFromSteer(r);
         }
-        r->unk1E8 += dv;
-        lim = *(s32*)(m + 0xE8);
-        r->unk1E8 = CLAMP_LOHI(r->unk1E8, -lim, lim);
     } else {
         if (att) {
             w = *(s32*)(((u8*)r->unk358) + 0x1E8);
@@ -9245,11 +9268,12 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
         r->unk230 &= ~0x30000;
         if (r->u260.bike.unk268 != 0 || fly) {
             r->unk248 = Fix_Mul64(r->unk248, *(s32*)(m + 0x138));
-            t = Fix_Mul64(*(s32*)(m + 0xE8), *(s32*)(m + 0x138));
-            lim = ABS_BR(w);
-            if (lim < t) {
-                lim = t;
+            lim = Fix_Mul64(*(s32*)(m + 0xE8), *(s32*)(m + 0x138));
+            t = ABS(w);
+            if (t < lim) {
+                t = lim;
             }
+            lim = t;
         } else {
             lim = *(s32*)(m + 0xE8);
             if (att && w > 0) {
@@ -9259,47 +9283,43 @@ void Racer_UpdateTurn(Racer* r, s32 att, s32 dv, s32 dt) {
         if ((r->unk234 & 6) == 4) {
             r->unk248 = Fix_Mul64(r->unk248, *(s32*)(m + 0x13C));
         }
-        tgt = ((s32*)((u8*)r + 0xC4))[0];
+        tgt = *(s32*)((u8*)r + 0xC4);
         x = Fix_MulInl(r->unk248, dt) + w;
         hit = 0;
         if ((r->unk230 & 0x200000) && ((w <= tgt && tgt <= x) || (tgt <= w && x <= tgt))) {
             hit = 1;
         }
-        x = AddIfT(hit, tgt - x, x);
-        lo = *(s32*)(m + 0xE0) >> 1;
+        x += (-hit & (tgt - x));
+        v = *(s32*)(m + 0xE0) >> 1;
         if (hold) {
-            if (r->unk230 & 0x1000000) {
-                r->unk230 &= ~0x1000000;
+            u = r->unk230;
+            if (u & 0x1000000) {
                 x = tgt;
+                r->unk230 = u & ~0x1000000;
             }
             if (r->unk230 & 0x400000) {
                 r->unk39C = 0x50000;
             } else if (x != tgt && ABS(tgt) > 0x6666 && !(*((u8*)r->unk43C) & 1)) {
-                q = FIX_DIV_SIGNED(tgt - w, dt);
-                a = *(s32*)(m + 0x178);
-                aq = ABS(q);
-                if (aq > a) {
+                accel = TURN_DIV(tgt - w, dt);
+                absAccel = ABS(accel);
+                accelMin = *(s32*)(m + 0x178);
+                if (absAccel > accelMin) {
                     r->unk39C = *(s32*)(m + 0x164);
-                } else if (aq > *(s32*)(m + 0x17C)) {
-                    r->unk39C = *(s32*)(m + 0x164) + FIX_DIV_SIGNED(aq - a, *(s32*)(m + 0x180));
+                } else if (absAccel > *(s32*)(m + 0x17C)) {
+                    r->unk39C = *(s32*)(m + 0x164) + TURN_DIV(absAccel - accelMin, *(s32*)(m + 0x180));
                 }
-                if (lo < r->unk39C) {
-                    lo = r->unk39C;
-                }
-                r->unk39C = lo;
+                v = v < r->unk39C ? r->unk39C : v;
+                r->unk39C = v;
             }
         }
         if (att) {
             *(s32*)(((u8*)r->unk358) + 0x1E8) = x;
         }
-        x += dv;
-        r->unk1E8 = CLAMP_LOHI(x, -lim, lim);
+        total = x + dv;
+        r->unk1E8 = CLAMP_LOHI(total, -lim, lim);
+        Racer_LeanFromSteer(r);
     }
-    Racer_LeanFromSteer(r);
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_UpdateTurn);
-#endif
 
 void func_80074C84(u8* head, s32 b) {
     u8* n;
