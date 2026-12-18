@@ -22021,6 +22021,8 @@ static inline s32 RouteEdge_Facing(Racer* r, u8* e) {
 // goes to v0 instead of the result register, and s/lo of the node test take a0/v0 instead of v0/v1.
 // 2026-12-15: перевірка ребра як inline RouteEdge_Facing, швидкість в окремій змінній len — 24 → 8: сума ребра йде
 // у v0 замість регістра результату, а s/lo перевірки вузла беруть a0/v0 замість v0/v1.
+// 2026-12-19: 2 left, the same as in Racer_HitWall: the flag of node byte 0x31 must be in v1
+// 2026-12-19: лишилося 2, як і в Racer_HitWall: ознака з байта вузла 0x31 має бути у v1
 void Racer_StepAirborne(Racer* r, s32 dt) {
     s32 face;
     s32 hit;
@@ -22054,16 +22056,21 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
                 }
                 t = dz + (dz >> 1);
                 if (dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6) < 0x32) {
-                    face = RouteEdge_Facing(r, e);
+                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
+                        face = 0;
+                    } else {
+                        face = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
+                               + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16);
+                        face = face > 0;
+                    }
                     nrm = (s16*)(e + 0x10);
                 }
             }
         }
         if ((r->u184.flags & 1) && r->unk174[0] != 0 && !((*(u32*)((u8*)r + 0x24) >> 9) & 1)) {
-            s = ((u8*)r->at.node);
             v = r->at.unk10;
-            lo = s[0x31];
-            if ((v > 0 ? s[0x30] : lo) != 0) {
+            d = ((u8*)r->at.node)[0x31];
+            if ((v > 0 ? ((u8*)r->at.node)[0x30] : d) != 0) {
                 d = Vec3_DotS(r->rot[3], (s16*)(((u8*)r->at.node) + 2));
                 hit = 0;
                 s = ((u8*)r->at.node);
@@ -22082,7 +22089,13 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
             } else {
                 e = Route_FindEdge(r);
                 if (e != NULL) {
-                    hit = RouteEdge_Facing(r, e);
+                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
+                        hit = 0;
+                    } else {
+                        hit = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
+                              + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16);
+                        hit = hit > 0;
+                    }
                     if (hit) {
                         nrm = (s16*)(e + 0x10);
                     }
@@ -22105,8 +22118,7 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
         Vec3_ScaleToS(RECIP_SIGNED(len), r->vel, r->rot[3]);
     }
     Basis_OrthoFromZ(r);
-    if (RACER_IS_HUMAN(r->unkAC) &&
-        !(r->u184.flags & 1)) {
+    if (RACER_IS_HUMAN(r->unkAC) && !(r->u184.flags & 1)) {
         if (Route_DirAt(r, r->at.unk14, r->at.unk10, (u8*)r + 0x148, r->unk204[1]) == 1) {
             r->unk204[1][0] = -r->unk204[1][0];
             r->unk204[1][1] = -r->unk204[1][1];
