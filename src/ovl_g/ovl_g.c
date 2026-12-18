@@ -42895,32 +42895,28 @@ void func_800CB84C(u8* p) {
     }
 }
 
-#ifdef NON_MATCHING
-// Kind2_Spawn (G): 76 structural mismatches (2026-10-29; was 97 — InstPool_Alloc failure as the first branch, the
-// kind's speed is read before the 0x1B6..0x1BA writes, as in Ghidra).
-// The original has the look choice (Kind2_PickLook) separately in three id branches (< 0x13, 0x15, the rest) — ours GCC
-// merges two of them; early return 0 and failure — via a shared exit; registers s0/s1 for s and d swapped.
-// Kind2_Spawn (G): 76 структурних розбіжностей (2026-10-29; було 97 — невдача InstPool_Alloc першою гілкою, швидкість
-// виду читається до записів 0x1B6..0x1BA, як у Ghidra).
-// Вибір вигляду (Kind2_PickLook) оригінал має окремо в трьох гілках id (< 0x13, 0x15, решта) — у нас GCC зливає дві з
-// них; ранні return 0 і невдача — через спільний вихід; регістри s0/s1 для s і d навпаки.
 extern s16 D_800CE580;
 void RouteNode_Project(s32* pos, RouteNode* m, s32* a, s32* b);
 
 // Look of kind-2 object s: for kind s[0x236] with nonzero unk0 — randomly 1 or 2, otherwise 0
 // Вигляд об'єкта s виду 2: для виду s[0x236] з ненульовим unk0 — випадково 1 або 2, інакше 0
 static inline void Kind2_PickLook(u8* s, u8* p) {
+    s32 look;
+
     if (D_800CCC20[s[0x236]].unk0 != 0) {
-        *p = (Rand_Next() & 1) ? 1 : 2;
+        look = (Rand_Next() & 1) ? 1 : 2;
     } else {
-        *p = 0;
+        look = 0;
     }
+    *p = look;
 }
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Creates a kind-2 object from its route entry d (att — put it at the entry's own position instead of the route node):
+// takes a slot of gPoolObj23C, places it on the route, picks its look, and drops it again if it is not visible or no
+// model instance is left.
+// Створює об'єкт виду 2 за записом маршруту d (att — ставити в позицію самого запису, а не вузла маршруту): бере місце
+// в gPoolObj23C, ставить на маршрут, вибирає вигляд і знову звільняє, якщо об'єкта не видно або бракує екземпляра моделі.
 u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
-    s32 over;
     RoutePos pos;
     RouteAt at;
     void* l;
@@ -42930,14 +42926,16 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     s32 i;
     s32 j;
     u32 id;
-    u32 k;
     u8* p;
     s32 t;
-    s16 c;
+    s32 side;
     u8* q;
     s32 spd;
 
-    if (gInstPool.count == gInstPool.capacity || D_800CE580 == 0) {
+    if (gInstPool.count == gInstPool.capacity) {
+        return NULL;
+    }
+    if (D_800CE580 == 0) {
         return NULL;
     }
     pos.key = *(s32*)(d + 8);
@@ -42947,7 +42945,6 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     if (l == NULL) {
         return NULL;
     }
-    s = NULL;
     if (gPoolObj23C.items != NULL && gPoolObj23C.firstFree < 4 && gPoolObj23C.used < D_800D8744) {
         i = gPoolObj23C.firstFree;
         for (j = i + 1, o = (u8*)&gPoolObj23C.items[j]; j < 4; j++, o += 0x23C) {
@@ -42956,12 +42953,15 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
             }
         }
         gPoolObj23C.firstFree = j;
-        s = (u8*)&gPoolObj23C.items[i];
-        *(u16*)(s + 0xAC) = i + 0x40;
+        o = (u8*)&gPoolObj23C.items[i];
+        *(u16*)(o + 0xAC) = i + 0x40;
         gPoolObj23C.used++;
         if (gPoolObj23C.last < i) {
             gPoolObj23C.last = i;
         }
+        s = o;
+    } else {
+        s = NULL;
     }
     if (s == NULL) {
         return NULL;
@@ -42975,7 +42975,8 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         *(s32*)(d + 0x1C) += (Rand_Next() % *(u32*)(d + 0x28)) << 16;
     }
     if (!func_8003A700(l, &pos, &at)) {
-        goto fail;
+        func_8008C000(s + 0xAC, 2);
+        return NULL;
     }
     if ((pos.key >> 16) == 1) {
         SegCursor_Advance(&at, (s32*)(d + 0x14));
@@ -42984,7 +42985,8 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     n = *(RouteNode* P32*)(s + 0x154);
     *(s32*)(s + 0xB4) = Model_ApplyVariant(s, 4, 0xFFFF, 0);
     if (*(s32*)(s + 0xB4) == 0xFFFF) {
-        goto fail;
+        func_8008C000(s + 0xAC, 2);
+        return NULL;
     }
     id = *(u16*)(d + 2);
     p = s + 0x234;
@@ -42992,20 +42994,17 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         s[0x236] = id;
         Kind2_PickLook(s, p);
     } else if (id == 0x13) {
-        k = Rand_Next();
+        s[0x236] = Rand_Next() % 13;
         s[0x234] = 1;
-        s[0x236] = k % 13;
     } else if (id == 0x14) {
-        k = Rand_Next();
+        s[0x236] = Rand_Next() % 13;
         s[0x234] = 2;
-        s[0x236] = k % 13;
     } else if (id == 0x15) {
         s[0x236] = Rand_Next() % 13;
         Kind2_PickLook(s, p);
     } else if (id == 0x16) {
-        k = Rand_Next();
+        s[0x236] = Rand_Next() % 6 + 13;
         s[0x234] = 0;
-        s[0x236] = k % 6 + 13;
     } else {
         s[0x236] = Rand_Next() % 19;
         Kind2_PickLook(s, p);
@@ -43049,35 +43048,33 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     *(s32*)(s + 0x13C) = 0x4B0000;
     *(s16*)(s + 0x140) = Obj_CheckVisible(s + 0xAC);
     if (*(s16*)(s + 0x140) == 0) {
-        goto fail;
+        func_8008C000(s + 0xAC, 2);
+        return NULL;
     }
     Route_UpdateMove(s, 1, 0, -1);
     func_8003DF54((Obj1F0*)s, 1, -1);
     t = *(s32*)(s + 0x158);
     if (t < 0 && t < *(s32*)(s + 0x190)) {
-        over = *(s32*)(s + 0x190) - t;
-        over += 0x10000;
-        Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), over, (s32*)(s + 0xB8));
+        Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), *(s32*)(s + 0x190) - t + 0x10000, (s32*)(s + 0xB8));
     } else if (*(s32*)(s + 0x19C) < *(s32*)(s + 0x158)) {
         Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), *(s32*)(s + 0x19C) - *(s32*)(s + 0x158) - 0x10000,
                         (s32*)(s + 0xB8));
     }
     if (att == 0) {
         *(s32*)(s + 0x158) = *(s32*)(d + 0x20);
-        t = *(s32*)(d + 0x20);
-        if (ABS(t) == 0x10000 && (q = *(u8* P32*)(s + 0x174)) != NULL) {
-            if (t > 0) {
+        side = *(s32*)(d + 0x20);
+        if (ABS(side) == 0x10000 && (q = *(u8* P32*)(s + 0x174)) != NULL) {
+            if (side > 0) {
                 if (*(s16*)(q + 0x8A) != 0) {
-                    t = *(s32*)(q + 0xA0) + 0x10000;
+                    *(s32*)(s + 0x158) = *(s32*)(q + 0xA0) + 0x10000;
                 } else {
-                    t = *(s32*)(q + 0x90) - 0x10000;
+                    *(s32*)(s + 0x158) = *(s32*)(q + 0x90) - 0x10000;
                 }
             } else if (*(s16*)(q + 0xA) != 0) {
-                t = *(s32*)(q + 0x20) - 0x10000;
+                *(s32*)(s + 0x158) = *(s32*)(q + 0x20) - 0x10000;
             } else {
-                t = *(s32*)(q + 0x10) + 0x10000;
+                *(s32*)(s + 0x158) = *(s32*)(q + 0x10) + 0x10000;
             }
-            *(s32*)(s + 0x158) = t;
         }
         Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), *(s32*)(s + 0x158), (s32*)(s + 0xB8));
     }
@@ -43089,23 +43086,19 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     *(ModelInst* P32*)(s + 0x21C) = InstPool_Alloc(&gInstPool, (Racer*)s);
     s[0x48] = 3;
     if (*(ModelInst* P32*)(s + 0x21C) == NULL) {
-    fail:
         func_8008C000(s + 0xAC, 2);
         return NULL;
     }
     func_800CAAF0(s);
     Obj_RestartByType((RopeObj*)s);
     func_800CB02C(s);
-    *(s32*)(s + 0xB0) = -1;
-    *(s32*)(s + 0x224) = gGameState->frame;
+    ((Racer*)s)->unkB0 = -1;
+    ((Racer*)s)->animStart = gGameState->frame;
     if (s[0x236] == 0) {
         Model_AllocSlot(s, 10, 9);
     }
     return s;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Kind2_Spawn);
-#endif
 
 void func_800CC0B0(Racer* p) {
     ModelInst* q = p->inst;
