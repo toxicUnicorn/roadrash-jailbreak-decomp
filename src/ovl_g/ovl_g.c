@@ -16769,21 +16769,12 @@ static inline s32 Grid_Dist(s32* q, s32* pos) {
     return dx + dz - (dx < dz ? dx : dz) / 2;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; info = D_800CCFA8[e * 2 +
-// 1]).
-// Grid_QueryRadius (ovl_g, search for objects in a grid of 24×24 cells of 2^21 around pos within radius r): first
-// draft, 334/357, same instruction count. Object types (info >> 5): 0 is gRacerTbl (0x448), 1 gPassengers (0x274), 2+
-// list gRacerList[kind] with offset D_800CCA68[kind - 2]. Remaining: register allocation (in the original out in t9, n
-// in t0, pos in t5, r in s0, grid D_800CD0B0 is selected by sel in s8; ours spills sel to the stack), order of
-// computations at the start.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; info = D_800CCFA8[e * 2 +
-// 1]).
-// Grid_QueryRadius (ovl_g, пошук об'єктів у сітці 24×24 клітинок по 2^21 навколо pos у радіусі r): перша чернетка,
-// 334/357, кількість інструкцій та сама. Типи об'єктів (info >> 5): 0 — gRacerTbl (0x448), 1 — gPassengers (0x274), 2+
-// — список gRacerList[kind] зі зсувом D_800CCA68[kind - 2]. Лишилось: розподіл регістрів (в оригіналі out у t9, n у t0,
-// pos у t5, r у s0, сітка D_800CD0B0 обирається за sel у s8; у нас sel іде в стек), порядок обчислень на початку.
-
+// Collects into out the ids of objects within XZ distance r of pos, of the types in mask, except self: goes through the
+// grid cells (24×24, side 2^21) that cover the square around pos; the same object from several cells is taken once.
+// *max: in — capacity of out, out — number found.
+// Збирає в out id об'єктів типів з mask на відстані по XZ до r від pos, крім self: обходить клітинки сітки (24×24,
+// сторона 2^21), що накривають квадрат навколо pos; об'єкт із кількох клітинок береться один раз. *max: на вході —
+// місткість out, на виході — скільки знайдено.
 void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
     s32 n = 0;
     s32 gx;
@@ -16796,16 +16787,19 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
     s32 z1;
     s32 x;
     s32 z;
+    u8 k;
     s32 e;
-    s32 info;
-    s32 kind;
+    s32 t;
     s32 i;
+    s32 bit;
     u16 id;
     u8* p;
+    u8* q;
 
     gx = ((pos[0] - D_800CCF98[0]) >> 21) + 11;
     gz = ((pos[2] - D_800CCFA0[0]) >> 21) + 11;
     if (gGameState->numPlayers != 1 && ((u32)gx >= 24 || (u32)gz >= 24)) {
+        gx = ((pos[0] - D_800CCF98[1]) >> 21) + 11;
         gz = ((pos[2] - D_800CCFA0[1]) >> 21) + 11;
         gz += 24 << (gz >> 31);
     }
@@ -16831,78 +16825,81 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self) {
         *max = 0;
         return;
     }
-    sel = -sel & 0x18;
+    sel = -sel & 24;
     for (z = z0; z <= z1; z++) {
         for (x = x0; x <= x1; x++) {
-            for (e = D_800CD0B0[sel + z][x]; e != 0x80; e = D_800CCFA8[e * 2]) {
-                info = D_800CCFA8[e * 2 + 1];
-                kind = info >> 5;
-                if (!(mask & (1 << kind))) {
+            for (k = D_800CD0B0[sel + z][x]; k != 0x80; k = GRID_NODES[k].next) {
+                e = GRID_NODES[k].id;
+                t = e >> 5;
+                bit = 1 << t;
+                if (!(mask & bit)) {
                     continue;
                 }
-                switch (kind) {
-                case 0:
-                    p = (u8*)gRacerTbl;
-                    p += (u16)info * 0x448;
-                    if (*(u16*)(p + 0xAC) == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
-                        continue;
-                    }
-                    for (i = 0; i != n; i++) {
-                        if (out[i] == *(u16*)(p + 0xAC)) {
-                            break;
+                switch (t) {
+                    case 0:
+                        p = (u8*)&gRacerTbl[(u16)e];
+                        id = *(u16*)(p + 0xAC);
+                        if (id == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
+                            continue;
                         }
-                    }
-                    if (i != n) {
-                        continue;
-                    }
-                    out[n++] = *(u16*)(p + 0xAC);
-                    break;
-                case 1:
-                    p = (u8*)&gPassengers[info & 0x1F];
-                    if (*(u16*)(p + 0xAC) == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
-                        continue;
-                    }
-                    for (i = 0; i != n; i++) {
-                        if (out[i] == *(u16*)(p + 0xAC)) {
-                            break;
+                        for (i = 0; i != n; i++) {
+                            if (out[i] == id) {
+                                break;
+                            }
                         }
-                    }
-                    if (i != n) {
-                        continue;
-                    }
-                    out[n++] = *(u16*)(p + 0xAC);
-                    break;
-                default: {
-                    RacerList* l = &gRacerList[(u8)info >> 5];
-
-                    p = (u8*)l->first + l->stride * (info & 0x1F) + D_800CCA68[kind - 2];
-                    id = *(u16*)p;
-                    if (id == self || Grid_Dist((s32*)(p + 0xC), pos) > r) {
-                        continue;
-                    }
-                    for (i = 0; i != n; i++) {
-                        if (out[i] == id) {
-                            break;
+                        if (i != n) {
+                            continue;
                         }
-                    }
-                    if (i != n) {
-                        continue;
-                    }
-                    out[n++] = id;
-                    break;
-                }
-                }
-                if (n == *max) {
-                    return;
+                        out[n++] = *(u16*)(p + 0xAC);
+                        if (n == *max) {
+                            return;
+                        }
+                        break;
+                    case 1:
+                        p = (u8*)&gPassengers[e & 0x1F];
+                        id = *(u16*)(p + 0xAC);
+                        if (id == self || Grid_Dist((s32*)(p + 0xB8), pos) > r) {
+                            continue;
+                        }
+                        for (i = 0; i != n; i++) {
+                            if (out[i] == id) {
+                                break;
+                            }
+                        }
+                        if (i != n) {
+                            continue;
+                        }
+                        out[n++] = *(u16*)(p + 0xAC);
+                        if (n == *max) {
+                            return;
+                        }
+                        break;
+                    default:
+                        p = (u8*)gRacerList[(u8)e >> 5].first + gRacerList[(u8)e >> 5].stride * (e & 0x1F);
+                        q = p + D_800CCA68[(e >> 5) - 2];
+                        id = *(u16*)q;
+                        if (id == self || Grid_Dist((s32*)(q + 0xC), pos) > r) {
+                            continue;
+                        }
+                        for (i = 0; i != n; i++) {
+                            if (out[i] == id) {
+                                break;
+                            }
+                        }
+                        if (i != n) {
+                            continue;
+                        }
+                        out[n++] = id;
+                        if (n == *max) {
+                            return;
+                        }
+                        break;
                 }
             }
         }
     }
     *max = n;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Grid_QueryRadius);
-#endif
 
 // Nearest object to point p (u16 id, position at +0xC) among the types in mask: goes through the grid cells of p's
 // player in growing squares (side n = 1, 3, 5…) until one gives an object; passengers count only in state 4. Returns the
