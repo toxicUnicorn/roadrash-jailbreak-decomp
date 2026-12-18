@@ -39909,32 +39909,6 @@ void Rider_AnimFallByLean(Racer* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// 2026-10-30: `p[i + 1] = D_800CCBBC[off + i + 1]` in a plain for — 60 (was 67); n = D[off] without + 2 and u8/s32 n —
-// worse.
-// Test file: an index without a stepped pointer GCC keeps only for a write directly into path[] (not via p), but in the
-// full function this gives 76–80 ~60 mismatches (partly a shift of data addresses due to a different length): the loop
-// copying intermediate ids into path the original keeps indexed (sll i; addu p; sh 2), while GCC here reduces the write
-// to a pointer with step 2; in the first search loop registers i/pointer are swapped. n must be s16 (otherwise n - 2
-// folds into D_800CCBBC[off]).
-// Model path from r->anim to id via tables D_800CCBAC (id, offset) and D_800CCBBC (count, intermediate ids, ...):
-// mdl.path gets all steps except the last, mdl.unk260 their count; returns the next id (0xE0 — no path)
-// Pair (id, offset) in D_800CCBAC
-// 2026-12-13 (wave 4): copy loop as `while (i < D[off]) { i++; p[i] = D[off + i]; }`, with p[] or path[] — the write is
-// reduced to a stepped pointer all the same (move a0,sp; addu a0,2); the reason (why loop.c in the original does not
-// reduce the giv) is not found
-// 2026-10-30: `p[i + 1] = D_800CCBBC[off + i + 1]` у звичайному for — 60 (було 67); n = D[off] без + 2 і u8/s32 n —
-// гірше.
-// Тест-файл: індекс без покажчика з кроком GCC лишає лише для запису прямо в path[] (не через p), але в повній функції
-// це 76–80 ~60 розбіжностей (частина — зсув адрес даних через іншу довжину): цикл копіювання проміжних id у path
-// оригінал лишає з індексом (sll i; addu p; sh 2), а GCC тут зводить запис до покажчика з кроком 2; у першому циклі
-// пошуку переставлено регістри i/покажчика. n має бути s16 (інакше n - 2 згортається в D_800CCBBC[off]).
-// Шлях моделей від r->anim до id за таблицями D_800CCBAC (id, зсув) і D_800CCBBC (кількість, проміжні id, ...): у
-// mdl.path — усі кроки, крім останнього, у mdl.unk260 — їх кількість; повертає наступний id (0xE0 — шляху немає)
-// Пара (id, зсув) у D_800CCBAC
-// 2026-12-13 (хвиля 4): цикл копіювання як `while (i < D[off]) { i++; p[i] = D[off + i]; }`, з p[] чи path[] — запис
-// однаково зводиться до покажчика з кроком (move a0,sp; addu a0,2); причину (чому loop.c в оригіналі не зводить giv) не
-// знайдено
 typedef struct {
     u8 id;
     u8 off;
@@ -39942,49 +39916,44 @@ typedef struct {
 extern PairCCBAC D_800CCBAC[];
 extern u8 D_800CCBBC[];
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Model path from r->anim to id via tables D_800CCBAC (id, offset) and D_800CCBBC (count, intermediate ids, ...):
+// mdl.path gets all steps except the last, mdl.unk260 their count; returns the next id (0xE0 — no path)
+// Шлях моделі від r->anim до id за таблицями D_800CCBAC (id, зміщення) і D_800CCBBC (кількість, проміжні id, ...):
+// у mdl.path іде все, крім останнього кроку, у mdl.unk260 — їхня кількість; повертає наступний id (0xE0 — шляху немає)
 u16 func_800C37B0(Racer* r, u16 id) {
     u16 path[224];
     u16* p;
     s32 i;
-    PairCCBAC* e;
     s32 off;
-    s32 j;
-    s16 n;
+    u16 n;
     u16 k;
 
     i = 0;
     while (D_800CCBAC[i].id < r->anim) {
         i++;
     }
-    e = &D_800CCBAC[i];
-    if (e->id != r->anim) {
+    if (D_800CCBAC[i].id != r->anim) {
         return 0xE0;
     }
-    off = e->off;
-    for (j = off + 2; D_800CCBBC[j] < id; j++) {
+    off = D_800CCBAC[i].off;
+    for (i = off + 2; D_800CCBBC[i] < id; i++) {
     }
-    if (D_800CCBBC[j] != id) {
+    if (D_800CCBBC[i] != id) {
         return 0xE0;
     }
     p = path;
     p[0] = id;
     for (i = 0; i < D_800CCBBC[off]; i++) {
-        p[i + 1] = D_800CCBBC[off + i + 1];
+        p[i + 1] = D_800CCBBC[off + 1 + i];
     }
     p[D_800CCBBC[off] + 1] = r->anim;
-    n = D_800CCBBC[off];
-    n += 2;
+    n = D_800CCBBC[off] + 2;
     for (k = 0; k < n - 2; k++) {
         r->u260.mdl.path[k] = p[k];
     }
     r->u260.mdl.unk260 = n - 2;
     return p[n - 2];
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C37B0);
-#endif
 
 extern u8* P32 D_8005B3E4;
 
