@@ -30488,6 +30488,8 @@ void func_800C29F0(Racer* r, Racer* o);
 // func_800AAD30 біля краю (з глибиною — розштовхує обох уздовж 0x1C2) або Coll_BoxOverlap; нормаль dir — від сторони
 // ka/kb рамки (func_800B675C). Якщо кут kb увійшов: зберігає швидкість (0x35C–0x364), за відносним рухом і
 // Racer_HitObjectSide (з тимчасово переставленими 0x134/0x138) або func_800C29F0 вирішує удар, звук і ефекти за силою
+// 2026-12-18: res = 0 together with kb = 0, lo shares len, o through Racer fields - score 96 -> 65; left: own/hit in s5/s6, the original rereads hit's id before choosing k (hit needs more references)
+// 2026-12-18: res = 0 разом із kb = 0, lo спільна з len, o через поля Racer - оцінка 96 -> 65; лишилося: own/hit у s5/s6, оригінал перечитує id у hit перед вибором k (hit бракує звертань)
 void Coll_RacerVsRacer(Racer* r, u8* o) {
     s32 v[3];
     s32 d[3];
@@ -30506,7 +30508,6 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
     s32 res;
     s32 i;
     s32 j;
-    s32 lo;
     s32 len;
     s32 n;
     s32 dot;
@@ -30521,8 +30522,8 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
         own = *(u8*)((u8*)r + 0x235) >> 7;
     }
     rider = NULL;
-    if (*(u16*)(o + 0xAC) >> 5 == 1) {
-        rider = &gPassengers[*(u16*)(o + 0xAC) & 0x1F];
+    if (((Racer*)o)->unkAC >> 5 == 1) {
+        rider = &gPassengers[((Racer*)o)->unkAC & 0x1F];
     }
     same = 0;
     if (rider != NULL) {
@@ -30531,10 +30532,7 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
                 && *(u16*)(*(u8* P32*)(((u8*)r->unk358) + 0x354) + 0xAC) == rider->id)) {
             same = 1;
         }
-        // the repeated rider check changes the code (without it 15 mismatch blocks instead of 13): looks like an
-        // inlined check
-        // повторна перевірка rider змінює код (без неї 15 блоків розбіжностей замість 13) — схоже на вбудовану
-        // перевірку
+
         if (rider != NULL && (rider->animClass == 2 || (r->u238.flags & 0xEC)) && same) {
             return;
         }
@@ -30552,9 +30550,10 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
             Vec3_ScaleS(Fix_Mul64(r->speed, depth), r->rot[3], w);
             Obj_Translate(r, (u8*)w, 1);
             Obj_Translate(o, (u8*)w, 1);
-            m = depth;
-            if (m < r->unk228) {
+            if ((u32)depth < r->unk228) {
                 m = r->unk228;
+            } else {
+                m = depth;
             }
             r->unk228 = m;
         }
@@ -30567,9 +30566,10 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
         hit = Coll_BoxOverlap((u8*)r, (u8*)o, &ka, &kb, (u8*)v);
     }
     if (hit != NULL) {
-        side = r;
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
             side = o;
+        } else {
+            side = r;
         }
         k = ka;
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
@@ -30585,10 +30585,13 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
     if (kb && rider != NULL && same
         && ((r->speed == 0 && rider->anim - 0x48 < 2u) || (r->u238.flags & 0xE0)
             || ((rider->unk228 & 0x40000000) && (r->u238.flags & 0x600))
-            || (gGameState->unk39 == 2 && (u8*)rider == *(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354)))) {
+            || (gGameState->unk39 == 2
+                && (u8*)rider == *(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354)))) {
         kb = 0;
+        res = 0;
+    } else {
+        res = kb;
     }
-    res = kb;
     if (res || own) {
         if (!(r->u238.flags & 0x2000000)) {
             r->unk360[0] = r->rot[3][0];
@@ -30597,69 +30600,67 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
             r->unk35C = r->speed;
             r->u238.flags |= 0x2000000;
         }
-        d[0] = *(s32*)(o + 0xB8) - r->x;
-        d[1] = *(s32*)(o + 0xBC) - r->y;
-        d[2] = *(s32*)(o + 0xC0) - r->z;
-        Vec3_ScaleS(*(s32*)(o + 0x1E0), (s16*)(o + 0x1C2), w);
+        d[0] = ((Racer*)o)->x - r->x;
+        d[1] = ((Racer*)o)->y - r->y;
+        d[2] = ((Racer*)o)->z - r->z;
+        Vec3_ScaleS(((Racer*)o)->speed, (s16*)(o + 0x1C2), w);
         w[0] -= r->vel[0];
         w[1] -= r->vel[1];
         w[2] -= r->vel[2];
         res = 0;
-        if (own || !(*(u32*)(o + 0x228) & 0x20000000) || Vec3_Dot(d, w) < 0) {
+        if (own || !(((Racer*)o)->unk228 & 0x20000000) || Vec3_Dot(d, w) < 0) {
             res = 1;
         }
         if (res) {
-            if (own || !(*(u32*)(o + 0x228) & 0x40000000)) {
+            if (own || !(((Racer*)o)->unk228 & 0x40000000)) {
                 j = 7;
-                lo = ((s32*)(o + 0xC4))[7 * 3 + 1];
+                len = ((s32*)(o + 0xC4))[7 * 3 + 1];
                 for (i = 6; i >= 0; i--) {
-                    if (((s32*)(o + 0xC4))[i * 3 + 1] < lo) {
+                    if (((s32*)(o + 0xC4))[i * 3 + 1] < len) {
                         j = i;
-                        lo = ((s32*)(o + 0xC4))[i * 3 + 1];
+                        len = ((s32*)(o + 0xC4))[i * 3 + 1];
                     }
                 }
-                len = *(s32*)(o + 0x134);
-                *(s32*)(o + 0x134) = *(s32*)(o + 0x138);
-                d[0] = ((s32*)(o + 0xC4))[j * 3] - *(s32*)(o + 0xB8);
-                d[1] = ((s32*)(o + 0xC4))[j * 3 + 1] - *(s32*)(o + 0xBC);
-                d[2] = ((s32*)(o + 0xC4))[j * 3 + 2] - *(s32*)(o + 0xC0);
+                len = ((Racer*)o)->unk134;
+                ((Racer*)o)->unk134 = ((Racer*)o)->unk138;
+                d[0] = ((s32*)(o + 0xC4))[j * 3] - ((Racer*)o)->x;
+                d[1] = ((s32*)(o + 0xC4))[j * 3 + 1] - ((Racer*)o)->y;
+                d[2] = ((s32*)(o + 0xC4))[j * 3 + 2] - ((Racer*)o)->z;
                 dot = Fix_MulInl(d[0], r->unk204[1][0] << 4) + Fix_MulInl(d[1], r->unk204[1][1] << 4)
-                    + Fix_MulInl(d[2], r->unk204[1][2] << 4);
-                *(s32*)(o + 0x138) = dot;
+                      + Fix_MulInl(d[2], r->unk204[1][2] << 4);
+                ((Racer*)o)->unk138 = dot;
                 mag = ABS(dot);
                 if (mag < 0x4CCC) {
                     mag = 0x4CCC;
                 }
-                *(s32*)(o + 0x138) = mag;
+                ((Racer*)o)->unk138 = mag;
                 res = Racer_HitObjectSide(r, o + 0xAC, ka, kb, 0);
-                tmp = *(s32*)(o + 0x134);
+                tmp = ((Racer*)o)->unk134;
                 own = 0;
-                *(s32*)(o + 0x134) = len;
-                *(s32*)(o + 0x138) = tmp;
+                ((Racer*)o)->unk134 = len;
+                ((Racer*)o)->unk138 = tmp;
                 if (((u8*)r->unk340) == o + 0xAC) {
                     own = *(u8*)((u8*)r + 0x235) >> 7;
                 }
             } else if (rider != NULL && !(rider->unk228 & 0x20) && !(r->unk230 & 0x20000000)
                        && Fix_MulInl(d[0], r->unk204[1][0] << 4) + Fix_MulInl(d[1], r->unk204[1][1] << 4)
-                                + Fix_MulInl(d[2], r->unk204[1][2] << 4)
+                                  + Fix_MulInl(d[2], r->unk204[1][2] << 4)
                               < -0xC000) {
                 func_800C29F0((Racer*)rider, (Racer*)r);
             }
             if (res) {
                 n = r->speed
-                  - Fix_Mul64(Fix_Mul64(r->unk128, *(s32*)(o + 0x128))
-                                  + Fix_Mul64(r->unk12C, *(s32*)(o + 0x12C)),
-                              *(s32*)(o + 0x1E0));
+                    - Fix_Mul64(Fix_Mul64(r->unk128, ((Racer*)o)->unk128) + Fix_Mul64(r->unk12C, ((Racer*)o)->unk12C),
+                                ((Racer*)o)->speed);
                 n = ABS(n) / 0x20000;
                 n = CLAMP0(n, 4);
                 if (Racer_HitObstacle(o, dir, r->unk35C, r->unk360, (u8*)r + 0xAC, own) && n > 0) {
-                    Sfx_PlayWorld(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), 0x13, 0);
-                    if (r->unkAC < gGameState->numPlayers && *(u32*)(((u8*)r->model) + 0x25C) < 2
-                        && D_8005B220 == 0) {
+                    Sfx_PlayWorld(((Racer*)o)->x, ((Racer*)o)->z, 0x13, 0);
+                    if (r->unkAC < gGameState->numPlayers && *(u32*)(((u8*)r->model) + 0x25C) < 2 && D_8005B220 == 0) {
                         Racer_HitRumble(r, NULL, r->speed, 0x23C361, 2);
                     }
-                    if (*(u16*)(o + 0xAC) >= 0x40) {
-                        func_8001B44C(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), o, 1);
+                    if (((Racer*)o)->unkAC >= 0x40) {
+                        func_8001B44C(((Racer*)o)->x, ((Racer*)o)->z, o, 1);
                     } else {
                         Sfx_PlayVoice(rider->rider->unkAC, 1);
                     }
@@ -30667,7 +30668,7 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
             }
         }
     }
-    if (kb && (!res || !own) && D_800541D4[*(u16*)(o + 0x220)][1] != 5) {
+    if (kb && (!res || !own) && D_800541D4[((Racer*)o)->anim][1] != 5) {
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
             v[0] = -v[0];
             v[1] = -v[1];
