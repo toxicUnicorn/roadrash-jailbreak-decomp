@@ -418,24 +418,6 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
 INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromThreshold);
 #endif
 
-#ifdef NON_MATCHING
-// 6 mismatches (2026-12-13; was 18 before c for the sum and u for (c & 0xF) << 2 became separate variables instead of
-// reusing i). What remains: `| 3` — the original applies ori to (c & 0xF) << 2 and then ors it with the rest (here or
-// comes first, then ori); for c & 0xF the original takes a separate temporary register; in the address
-// D_800D76D0[g][k] the registers for g*32 and k*8 are swapped (the forms D_800D76D0[g] + k and
-// ((KeyValB*)D_800D76D0[g])[k] give the same code). The D_800D76D0 entry address is written out twice in the expression
-// on purpose (with a local pointer GCC puts lui after reading k).
-// 2026-12-13 (wave 2), tried: `X | (u | 3)` — 12, `u | 3` as a separate line — 14; u = c & 0xF separately, (u16)/u8
-// intermediates, `* 4`/`+ 3`, w = X as a separate variable, c or k for X — 6…12.
-// Entry of table D_800D76D0 as PtxTex_SetFromLevel sees it
-// 6 розбіжностей (2026-12-13; було 18, доки c для суми й u для (c & 0xF) << 2 не стали окремими змінними замість
-// повторного i). Лишилося: `| 3` — оригінал застосовує ori до (c & 0xF) << 2, а потім робить or із рештою (тут спершу
-// or, потім ori); для c & 0xF оригінал бере окремий тимчасовий регістр; в адресі D_800D76D0[g][k] регістри для g*32 і
-// k*8 переставлено (форми D_800D76D0[g] + k і ((KeyValB*)D_800D76D0[g])[k] дають той самий код). Адресу запису
-// D_800D76D0 навмисно виписано двічі в самому виразі (з локальним покажчиком GCC ставить lui після читання k).
-// 2026-12-13 (хвиля 2), спробовано: `X | (u | 3)` — 12, `u | 3` окремим рядком — 14; u = c & 0xF окремо,
-// (u16)/u8-проміжні, `* 4`/`+ 3`, w = X окремою змінною, c чи k для X — 6…12.
-// Запис таблиці D_800D76D0, як її бачить PtxTex_SetFromLevel
 typedef struct {
     /* 0x0 */ s32 key;
     /* 0x4 */ u16 unk4;
@@ -443,24 +425,15 @@ typedef struct {
     /* 0x7 */ u8 unk7;
 } KeyValB;
 
-
-// Chooses a level by thresholds lv (descending) and, by table tbl, sets the sprite's palette and dimensions
-// 2026-12-13 (wave 6): u = ((c & 0xF) << 2) | 3, X | (u | 3), u = c & 0xF with ((u << 2) | 3) — 12…13 (combine still
-// pulls | 3 outward)
-// 2026-12-13 (wave 7): X + (u | 3), (u | 3) + X, (u | 3) | X, u = (c & 0xF) * 4 + 3, X ^ (u | 3) — 7…8 (qd); with + the
-// ori stays, but sched1 puts it earlier and addu instead of or
-// Checked against asm 2026-12-14: logic matches (block by block: operand order, signedness, entry sizes and offsets).
-// Обирає рівень за порогами lv (за спаданням) і за таблицею tbl ставить спрайту палітру й розміри
-// 2026-12-13 (хвиля 6): u = ((c & 0xF) << 2) | 3, X | (u | 3), u = c & 0xF з ((u << 2) | 3) — 12…13 (combine однаково
-// виносить | 3 назовні)
-// 2026-12-13 (хвиля 7): X + (u | 3), (u | 3) + X, (u | 3) | X, u = (c & 0xF) * 4 + 3, X ^ (u | 3) — 7…8 (qd); з +
-// лишається ori, але sched1 ставить його раніше й addu замість or
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// Chooses a level by thresholds lv (descending) and, by table tbl, sets the sprite's palette, v offset and uv (palette
+// position in VRAM: page of slot g + 2, cell of slot k); the entry of D_800D76D0 is addressed in bytes, as in
+// TexCache_Restore
+// Обирає рівень за порогами lv (за спаданням) і за таблицею tbl ставить спрайту палітру, зсув v та uv (місце палітри у
+// VRAM: сторінка слота g + 2, клітинка слота k); запис D_800D76D0 адресовано в байтах, як у TexCache_Restore
 void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g) {
     s32 i;
     s32 k;
     s32 c;
-    s32 u;
 
     i = 0;
     while (p->key < lv[i]) {
@@ -470,12 +443,9 @@ void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g) {
         i = 0;
     }
     k = tbl[i]->unk0;
-    p->dv = ((KeyValB*)&D_800D76D0[g][k])->unk7;
-    p->clut = ((KeyValB*)&D_800D76D0[g][k])->unk4;
+    p->dv = ((KeyValB*)((u8*)D_800D76D0 + (g * 32 + k * 8)))->unk7;
+    p->clut = ((KeyValB*)((u8*)D_800D76D0 + (g * 32 + k * 8)))->unk4;
     c = (k >> 1) + gVramLayout[gGameState->numPlayers - 1].slot[g + 2].page;
-    u = (c & 0xF) << 2;
-    p->uv = ((((c & 0x10) << 4) + (((k & 1) << 7) + (p->cell + 0x60))) << 6) | u | 3;
+    i = (c & 0xF) << 2;
+    p->uv = ((((c & 0x10) << 4) + (((k & 1) << 7) + (p->cell + 0x60))) << 6) | (i | 3);
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromLevel);
-#endif
