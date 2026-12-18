@@ -12,6 +12,8 @@
 static u32 gPtxPortFar[2];
 static s32 Ptx_PortInVram(PtxSlot* e, s32 g);
 static s32 Ptx_PortInVram0(PtxSlot* e, s32 g);
+static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g);
+static s32 sPtxPortBudget; // textures Ptx_PortLoad may still move in this frame / скільки текстур Ptx_PortLoad ще може перемістити в цьому кадрі
 #endif
 
 s32 D_8005AEE4;
@@ -208,11 +210,11 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     s32 nRoad = 0;
 
     // the far sections of the draw distance (Ptx_PortAddFarSections) leave the list while the game places its own
-    // sections' textures, so they neither load nor hold VRAM; then those whose textures are already in VRAM come
-    // back, without the detailed road layer
+    // sections' textures, so they neither load nor hold VRAM the game needs; then those whose textures are in VRAM, or
+    // fit into what is left of it, come back
     // дальні ділянки дальності промальовування (Ptx_PortAddFarSections) виходять зі списку, поки гра розміщує текстури
-    // власних ділянок, тож нічого не завантажують і не тримають VRAM; потім повертаються ті, чиї текстури вже у VRAM,
-    // без детального шару дороги
+    // власних ділянок, тож нічого не завантажують і не тримають потрібної грі VRAM; потім повертаються ті, чиї текстури
+    // вже у VRAM або влізають у те, що від неї лишилося
     for (i = 0; i < D_8005B568[g]; i++) {
         id = D_800D9B80[g].ids[i];
         if (id != -1 && ((gPtxPortFar[g] >> id) & 1)) {
@@ -222,9 +224,9 @@ s32 PtxGrp_UpdateSlots(s32 g) {
         }
     }
     // the road surface past the game's four nearest sections (Ptx_CalcVisibility) is set aside the same way, so it
-    // holds no VRAM while the four place theirs; it comes back below if its textures are already there
+    // holds no VRAM while the four place theirs; it comes back below if its textures are there or fit
     // полотно дороги після чотирьох найближчих ділянок гри (Ptx_CalcVisibility) так само відкладаємо, щоб воно не
-    // тримало VRAM, поки чотири розміщують свої текстури; нижче повертається, якщо його текстури вже там
+    // тримало VRAM, поки чотири розміщують свої текстури; нижче повертається, якщо його текстури вже там або влізають
     for (i = 0; i < D_8005B568[g]; i++) {
         id = D_800D9B80[g].ids[i];
         if (id == -1 || !(gPtxSlots[id].unk38 & 0x22222222)) {
@@ -282,17 +284,26 @@ s32 PtxGrp_UpdateSlots(s32 g) {
         }
     }
 #ifdef PC_PORT
+    // what is still missing for the sections ahead goes into the VRAM slots no section in the list uses, the nearest
+    // section first (the list is sorted by depth). Without it the road ahead had no surface and lane markings until
+    // the game itself asked for them, close in front of the player
+    // чого ще бракує ділянкам попереду, іде у слоти VRAM, яких не використовує жодна ділянка списку, найближчій
+    // ділянці першій (список відсортовано за глибиною). Без цього дорога попереду не мала полотна й розмітки, доки
+    // гра сама їх не запитає, вже перед самим гравцем
+    sPtxPortBudget = gGameState->numPlayers == 1 ? 1 : 0;
     for (i = 0; i < nRoad; i++) {
-        if (Ptx_PortInVram0(&gPtxSlots[roadId[i]], g)) {
+        if (Ptx_PortInVram0(&gPtxSlots[roadId[i]], g) || Ptx_PortLoad(&gPtxSlots[roadId[i]], 0, g)) {
             gPtxSlots[roadId[i]].unk38 |= roadBits[i];
         }
     }
     for (i = 0; i < nFar; i++) {
-        if (Ptx_PortInVram(&gPtxSlots[farId[i]], g)) {
-            if (!Ptx_PortInVram0(&gPtxSlots[farId[i]], g)) {
-                gPtxSlots[farId[i]].unk38 &= 0xDDDDDDDD; // its road textures are not in VRAM / текстур дороги немає у VRAM
+        id = farId[i];
+        if (Ptx_PortInVram(&gPtxSlots[id], g) || Ptx_PortLoad(&gPtxSlots[id], 1, g)) {
+            if ((gPtxSlots[id].unk38 & 0x22222222) && !Ptx_PortInVram0(&gPtxSlots[id], g) &&
+                !Ptx_PortLoad(&gPtxSlots[id], 0, g)) {
+                gPtxSlots[id].unk38 &= 0xDDDDDDDD; // its road textures are not in VRAM / текстур дороги немає у VRAM
             }
-            D_800D9B80[g].ids[farPos[i]] = farId[i];
+            D_800D9B80[g].ids[farPos[i]] = id; // from here on its textures are in use too / відтепер і її текстури використовуються
         }
     }
 #endif
@@ -1418,13 +1429,18 @@ void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
                     func_80036614(v, k, 0);
                 } else {
 #ifdef PC_PORT
-                    // the draw distance: the road surface (the detailed layer off[7]) is asked for that much farther and
-                    // for more than four sections; PtxGrp_UpdateSlots gives it to those past the game's four only when
-                    // their road textures are already in VRAM
-                    // дальність промальовування: полотно дороги (детальний шар off[7]) запитуємо настільки ж далі й для
-                    // більш ніж чотирьох ділянок; PtxGrp_UpdateSlots дає його тим, що після чотирьох гри, лише коли
-                    // їхні текстури дороги вже у VRAM
-                    if ((*(PtxHdr* P32*)v)->off[7] != 0 && d2 < lim * Port_DrawDistance() / 100 &&
+                    // the draw distance: the road surface (the detailed layer off[7], the one with the lane markings) is
+                    // asked for farther and for more than four sections; PtxGrp_UpdateSlots gives it to those past the
+                    // game's four when their road textures are in VRAM or fit there. Farther than the factor says (three
+                    // times): the original limit is close, 300 units, when riders are seen from 7680, and the markings
+                    // ended just past the nearest of them
+                    // дальність промальовування: полотно дороги (детальний шар off[7], саме він із розміткою) запитуємо
+                    // далі й для більш ніж чотирьох ділянок; PtxGrp_UpdateSlots дає його тим, що після чотирьох гри, коли
+                    // їхні текстури дороги у VRAM або влізають туди. Далі, ніж каже множник (утричі): оригінальна межа
+                    // близька, 300 одиниць, тоді як гонщиків видно із 7680, і розмітка закінчувалася одразу за
+                    // найближчими з них
+                    if ((*(PtxHdr* P32*)v)->off[7] != 0 &&
+                        d2 < (Port_DrawDistance() > 100 ? lim * 3 * Port_DrawDistance() / 100 : lim) &&
                         (cnt < 4 || Port_DrawDistance() > 100)) {
 #else
                     if ((*(PtxHdr* P32*)v)->off[7] != 0 && d2 < lim && cnt < 4) {
@@ -1725,6 +1741,121 @@ static s32 Ptx_PortInVram(PtxSlot* e, s32 g) {
         }
     }
     return 1;
+}
+
+// Whether slot j of the kind's table may take another texture: it is empty, or neither a section in player g's list (also
+// one that is out of sight now, unlike VramSlot_FindReusable: the camera may turn) nor section e refers to its texture
+// Чи може слот j таблиці цього виду взяти іншу текстуру: він порожній, або на його текстуру не посилається ні ділянка зі
+// списку гравця g (навіть невидима зараз, на відміну від VramSlot_FindReusable: камера може повернутися), ні ділянка e
+static s32 Ptx_PortSlotFree(VramSlot* tbl, s32 j, PtxSlot* e, s32 kind, s32 g) {
+    s32 m;
+    s32* ids;
+    PtxSlot* q;
+
+    if (tbl[j].key == -1) {
+        return 1;
+    }
+    for (m = -1; m < D_8005B568[g]; m++) {
+        if (m >= 0 && D_800D9B80[g].ids[m] == -1) {
+            continue;
+        }
+        q = m < 0 ? e : &gPtxSlots[D_800D9B80[g].ids[m]];
+        ids = kind == 0 ? q->unk50 : q->unk58;
+        if (tbl[j].key == ids[0] || tbl[j].key == ids[1]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Empties VRAM slot k for Ptx_PortLoad, as TexCache_Evict, but only if its texture can be kept in RAM: TexCache_Evict
+// drops it otherwise, and the game may still need it. 1 — the slot is empty
+// Звільняє слот VRAM k для Ptx_PortLoad, як TexCache_Evict, але лише тоді, коли його текстуру можна зберегти в RAM:
+// TexCache_Evict інакше викидає її, а вона ще може знадобитися грі. 1 — слот порожній
+static s32 Ptx_PortEvict(VramSlot* tbl, s32 k, s32 kind, s32 g) {
+    u8* P32 a;
+    u8* P32 b = NULL;
+    s32 c;
+    s32 d;
+    s32 old;
+
+    if (tbl[k].key == -1) {
+        return 1;
+    }
+    old = TexCache_Find(tbl[k].key, g);
+    if (old == -1) {
+        tbl[k].key = -1;
+        return 1;
+    }
+    if (kind == 0 ? Blk_AllocBlockPair(&a, &b, &c, &d, g) == 0 : Blk_AllocBlock(&a, &c, g) == 0) {
+        return 0;
+    }
+    PtxGrp_UploadClutsUsing(tbl[k].key, kind, g);
+    D_800D9268[old].unk0 = -1;
+    TexCache_Save(k, tbl[k].key, (Unk34*)a, (Unk34*)b, g);
+    tbl[k].key = -1;
+    D_800D9268[old].buf = (u8*)a;
+    if (kind == 0) {
+        D_800D9268[old].buf2 = (u8*)b;
+        func_80030B7C(c, d);
+    } else {
+        func_80030C8C(c);
+    }
+    return 1;
+}
+
+// Puts the missing textures of section e (kind 0 — the road surface, unk50; 1 — the rest, unk58) into VRAM if they all
+// wait in RAM and there are slots for all of them (Ptx_PortSlotFree). One texture a frame. 1 — all are in VRAM now
+// Кладе у VRAM текстури ділянки e, яких бракує (вид 0 — полотно дороги, unk50; 1 — решта, unk58), якщо всі вони чекають
+// у RAM і для всіх є слоти (Ptx_PortSlotFree). Одна текстура за кадр. 1 — усі вже у VRAM
+static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g) {
+    VramSlot* tbl = kind == 0 ? D_800D7710[g] : D_800D76D0[g];
+    s32 n = kind == 0 ? D_8005AEE4 : D_8005AEE8;
+    s32* ids = kind == 0 ? e->unk50 : e->unk58;
+    s32 want = -1;
+    s32 missing = 0;
+    s32 slot = -1;
+    s32 i;
+    s32 idx;
+
+    if (sPtxPortBudget <= 0) {
+        return 0;
+    }
+    for (i = 0; i < 2; i++) {
+        if (ids[i] == -1 || VramSlot_FindKey(kind, ids[i], g) != -1 || (i == 1 && ids[1] == ids[0])) {
+            continue;
+        }
+        idx = TexCache_Find(ids[i], g);
+        if (idx == -1 || D_800D9268[idx].unk4 != kind || D_800D9268[idx].buf == NULL ||
+            (kind == 0 && D_800D9268[idx].buf2 == NULL)) {
+            return 0;
+        }
+        missing++;
+        if (want == -1) {
+            want = idx;
+        }
+    }
+    if (missing == 0) {
+        return 1;
+    }
+    for (i = 0; i < n; i++) {
+        if (Ptx_PortSlotFree(tbl, i, e, kind, g)) {
+            missing--;
+            if (slot == -1 || (tbl[i].key == -1 && tbl[slot].key != -1)) { // an empty one is better / краще порожній
+                slot = i;
+            }
+        }
+    }
+    if (missing > 0) {
+        return 0;
+    }
+    sPtxPortBudget--;
+    if (!Ptx_PortEvict(tbl, slot, kind, g)) {
+        return 0;
+    }
+    tbl[slot].key = D_800D9268[want].id;
+    Ptx_UploadToSlot(slot, want, kind, g);
+    return kind == 0 ? Ptx_PortInVram0(e, g) : Ptx_PortInVram(e, g);
 }
 #endif
 

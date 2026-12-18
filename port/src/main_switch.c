@@ -463,47 +463,13 @@ static void OpenLog(void) {
 // PsyCross; працює лише перший виклик
 void PsyX_Shutdown(void);
 void SpuQuit(void);
-static void ExitProcessNow(void) {
-    static int done;
-    if (done++) return;
-    fflush(NULL);
-    // the threads can be joined only from the game thread with the lock free; the deferred-interrupt thread exists
-    // even before the video is up / потоків можна дочекатися лише з потоку гри з вільним замком; потік відкладених
-    // переривань є ще до запуску відео
-    fprintf(stderr, "exit: timers\n");
-    fflush(stderr);
-    if ((gPortGameThread != 0 && SDL_ThreadID() != gPortGameThread) || !Port_TimerShutdown()) {
-        fprintf(stderr, "exit from another thread or with the interrupt lock held: ending the process\n");
-        fflush(NULL);
-        appletExit();
-        svcExitProcess();
-    }
-    if (sVideoUp) {
-        // each step in the log: a hang on the way out shows where / кожен крок у журнал: зависання на виході видно, де
-        fprintf(stderr, "exit: card (game thread %X, interrupt lock %X)\n", (unsigned)gPortGameThread,
-                (unsigned)PortIrq_Owner());
-        fflush(stderr);
-        PortCard_Close();
-        fprintf(stderr, "exit: cd\n");
-        fflush(stderr);
-        PortCd_Close();
-        fprintf(stderr, "exit: sound\n");
-        fflush(stderr);
-        SpuQuit();
-        fprintf(stderr, "exit: video\n");
-        fflush(stderr);
-        PsyX_Shutdown();
-    }
-    UnmapLow();
-    fprintf(stderr, "exit: back to the homebrew menu\n");
-    fflush(NULL);
-}
-
 // RRJ_PROF=t0 or t0,n ([debug] env= in rrj.ini): from second t0, for n seconds (30), looks every millisecond where the
 // game thread is and writes the addresses, the most frequent first, to prof.txt (for symbolize.sh)
 // RRJ_PROF=t0 або t0,n ([debug] env= у rrj.ini): від секунди t0 протягом n секунд (30) щомілісекунди дивиться, де потік
 // гри, і записує адреси, найчастіші першими, у prof.txt (для symbolize.sh)
 static Handle sProfGame;
+static SDL_Thread* sProfThread;
+static SDL_atomic_t sProfStop;
 static u64 sProfAddr[16384];
 static u32 sProfCnt[16384];
 
@@ -515,8 +481,8 @@ static int ProfThread(void* arg) {
     FILE* f;
 
     svcSetThreadCoreMask(CUR_THREAD_HANDLE, 2, BIT(2));
-    while (PortClock_Seconds() < t0) svcSleepThread(50000000);
-    while (PortClock_Seconds() < t0 + len) {
+    while (PortClock_Seconds() < t0 && !SDL_AtomicGet(&sProfStop)) svcSleepThread(50000000);
+    while (PortClock_Seconds() < t0 + len && !SDL_AtomicGet(&sProfStop)) {
         static ThreadContext c;
         if (R_SUCCEEDED(svcSetThreadActivity(sProfGame, ThreadActivity_Paused))) {
             Result rc = svcGetThreadContext3(&c, sProfGame);
@@ -549,11 +515,57 @@ static int ProfThread(void* arg) {
 }
 
 static void ProfStart(void) {
-    SDL_Thread* t;
     if (getenv("RRJ_PROF") == NULL) return;
     sProfGame = threadGetCurHandle();
-    t = SDL_CreateThread(ProfThread, "rrj_prof", getenv("RRJ_PROF"));
-    if (t != NULL) SDL_DetachThread(t);
+    sProfThread = SDL_CreateThread(ProfThread, "rrj_prof", getenv("RRJ_PROF"));
+}
+
+// Every thread has to be waited for before the program returns to hbloader: the stack of one that was not stays mapped
+// from the heap, and hbloader cannot load its menu there (crash 2001-0106 in hbl)
+// Кожного потоку треба дочекатися, перш ніж програма повернеться до hbloader: інакше його стек лишається відображеним із
+// купи, і hbloader не може завантажити туди своє меню (збій 2001-0106 у hbl)
+static void ProfClose(void) {
+    if (sProfThread == NULL) return;
+    SDL_AtomicSet(&sProfStop, 1);
+    SDL_WaitThread(sProfThread, NULL);
+    sProfThread = NULL;
+}
+
+static void ExitProcessNow(void) {
+    static int done;
+    if (done++) return;
+    fflush(NULL);
+    // the threads can be joined only from the game thread with the lock free; the deferred-interrupt thread exists
+    // even before the video is up / потоків можна дочекатися лише з потоку гри з вільним замком; потік відкладених
+    // переривань є ще до запуску відео
+    fprintf(stderr, "exit: timers\n");
+    fflush(stderr);
+    if ((gPortGameThread != 0 && SDL_ThreadID() != gPortGameThread) || !Port_TimerShutdown()) {
+        fprintf(stderr, "exit from another thread or with the interrupt lock held: ending the process\n");
+        fflush(NULL);
+        appletExit();
+        svcExitProcess();
+    }
+    ProfClose();
+    if (sVideoUp) {
+        // each step in the log: a hang on the way out shows where / кожен крок у журнал: зависання на виході видно, де
+        fprintf(stderr, "exit: card (game thread %X, interrupt lock %X)\n", (unsigned)gPortGameThread,
+                (unsigned)PortIrq_Owner());
+        fflush(stderr);
+        PortCard_Close();
+        fprintf(stderr, "exit: cd\n");
+        fflush(stderr);
+        PortCd_Close();
+        fprintf(stderr, "exit: sound\n");
+        fflush(stderr);
+        SpuQuit();
+        fprintf(stderr, "exit: video\n");
+        fflush(stderr);
+        PsyX_Shutdown();
+    }
+    UnmapLow();
+    fprintf(stderr, "exit: back to the homebrew menu\n");
+    fflush(NULL);
 }
 
 static int RunGame(void) {

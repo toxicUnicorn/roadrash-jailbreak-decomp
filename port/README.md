@@ -74,7 +74,8 @@ picture's shape.
 DRAW DISTANCE (`[video] drawdist`, % of the original: 100 is CLASSIC, the slider goes to 400) scales the object
 visibility limit (`Obj_IsVisible`), the LOD thresholds (`func_800667C4`, by the square of the factor) and the road
 (`Ptx_PortAddFarSections` adds ready sections ahead to the draw list; the road surface layer is drawn past the four
-nearest sections when its textures are already in VRAM). Far objects lie deeper than the GTE's 16-bit SZ: the
+nearest sections, `Ptx_PortLoad` puts their textures ahead of time into VRAM slots no section in the list uses; road
+faces keep their strips with lane markings farther, `ROAD_NEAR_Z`). Far objects lie deeper than the GTE's 16-bit SZ: the
 patched `GTE_RotTransPers` then projects from the unclamped MAC1-3 (else they were put up in the sky), and
 `Obj_PortProject` / `Cam_WorldToView` halve offsets that do not fit s16. The primitive buffer is 4 MB at
 0x80400000 (`Port_PrimBuffer`) instead of the game's 120 KB.

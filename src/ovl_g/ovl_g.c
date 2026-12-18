@@ -7224,6 +7224,20 @@ typedef struct {
 #define SP_DV ((s32(*)[4])0x1F800054)
 #define SP_DS ((s16*)0x1F800074)
 
+#ifdef PC_PORT
+// Road faces nearer than this are drawn in strips with their lane markings, farther ones as one simple quad, on which
+// the markings are faint; the draw distance (port's settings menu) moves the limit, or the change is seen a little ahead
+// of the player. The strip table has rows for the original distance: farther faces take the last of them
+// Грані дороги, ближчі за цю межу, малюємо смугами з розміткою, дальші — одним простим чотирикутником, на якому розмітка
+// ледь помітна; дальність промальовування (меню налаштувань порту) відсуває межу, інакше перехід видно трохи попереду
+// гравця. Таблиця смуг має рядки для оригінальної відстані: дальші грані беруть останній із них
+#define ROAD_NEAR_Z (0x1000 * Port_DrawDistance() / 100)
+#define ROAD_ROW(z) (ABS(z) >= 0x1000 ? 7 : ABS(z) / 512)
+#else
+#define ROAD_NEAR_Z 0x1000
+#define ROAD_ROW(z) (ABS(z) / 512)
+#endif
+
 // Clip flags of new subdivision vertex p (depth, screen bounds), as in Quad_SubdivideGT4
 // Прапорці відсікання нової вершини поділу p (глибина, межі екрана), як у Quad_SubdivideGT4
 static inline void Sub_Flags(SubVtx* p, s32 one) {
@@ -7333,7 +7347,7 @@ void Road_DrawFacesClip(u8* ob, s32 g) {
             k = VTX_Z(SP_R->v[2]);
             i = VTX_Z(SP_R->v[3]);
             z = Max_I(Max_I(zn, j), Max_I(k, i));
-            if (z >= 0x1000) {
+            if (z >= ROAD_NEAR_Z) {
                 c = *(u16*)((u8*)gPalClutIds + (SP_R->lanes >> 1 & 0x18));
                 *(u16*)0x1F800046 = D_8005B370;
                 *(u16*)0x1F800042 = c;
@@ -7369,7 +7383,7 @@ void Road_DrawFacesClip(u8* ob, s32 g) {
                 tex = (SP_R->lanes >> 2) & 0xC;
                 marks = *(u32*)((u8*)D_800CC914 + k);
                 lanes = marks >> 28;
-                row = D_800CCA58[ABS(z) / 512];
+                row = D_800CCA58[ROAD_ROW(z)];
                 bits = *(u32*)((u8*)D_800CC874 + k);
                 otz = Otz_FromZ(z);
                 idx[1] = lanes * 2;
@@ -7594,7 +7608,7 @@ void Road_DrawFaces(u8* ob, s32 g) {
         j = VTX_Z(SP_R->v[1]);
         i = VTX_Z(SP_R->v[3]);
         z = Max_I(Max_I(z, j), Max_I(k, i));
-        if (z >= 0x1000) {
+        if (z >= ROAD_NEAR_Z) {
             c = *(u16*)((u8*)gPalClutIds + (SP_R->lanes >> 1 & 0x18));
             *(u16*)0x1F800046 = D_8005B370;
             *(u16*)0x1F800042 = c;
@@ -7629,7 +7643,7 @@ void Road_DrawFaces(u8* ob, s32 g) {
             tex = (SP_R->lanes >> 2) & 0xC;
             marks = *(u32*)((u8*)D_800CC914 + k);
             lanes = marks >> 28;
-            row = D_800CCA58[ABS(z) / 512];
+            row = D_800CCA58[ROAD_ROW(z)];
             bits = *(u32*)((u8*)D_800CC874 + k);
             otz = Otz_FromZ(z);
             idx[1] = lanes * 2;
