@@ -21382,10 +21382,26 @@ static inline u8* Bot_Target(u8* r) {
     return (u8*)gPlayer1Racer;
 }
 
+// 2026-12-19: 460 -> 71, the target choice written in the body, one return v: registers of v and d are left
+// 2026-12-19: 460 → 71, вибір цілі в самому тілі, один return v: лишилися регістри v і d
+static inline s32 LevelVa2(s32* t) {
+    s32 l = gGameState->difficulty;
+    s32 i;
+
+    if (!(gGameState->raceMode & 4)) {
+        i = l + (-(gGameState->raceMode & 1) & 3);
+    } else {
+        i = l + 6;
+    }
+    return t[i];
+}
+static inline s32 Pair(u8* r) {
+    return ((*(ObjSlotInfo* P32*)(r + 0x43C))->place - 1) / 2;
+}
 s32 Bot_UpdateSpeed(u8* r, s32 dt) {
     HitHist* h;
     u8* o;
-    u8* s;
+    u8* b;
     s32 gap;
     s32 t;
     s32 k;
@@ -21397,27 +21413,53 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
     s32 side;
     s32 x;
     s32 y;
+    s32 lim;
+    s32 cnt;
+    s32 pos;
+    s32 g;
+    s32 left;
+    s32 w;
+    u8* m;
     u32 fl;
     u8 lap;
 
     h = (HitHist*)(r + 0x3BC) + (s8)r[0x3B2] - 1;
-    o = Bot_Target(r);
+    if (gGameState->numPlayers == 2) {
+        o = (u8*)*(ObjSlotInfo* P32*)((u8*)gPlayer1Racer + 0x43C);
+        if (((ObjSlotInfo*)o)->unk28 != 0 || ((ObjSlotInfo*)o)->place >= 0xF8) {
+            o = (u8*)gPlayer2Racer;
+        } else {
+            b = (u8*)*(ObjSlotInfo* P32*)((u8*)gPlayer2Racer + 0x43C);
+            if (((ObjSlotInfo*)b)->unk28 != 0 || ((ObjSlotInfo*)b)->place >= 0xF8) {
+                o = (u8*)gPlayer1Racer;
+            } else {
+                side = *(s32*)((u8*)gPlayer1Racer + 0x144) < *(s32*)((u8*)gPlayer2Racer + 0x144);
+                side ^= (*(ObjSlotInfo* P32*)(r + 0x43C))->place
+                        < (*(ObjSlotInfo* P32*)((u8*)gRacers[side] + 0x43C))->place
+                              - ABS(((ObjSlotInfo*)o)->place - ((ObjSlotInfo*)b)->place) / 2;
+                o = (u8*)gRacers[side];
+            }
+        }
+    } else {
+        o = (u8*)gPlayer1Racer;
+    }
     lap = (*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF;
     if (lap == 2) {
         if (r[0x3A0] & 0x10) {
             if (gGameState->unk39 >= 4) {
                 return D_80053030[gGameState->difficulty];
             }
+            t = (gGameState->frame - *(u16*)((u8*)*(ObjSlotInfo* P32*)(r + 0x43C) + 0x3E) * 0x100) / 300;
             k = gGameState->difficulty;
-            t = (gGameState->frame - *(u16*)((u8*)*(ObjSlotInfo* P32*)(r + 0x43C) + 0x3E) * 0x100) / 300
-                - D_80053144[k][1];
+            t -= D_80053144[k][1];
             if (t > 0) {
-                t = D_800D86F8 * (0x80 - (t / D_80053150[k][1] + 1) * D_8005315C[k]) / 128;
-                if (t < D_80053138[k]) {
-                    t = D_80053138[k];
+                w = D_800D86F8 * (0x80 - (t / D_80053150[k][1] + 1) * D_8005315C[k]) / 128;
+                if (w < D_80053138[k]) {
+                    w = D_80053138[k];
                 }
-                if (t < *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0)) {
-                    *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) = t;
+                m = *(u8* P32*)(r + 0x22C);
+                if (w < *(s32*)(m + 0xE0)) {
+                    *(s32*)(m + 0xE0) = w;
                 }
             }
             d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) >> 12;
@@ -21425,112 +21467,107 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
             if (*(s16*)(r + 0x140) != 0 && d > -0x40 && d < 0xC) {
                 *(u16*)(r + 0x140) |= 2;
             }
-            if (h->type != 4 || d >= 0 || (h->id >> 5) == 0) {
-                return v;
+            if (h->type == 4 && d < 0 && (h->id >> 5) != 0) {
+                v = D_80053138[gGameState->difficulty];
             }
-            return D_80053138[gGameState->difficulty];
+            return v;
         }
-    } else {
-        if (gGameState->unk39 == 1 && D_800CCC18 != NULL) {
-            return *(s32*)(D_800CCC18 + 0x1E0);
+        return 0;
+    }
+    if (gGameState->unk39 == 1 && D_800CCC18 != NULL) {
+        return *(s32*)(D_800CCC18 + 0x1E0);
+    }
+    if (gGameState->unk39 == 3 && lap == ((*(ObjSlotInfo* P32*)((u8*)gPlayer1Racer + 0x43C))->unk1 & 0xF)) {
+        return 0;
+    }
+    gap = (*(ObjSlotInfo* P32*)(o + 0x43C))->place - (*(ObjSlotInfo* P32*)(r + 0x43C))->place;
+    if (ABS(gap) > gNumRacers) {
+        return *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0);
+    }
+    if ((gGameState->raceMode & 1) && (D_8005AD48 & 1)) {
+        if (D_8005B2B0 == 0) {
+            return D_8005303C[gGameState->difficulty];
         }
-        if (gGameState->unk39 == 3 && lap == ((*(ObjSlotInfo* P32*)((u8*)gPlayer1Racer + 0x43C))->unk1 & 0xF)) {
-            return 0;
-        }
-        gap = (*(ObjSlotInfo* P32*)(o + 0x43C))->place - (*(ObjSlotInfo* P32*)(r + 0x43C))->place;
-        if (ABS(gap) <= gNumRacers) {
-            if ((gGameState->raceMode & 1) && (D_8005AD48 & 1)) {
-                if (D_8005B2B0 == 0) {
-                    return D_8005303C[gGameState->difficulty];
-                }
-                return D_80053054[gGameState->difficulty];
-            }
-            t = D_80052FD0[Race_LevelIdx()];
-            if (gGameState->frame < (t * 300 >> 16) + 300) {
-                dt = *(s32*)(r + 0x2C0) - dt;
-                **(u8* P32*)(r + 0x43C) |= 1;
-                if (*(s32*)(r + 0x2C0) > 0) {
-                    if (dt <= 0) {
-                        *(s32*)(r + 0x2C0) = 0;
-                        *(u32*)(r + 0x234) &= ~0x200;
-                    } else {
-                        *(s32*)(r + 0x2C0) = dt;
-                    }
-                } else {
-                    n = ((*(ObjSlotInfo* P32*)(r + 0x43C))->place - 1) / 2;
-                    if ((n + 1) * (D_80052FF4[Race_LevelIdx()] * 300 >> 16) < gGameState->frame
-                        && !(**(u8* P32*)(r + 0x43C) & 2)) {
-                        k = D_80052FF4[Race_LevelIdx()];
-                        *(u32*)(r + 0x234) |= 0x200;
-                        *(s32*)(r + 0x2C0) = t - n * k * 2;
-                        **(u8* P32*)(r + 0x43C) |= 2;
-                    }
-                }
+        return D_80053054[gGameState->difficulty];
+    }
+    lim = D_80052FD0[Race_LevelIdx()];
+    if (gGameState->frame < (lim * 300 >> 16) + 300) {
+        **(u8* P32*)(r + 0x43C) |= 1;
+        if (*(s32*)(r + 0x2C0) > 0) {
+            left = *(s32*)(r + 0x2C0) - dt;
+            if (left <= 0) {
+                *(s32*)(r + 0x2C0) = 0;
+                *(u32*)(r + 0x234) &= ~0x200;
             } else {
-                **(u8* P32*)(r + 0x43C) &= ~1;
-                if (*(s32*)(r + 0x144) <= 0) {
-                    return 0xA0000;
-                }
-                d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) >> 12;
-                s = *(u8* P32*)(r + 0x43C);
-                if (gGameState->raceMode == 0x2C && (s[0] & 0x10)) {
-                    return s[0x45] * *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) / 128;
-                }
-                if (s[0] & 8) {
-                    v = *(s32*)(o + 0x1E0) + 0xA0000;
-                    if (d > 0) {
-                        v -= 0xC0000;
-                    }
-                    fl = *(u32*)(r + 0x234);
-                    if (*(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) - 0x20000 < v) {
-                        fl |= 0x200;
-                    }
-                    *(u32*)(r + 0x234) = fl;
-                    return v;
-                }
-                if (*(s16*)(r + 0x140) != 0 && d > -0x40 && d < 0xC) {
-                    v = s[0x45] * *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) / 128;
-                    r[0x3A0] |= 8;
-                    *(u16*)(r + 0x140) |= 2;
-                    return v;
-                }
-                if (r[0x3A0] & 8) {
-                    if (D_800CCA84 != gGameState->frame) {
-                        D_800CCA88 = 3 - (((*(s32*)(o + 0x144) + 0x1000) >> 12) << 2) / D_8005B244;
-                        D_800CCA84 = gGameState->frame;
-                    }
-                    row = 0;
-                    if (D_800CCA88 > 1) {
-                        row = D_800CCA88 - 1;
-                    }
-                    n = (*(ObjSlotInfo* P32*)(o + 0x43C))->place;
-                    col = (n - 1) / 3;
-                    if (col > 4) {
-                        col = 4;
-                    }
-                    if (gap < 0) {
-                        n = D_8005B1FC - n;
-                    }
-                    side = 0;
-                    if (gap < 0) {
-                        side = 3;
-                    }
-                    gap = ABS(gap);
-                    x = D_800531AC[side + col * 4 + row * 0x14];
-                    y = D_800531AC[(side ^ 1) + col * 4 + row * 0x14];
-                    r[0x3A0] &= ~8;
-                    r[0x3A1] = (x * (gap - 1) + y * (n - gap + 1)) / n;
-                }
-                v = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) * ((s8)r[0x3A1] + 0x80) / 128;
-                if (*(s16*)(r + 0x140) != 0) {
-                    return v;
-                }
-                return Fix_Mul64(v, D_80052FA0[(*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF]);
+                *(s32*)(r + 0x2C0) = left;
+            }
+        } else {
+            pos = Pair(r) + 1;
+            if (pos * (LevelVa2(D_80052FF4) * 300 >> 16) < gGameState->frame && !(**(u8* P32*)(r + 0x43C) & 2)) {
+                *(s32*)(r + 0x2C0) = lim - Pair(r) * (LevelVa2(D_80052FF4) << 1);
+                *(u32*)(r + 0x234) |= 0x200;
+                **(u8* P32*)(r + 0x43C) |= 2;
             }
         }
         return *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0);
     }
-    return 0;
+    **(u8* P32*)(r + 0x43C) &= ~1;
+    if (*(s32*)(r + 0x144) <= 0) {
+        return 0xA0000;
+    }
+    d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) >> 12;
+    if (gGameState->raceMode == 0x2C && (**(u8* P32*)(r + 0x43C) & 0x10)) {
+        return (*(u8* P32*)(r + 0x43C))[0x45] * *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) / 128;
+    }
+    if (**(u8* P32*)(r + 0x43C) & 8) {
+        v = *(s32*)(o + 0x1E0) + 0xA0000;
+        if (d > 0) {
+            v -= 0xC0000;
+        }
+        fl = *(u32*)(r + 0x234);
+        if (*(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) - 0x20000 < v) {
+            fl |= 0x200;
+        }
+        *(u32*)(r + 0x234) = fl;
+    } else if (*(s16*)(r + 0x140) != 0 && d > -0x40 && d < 0xC) {
+        v = (*(u8* P32*)(r + 0x43C))[0x45] * *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) / 128;
+        r[0x3A0] |= 8;
+        *(u16*)(r + 0x140) |= 2;
+    } else {
+        if (r[0x3A0] & 8) {
+            if (D_800CCA84 != gGameState->frame) {
+                D_800CCA88 = 3 - (((*(s32*)(o + 0x144) + 0x1000) >> 12) << 2) / D_8005B244;
+                D_800CCA84 = gGameState->frame;
+            }
+            row = 0;
+            if (D_800CCA88 > 1) {
+                row = D_800CCA88 - 1;
+            }
+            n = (*(ObjSlotInfo* P32*)(o + 0x43C))->place;
+            col = (n - 1) / 3;
+            if (col > 4) {
+                col = 4;
+            }
+            cnt = n;
+            if (gap < 0) {
+                cnt = D_8005B1FC - n;
+            }
+            side = 0;
+            if (gap < 0) {
+                side = 3;
+            }
+            g = ABS(gap);
+            x = D_800531AC[side + col * 4 + row * 0x14];
+            y = D_800531AC[(side ^ 1) + col * 4 + row * 0x14];
+            r[0x3A0] &= ~8;
+            r[0x3A1] = (x * (g - 1) + y * (cnt - g + 1)) / cnt;
+        }
+        v = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) * ((s8)r[0x3A1] + 0x80) / 128;
+        if (*(s16*)(r + 0x140) == 0) {
+            v = Fix_Mul64(v, D_80052FA0[(*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF]);
+        }
+    }
+    return v;
 }
 #else
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Bot_UpdateSpeed);
