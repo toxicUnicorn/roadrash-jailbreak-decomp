@@ -175,51 +175,19 @@ void ModelEv_SetLoop(u8* o, s32 a, s32 b, s32 c, s32 d) {
     Model_Reset(o);
 }
 
-#ifdef NON_MATCHING
-// ModelEv_QueueClip (G): 2 instructions — inline EvFlags_Arm keeps 0x80 with the mask (fold does not carry the constant
-// across the function boundary); what remains is scheduling: the original puts sll sh5 before ori 0x80. Forms with sh5
-// inside the inline, <<= and parentheses are worse. flags — u8.
-// Also (2026-10-30): without inline (62), EvFlags_Arm as the first addend (9), sh5 * 32 and other parentheses (2), |
-// 0x80 | 4 separately (22)
-// Event flags without bit 0x20 and with bit 0x80
-// ModelEv_QueueClip (G): 2 інструкції — inline EvFlags_Arm тримає 0x80 поруч із маскою (fold не переносить константу
-// через межу функції); лишилося планування інструкцій: оригінал ставить sll sh5 перед ori 0x80. Форми з sh5 усередині
-// inline, <<= і дужки гірші. flags — u8.
-// Також (2026-10-30): без inline (62), EvFlags_Arm першим доданком (9), sh5 * 32 і інші дужки (2), | 0x80 | 4 окремо
-// (22)
-// Прапорці події без біта 0x20 і з бітом 0x80
-static inline s32 EvFlags_Arm(s32 f) {
-    return (f & 0xDF) | 0x80;
-}
-
-// 2026-12-13: tried t = sh5 << 5 separately (sll earlier, but lbu later), t = EvFlags_Arm(…) separately, other inline
-// parameter and result types, reordering addends and parentheses — 2 and more
-// 2026-12-13 (2): a local variable a = (flags & 0xDF) | 0x80 instead of the inline gives the same (2); sll earlier (s =
-// sh5 << 5 separately, u8/s8 casts in the expression) — d moves to v1 and lbu no longer rises to the start of the block
-// 2026-12-13 (3): sched2 (backward), with equal priorities, puts the instruction with the larger LUID later; inline
-// EvFlags_Arm is expanded earlier (preexpand_calls), so sll ends up after ori. Casts (u8)/(u16), inline for the shift —
-// 2…22
-// Purpose: writes into the animation event queue of model o (*(o + 4), Ev12 entries) a transition to clip id: start
-// (kind 3, flags and arg), return to the previous clip first (kind 4), clip c (kind 4) and end (kind 5); mode 0 —
-// Model_Reset immediately.
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13: спробувано t = sh5 << 5 окремо (sll раніше, але lbu пізніше), t = EvFlags_Arm(…) окремо, інші типи
-// параметра й результату inline, перестановки доданків і дужок — 2 і більше
-// 2026-12-13 (2): локальна змінна a = (flags & 0xDF) | 0x80 замість inline дає те саме (2); sll раніше (s = sh5 << 5
-// окремо, приведення u8/s8 у виразі) — d переходить в v1 і lbu вже не піднімається на початок блоку
-// 2026-12-13 (3): sched2 (зворотний прохід) за рівних пріоритетів ставить пізніше інструкцію з більшим LUID; inline
-// EvFlags_Arm розгортається раніше (preexpand_calls), тож sll опиняється після ori. Приведення (u8)/(u16), inline для
-// зсуву — 2…22
-// Призначення: записує в чергу подій анімації моделі o (*(o + 4), записи Ev12) перехід на кліп id: старт (kind 3,
-// прапорці й arg), повернення до попереднього кліпу first (kind 4), кліп c (kind 4) і кінець (kind 5); mode 0 —
-// Model_Reset одразу.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Writes into the animation event queue of model o (*(o + 4), Ev12 entries) a transition to clip id: start (kind 3,
+// flags and arg), return to the previous clip first (kind 4), clip c (kind 4) and end (kind 5); mode 0 — Model_Reset
+// immediately
+// Записує в чергу подій анімації моделі o (*(o + 4), записи Ev12) перехід на кліп id: старт (kind 3, прапорці й arg),
+// повернення до попереднього кліпу first (kind 4), кліп c (kind 4) і кінець (kind 5); mode 0 — Model_Reset одразу
 void ModelEv_QueueClip(u8* o, s32 c, s32 mode, u8 flags, u8 id, s32 sh5, s32 arg, s32 f) {
     s32 lo = flags & 1;
     Ev12* r = *(Ev12* P32*)(o + 4);
     s32 first = r->id;
     s32 keep = r->flags & 1;
     s32 d;
+    u8 low;
+    u8 hi;
 
     if (mode == 1) {
         if (ModelEv_IsDone(o)) {
@@ -259,7 +227,10 @@ void ModelEv_QueueClip(u8* o, s32 c, s32 mode, u8 flags, u8 id, s32 sh5, s32 arg
     r[1].f = 0;
     r[2].flags = 0;
     r[2].id = 0;
-    r->flags = (sh5 << 5) | EvFlags_Arm(r->flags) | 4;
+    low = r->flags & 0xDF;
+    hi = sh5 << 5;
+    low |= 0x80;
+    r->flags = hi | low | 4;
     r[1].flags = keep | (r[1].flags & 0xFE);
     if (flags & 8) {
         r[2].flags |= 8;
@@ -276,9 +247,6 @@ void ModelEv_QueueClip(u8* o, s32 c, s32 mode, u8 flags, u8 id, s32 sh5, s32 arg
         Model_Reset(o);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", ModelEv_QueueClip);
-#endif
 
 void func_8005C338(u8* p, u16* v) {
     p += 0x7C;
