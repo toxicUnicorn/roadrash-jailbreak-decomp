@@ -38344,7 +38344,7 @@ void func_800C110C(u8* r, u8* o);
 void func_800C122C(u8* r, s32 b, s32 c);
 s32 Racer_AttackReaches(Racer* r, u8* o, s32 s, s32 t, u32* fl);
 void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st);
-s32 func_800C17B0(u8* r, Racer* o, u32 k, u32 f);
+s32 func_800C17B0(Racer* r, Racer* o, u32 k, u32 f);
 void Racer_Finish(Racer* r, s32 k);
 
 #define SLOT(x) (*(u8* P32*)((u8*)(x) + 0x43C))
@@ -38473,7 +38473,7 @@ void Racer_CollideOnBike(Racer* r, u16 id, s32 dt) {
                     func_800BFF04((Racer*)r, (Racer*)o, dir, &fl);
                 }
                 if (grab && Racer_AttackReaches(r, o, s, d, &fl) != 0) {
-                    func_800C17B0(r, o, dir, fl);
+                    func_800C17B0((Racer*)r, o, dir, fl);
                 }
             }
         }
@@ -38822,7 +38822,7 @@ void func_800C1370(u8* r, u8* o) {
     }
     if (fl != 0) {
         if (Racer_AttackReaches(r, o, d, a, &fl)) {
-            func_800C17B0(r, o, dir, fl);
+            func_800C17B0((Racer*)r, o, dir, fl);
         }
     } else {
         m = *(u8* P32*)(r + 0x354);
@@ -38880,17 +38880,6 @@ s32 Racer_AttackReaches(Racer* r, u8* o, s32 s, s32 t, u32* fl) {
     return ok && !(*fl & 0x80);
 }
 
-#ifdef NON_MATCHING
-// func_800C17B0 (ovl_g, hit of racer r on o: damage dmg = force · max(0x60, 0xF) · 0xC / 0x4000 reduces “health” 0xF
-// and 0xE of slot 0x43C (bit 0x20 in 0x44 when crossing 0x40/0x20), sounds 0x6D/0x60/0x61, hit history IdSet_Add
-// 0x40/0x42, a fall via func_800BF674, animation func_800C4550; returns 1 if the animation has started): first draft,
-// 51 structural (2026-10-29; was 78): if instead of ternaries (id, bit 0x20, maximum 0x60), the quotient (dmg + 1) /
-// D_80053188 before the v < 0 check, u32 hp; registers s3/s4 and the place where (k & ~0xF) ^ 0x100 is computed remain.
-// func_800C17B0 (ovl_g, удар гонщика r по o: шкода dmg = сила · max(0x60, 0xF) · 0xC / 0x4000 знімає «здоров'я» 0xF і
-// 0xE слота 0x43C (біт 0x20 у 0x44 при перетині 0x40/0x20), звуки 0x6D/0x60/0x61, історія ударів IdSet_Add 0x40/0x42,
-// падіння через func_800BF674, анімація func_800C4550; повертає 1, якщо анімацію запущено): перша чернетка, 51
-// структурна (2026-10-29; було 78): if замість тернарних (id, біт 0x20, максимум 0x60), частка (dmg + 1) / D_80053188
-// до перевірки v < 0, u32 hp; лишилися регістри s3/s4 і місце обчислення (k & ~0xF) ^ 0x100.
 extern s32 D_80053188[];
 s32 func_800C4550(s32 a, Racer* r, s32 c);
 
@@ -38898,24 +38887,42 @@ s32 func_800C4550(s32 a, Racer* r, s32 c);
 #define MOTO(x) (*(u8* P32*)((u8*)(x) + 0x354))
 #define PAIR(x) (*(u8* P32*)((u8*)(x) + 0x358))
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-s32 func_800C17B0(u8* r, Racer* o, u32 k, u32 f) {
+// func_800C17B0 (ovl_g): racer r hits o. Damage dmg = force * max(0x60, 0xF) * 0xC / 0x4000 is taken from the bars 0xF
+// and 0xE of slot 0x43C (bit 0x20 in 0x44 when a bar drops below 0x40 or 0x20); sounds 0x6D/0x60/0x61, hit history
+// IdSet_Add 0x40/0x42, a fall via func_800BF674 when 0xF is empty, animation func_800C4550. Returns 1 if the animation
+// has started. The order s = SLOT(o) / v / w follows the original: v and w are reused for the new bar values.
+// func_800C17B0 (ovl_g): гонщик r б'є o. Шкоду dmg = сила * max(0x60, 0xF) * 0xC / 0x4000 знято зі шкал 0xF і 0xE
+// слота 0x43C (біт 0x20 у 0x44, коли шкала падає нижче 0x40 чи 0x20); звуки 0x6D/0x60/0x61, історія ударів IdSet_Add
+// 0x40/0x42, падіння через func_800BF674, коли 0xF порожня, анімація func_800C4550. Повертає 1, якщо анімацію запущено.
+// Порядок s = SLOT(o) / v / w такий, як в оригіналі: v і w повторно використано для нових значень шкал.
+static inline s32 Max_OrLast(s32 a, s32 b) {
+    if (a <= b) {
+        a = b;
+    }
+    return a;
+}
+
+s32 func_800C17B0(Racer* r, Racer* o, u32 k, u32 f) {
     s32 dmg = 0;
     s32 res = 0;
     Racer* m = (Racer*)MOTO(r);
     s32 pw;
     u32 ids;
     u16 anim;
+    u16 id;
     u8* s;
     u8* t;
+    u8* q;
     s32 v;
-    u32 hp;
-    s32 q;
-    s32 mx;
+    s32 w;
+    s32 x;
     s32 snd;
-    u16 id;
+    s32 grp;
+    s32 step;
+    u32 hp;
+    u8 cur;
     u8 b;
+    u8 n;
 
     anim = func_800BF860(m, (Racer*)MOTO(o), f & 1, &pw);
     if (f & 1) {
@@ -38932,105 +38939,110 @@ s32 func_800C17B0(u8* r, Racer* o, u32 k, u32 f) {
         }
         if (!(MOTO(o)[0x23C] & 0x20)) {
             ids = *(u16*)(SLOT(o) + 0x40);
-            IdSet_Add(*(u16*)(r + 0xAC), &ids);
+            IdSet_Add(r->unkAC, &ids);
             *(u16*)(SLOT(o) + 0x40) = ids;
         }
+        pw = (*(s8*)&m->unk23C & 0x80) ? pw * 3 : pw;
         if (*(s8*)&m->unk23C & 0x80) {
-            pw *= 3;
-        }
-        if (*(s8*)&m->unk23C & 0x80) {
-            Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), 0x69, 0);
+            Sfx_PlayWorld(r->x, r->z, 0x69, 0);
         }
         s = SLOT(r);
-        mx = 0x60;
+        v = 0x60;
         if (s[0xF] > 0x60) {
-            mx = s[0xF];
+            v = s[0xF];
         }
-        dmg = pw * mx * s[0xC] / 0x4000;
+        dmg = pw * v * s[0xC] / 0x4000;
         t = SLOT(o);
         hp = t[0xF];
         v = hp - dmg;
-        q = (dmg + 1) / D_80053188[gGameState->difficulty];
+        w = (dmg + 1) / D_80053188[gGameState->difficulty];
         if (v < 0) {
             snd = (s[1] & 0xF) == 0 ? 0x60 : 0x61;
             t[0xF] = 0;
-            if (*(u16*)(r + 0xAC) < gGameState->numPlayers || *(s32*)(r + 0x440) == 0) {
-                func_80017B6C((s32)r, 0x6D, 4, 0);
-                func_80017B6C((s32)r, snd, 10, *(u16*)(r + 0xAC));
+            if (r->unkAC < gGameState->numPlayers || r->listNext == 0) {
+                func_80017B6C((s32)r, 0x6D, 4, r->unkAC);
+                func_80017B6C((s32)r, snd, 10, r->unkAC);
             }
         } else {
-            b = t[0x44];
-            if ((hp >= 0x40 && v < 0x40) || (hp >= 0x20 && v < 0x20)) {
+            s = SLOT(o);
+            b = s[0x44];
+            cur = s[0xF];
+            if ((cur >= 0x40 && v < 0x40) || (cur >= 0x20 && v < 0x20)) {
                 b |= 0x20;
             }
-            t[0x44] = b;
+            s[0x44] = b;
             SLOT(o)[0xF] = v;
         }
-        v = SLOT(o)[0xE] - q;
-        if ((MOTO(o)[0x23C] & 0x20) && v <= SLOT(PAIR(o))[0xE]) {
-            v = SLOT(PAIR(o))[0xE];
+        w = SLOT(o)[0xE] - w;
+        if (MOTO(o)[0x23C] & 0x20) {
+            w = Max_OrLast(w, SLOT(PAIR(o))[0xE]);
         }
-        if (v <= 0) {
+        if (w <= 0) {
             SLOT(o)[0xE] = 0;
         } else {
-            t = SLOT(o);
-            b = t[0x44];
-            if ((t[0xE] >= 0x40 && v < 0x40) || (t[0xE] >= 0x20 && v < 0x20)) {
+            q = SLOT(o);
+            b = q[0x44];
+            cur = q[0xE];
+            if ((cur >= 0x40 && w < 0x40) || (cur >= 0x20 && w < 0x20)) {
                 b |= 0x20;
             }
-            t[0x44] = b;
-            SLOT(o)[0xE] = v;
+            q[0x44] = b;
+            SLOT(o)[0xE] = w;
         }
         Stats_Inc(r, 2, 0);
         Stats_Inc(o, 2, 1);
     }
     if (SLOT(o)[0xF] == 0) {
         if (!(o->u238.flags & 0x3EC) && !(o->unk230 & 0x20000000)) {
-            func_800BF674(o, SLOT(r)[0x3C], (k >> 8) & 1, r);
+            func_800BF674(o, SLOT(r)[0x3C], (k >> 8) & 1, (u8*)r);
             Stats_Inc(r, 1, 0);
             Stats_Inc(o, 1, 1);
         }
-        if (PAIR(o) != r) {
+        if (PAIR(o) != (u8*)r) {
             if (o->listNext == 0) {
                 t = SLOT(PAIR(o));
                 v = t[0x25] - (t[0x24] >> 4);
-                t[0x25] = v < 0 ? 0 : v;
-            } else {
-                t = SLOT(o);
-                v = t[0x25] - (t[0x24] >> 4);
+                n = v;
                 if (v < 0) {
-                    v = 0;
+                    n = 0;
                 }
-                t[0x25] = v;
+                t[0x25] = n;
+            } else {
+                q = SLOT(o);
+                x = q[0x25] - (q[0x24] >> 4);
+                if (x < 0) {
+                    x = 0;
+                }
+                q[0x25] = x;
             }
         }
     }
-    func_800BF424((Racer*)r, (s32)o);
+    func_800BF424(r, (s32)o);
     if (*(u32*)(MOTO(o) + 0x25C) < 2) {
+        k &= ~0xF;
         if (f & 1) {
             if (!(o->u238.flags & 0x7FF)) {
                 if (o->listNext != 0) {
-                    v = m->u238.anim.grp;
+                    grp = m->u238.anim.grp;
+                    step = m->u238.anim.step;
                     if (m->unk23C & 0x20) {
-                        v -= 0x14;
+                        grp -= 0x14;
                     }
-                    func_800BF604(o, m->u238.anim.step, v, (k >> 8) & 1);
+                    func_800BF604(o, step, grp, (k >> 8) & 1);
                 }
-                if ((o->unkAC < gGameState->numPlayers
-                     || (o->listNext == 0 && !(MOTO(o)[0x23C] & 0x40)))
+                if ((o->unkAC < gGameState->numPlayers || (o->listNext == 0 && !(MOTO(o)[0x23C] & 0x40)))
                     && D_8005B220 == 0) {
-                    func_800BFD74((Racer*)o, dmg);
+                    func_800BFD74(o, dmg);
                 }
             }
             m->inst->flags |= 0x80;
         }
-        func_800C4550(anim, (Racer*)MOTO(o), ((k & ~0xF) ^ 0x100) | 0x10);
+        func_800C4550(anim, (Racer*)MOTO(o), (k ^ 0x100) | 0x10);
         res = 1;
     }
-    if ((f & 1)
-        && (*(u16*)(r + 0xAC) < gGameState->numPlayers || (*(s32*)(r + 0x440) == 0 && !(MOTO(r)[0x23C] & 0x40)))
+    if ((f & 1) && (r->unkAC < gGameState->numPlayers || (r->listNext == 0 && !(MOTO(r)[0x23C] & 0x40)))
         && D_8005B220 == 0) {
-        func_800BFD74((Racer*)r, dmg);
+        func_800BFD74(r, dmg);
     }
     return res;
 }
@@ -39038,9 +39050,6 @@ s32 func_800C17B0(u8* r, Racer* o, u32 k, u32 f) {
 #undef SLOT
 #undef MOTO
 #undef PAIR
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C17B0);
-#endif
 
 // Hit entry 0x10 for r (if the profile slot is active: +0x28 == 0, +0x27 < 0xF8): target q[1] is, for r+0x440 == 0, the
 // result of Grid_FindNearest from r+0x358 (or r+0x358 itself when bit 0x800000 is set in r+0x354 + 0x228); for the same
@@ -41294,72 +41303,75 @@ extern s32 D_800CCC14;
 // рядок 0x95/0x8E з часом і випадкова репліка 0x96..0x9B; 0xFD — арешти arrestQuota і час, репліка 0x8F..0x94; інакше —
 // рядок 0x86 і репліка 0x87..0x8B (вибір репліки один раз на гонку: D_800CCC10/D_800CCC14).
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-18: string variables a/b/c shared by the branches, time split via total - 101 -> 20; left: min and sec are swapped (s4/s6)
+// 2026-12-18: рядкові змінні a/b/c спільні для гілок, поділ часу через total - 101 -> 20; лишилося: min і sec переставлені (s4/s6)
 void Results_DrawVersus(void) {
-    static const char fmt2p[] = "%s %d  %s %d %s %02d:%02d.%02d";
-    static const char fmtS[] = "%s";
     Rect16 r;
     char buf[0x80];
     char buf2[0x80];
-    u8* p;
+    Racer* p;
     u8 place;
     s32 t;
-    s32 min;
     s32 sec;
     s32 cs;
+    s32 min;
+    s32 total;
     char* a;
     char* b;
     char* c;
-    char* msg;
 
     r.x = 0x43;
     r.y = 0x29;
     r.w = 0xF8;
     r.h = 0x94;
-    p = (u8*)gRacerTbl;
+    p = gRacerTbl;
     r.y = 0x38;
-    Results_SavePlayer(p, 0);
+    Results_SavePlayer((u8*)p, 0);
     r.y = 0x65;
-    place = (*(u8* P32*)(p + 0x43C))[0x27];
+    place = p->unk43C->place;
     if (place == 0xFE || place == 0xFF) {
-        Results_DrawPlayerRow(r, p);
+        Results_DrawPlayerRow(r, (u8*)p);
         return;
     }
     if (D_8005AF4C) {
         D_8005AF4C = 0;
-        (*(u8* P32*)(p + 0x43C))[0x27] = 0xFF;
-        Results_SavePlayer(p, 0);
-        Results_DrawPlayerRow(r, p);
+        p->unk43C->place = 0xFF;
+        Results_SavePlayer((u8*)p, 0);
+        Results_DrawPlayerRow(r, (u8*)p);
         return;
     }
-    t = *(s32*)(*(u8* P32*)(p + 0x43C) + 0x28);
-    sec = t / 300;
-    cs = t / 3;
-    min = t / 18000;
-    cs -= sec * 100;
+    t = p->unk43C->unk28;
+    total = t / 300;
+    min = t;
+    min /= 18000;
+    cs = total;
+    cs = t / 3 - cs * 100;
+    sec = total;
     sec -= min * 60;
     if (place == 0xFC) {
-        b = D_8005B544[0x8E];
         a = D_8005B544[0x95];
+        b = D_8005B544[0x8E];
         if (!D_800CCC10) {
             D_800CCC14 = Rand_Next() % 6;
             D_800CCC10 = 1;
         }
-        msg = D_8005B544[0x96 + D_800CCC14];
+        c = D_8005B544[0x96 + D_800CCC14];
         sprintf(buf, D_8005BD04, a, b, min, sec, cs);
         r.y = 0x65;
         Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
         r.y = 0x74;
-        Font_DrawStr(D_8005AD2C, msg, &r, D_8005B598, 0x6E5050, 2);
+        Font_DrawStr(D_8005AD2C, c, &r, D_8005B598, 0x6E5050, 2);
     } else if (place == 0xFD) {
         a = D_8005B544[0x8C];
         c = D_8005B544[0x8D];
         b = D_8005B544[0x8E];
-        sprintf(buf, fmt2p, a, gGameState->arrestQuota, c, gGameState->arrestQuota, b, min, sec, cs);
+        sprintf(buf, "%s %d  %s %d %s %02d:%02d.%02d", a, gGameState->arrestQuota, c, gGameState->arrestQuota, b, min,
+                sec, cs);
         if (!D_800CCC10) {
             D_800CCC14 = Rand_Next() % 6;
             D_800CCC10 = 1;
         }
-        sprintf(buf2, fmtS, (char*)D_8005B544[0x8F + D_800CCC14]);
+        sprintf(buf2, "%s", D_8005B544[0x8F + D_800CCC14]);
         r.y = 0x65;
         Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
         r.y = 0x74;
@@ -41370,11 +41382,11 @@ void Results_DrawVersus(void) {
             D_800CCC14 = Rand_Next() % 5;
             D_800CCC10 = 1;
         }
-        msg = D_8005B544[0x87 + D_800CCC14];
+        c = D_8005B544[0x87 + D_800CCC14];
         r.y = 0x65;
         Font_DrawStr(D_8005AD2C, a, &r, D_8005B598, 0x14506E, 2);
         r.y = 0x74;
-        Font_DrawStr(D_8005AD2C, msg, &r, D_8005B598, 0x6E5050, 2);
+        Font_DrawStr(D_8005AD2C, c, &r, D_8005B598, 0x6E5050, 2);
     }
 }
 #else
