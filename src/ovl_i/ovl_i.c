@@ -1441,46 +1441,26 @@ u32 func_8005E930(void) {
     return v & 0xFFFF;
 }
 
-#ifdef NON_MATCHING
-// NoiseTex_Generate (I): registers — the original keeps k in s6, the outer loop counter in fp, the table entry in s7,
-// the buffer in s5 and sets r.h = 8 via s2; logic matches
-// 2026-12-13 (wave 5): 50 → 45 — func_8005E930 returns u32 (v & 0xFFFF): no andi at the call; at the end a separate
-// variable p = n - 1 (the original computes n - 1 without folding -1 into the address). Remaining: loop.c hoists m and
-// k*2 out of the loop, and k*2 + k (the original only k*2 at 0x38(sp)) — hence registers s6/s7/fp; r.h = 8 via s2;
-// order of the r.w/r.h writes at the end
-// Purpose: generates in VRAM (slot 21 from gVramLayout[n - 1]) a 4-bit 96×32 noise texture (nibble 1 every other one,
-// the rest — 2/3 from the GetRCnt counter via func_8005E930) and a 16-color palette next to it (the row above the
-// texture). Render: procedural texture, VRAM.
-// Checked against asm 2026-12-14: logic matches.
-// NoiseTex_Generate (I): регістри — оригінал тримає k у s6, лічильник зовнішнього циклу в fp, запис таблиці в s7, буфер
-// у s5 і ставить r.h = 8 через s2; логіка збігається
-// 2026-12-13 (хвиля 5): 50 → 45 — func_8005E930 повертає u32 (v & 0xFFFF): у виклику немає andi; у кінці окрема змінна
-// p = n - 1 (оригінал рахує n - 1, не згортаючи -1 в адресу). Лишилось: loop.c виносить із циклу за m і k*2, і k*2 + k
-// (в оригіналі лише k*2 у 0x38(sp)) — звідси регістри s6/s7/fp; r.h = 8 через s2; порядок записів r.w/r.h у кінці
-// Призначення: генерує в VRAM (слот 21 з gVramLayout[n - 1]) 4-бітну текстуру шуму 96×32 (nibble 1 через один, решта —
-// 2/3 з лічильника GetRCnt через func_8005E930) і 16-кольорову палітру поруч (рядок над текстурою). Рендер: процедурна
-// текстура, VRAM.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Generates in VRAM (slot 21 from gVramLayout[n - 1]) a 4-bit 96×32 noise texture (nibble 1 every other one, the rest —
+// 2/3 from the GetRCnt counter via func_8005E930) and a 16-color palette next to it (the row above the texture)
+// Генерує у VRAM (слот 21 з gVramLayout[n - 1]) 4-бітну текстуру шуму 96×32 (nibble 1 через один, решта — 2/3 з
+// лічильника GetRCnt через func_8005E930) і 16-кольорову палітру поруч (рядок над текстурою)
 void NoiseTex_Generate(s32 n) {
     u32 buf[8];
     Rect16 r;
     s32 i;
     s32 j;
-    s32 k;
     s32 m;
-    s32 x;
-    s32 p;
 
-    for (j = 7; j >= 0; j--) {
+    for (j = 0; j < 8; j++) {
         buf[j] = 0;
     }
     r.h = 8;
     r.w = 2;
-    k = n - 1;
-    r.y = gVramLayout[k].slot[21].y + ((gVramLayout[k].slot[21].page & 0x10) << 4) + 2;
+    r.y = gVramLayout[n - 1].slot[21].y + ((gVramLayout[n - 1].slot[21].page & 0x10) << 4) + 2;
     for (m = 0; m < 4; m++) {
-        for (j = 0, x = 8; j < 24; j++, x += 2) {
-            r.x = ((gVramLayout[k].slot[21].page & 0xF) << 6) + x;
+        for (j = 0; j < 24; j++) {
+            r.x = ((gVramLayout[n - 1].slot[21].page & 0xF) << 6) + 8 + j * 2;
             for (i = 0; i < 4; i++) {
                 buf[i] = (func_8005E930() << 16) | 0x1111;
             }
@@ -1499,16 +1479,12 @@ void NoiseTex_Generate(s32 n) {
     buf[5] = 0;
     buf[6] = 0;
     buf[7] = 0;
-    p = n - 1;
-    r.x = ((gVramLayout[p].slot[21].page & 0xF) << 6) + 16;
-    r.y = gVramLayout[p].slot[21].y + ((gVramLayout[p].slot[21].page & 0x10) << 4);
+    r.x = ((gVramLayout[n - 1].slot[21].page & 0xF) << 6) + 16;
+    r.y = ((gVramLayout[n - 1].slot[21].page & 0x10) << 4) + gVramLayout[n - 1].slot[21].y;
     r.w = 16;
     r.h = 1;
     LoadImage(&r, buf);
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", NoiseTex_Generate);
-#endif
 
 void func_8005EBDC(void) {
     s32 v = Views_GetCur();
