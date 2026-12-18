@@ -32974,12 +32974,16 @@ static inline s32 MinInl(s32 v, s32 hi) {
 
 // Checked against asm 2026-12-14: logic matches.
 // Звірено з asm 2026-12-14: логіка збігається.
+// 2026-12-18: flags via Obj254, separate spin/capped variables - one nop left: the bltz slot after Vec_ReflectPlane
+// 2026-12-18: прапорці через Obj254, окремі змінні spin/capped - лишився один nop: слот bltz після Vec_ReflectPlane
 s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
     s32 d;
     s32 hit;
     s32 slide;
     u32 fl;
     s32 t;
+    s32 spin;
+    s32 capped;
     s32 lim;
     s32 lo;
     s32 v[4];
@@ -33001,31 +33005,34 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
     }
     slide = 1;
     if (mode == 1) {
-        if (*(s32*)(r + 0x1E4) <= 0x7FFF || (*(u32*)(r + 0x250) & 8)) {
+        if (*(s32*)(r + 0x1E4) <= 0x7FFF || (((Obj254*)r)->unk250 & 8)) {
             d = Vec3_DotS((s16*)(r + 0x1C2), n);
             d = MaxInl(d, -0xE666);
-            fl = *(u32*)(r + 0x250);
+            fl = ((Obj254*)r)->unk250;
             if (fl & 0x10) {
-                *(u32*)(r + 0x250) = fl & ~0xA;
+                ((Obj254*)r)->unk250 = fl & ~0xA;
                 Basis_OrthoFromX(r);
                 *(s32*)(r + 0x1E4) = 0x30000;
             } else {
                 if (!(fl & 8)) {
                     if (Vec3_DotS((s16*)(r + 0x236), (s16*)(r + 0x20A)) < 0) {
-                        *(u32*)(r + 0x250) |= 0x40;
+                        ((Obj254*)r)->unk250 |= 0x40;
                     }
                     if (*(s32*)(r + 0x21C) == 0) {
                         *(s32*)(r + 0x220) = 0;
                     } else {
+                        s32 w;
+
                         *(s32*)(r + 0x220) = ABS(*(s32*)(r + 0x1E8)) / 4;
                         *(s32*)(r + 0x220) = MaxInl(*(s32*)(r + 0x220), 0x20000);
                         if (*(s32*)(r + 0x21C) > 0) {
                             *(s32*)(r + 0x220) = -*(s32*)(r + 0x220);
                         }
-                        t = *(s32*)(r + 0x1E8);
-                        *(s32*)(r + 0x1E8) = t > 0 ? MaxInl(t, 0x50000) : MinInl(t, -0x50000);
+                        w = *(s32*)(r + 0x1E8);
+
+                        *(s32*)(r + 0x1E8) = w > 0 ? MaxInl(w, 0x50000) : MinInl(w, -0x50000);
                     }
-                    *(u32*)(r + 0x250) |= 8;
+                    ((Obj254*)r)->unk250 |= 8;
                 }
                 d /= 2;
             }
@@ -33050,19 +33057,19 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
             *(s32*)(r + 0x220) = a * 2;
             *(s32*)(r + 0x228) = b * 2;
             *(s32*)(r + 0x1E8) = Fix_Mul64(*(s32*)(r + 0x1E8), k);
-            t = *(s32*)(r + 0x1E8);
-            if (t > 0xA0000) {
-                t = 0xA0000;
+            capped = *(s32*)(r + 0x1E8);
+            if (capped > 0xA0000) {
+                capped = 0xA0000;
             }
-            *(s32*)(r + 0x1E8) = t;
+            *(s32*)(r + 0x1E8) = capped;
             lim = *(s32*)(r + 0x1E0) > 0x9FFFF ? 0xA0000 : *(s32*)(r + 0x1E0) / 3;
             lo = 0x18000;
-            t = *(s32*)(r + 0x1E8);
-            if (t < 0) {
+            spin = *(s32*)(r + 0x1E8);
+            if (spin < 0) {
                 lo = -0x18000;
                 lim = -lim;
             }
-            *(s32*)(r + 0x1E8) = t + (((t - lo) >> 31) & (lo - t)) + (((lim - t) >> 31) & (lim - t));
+            *(s32*)(r + 0x1E8) = spin + (((spin - lo) >> 31) & (lo - spin)) + (((lim - spin) >> 31) & (lim - spin));
             t = *(s16*)(r + 0x230) * *(s16*)(r + 0x1C6) - *(s16*)(r + 0x234) * *(s16*)(r + 0x1C2);
             if ((t < 0 && *(s32*)(r + 0x1E8) > 0) || (t > 0 && *(s32*)(r + 0x1E8) < 0)) {
                 *(s32*)(r + 0x1E8) = -*(s32*)(r + 0x1E8);

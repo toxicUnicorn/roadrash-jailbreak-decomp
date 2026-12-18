@@ -185,12 +185,17 @@ def fold_lui(out):
     return [x for x in res if not x.startswith('lui $1,')]
 
 
+# A branch or jump whose delay slot holds a nop ends with " !" on both sides, so an unfilled slot is a difference too
+# Перехід, у слоті затримки якого стоїть nop, закінчується на " !" з обох боків, тож порожній слот — теж розбіжність
+BRANCH = re.compile(r'^(b\w+|j|jal|jr|jalr) ')
+
+
 def target(func):
     """Original instructions of FUNC. / Інструкції FUNC з оригіналу."""
     path = asm_path(func)
     if not path:
         sys.exit('ERROR: no original .s for %s' % func)
-    out = []
+    out, slot = [], False
     # strings of the function (rodata in the same file) are $LCn in cc1 output; both become labels, so score() checks
     # that they correspond one to one
     # рядки функції (rodata в тому ж файлі) у виводі cc1 — $LCn; обидва стають мітками, тож score() перевіряє їхню
@@ -199,7 +204,12 @@ def target(func):
     own = re.compile(r'%%(?:hi|lo)\((%s)([+-]\w+)?\)' % '|'.join(own)) if own else None
     for line in open(path, encoding='utf-8'):
         m = re.match(r'\s*/\*.*?\*/\s+(.*)', line)
+        if m and m.group(1).strip() == 'nop' and out and BRANCH.match(out[-1]) and not slot:
+            out[-1] += ' !'
+            slot = True
+            continue
         if m:
+            slot = bool(out) and BRANCH.match(out[-1]) is not None and not slot
             n = nrm(own.sub(lambda x: 'LBL<S%s>%s' % (x.group(1)[2:], x.group(2) or ''), m.group(1)) if own else m.group(1))
             if n and not n.startswith('.'):
                 out.append(n)
@@ -259,7 +269,7 @@ def merge_labels(asm):
 
 def functions(asm):
     """Normalized instructions of every function in cc1 output. / Нормалізовані інструкції кожної функції."""
-    res, cur = {}, None
+    res, cur, noreorder = {}, None, False
     asm = merge_labels(asm)
     for line in asm.split('\n'):
         m = re.match(r'^(\w+):', line)
@@ -267,10 +277,14 @@ def functions(asm):
             cur = m.group(1)
             res[cur] = []
             continue
+        if 'set\tnoreorder' in line or 'set\treorder' in line:
+            noreorder = 'noreorder' in line
         if cur and line.startswith('\t') and not line.strip().startswith('.'):
             n = nrm(line)
             if not n:
                 continue
+            if BRANCH.match(n) and not noreorder:
+                n += ' !'
             # gas macros of cc1 output: 3-operand div, shifts by a register
             # макроси gas у виводі cc1: div на 3 операнди, зсуви на регістр
             m = re.match(r'^(divu?) (\$\d+),(\$\d+),(\$\d+)$', n)
