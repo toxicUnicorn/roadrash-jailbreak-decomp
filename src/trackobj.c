@@ -1361,28 +1361,11 @@ void ObjNode_RemoveAll(TrackObj* o) {
     }
 }
 
-#ifdef NON_MATCHING
-// 2026-12-13: literally following Ghidra (|dy|, |dx| via if, max via if, gGeomScreen without lim) — 250; ABS via if in
-// the current form — 264–273 (c[0] stays in a register)
-// 2026-12-13: дослівно за Ghidra (|dy|, |dx| через if, max через if, gGeomScreen без lim) — 250; ABS через if у
-// поточній формі — 264–273 (c[0] лишається в регістрі)
 void Quad_RotatedVerts(s16* out, s16* c, s32 ang, s32 size);
-// Model_DrawMidSprite (trackobj): 35 instructions — the original computes |dy| with a branch (bgez + move in the delay
-// slot), and puts the reads of a->x, b->x before the branch; with ABS (xor) the rest matches, the load position of
-// gGeomScreen remains
-// A branching ABS (`(x) < 0 ? -(x) : (x)`, GCC folds it into ABS_EXPR) gives move+negu, but the dx differences are
-// computed before the first branch, while in the original — after it; the mismatches increase
 // Sprite (texture 5, colour 0x60) midway between two model vertices on screen; size — twice the larger of the
-// coordinate differences, with perspective by depth
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
-// stores).
-// Model_DrawMidSprite (trackobj): 35 інструкцій — оригінал рахує |dy| із розгалуженням (bgez + move у слоті), а читання
-// a->x, b->x ставить ще до розгалуження; з ABS (xor) решта збігається, лишається місце завантаження gGeomScreen
-// Розгалужене ABS (`(x) < 0 ? -(x) : (x)`, GCC згортає в ABS_EXPR) дає move+negu, але різниці dx обчислюються до
-// першого розгалуження, а в оригіналі — після нього; розбіжностей стає більше
+// coordinate differences (abs() from the C library), with perspective by depth
 // Спрайт (текстура 5, колір 0x60) посередині між двома вершинами моделі на екрані; розмір — подвоєна більша з різниць
-// координат, з перспективою за глибиною
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// координат (abs() із бібліотеки C), з перспективою за глибиною
 void Model_DrawMidSprite(TrackObj* o) {
     Unk37D8Row* r = &D_800537D8[o->unkB4];
     Ent14s* s = &((BoneData*)o->bones[o->def->numBones - 1].part)->tbl->ent[r->hdr.unk0];
@@ -1395,9 +1378,6 @@ void Model_DrawMidSprite(TrackObj* o) {
     SVec16 v[4];
     s16 c[3];
     TexRect* t;
-    s32 d;
-    s32 dx;
-    s32 dy;
     s32 size;
 
     z >>= o->def->unkE >> 12;
@@ -1406,9 +1386,7 @@ void Model_DrawMidSprite(TrackObj* o) {
         b = &pts[s->v[q[3]]];
         c[0] = (a->x + b->x) / 2;
         c[1] = (a->y + b->y) / 2;
-        dy = a->y - b->y;
-        dx = a->x - b->x;
-        size = (ABS(dy) < ABS(dx) ? ABS(dx) : ABS(dy)) << 1;
+        size = (abs(a->y - b->y) < abs(a->x - b->x) ? abs(a->x - b->x) : abs(a->y - b->y)) << 1;
         if (lim >> 2 < z) {
             size = (size << 12) / z;
             size = Fix12_MulInl(size, lim << 12) >> 12;
@@ -1421,9 +1399,6 @@ void Model_DrawMidSprite(TrackObj* o) {
                     t->tpage, t->clut[0], 1, 0x60, 3, z);
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trackobj", Model_DrawMidSprite);
-#endif
 
 // Converts point v of object o's model to world coordinates (scale, rotation rot, translation pos), in 1/1024
 // Переводить точку v моделі об'єкта o у світові координати (масштаб, поворот rot, зсув pos), у 1/1024

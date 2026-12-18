@@ -225,6 +225,16 @@ def compile_tu(src, text):
 
 def merge_labels(asm):
     """Give labels that stand at the same address one name. / Мітки за однією адресою дістають одну назву."""
+    # local labels of insn templates (abs: `bgez $3,1f ... 1:`) become ordinary unique ones
+    # локальні мітки шаблонів інструкцій (abs: `bgez $3,1f ... 1:`) стають звичайними унікальними
+    out, nloc = [], 0
+    for line in asm.split('\n'):
+        line = re.sub(r'\b1f\b', '$L%d' % (900000 + nloc), line)
+        if re.match(r'^\s*1:', line):
+            line = '$L%d:' % (900000 + nloc)
+            nloc += 1
+        out.append(line)
+    asm = '\n'.join(out)
     alias, prev = {}, []
     for line in asm.split('\n'):
         m = re.match(r'^(\$L\d+):', line)

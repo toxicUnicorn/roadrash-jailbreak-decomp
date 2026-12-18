@@ -782,35 +782,10 @@ INCLUDE_ASM("asm/nonmatchings/trkload", Route_StepBack);
 s32 Fix_Mul64(s32 a, s32 b);
 s32 Vec3S_Normalize(s16* v); // normalizes an s16 vector (4.12) in place, returns the squared length before normalization / нормує вектор s16 (4.12) на місці, повертає квадрат довжини до нормування
 
-// Route direction at a point at distance b from the node (corrected for slope c):
-// interpolates between the directions of the current and the next node, the result is in out
-// Напрямок маршруту в точці на відстані b від вузла (із поправкою на нахил c):
-// інтерполює між напрямками поточного й наступного вузла, результат у out
-#ifdef NON_MATCHING
-// Route_DirAt (trkload, 2026-10-28, from Ghidra): 32 mismatching instructions out of 99, 9 structural — the branch
-// layout of FIX_DIV_SIGNED (in the original len is in v0 with copies in a1 in each branch) and a separate return 0 tail
-// after return 1, which our GCC merges.
-// Permuter (6 min) only reuses parameter c for len. Did not help (2026-10-30): Fix_SDivInl instead of the macro (32),
-// if (Route_StepFwd(...) != 0) { ...; return 1; } return 0; (52: GCC puts move v0,zero in the beqz delay slot, the
-// original does not)
-// 2026-12-13 (wave 5): r = 1 / else r = 0 and `return 1; } else return 0;` — 47 (GCC merges the tail and puts move
-// v0,zero in the beqz delay slot); FIX_DIV_SIGNED as an expanded if/else — the same
-// Checked against asm 2026-12-14: the logic matches.
-// Route_DirAt (trkload, 2026-10-28, з Ghidra): 32 розбіжні інструкції з 99, 9 структурних — розкладка гілок
-// FIX_DIV_SIGNED (в оригіналі len у v0 і копії в a1 у кожній гілці) і окремий хвіст return 0 після return 1, який GCC у
-// нас зливає.
-// Permuter (6 хв) лише повторно використовує параметр c під len. Не допомогли (2026-10-30): Fix_SDivInl замість
-// макросу (32), if (Route_StepFwd(...) != 0) { ...; return 1; } return 0; (52: GCC кладе move v0,zero у слот затримки
-// beqz, оригінал — ні)
-// 2026-12-13 (хвиля 5): r = 1 / else r = 0 і `return 1; } else return 0;` — 47 (GCC зливає хвіст і кладе move v0,zero у
-// слот затримки beqz); FIX_DIV_SIGNED розгорнутим if/else — те саме
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: `goto fail` puts the shared return 0 after return 1, as in the original; len read before the calls
-// gives the branch layout of the signed division — 16 → 12: len is in s0 instead of v0, and the beq after
-// Route_StepFwd fills its delay slot from the target instead of the fall-through.
-// 2026-12-15: `goto fail` ставить спільний return 0 після return 1, як в оригіналі; len, прочитаний до викликів, дає
-// розкладку переходів знакового ділення — 16 → 12: len у s0 замість v0, а beq після Route_StepFwd заповнює слот
-// затримки з цілі, а не з наступного блоку.
+// Route direction at a point at distance b from the node (corrected for slope c): interpolates between the directions
+// of the current and the next node, the result is in out; returns 1, or 0 at the end of the route
+// Напрямок маршруту в точці на відстані b від вузла (із поправкою на нахил c): інтерполює між напрямками поточного й
+// наступного вузла, результат у out; повертає 1 або 0 наприкінці маршруту
 s32 Route_DirAt(void* o, s32 b, s32 c, RouteAt* at, s16* out) {
     RouteAt t;
     RouteNext nx;
@@ -828,19 +803,15 @@ s32 Route_DirAt(void* o, s32 b, s32 c, RouteAt* at, s16* out) {
     if (Route_StepFwd(RACER_SUB(o), &t, &nx, x, 3) == 0) {
         goto fail;
     }
-    len = node->len;
-    len -= Fix_Mul64(c, Trig_Tan(node->ang));
-    k = FIX_DIV_SIGNED(b, len);
-    k = CLAMP0(k, 0x10000); // clamped to 0…0x10000 / обмеження 0…0x10000
+    k = node->len - Fix_Mul64(c, Trig_Tan(node->ang));
+    k = FIX_DIV_SIGNED(b, k);
+    k = CLAMP0(k, 0x10000);
     Vec3S_CombineToS(node->dir, nx.at[0].node->dir, out, 0x10000 - k, k);
     Vec3S_Normalize(out);
     return 1;
 fail:
     return 0;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_DirAt);
-#endif
 
 #ifdef NON_MATCHING
 // Draft of Route_PointAhead (trkload, 603 instructions): control flow, calls and the locals frame match (45 mismatch
