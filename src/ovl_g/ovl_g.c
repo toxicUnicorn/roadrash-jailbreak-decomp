@@ -22159,8 +22159,11 @@ s32 func_800986D0(u8* r);
 void Racer_AnalogSteer(Racer* r, s32 x);
 void func_8009A038(u8* r);
 
+// 2026-12-19: e/nrm, the sum and its sign in one variable, d also holds the sine - 53 -> 2; left: the road edge flag must be in v1
+// 2026-12-19: e/nrm, сума і її знак в одній змінній, d також тримає синус - 53 -> 2; лишилося: ознака краю дороги має бути у v1
 void Racer_HitWall(Racer* r, s32 dt) {
     s32 face;
+    s32 t_2;
     s32 hit;
     s16* nrm;
     u8* e;
@@ -22169,21 +22172,25 @@ void Racer_HitWall(Racer* r, s32 dt) {
     s32 dz;
     s32 t;
     s32 v;
+    s32 k;
     s32 d;
     u32 f;
-    s32 k;
-    s32 res;
+    u32 t_0;
+    s32 c_;
+    s32 s_;
+    u8* s2;
+
     u32 ang;
     s32 dv[3];
     s16 neg[3];
     u8 lo;
 
     if (!(r->unk228 & 0x18)) {
-        face = 0;
+        t_2 = 0;
         hit = 0;
         nrm = NULL;
         if (RACER_IS_HUMAN(r->unkAC)) {
-            e = D_800D43C0 + *(u16*)(((u8*)r->rider) + 0xAC) * 28;
+            e = D_800D43C0 + *(u16*)((u8*)r->rider + 0xAC) * 28;
             if (*(s16*)(e + 0x16) != 0 && *(s32*)e == (s32)r->route.key) {
                 dx = (*(s32*)(e + 4) - r->x) >> 16;
                 dz = (*(s32*)(e + 0xC) - r->z) >> 16;
@@ -22196,20 +22203,21 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 }
                 t = dz + (dz >> 1);
                 if (dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6) < 0x32) {
-                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) <= 0) {
-                        face = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) +
-                                   *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) >
-                               0;
+                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
+                        t_2 = 0;
+                    } else {
+                        t_2 = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
+                              + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16);
+                        t_2 = t_2 > 0;
                     }
                     nrm = (s16*)(e + 0x10);
                 }
             }
         }
         if ((r->u184.flags & 1) && r->unk174[0] != 0 && !((*(u32*)((u8*)r + 0x24) >> 9) & 1)) {
-            s = ((u8*)r->at.node);
             v = r->at.unk10;
-            lo = s[0x31];
-            if ((v > 0 ? s[0x30] : lo) != 0) {
+            d = ((u8*)r->at.node)[0x31];
+            if ((v > 0 ? ((u8*)r->at.node)[0x30] : d) != 0) {
                 d = Vec3_DotS(r->rot[3], (s16*)(((u8*)r->at.node) + 2));
                 hit = 0;
                 s = ((u8*)r->at.node);
@@ -22228,11 +22236,12 @@ void Racer_HitWall(Racer* r, s32 dt) {
             } else {
                 e = Route_FindEdge(r);
                 if (e != NULL) {
-                    hit = 0;
-                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) <= 0) {
-                        hit = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) +
-                                  *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) >
-                              0;
+                    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
+                        hit = 0;
+                    } else {
+                        hit = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
+                              + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16);
+                        hit = hit > 0;
                     }
                     if (hit) {
                         nrm = (s16*)(e + 0x10);
@@ -22240,20 +22249,20 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 }
             }
         }
-        if (hit || face) {
+        if (hit || t_2) {
             r->unk228 |= 2;
             r->u260.mdl.path[6] = nrm[0];
-            f = r->unk228;
+            t_0 = r->unk228;
             r->u260.mdl.path[7] = nrm[1];
             r->u260.mdl.path[8] = nrm[2];
             r->speed = 0;
             r->vel[2] = 0;
             r->vel[1] = 0;
             r->vel[0] = 0;
-            if (f & 0x800) {
-                r->unk228 = (f & ~0x100100) | 0x80;
-            } else if (!(f & 0x100000)) {
-                r->unk228 = f | 0x100001;
+            if (t_0 & 0x800) {
+                r->unk228 = (t_0 & ~0x100100) | 0x80;
+            } else if (!(t_0 & 0x100000)) {
+                r->unk228 = t_0 | 0x100001;
                 r->unk258 = Fix_Div(0x40000, 0x80000);
                 k = Vec3_DotS(nrm, r->unk204[0]);
                 r->unk204[0][0] = nrm[0];
@@ -22273,9 +22282,7 @@ void Racer_HitWall(Racer* r, s32 dt) {
         }
     }
     if (r->u25C.rpm == 3) {
-        if ((RACER_IS_HUMAN(r->unkAC)
-             || (((u8*)r)[0x23C] & 0x20))
-            && r->speed > 0x30000) {
+        if ((RACER_IS_HUMAN(r->unkAC) || (((u8*)r)[0x23C] & 0x20)) && r->speed > 0x30000) {
             ObjNode_AddKind7((TrackObj*)r, 3, 300, 1);
         }
         if (r->unk228 & 1) {
@@ -22283,14 +22290,16 @@ void Racer_HitWall(Racer* r, s32 dt) {
         }
         Racer_StepGroundPush(r, dt, &r->unk258);
         Mat3_CopyS(9, (u16*)&r->rot[0][0], (u16*)&r->unk204[0][0]);
-        res = Model_StepAnim(r);
+        face = Model_StepAnim(r);
         if (r->unk228 & 0x80000) {
-            res = 0;
+            face = 0;
         }
     } else {
         if (r->unk1E8 != 0) {
             ang = (u32)(Fix_Mul64(r->unk1E8, dt) * 0xA3) >> 14;
-            Vec3S_CombineToS(r->unk204[2], r->unk204[0], r->unk204[0], -Trig_SinInl(ang), Trig_CosInl(ang));
+            d = Trig_SinInl(ang);
+            c_ = Trig_CosInl(ang);
+            Vec3S_CombineToS(r->unk204[2], r->unk204[0], r->unk204[0], -d, c_);
         }
         if (r->unk228 & 1) {
             gte_ldopv1SV((u8*)r + 0x204);
@@ -22305,8 +22314,9 @@ void Racer_HitWall(Racer* r, s32 dt) {
             gte_op12();
             gte_stsv((u8*)r + 0x204);
             r->rot[3][1] = -FIX_DIV_SIGNED(Fix_Mul64(r->rot[3][0] << 4, r->unk204[1][0] << 4)
-                                                     + Fix_Mul64(r->rot[3][2] << 4, r->unk204[1][2] << 4),
-                                                 r->unk204[1][1] << 4) >> 4;
+                                               + Fix_Mul64(r->rot[3][2] << 4, r->unk204[1][2] << 4),
+                                           r->unk204[1][1] << 4)
+                           >> 4;
             if (Vec3S_Normalize(r->rot[3]) == 0) {
                 func_8008CF74(r);
             }
@@ -22319,13 +22329,13 @@ void Racer_HitWall(Racer* r, s32 dt) {
             gte_op12();
             gte_stsv((u8*)r + 0x210);
         }
-        f = r->unk228;
-        if (f & 0x10) {
+
+        if (r->unk228 & 0x10) {
             Vec3_AddScaledS(r->vel, r->unk204[0], r->unk1E4, &r->x);
         } else {
-            if (f & 0x60000) {
-                r->unk228 = f & ~0x600;
-                if (f & 0x20000) {
+            if (r->unk228 & 0x60000) {
+                r->unk228 = r->unk228 & ~0x600;
+                if (r->unk228 & 0x20000) {
                     r->unk228 |= 0x400;
                 } else {
                     r->unk228 |= 0x200;
@@ -22345,12 +22355,12 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 Racer_AnalogSteer(r, dt);
             }
         }
-        res = func_800986D0(r);
+        face = func_800986D0(r);
     }
-    if (res != 0) {
+    if (face != 0) {
         func_8009A038(((u8*)r->rider));
     }
-    if (r->u25C.rpm == 4 || res != 0) {
+    if (r->u25C.rpm == 4 || face != 0) {
         r->rot[0][1] = 0;
         r->rot[3][0] = r->unk204[2][0];
         r->rot[3][1] = r->unk204[2][1];
