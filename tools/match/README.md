@@ -1,0 +1,23 @@
+# Matching tools / Інструменти для точного збігу
+
+Run from the repository root (WSL). Working data (bodies, score cache, index) stays in the untracked `local/dt/`.
+Запускати з кореня репозиторію (WSL). Робочі дані (тіла функцій, кеш оцінок, індекс) лишаються в `local/dt/` поза git.
+
+| Step | Command | EN | UK |
+|---|---|---|---|
+| 1 | `rank.py` | scores all drafts | оцінює всі чернетки |
+| 2 | `why.py FUNC` | likely cause of each difference | імовірна причина кожної розбіжності |
+| 3 | `df.py BODY` | side-by-side diff | порівняння поруч |
+| 4 | `frag.py build`, `frag.py FUNC` | the same asm fragment in matched functions, with its C | той самий фрагмент у готових функціях разом із C |
+| 5 | `m2ctry.py FUNC` | m2c body: structure for far drafts | тіло від m2c: структура для далеких чернеток |
+| 6 | `gm.sh GENERATOR FUNC` | scores generated variants | оцінює згенеровані варіанти |
+| 7 | `prio.py BODY`, `confl.sh` | register allocation order and conflicts | порядок розподілу регістрів і конфлікти |
+| 8 | `beam.py SRC FUNC SEC SEED`, `round.sh` | search over natural mutations | пошук за природними мутаціями |
+| 9 | `mergescan.py`, `volscan.py`, `stscan.py` | one idea over all drafts | одна ідея на всіх чернетках |
+| 10 | `ins.sh`, `save.sh` | insert a match / store a draft | вставити збіг / зберегти чернетку |
+
+A score of 0 is only a candidate: read the body (no equal arms, no empty code), then `make` must print 4×OK.
+Оцінка 0 — лише кандидат: треба прочитати тіло (без однакових гілок і порожнього коду), а `make` має дати 4×OK.
+
+`gcc-fast/build.sh` builds a faster cc1 with identical output for the search; without it the project cc1 is used.
+`gcc-fast/build.sh` збирає швидший cc1 з ідентичним виводом для пошуку; без нього береться cc1 проєкту.

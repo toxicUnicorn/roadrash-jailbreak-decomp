@@ -1,0 +1,2 @@
+# save.sh SRC FUNC "EN" "UK": /tmp/FUNC.best.c -> formatted draft in the source (stays NON_MATCHING) and search seed in bo
+grep -v '^//' /tmp/$2.best.c > local/dt/hw/$2.c; bash tools/match/fmt.sh $2; python3 tools/match/putdraft.py $1 $2 "$3" "$4"; (echo "// $(python3 tools/match/df.py local/dt/hw/$2.c | head -1 | awk '{print $3" vt "$4}') hand"; cat local/dt/hw/$2.c) > local/dt/bo/$2.c; head -1 local/dt/bo/$2.c
