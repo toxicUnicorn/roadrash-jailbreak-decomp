@@ -9770,49 +9770,19 @@ s32 func_80075B08(Racer* r, s16* v) {
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Draft (overlay G): 2 differing instructions. The original loads 0xB0 directly into s0 (lw s0,0xB0(t0); addu
-// s0,s0,t1), ours via v0. The ±K clamps are expanded expressions, variable k shares register s0 for the limit and bit
-// 0x100 (as in the original).
-// Did not help (2026-10-30): other order of addends and declarations, k = B0; k += …, a separate variable for the
-// product, permuter 900 s (rechecked: `k = B0; k += …` gives the needed lw s0 and addu s0,s0,t1, but then t also goes
-// to s0 — 12; in a separate test file without the rest of the function this piece matches)
-// 2026-12-13: tried m = bi·B8; k = B0; k += m, k = B0 + B8·bi, re-reading r+0x22C instead of t, register t, other forms
-// of the maximum search loop — t still shares s0 with k (2–12)
-// 2026-12-13 (2): k = B0; k += … gives the needed lw s0, but then t has a preference (set_preference) for k and also
-// goes to s0; the limit in a block variable (lim) frees t (t0), but lim goes to s1; k = -k instead of m — s0/s1
-// swapped; MIN ternaries, other loops — 2
-// 2026-12-13 (3): the cause — load k = *(t + 0xB0) gives t a preference for k's register (s0, `-dg`: 82 preferences:
-// 16); t as Tune* with a structure, t/best/bi/i as block variables, k = t->b0 into variable best/i/bi, m instead of k
-// for the bit — 2…23
-// 2026-12-13 (wave 7): b0/b8 in block variables, m = bi·B8 after k = B0, bi *= B8, k = B0; c = B8; k += bi·c — 12–27 (t
-// always gets s0 together with k: load k = t->B0 gives a preference; for t to conflict with k, t must be read after k)
-// Purpose: throttle while standing (speed < 0x3333, throttle and clutch): revs 0x25C grow by 10000 · dt up to the
-// torque peak, with bits 0x300 — rocking 0x27C/0x1E8/0x2A4 (steps · dt), random pushes 0x27C and 0x268.
-// Checked against asm 2026-12-14: the logic matches.
-// Чернетка (оверлей G): 2 розбіжні інструкції. Оригінал завантажує 0xB0 одразу в s0 (lw s0,0xB0(t0); addu s0,s0,t1), у
-// нас — через v0. Обмеження ±K — розгорнуті вирази, змінна k ділить регістр s0 для межі й біта 0x100 (як в оригіналі).
-// Не допомогли (2026-10-30): інший порядок доданків і оголошень, k = B0; k += …, окрема змінна для добутку, permuter
-// 900 с (перевірено ще раз: `k = B0; k += …` дає потрібні lw s0 і addu s0,s0,t1, але t тоді теж іде в s0 — 12; в
-// окремому тест-файлі без решти функції — збіг цього шматка)
-// 2026-12-13: спробувано m = bi·B8; k = B0; k += m, k = B0 + B8·bi, повторне читання r+0x22C замість t, register t,
-// інші форми циклу пошуку максимуму — t і далі ділить s0 з k (2–12)
-// 2026-12-13 (2): k = B0; k += … дає потрібний lw s0, але t тоді має перевагу (set_preference) до k і теж іде в s0;
-// межа в змінній блоку (lim) звільняє t (t0), але lim іде в s1; k = -k замість m — s0/s1 переставлено; MIN-тернарні,
-// інші цикли — 2
-// 2026-12-13 (3): причина — load k = *(t + 0xB0) дає t перевагу на регістр змінної k (s0, `-dg`: 82 preferences: 16); t
-// як Tune* зі структурою, t/best/bi/i змінними блоку, k = t->b0 у змінну best/i/bi, m замість k для біта — 2…23
-// 2026-12-13 (хвиля 7): b0/b8 у змінних блоку, m = bi·B8 після k = B0, bi *= B8, k = B0; c = B8; k += bi·c — 12–27 (t
-// завжди отримує s0 разом з k: load k = t->B0 дає перевагу; щоб t конфліктував з k, треба читати t після k)
-// Призначення: газ на місці (швидкість < 0x3333, газ і зчеплення): оберти 0x25C ростуть на 10000 · dt до піку крутного
-// моменту, з бітами 0x300 — розгойдування 0x27C/0x1E8/0x2A4 (кроки · dt), випадкові поштовхи 0x27C і 0x268.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Throttle while standing (speed < 0x3333, throttle and clutch): revs 0x25C grow by 10000 · dt up to the torque peak
+// (the best of 29 entries of table 0x3C); with bits 0x300 — rocking 0x27C/0x1E8/0x2A4 (steps · dt), random pushes of
+// 0x27C and 0x268
+// Газ на місці (швидкість < 0x3333, газ і зчеплення): оберти 0x25C ростуть на 10000 · dt до піку крутного моменту
+// (найкращий із 29 записів таблиці 0x3C); з бітами 0x300 — розгойдування 0x27C/0x1E8/0x2A4 (кроки · dt), випадкові
+// поштовхи 0x27C і 0x268
 void func_80075BE4(u8* r, s32 dt) {
     u8* t;
     s32 best;
     s32 bi;
     s32 i;
     s32 k;
+    s32 lim;
     s32 v;
     s32 a;
     s32 b;
@@ -9829,12 +9799,9 @@ void func_80075BE4(u8* r, s32 dt) {
             best = ((s32*)(t + 0x3C))[i];
         }
     }
-    k = *(s32*)(t + 0xB0) + bi * *(s32*)(t + 0xB8);
+    lim = *(s32*)(t + 0xB0) + bi * *(s32*)(t + 0xB8);
     *(s32*)(r + 0x25C) += Fix_Mul64(0x27100000, dt);
-    if (*(s32*)(r + 0x25C) < k) {
-        k = *(s32*)(r + 0x25C);
-    }
-    *(s32*)(r + 0x25C) = k;
+    *(s32*)(r + 0x25C) = *(s32*)(r + 0x25C) < lim ? *(s32*)(r + 0x25C) : lim;
     fl = *(u32*)(r + 0x230);
     if (fl & 0x300) {
         k = fl >> 8;
@@ -9857,9 +9824,6 @@ void func_80075BE4(u8* r, s32 dt) {
     *(s32*)(r + 0x240) = 0;
     *(s32*)(r + 0x268) = v + (((v + 0x1657) >> 31) & (-0x1657 - v)) + (((0x1657 - v) >> 31) & (0x1657 - v));
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_80075BE4);
-#endif
 
 #ifdef NON_MATCHING
 // Racers_UpdatePhysics (G): 1818 structural differences (2026-10-29, draft from Ghidra). The frame (136) and most of
