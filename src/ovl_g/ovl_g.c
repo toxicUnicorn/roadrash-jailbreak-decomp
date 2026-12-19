@@ -9034,7 +9034,7 @@ void func_80074C84(u8* head, s32 b) {
     }
 }
 
-void func_80074D58(u8* r) {
+void func_80074D58(u8* r, s32 dt) {
     u8* o = *(u8* P32*)(r + 0x358);
 
     if ((*(u32*)(r + 0x230) & 0x400) && *(u32*)(*(u8* P32*)(o + 0x354) + 0x25C) < 2) {
@@ -9912,7 +9912,7 @@ void Racers_UpdatePhysics(s32 dt) {
             bk = (RU32(0x230) >> 6) & 1;
             if (gas == 0) {
                 if (R32(0x358) != 0 && R32(0x440) != 0) {
-                    func_80074D58(r);
+                    func_80074D58(r, dt);
                 }
                 Racer_StepNitro((Racer*)r, dt);
                 if (gPlayer2Racer != NULL) {
@@ -11120,7 +11120,7 @@ void func_8008CF74(u8* r);
 // Примітка до форми: у гілці без бітів 0x14C поправку q віднімають з урахуванням знака t: t − q, коли t > 0, інакше t +
 // q. Друге записано як `t - k` з k = -q у вже наявній змінній k (не в новій і не як `t + q`): лише так negu стоїть у
 // слоті затримки blez і q лишається в a0, як в оригіналі.
-void Steer_UpdateList(u8* l) {
+void Steer_UpdateList(u8* l, s32 dt) {
     u8* n;
     Racer* r;
     s32 c;
@@ -11278,136 +11278,747 @@ void Steer_UpdateList(u8* l) {
     }
 }
 
-#ifdef NON_MATCHING
-// Racers_UpdateMotion (G): 1083 structural mismatches (2026-10-29, draft from Ghidra). Branch order aligned with the
-// call sequence (support, falling D_8005B2D8, controlled D_8005B350, wrecked D_8005B378). Frame 224 instead of 248: the
-// original has more locals (matrices and vectors on the stack separately for each block). The matrix from angles is the
-// EULER_MAT macro, speed from vector 0x1C8 is SPEED_FROM_VEL. The prototype in ovl_g.c is (void*), hence dt = (s32)a_.
-// Racers_UpdateMotion (G): 1083 структурні розбіжності (2026-10-29, чернетка за Ghidra). Порядок гілок вирівняно за
-// послідовністю викликів (опора, падіння D_8005B2D8, керовані D_8005B350, розбиті D_8005B378). Кадр 224 замість 248: в
-// оригіналі більше локальних (матриці й вектори на стеку окремо для кожного блоку). Матриця з кутів — макрос EULER_MAT,
-// швидкість із вектора 0x1C8 — SPEED_FROM_VEL. Прототип у ovl_g.c — (void*), тому dt = (s32)a_.
 extern u8 D_8005B270[];
 extern u8 D_8005B350[];
 extern u8 D_8005B378[];
 extern u8 D_800D43C0[];
 void func_8008F404(u8* r, s32 dt);
 void func_80095724(Racer* r, s32 k);
+void Basis_OrthoFromZ(u8* r);
+void Racer_ArcPoint(Racer* r, s32 a);
+void func_80084BE8(Racer* r, s32 b);
 
 #define R32(o) (*(s32*)((u8*)r + (o)))
 #define RU32(o) (*(u32*)((u8*)r + (o)))
 #define RS16(o) (*(s16*)((u8*)r + (o)))
 #define FOR_LIST(n, l) for (n = *(u8* P32*)((u8*)(l) + 4); n != (l); n = *(u8* P32*)(n + 4))
-#define RECIP2(x) RECIP(x)
-#define SINCOS(a, c) (((s16*)gSinCosTbl)[(((a) & 0xFFF) << 1) + (c)] << 4)
-#define ANG(x) (((u32)((x) * 0xA3) >> 14) & 0xFFF)
-// Speed 0x1E0/0x240 and heading 0x1C2 from vector 0x1C8 (0x244 is the squared length)
-// Швидкість 0x1E0/0x240 і напрямок 0x1C2 з вектора 0x1C8 (0x244 — квадрат довжини)
-#define SPEED_FROM_VEL()                                                                                         \
-    {                                                                                                            \
-        R32(0x244) = Fix_MulInl(R32(0x1C8), R32(0x1C8)) + Fix_MulInl(R32(0x1CC), R32(0x1CC)) +                   \
-                     Fix_MulInl(R32(0x1D0), R32(0x1D0));                                                         \
-        sq = SquareRoot12(R32(0x244));                                                                           \
-        R32(0x1E0) = sq * 4;                                                                                     \
-        R32(0x240) = sq * 4;                                                                                     \
-        if (sq * 4 != 0) {                                                                                       \
-            Vec3_ScaleToS(sq * 4 < 0 ? -RECIP2(-sq * 4) : RECIP2(sq * 4), (s32*)(r + 0x1C8), (s16*)(r + 0x1C2)); \
-        }                                                                                                        \
-    }
-// Rotation matrix m (s16 4.12) from roll a, heading b and pitch c angles (16.16)
-// Матриця обертання m (s16 4.12) з кутів крену a, курсу b і тангажу c (16.16)
-#define EULER_MAT(m, sa, ca, sb, cb, sc, cc)          \
-    {                                                 \
-        t0 = Fix_Mul64(sc, sb);                       \
-        t1 = Fix_Mul64(sb, cc);                       \
-        e[0] = Fix_Mul64(cc, cb) + Fix_Mul64(t0, sa); \
-        e[1] = Fix_Mul64(sc, ca);                     \
-        e[2] = Fix_Mul64(t0, cb) - Fix_Mul64(cc, sa); \
-        e[3] = Fix_Mul64(t1, sa) - Fix_Mul64(sc, cb); \
-        e[4] = Fix_Mul64(cc, ca);                     \
-        e[5] = Fix_Mul64(sc, sa) + Fix_Mul64(t1, cb); \
-        e[6] = Fix_Mul64(ca, sa);                     \
-        e[7] = -sb;                                   \
-        e[8] = Fix_Mul64(ca, cb);                     \
-        for (k = 0; k < 9; k++) {                     \
-            (m)[k] = e[k] >> 4;                       \
-        }                                             \
-    }
 
-// Racer motion: kinematics (0x1C8) and support check (wheels on the ground, jumps, wall hits), falling D_8005B2D8
-// (gravity gEnvTuning.gravity, orientation from angles 0x268/0x27C/0x2B4), control of bots and sliding D_8005B350 and
-// of wrecked D_8005B378 (rotation by matrix 0x31C via the GTE, braking gEnvTuning.brakeDrag)
-// Рух гонщиків: кінематика (0x1C8) і перевірка опори (колеса на землі, стрибки, удари об стіну), падіння D_8005B2D8
-// (гравітація gEnvTuning.gravity, орієнтація з кутів 0x268/0x27C/0x2B4), керування ботами й ковзанням D_8005B350 і
-// розбитих D_8005B378 (обертання матрицею 0x31C через GTE, гальмування gEnvTuning.brakeDrag)
+// Table sine (c = 0) or cosine (c = 1) of angle a, 16.16
+// Табличний синус (c = 0) або косинус (c = 1) кута a, 16.16
+#define SINCOS(a, c) (((s16*)gSinCosTbl)[(((a) & 0xFFF) << 1) | (c)] << 4)
 
-void Basis_OrthoFromZ(u8* r);
-void Racer_ArcPoint(Racer* r, s32 a);
-void func_80084BE8(Racer* r, s32 b);
-// 2026-12-13: the old measurement of 0 was false: the draft itself does not link (SDivInl is defined in a disabled
-// block of another draft); with the helper added: 3031 mismatches (frame 0xF8 vs 0xD8, almost everything differs)
-// Purpose: racer motion step over dt: support and wall collisions, falling (list D_8005B2D8, gravity · dt, matrix 0x1B0
-// from angles 0x268/0x27C/0x2B4), sliding with timer 0x2D4 += dt, rotation of wrecked ones (D_8005B378), braking
-// brakeDrag · dt.
-// Checked against asm 2026-12-14: fixed RECIP2 (as in Racers_UpdatePhysics: (x >> 1) + ((x - 2) >> 31) instead of
-// (u32)(x / 2)).
-// Checked against asm 2026-12-14: fixed (block by block) the angle order in both EULER_MAT (matrix 0x1B0 in falling:
-// (sc, cb, sb, cc, sa, ca) instead of (sa, ca, sb, cb, sc, cc); in wrecked: (sb, ca, sa, cb, sc, cc) instead of (sb,
-// cb, sa, ca, sc, cc)) and the multipliers of the second Vec3S_CombineToS for 0x322 (-sin, cos instead of cos, -sin).
-// The original calls Steer_UpdateList with a1 = dt.
-// 2026-12-13: старий обмір 0 був хибним — сама чернетка не лінкується (SDivInl визначено у вимкненому блоці іншої
-// чернетки); з дописаним помічником — 3031 розбіжних (кадр 0xF8 проти 0xD8, розбіжне майже все)
-// Призначення: крок руху гонщиків за dt: опора й зіткнення зі стінами, падіння (список D_8005B2D8, gravity · dt,
-// матриця 0x1B0 з кутів 0x268/0x27C/0x2B4), ковзання з таймером 0x2D4 += dt, обертання розбитих (D_8005B378),
-// гальмування brakeDrag · dt.
-// Звірено з asm 2026-12-14: виправлено RECIP2 (як у Racers_UpdatePhysics: (x >> 1) + ((x - 2) >> 31) замість (u32)(x /
-// 2)).
-// Звірено з asm 2026-12-14: виправлено (поблоково) — порядок кутів в обох EULER_MAT (матриця 0x1B0 у падінні: (sc, cb,
-// sb, cc, sa, ca) замість (sa, ca, sb, cb, sc, cc); у розбитих: (sb, ca, sa, cb, sc, cc) замість (sb, cb, sa, ca, sc,
-// cc)) і множники другого Vec3S_CombineToS для 0x322 (-sin, cos замість cos, -sin). Steer_UpdateList оригінал викликає
-// з a1 = dt.
-void Racers_UpdateMotion(s32 dt) {
-    u8* r;
+// Squared length of a 16.16 vector
+// Квадрат довжини вектора 16.16
+static inline s32 Vec3_LenSqInl(s32* v) {
+    return Fix_MulInl(v[0], v[0]) + Fix_MulInl(v[1], v[1]) + Fix_MulInl(v[2], v[2]);
+}
+
+// Inline copy of Mat3_RotEulerS (src/mat3.c): rotation matrix from angles ax, ay, az
+// Вбудована копія Mat3_RotEulerS (src/mat3.c): матриця обертання з кутів ax, ay, az
+static inline void Mat3_RotEulerInl(s32 ax, s32 ay, s32 az, s16* out) {
+    s32 m[9];
+    s16* t = (s16*)gSinCosTbl;
+    s32 sx, cx, sy, cy, sz, cz;
+    s32 szsx, sxcz;
+    s32 w;
+
+    sx = t[(ax & 0xFFF) << 1] << 4;
+    cx = t[((ax & 0xFFF) << 1) | 1] << 4;
+    sy = t[(ay & 0xFFF) << 1] << 4;
+    cy = t[((ay & 0xFFF) << 1) | 1] << 4;
+    sz = t[(az & 0xFFF) << 1] << 4;
+    cz = t[((az & 0xFFF) << 1) | 1] << 4;
+    szsx = Fix_Mul64(sz, sx);
+    sxcz = Fix_Mul64(sx, cz);
+    m[0] = Fix_Mul64(cz, cy) + Fix_Mul64(szsx, sy);
+    m[1] = Fix_Mul64(sz, cx);
+    m[2] = -Fix_Mul64(cz, sy) + Fix_Mul64(szsx, cy);
+    m[3] = -Fix_Mul64(sz, cy) + Fix_Mul64(sxcz, sy);
+    m[4] = Fix_Mul64(cz, cx);
+    m[5] = Fix_Mul64(sz, sy) + Fix_Mul64(sxcz, cy);
+    m[6] = Fix_Mul64(cx, sy);
+    m[7] = -sx;
+    w = Fix_Mul64(cx, cy);
+    out[0] = m[0] >> 4;
+    out[1] = m[1] >> 4;
+    out[2] = m[2] >> 4;
+    out[3] = m[3] >> 4;
+    out[4] = m[4] >> 4;
+    out[5] = m[5] >> 4;
+    m[8] = w;
+    out[6] = m[6] >> 4;
+    out[7] = m[7] >> 4;
+    out[8] = w >> 4;
+}
+
+// Side vector 0x32E = normal 0x20A × heading 0x1C2; when they are parallel, the side axis of matrix 0x1B0 is taken
+// Бічний вектор 0x32E = нормаль 0x20A × напрямок 0x1C2; коли вони паралельні, береться бічна вісь матриці 0x1B0
+static inline void Racer_SideVecInl(u8* r) {
+    gte_ldopv1SV((r + 0x20A));
+    gte_ldopv2SV((r + 0x1C2));
+    gte_op12();
+    gte_stsv((r + 0x32E));
+    if (Vec3S_Normalize((s16*)(r + 0x32E)) == 0) {
+        RS16(0x32E) = RS16(0x1B0);
+        RS16(0x330) = RS16(0x1B2);
+        RS16(0x332) = RS16(0x1B4);
+    }
+}
+
+// Tilt after a wall hit: anything from 1.0 up becomes 0.95
+// Нахил після удару об стіну: усе від 1,0 стає 0,95
+static inline s32 Tilt_CapInl(s32 v) {
+    return v > 0xFFFF ? 0xF333 : v;
+}
+
+static inline s32 Clamp_LoInl(s32 v, s32 lo) {
+    if (v < lo) {
+        v = lo;
+    }
+    return v;
+}
+
+static inline void Abs_ToInl(s32 v, s32* out) {
+    *out = ABS(v);
+}
+
+static inline s32 Is_PlayerInl(s32 id) {
+    return id < gGameState->numPlayers;
+}
+
+// Reference point 0x310 of the racer and the place of the passenger (racer 0x358) next to them
+// Опорна точка 0x310 гонщика й місце пасажира (гонщик 0x358) поруч із ним
+static inline void Racer_PlaceModelsInl(u8* r, s32 air) {
+    u8* p;
+
+    if (air) {
+        Vec_AddScaledInl((s16*)(r + 0x1B6), -0x570A, (s32*)(r + 0xB8), (s32*)(r + 0x310));
+        if (R32(0x358) == 0) {
+            return;
+        }
+        if (R32(0x440) != 0) {
+            Vec3_AddScaledS((s32*)(r + 0x310), (s16*)(r + 0x1B0), R32(0x130) << 1, (s32*)(r + 0x310));
+        }
+    } else {
+        if (!(RU32(0x238) & 0x100)) {
+            if (R32(0x268) != 0) {
+                Racer_ArcPoint(r, (R32(0x268) * 0x28C) >> 16);
+            } else {
+                R32(0xB8) = R32(0x1F8);
+                R32(0xBC) = R32(0x1FC);
+                R32(0xC0) = R32(0x200);
+            }
+        }
+        Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), R32(0x134), (s32*)(r + 0x310));
+    }
+    p = *(u8* P32*)(r + 0x358);
+    if (p != NULL) {
+        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(p + 0x130), (s32*)(p + 0xB8));
+    }
+}
+
+// Heading 0x1C2 = velocity 0x1C8 / speed
+// Напрямок 0x1C2 = швидкість 0x1C8 / її величина
+static inline void Racer_HeadingInl(u8* r, s32 spd) {
+    if (spd != 0) {
+        Vec3_ScaleToS(spd < 0 ? -RECIP(-spd) : RECIP(spd), (s32*)(r + 0x1C8), (s16*)(r + 0x1C2));
+    }
+}
+
+// Falling (D_8005B2D8): gravity, orientation from angles
+// Падіння (D_8005B2D8): гравітація, орієнтація з кутів
+static inline void Racers_MoveFalling(s32 dt) {
+    u8* list = (u8*)D_8005B2D8;
     u8* n;
+
+    FOR_LIST(n, list) {
+        u8* r = (u8*)RACER_FROM_NODE(n);
+
+        s32 drag = Fix_MulInl(gEnvTuning.gravity, dt);
+        s32 spd;
+        s32 ang;
+
+        if (!(RU32(0x234) & 0x100000)) {
+            R32(0x1C8) -= Fix_MulInl(drag, R32(0x1C8));
+            R32(0x1CC) -= Fix_MulInl(drag, R32(0x1CC)) - Fix_MulInl(R32(0x1E4), dt);
+            R32(0x1D0) -= Fix_MulInl(drag, R32(0x1D0));
+        }
+        R32(0x244) = Vec3_LenSqInl((s32*)(r + 0x1C8));
+        spd = SquareRoot12(R32(0x244)) * 4;
+        R32(0x1E0) = spd;
+        R32(0x240) = spd;
+        Racer_HeadingInl(r, R32(0x1E0));
+        {
+            u8* bk = *(u8* P32*)(r + 0x22C);
+            if (R32(0x270) != 0) {
+                s32 v = Fix_MulInl(R32(0x270), dt) + R32(0x26C);
+                s32 k;
+
+                R32(0x26C) = v;
+                k = ((s32)(v ^ R32(0x270)) >> 31) != 0;
+                R32(0x26C) = -k & v;
+                R32(0x270) = -k & R32(0x270);
+            } else {
+                R32(0x26C) = *(s32*)(bk + 0x1A8);
+            }
+        }
+        {
+            s32 v = Fix_MulInl(R32(0x26C), dt) + R32(0x268);
+
+            R32(0x268) = CLAMP_LOHI(v, -0x138C3, 0x138C3);
+        }
+        if ((RU32(0x238) & 0xF) && !(RU32(0x238) & 0x4000)) {
+            s32 v = dt;
+
+            R32(0x2D4) += dt;
+            if (R32(0x2D8) < R32(0x2D4)) {
+                v = dt + (R32(0x2D8) - R32(0x2D4));
+            }
+            R32(0x2B4) += Fix_MulInl(R32(0x2E8), v);
+        }
+        if (R32(0x280) != 0) {
+            s32 v = Fix_MulInl(R32(0x280), dt) + R32(0x27C);
+            s32 k;
+
+            R32(0x2A0) = 0;
+            R32(0x27C) = v;
+            k = ((s32)(v ^ R32(0x280)) >> 31) != 0;
+            R32(0x27C) = -k & v;
+            R32(0x280) = -k & R32(0x280);
+        }
+        if (R32(0x358) != 0) {
+            u32 neg = 0;
+
+            if (R32(0x27C) < 0) {
+                neg = (u32)R32(0x28C) >> 31;
+            }
+            ang = ((s32)(-neg & (R32(0x27C) < R32(0x28C) ? R32(0x28C) : R32(0x27C))) * 0x28C) >> 16;
+        } else {
+            ang = (R32(0x27C) * 0x28C) >> 16;
+        }
+        Mat3_RotEulerInl((R32(0x268) * 0x28C) >> 16, (R32(0x2B4) * 0x28C) >> 16, ang, (s16*)(r + 0x1B0));
+        Basis_OrthoFromZ(r);
+        {
+            u32 st = RU32(0x230);
+
+            if (R32(0x300) > 0x30000) {
+                st |= 0x800000;
+            }
+            RU32(0x230) = st;
+        }
+        if (R32(0x300) > 0x30000) {
+            u8* o = *(u8* P32*)(r + 0x354);
+
+            if (!(*(u32*)(o + 0x228) & 0x2000)) {
+                *(u32*)(o + 0x228) |= 0x2000;
+                func_800C4550(2, *(Racer* P32*)(r + 0x354), 10);
+            }
+        }
+        if (!(RU32(0x230) & 0x8000000)) {
+            if (R32(0x358) != 0 && R32(0x440) != 0) {
+                func_80074D58(r, dt);
+            }
+            Racer_StepNitro((Racer*)r, dt);
+        }
+    }
+}
+
+// Controlled and sliding (D_8005B350)
+// Керовані й ті, що ковзають (D_8005B350)
+static inline void Racers_MoveRiding(s32 dt) {
+    u8* list = (u8*)D_8005B350;
+    s16* tbl = (s16*)gSinCosTbl;
+    u8* n;
+
+    FOR_LIST(n, list) {
+        u8* r = (u8*)RACER_FROM_NODE(n);
+        s32 twin = (*(u8*)(*(u8* P32*)(r + 0x354) + 0x23C) >> 4) & 1;
+        u8* o = *(u8* P32*)(r + 0x354);
+        s32 a;
+        s32 b;
+        u32 st; // flags 0x238, then the address of the passenger's model / прапорці 0x238, потім адреса моделі пасажира
+        u32 flags;
+
+        if (RU32(0x238) & 0x100) {
+            s32 q[3];
+
+            if (*(u16*)(o + 0x220) == 0 && ModelEv_IsDone(*(u8* P32*)(o + 0x21C)) == 0) {
+                // Fall-off-bike animation: angle by animation frame
+                // Анімація падіння з мотоцикла: кут за кадром анімації
+                u8* p;
+                s32 t;
+                s32 f;
+                s32 len;
+
+                R32(0x304) = 0;
+                R32(0x240) = 0;
+                r[0x351] = 0;
+                p = *(u8* P32*)(o + 0x21C);
+                {
+                    u8* e = *(u8* P32*)(p + 4) + *(s32*)(p + 0xC) * 0xC;
+                    len = (s16)(*(u16*)((*(u8* P32* P32*)(*(u8* P32*)(p + 0x28) + 4))[*e] + 0x10) - 1);
+                }
+                t = *(s32*)(p + 0x10) << 16;
+                f = FIX_DIV_SIGNED(t, len << 16);
+                f = CLAMP0(f, 0x10000);
+                R32(0x28C) = Fix_Mul64(f, R32(0x29C));
+                R32(0x304) = Fix_Mul64(0x10000 - f, -(R32(0x130) / 2));
+                RU32(0x238) &= ~0x2000;
+            } else if (*(u32*)(o + 0x25C) > 1) {
+                // Body fall: vertical offset and sliding along the ground
+                // Падіння тіла: вертикальний зсув і ковзання по землі
+                s32 h = -(R32(0x130) / 2);
+                s32 t = R32(0x304) + 0x1999;
+                s32 steep;
+                u32 st;
+
+                R32(0x304) = t;
+                if (t < h) {
+                    h = t;
+                }
+                R32(0x304) = h;
+                steep = RS16(0x20C) < 0xDDB;
+                Vec3S_Combine(r + 0x210, r + 0x204, (u8*)q, R32(0x2E4), R32(0x2DC));
+                if (R32(0x240) == 0 && steep) {
+                    if (Fix_MulInl(q[0], RS16(0x334) << 4) + Fix_MulInl(q[1], RS16(0x336) << 4) + Fix_MulInl(q[2], RS16(0x338) << 4) > 0) {
+                        R32(0x240) = 0x10000;
+                    }
+                }
+                st = RU32(0x238);
+                if (st & 0x2000) {
+                    if (Fix_MulInl(q[0], RS16(0x334) << 4) + Fix_MulInl(q[1], RS16(0x336) << 4) + Fix_MulInl(q[2], RS16(0x338) << 4) > 0) {
+                        RU32(0x238) = st & ~0x2000;
+                    }
+                }
+                if (!(st & 0x2000) || !(RU32(0x238) & 0x2000)) {
+                    s32 done;
+                    s32 left;
+                    s32 prev;
+                    s32 spd;
+                    s32 ang;
+
+                    Vec3_ScaleS(R32(0x1E0), (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
+                    R32(0x2D4) -= dt;
+                    done = *(u32*)(o + 0x25C) == 4;
+                    R32(0x2D4) = -done & (R32(0x2D4) >= 0 ? R32(0x2D4) : 0);
+                    if (steep) {
+                        R32(0x2D4) = 0x10000;
+                        R32(0x2FC) = 0;
+                    } else {
+                        s32 bot = 0;
+
+                        if (done) {
+                            bot = Is_PlayerInl(*(u16*)(r + 0xAC)) ^ 1;
+                        }
+                        R32(0x2FC) = (-bot & 0xFFFD8000) - 0x8000;
+                    }
+                    Vec3_Combine(q, (s32*)(r + 0x1C8), q, Fix_Mul64(R32(0x2D4), dt), Fix_Mul64(R32(0x2FC), dt));
+                    R32(0x1C8) += q[0];
+                    R32(0x1CC) += q[1];
+                    R32(0x1D0) += q[2];
+                    prev = R32(0x240);
+                    R32(0x244) = Vec3_LenSqInl((s32*)(r + 0x1C8));
+                    spd = SquareRoot12(R32(0x244)) * 4;
+                    R32(0x1E0) = spd;
+                    R32(0x240) = spd;
+                    R32(0x1E4) = FIX_DIV_SIGNED(R32(0x240) - prev, dt);
+                    if (R32(0x1E0) != 0) {
+                        Vec3_ScaleToS(RECIP_SIGNED(R32(0x1E0)), (s32*)(r + 0x1C8), (s16*)(r + 0x1C2));
+                    }
+                    Racer_SideVecInl(r);
+                    ang = (Fix_Atan2(Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x32E)),
+                                   Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x1C2))) *
+                         0x6488) >>
+                        8;
+                    R32(0x2A4) = ang;
+                    R32(0x2B0) = ang + 0x3243F;
+                } else {
+                    R32(0x240) = 0;
+                }
+            }
+            if (R32(0x240) == 0) {
+                R32(0x2A8) = 0;
+                R32(0x2D4) = 0;
+                if (R32(0x2A4) != 0) {
+                    RS16(0x1C2) = RS16(0x210);
+                    RS16(0x1C4) = RS16(0x212);
+                    RS16(0x1C6) = RS16(0x214);
+                    Racer_SideVecInl(r);
+                    R32(0x2A4) = 0;
+                }
+            }
+        } else {
+            if (!(RU32(0x238) & 0xF) && R32(0x240) > 0) {
+                s32 spd;
+
+                R32(0x2F0) = -Fix_Mul64(gEnvTuning.drag[*(s8*)(r + 0x216)],
+                                        Fix_Mul64(*(s32*)(*(u8* P32*)(r + 0x22C) + 0x144), R32(0x244)));
+                if (RU32(0x238) & 0x80) {
+                    s32 t = R32(0x2D4);
+                    s32 n = 10;
+
+                    if (t >= -0x30000) {
+                        if (t < 0) {
+                            n = 6 - t / 0xC000;
+                        } else {
+                            n = 6;
+                        }
+                    }
+                    R32(0x2F0) *= n;
+                } else if (RU32(0x238) & 0x10) {
+                    R32(0x2F0) = Fix_Mul64(ABS(R32(0x2A4)) * 100 + 0x10000, R32(0x2F0));
+                }
+                R32(0x2FC) = R32(0x2F8) + R32(0x2F0);
+                R32(0x1E4) = R32(0x2FC);
+                spd = R32(0x240) + Fix_Mul64(R32(0x1E4), dt);
+                R32(0x240) = spd;
+                spd = Clamp_LoInl(spd, 0x23C36);
+                R32(0x240) = spd;
+                if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
+                    R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
+                                               Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
+                }
+            }
+            RU32(0x234) &= ~0x3000;
+            if (RU32(0x238) & 0x80) {
+                if (R32(0x358) == 0 || R32(0x440) == 0) {
+                    // Wobble at speed (sliding without a passenger)
+                    // Віляння на швидкості (ковзання без пасажира)
+                    if ((RU32(0x230) & 0x4000000) || R32(0x240) <= 0x4FFFF ||
+                        (R32(0x2D4) > 0 && ABS(R32(0x27C)) > 0xCCCC)) {
+                        if (*(u32*)(o + 0x25C) > 1) {
+                            RU32(0x230) &= ~0x4000000;
+                            RU32(0x238) = (RU32(0x238) & ~0x80) | 0x200840;
+                        }
+                    } else if (R32(0x240) <= 0x10FFFF) {
+                        s32 freq = 0x10000;
+
+                        if (R32(0x240) > 0x4FFFF) {
+                            freq = Fix_Mul64(-0xCCC, R32(0x240) - 0x110000) + 0x6666;
+                        }
+                        if (R32(0x2D4) < 0) {
+                            R32(0x2D4) = 0;
+                        } else {
+                            s32 per = RECIP(freq);
+
+                            R32(0x2D4) += dt;
+                            if (R32(0x2D4) >= per * 3) {
+                                R32(0x2D4) -= per;
+                            }
+                        }
+                        a = Fix_Mul64(0x10000, (tbl[(((u32)Fix_Mul64(freq, R32(0x2D4)) >> 4) & 0xFFF) << 1] << 4));
+                        if (R32(0x240) <= 0x4FFFF) {
+                            b = 0xCCCC;
+                        } else {
+                            b = Fix_Mul64(-0xEEE, R32(0x240) - 0x110000) + 0x1999;
+                        }
+                        b = Fix_Mul64(b, a);
+                        if (R32(0x2D4) < 0x10000) {
+                            R32(0x1E8) = Fix_Mul64(0x10000 - R32(0x2D4), R32(0x1E8)) + Fix_Mul64(R32(0x2D4), a);
+                            R32(0x27C) = Fix_Mul64(0x10000 - R32(0x2D4), R32(0x27C)) + Fix_Mul64(R32(0x2D4), b);
+                        } else {
+                            R32(0x1E8) = a;
+                            R32(0x27C) = b;
+                        }
+                    } else {
+                        R32(0x2D4) -= dt;
+                    }
+                }
+            } else {
+                if (R32(0x294) != 0) {
+                    R32(0x290) += Fix_Mul64(R32(0x294), dt);
+                }
+                if (R32(0x290) != 0) {
+                    if (R32(0x294) != 0) {
+                        R32(0x2D4) += dt;
+                        R32(0x28C) = R32(0x298) + Fix_Mul64(R32(0x2D4), R32(0x290) - Fix_Mul64(R32(0x294), R32(0x2D4)) / 2);
+                    } else {
+                        R32(0x28C) += Fix_Mul64(R32(0x290), dt);
+                    }
+                    if (ABS(R32(0x28C)) > 0x1921E) {
+                        R32(0x28C) = R32(0x28C) > 0 ? 0x1921F : -0x1921F;
+                        R32(0x294) = 0;
+                        R32(0x290) = 0;
+                    }
+                    R32(0x2A0) = 0;
+                } else if (R32(0x280) != 0) {
+                    s32 k;
+
+                    b = R32(0x27C) + Fix_Mul64(R32(0x280), dt);
+                    k = 0;
+                    if ((b >= R32(0x284) && R32(0x284) < R32(0x27C)) || (b <= R32(0x284) && R32(0x27C) < R32(0x284))) {
+                        k = 1;
+                    }
+                    R32(0x2A0) = 0;
+                    R32(0x27C) = R32(0x284) + (-k & (b - R32(0x284)));
+                    R32(0x280) = -k & R32(0x280);
+                }
+                if (R32(0x248) != 0) {
+                    s32 k;
+
+                    a = R32(0x1E8) + Fix_Mul64(R32(0x248), dt);
+                    if ((a < 0 && R32(0x1E8) >= 0) || (a > 0 && R32(0x1E8) <= 0)) {
+                        R32(0x248) = 0;
+                        R32(0x1E8) = 0;
+                    } else {
+                        R32(0x1E8) = a;
+                    }
+                    k = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE8);
+                    R32(0x1E8) = CLAMP_LOHI(R32(0x1E8), -k, k);
+                }
+                st = RU32(0x238);
+                if (st & 0x40) {
+                    s32 tilt;
+
+                    st &= 0x18000;
+                    if (st && (s32)(R32(0x290) ^ R32(0x28C)) >= 0) {
+                        s32 k = R32(0x28C) < 0 ? -0x28000 : 0x28000;
+
+                        if (R32(0x2AC) != k) {
+                            R32(0x2D4) = 0;
+                            R32(0x2B0) = R32(0x2A4);
+                        }
+                        R32(0x2AC) = k;
+                        RU32(0x238) |= 0x20000;
+                    } else {
+                        R32(0x2AC) = 0;
+                    }
+                    tilt = ABS(R32(0x28C));
+                    if (tilt > 0xB2B8 || (RU32(0x238) & 0x200000)) {
+                        flags = *(u32*)(o + 0x25C) < 2 ? *(u32*)(o + 0x228) | 0x8000 : *(u32*)(o + 0x228);
+                        *(u32*)(o + 0x228) = flags;
+                        if (twin) {
+                            st = *(u32*)(*(u8* P32*)(r + 0x358) + 0x354);
+                            flags = *(u32*)((u8*)st + 0x25C) < 2 ? *(u32*)((u8*)st + 0x228) | 0x8000 : *(u32*)((u8*)st + 0x228);
+                            *(u32*)((u8*)st + 0x228) = flags;
+                        }
+                    }
+                    if (tilt == 0x1921F) {
+                        RU32(0x238) = (RU32(0x238) & ~0x238040) | 0x900;
+                        Sfx_PlayWorld(R32(0xB8), R32(0xC0), (((GetRCnt(0xF2000002) & 0xFF) * 5) >> 8) + 0x32, 0);
+                    }
+                } else if (st & 0x20) {
+                    s32 jump = 0;
+
+                    if (R32(0x358) != 0 && R32(0x440) != 0) {
+                        jump = R32(0x2A4) > 0;
+                    }
+                    if (jump) {
+                        R32(0x27C) = Fix_Mul64(FIX_DIV_SIGNED(R32(0x2B0) - R32(0x2A4), 0x595C) - 0x10000, 0x860A);
+                    }
+                    if ((jump && R32(0x2A4) == R32(0x2B0)) || (!jump && R32(0x27C) == 0)) {
+                        // Landing: bounce and nose-down tilt
+                        // Приземлення: підстрибування і нахил вниз
+                        s32 k = 0x80000;
+
+                        if (R32(0x2A4) > 0) {
+                            k = -0x80000;
+                        }
+                        R32(0x1E8) = -k;
+                        R32(0x2D8) = 0;
+                        RS16(0x31C) = RS16(0x210);
+                        RS16(0x31E) = RS16(0x212);
+                        RS16(0x320) = RS16(0x214);
+                        Dir_SetYInl((s16*)(r + 0x1C2), R32(0x240), tbl[(((0x4E3 - Fix_ArcSin(RS16(0x1C4) << 4)) & 0xFFF) << 1) | 1], 0x787EF);
+                        RU32(0x238) = (RU32(0x238) & ~0x20) | 0x40A00;
+                    } else if (!jump && (R32(0x2A4) == R32(0x2B0) || R32(0x240) == 0) && !(RU32(0x238) & 0x20000)) {
+                        R32(0x284) = 0;
+                        R32(0x280) = R32(0x27C) > 0 ? -0x48000 : 0x48000;
+                        R32(0x248) = R32(0x1E8) > 0 ? -0x30000 : 0x30000;
+                        RU32(0x238) |= 0x20000;
+                    }
+                    if (!jump && ((RU32(0x238) & 0x200) || (u32)R32(0x27C) < 0x860A ||
+                                  (R32(0x27C) > -0x860A && R32(0x27C) < 0))) {
+                        if (*(u32*)(o + 0x25C) < 2) {
+                            *(u32*)(o + 0x228) |= 0x8000;
+                        }
+                        if (twin) {
+                            u8* p = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
+
+                            if (*(u32*)(p + 0x25C) < 2) {
+                                *(u32*)(p + 0x228) |= 0x8000;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Riders' and passengers' models of the first racer list
+// Моделі водіїв і пасажирів першого списку гонщиків
+static inline void Racers_MoveModels(s32 dt) {
+    RacerList* l = &gRacerList[0];
+    u8* r = (u8*)l->first;
+    s32 i;
+
+    for (i = *l->lastIndex; i >= 0; i--) {
+        u8* o;
+
+        if (RU32(0x238) & 0x8001800) {
+            Racer_MoveToListEnd(r, dt);
+        }
+        o = *(u8* P32*)(r + 0x354);
+        if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
+            func_8008F404(o, dt);
+        }
+        if ((*(u8*)(*(u8* P32*)(r + 0x354) + 0x23C) & 0x10)) {
+            o = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
+            if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
+                func_8008F404(o, dt);
+            }
+        }
+        r += l->stride;
+    }
+}
+
+// Wrecked (D_8005B378): rotation and braking
+// Розбиті (D_8005B378): обертання й гальмування
+static inline void Racers_MoveWrecked(s32 dt) {
+    u8* list = (u8*)D_8005B378;
+    u8* n;
+
+    FOR_LIST(n, list) {
+        s16 m[9];
+        u8* r = (u8*)RACER_FROM_NODE(n);
+        s32 drag;
+        s32 c;
+        s32 s;
+        s32 prev;
+        s32 spd;
+
+        if (RU32(0x238) & 0x80000) {
+            s32 ortho;
+            s32 flip;
+
+            if (R32(0x280) != 0) {
+                s32 lim;
+
+                R32(0x2C4) += Fix_Mul64(R32(0x280), dt);
+                lim = 0x1921F;
+                if (R32(0x358) != 0 && R32(0x2C4) > 0) {
+                    lim = 0x2CAE2;
+                }
+                R32(0x2C4) = CLAMP_LOHI(R32(0x2C4), -lim, lim);
+                if (ABS(R32(0x2C4)) == lim) {
+                    R32(0x280) = 0;
+                }
+            }
+            ortho = 1;
+            c = Vec3_DotS((s16*)(r + 0x328), (s16*)(r + 0x20A));
+            flip = 0;
+            if (RU32(0x238) & 0x100000 ? c >= 0 : c <= 0) {
+                flip = 1;
+            }
+            if (flip && Vec3_DotS((s16*)(r + 0x322), (s16*)(r + 0x20A)) < 0) {
+                RU32(0x238) = RU32(0x238) & 0x100000 ? RU32(0x238) & ~0x100000 : RU32(0x238) | 0x100000;
+                flip = 0;
+            }
+            if (R32(0x1E8) == 0 || flip) {
+                R32(0x1E8) = 0;
+                c = Vec3_DotS((s16*)(r + 0x31C), (s16*)(r + 0x20A));
+                if (ABS(c) >= 0x199A) {
+                    s32 w[3];
+
+                    Vec3S_AddScaled((s16*)(r + 0x31C), (s16*)(r + 0x20A), -c, w);
+                    RS16(0x31C) = w[0] >> 4;
+                    RS16(0x31E) = w[1] >> 4;
+                    RS16(0x320) = w[2] >> 4;
+                    ortho = 0;
+                } else {
+                    gte_ldopv1SV((r + 0x20A));
+                    gte_ldopv2SV((r + 0x328));
+                    gte_op12();
+                    gte_stsv((r + 0x31C));
+                }
+                Vec3S_Normalize((s16*)(r + 0x31C));
+                gte_ldopv1SV((r + 0x31C));
+                gte_ldopv2SV((r + 0x20A));
+                gte_op12();
+                gte_stsv((r + 0x328));
+                if (!ortho) {
+                    Vec3S_Normalize((s16*)(r + 0x328));
+                    gte_ldopv1SV((r + 0x328));
+                    gte_ldopv2SV((r + 0x31C));
+                    gte_op12();
+                    gte_stsv((r + 0x322));
+                } else {
+                    RS16(0x322) = RS16(0x20A);
+                    RS16(0x324) = RS16(0x20C);
+                    RS16(0x326) = RS16(0x20E);
+                }
+            }
+            if (R32(0x1E8) == 0 && R32(0x280) == 0 && ortho) {
+                RU32(0x238) |= 0x200000;
+            }
+            drag = 0;
+        } else {
+            if (R32(0x2D8) != 0) {
+                s32 left;
+
+                R32(0x2D4) += dt;
+                if (R32(0x2D4) > R32(0x2D8)) {
+                    left = dt - (R32(0x2D4) - R32(0x2D8));
+                    R32(0x2D8) = 0;
+                } else {
+                    left = dt;
+                }
+                if (R32(0x290) != 0) {
+                    R32(0x2B4) += Fix_Mul64(R32(0x290), left);
+                }
+                if (R32(0x280) != 0) {
+                    R32(0x2C4) += Fix_Mul64(R32(0x280), left);
+                }
+            }
+            R32(0x1E8) = Fix_Mul64(0xFEB8, R32(0x1E8));
+            drag = Fix_Mul64(gEnvTuning.brakeDrag, dt);
+        }
+        if (R32(0x1E8) != 0) {
+            R32(0x268) += Fix_Mul64(R32(0x1E8), dt);
+            if (R32(0x268) > 0x6487D) {
+                R32(0x268) -= 0x6487E;
+            } else if (R32(0x268) <= -0x6487E) {
+                R32(0x268) += 0x6487E;
+            }
+            s = SINCOS((R32(0x268) * 0x28C) >> 16, 0);
+            c = SINCOS((R32(0x268) * 0x28C) >> 16, 1);
+            Vec3S_CombineToS((s16*)(r + 0x26C), (s16*)(r + 0x274), (s16*)(r + 0x328), c, s);
+            Vec3S_CombineToS((s16*)(r + 0x26C), (s16*)(r + 0x274), (s16*)(r + 0x322), -s, c);
+        }
+        Mat3_RotEulerInl(0, (R32(0x2B4) * 0x28C) >> 16, (R32(0x2C4) * 0x28C) >> 16, m);
+        Mat3_MulInl(m, r + 0x31C, r + 0x1B0);
+        if (!(RU32(0x234) & 0x100000)) {
+            R32(0x1C8) -= Fix_Mul64(drag, R32(0x1C8));
+            R32(0x1CC) -= Fix_Mul64(drag, R32(0x1CC)) - Fix_Mul64(0x9D087, dt);
+            R32(0x1D0) -= Fix_Mul64(drag, R32(0x1D0));
+        }
+        prev = R32(0x1E0);
+        R32(0x244) = Vec3_LenSqInl((s32*)(r + 0x1C8));
+        spd = SquareRoot12(R32(0x244)) * 4;
+        R32(0x1E0) = spd;
+        R32(0x240) = spd;
+        Racer_HeadingInl(r, R32(0x1E0));
+        if (prev > 0x8F0D7 && R32(0x1E0) <= 0x8F0D7) {
+            R32(0x1E0) = 0x8F0D8;
+            Vec3_ScaleS(0x8F0D8, (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
+        }
+        R32(0x2F4) += dt;
+        Basis_OrthoFromZ(r);
+    }
+}
+
+// Racer motion step over dt: support and wall collisions for every racer, falling (D_8005B2D8: gravity
+// gEnvTuning.gravity, matrix 0x1B0 from angles 0x268/0x27C/0x2B4), riding and sliding (D_8005B350), wrecked ones
+// (D_8005B378: rotation by matrix 0x31C via the GTE, braking gEnvTuning.brakeDrag), models and list D_8005B270
+// Крок руху гонщиків за dt: опора й зіткнення зі стінами для кожного гонщика, падіння (D_8005B2D8: гравітація
+// gEnvTuning.gravity, матриця 0x1B0 з кутів 0x268/0x27C/0x2B4), їзда й ковзання (D_8005B350), розбиті (D_8005B378:
+// обертання матрицею 0x31C через GTE, гальмування gEnvTuning.brakeDrag), моделі та список D_8005B270
+void Racers_UpdateMotion(s32 dt) {
     u8* p;
     u8* o;
-    s32 i;
-    s32 k;
-    s32 v;
-    s32 d;
-    s32 ground;
-    s32 hit;
-    s32 lo;
-    s32 hi;
-    u32 sk;
-    s32 sl;
-    s32* pos[2];
-    s16* nrm[2];
     s32 pen;
-    s32 jump;
-    u32 f;
-    s32 sq;
-    s32 sa;
-    s32 ca;
-    s32 sb;
-    s32 cb;
-    s32 sc;
-    s32 cc;
-    s32 t0;
-    s32 t1;
-    s32 e[9];
-    s16 m[9];
-    s32 w[3];
-    s32 q[3];
-    s32 ff;
-    s32 twin;
-    s32 drag;
-    s16 lim;
+    s32 v;
+    s32 i;
+    RacerList* l;
+    u8* r;
+    u8* n;
 
     // Support and wall collisions for all racers
     // Опора й зіткнення зі стінами для всіх гонщиків
-    r = (u8*)gRacerList[0].first;
-    for (i = *gRacerList[0].lastIndex; i >= 0; i--) {
+    l = &gRacerList[0];
+    r = (u8*)l->first;
+    for (i = *l->lastIndex; i >= 0; r += l->stride, i--) {
         if (RU32(0x238) & 0x2000000) {
             RS16(0x1C2) = RS16(0x360);
             RS16(0x1C4) = RS16(0x362);
@@ -11418,72 +12029,92 @@ void Racers_UpdateMotion(s32 dt) {
             Racer_MoveToListEnd(r, dt);
         }
         if (RS16(0x140) != 0) {
-            ground = !(RU32(0x238) & 0x600);
+            s32 air = (RU32(0x238) & 0x600) != 0;
+
             if (!(*(u32*)(*(u8* P32*)(r + 0x354) + 0x228) & 0x80000)) {
-                lo = 0;
-                hi = 0;
+                s32* pos[2];
+                s16* nrm[2];
+                s32 lo = 0;
+                s32 hi = lo;
+                s32 slack;
+                s32 side;
+                s32 hit;
+                s32 k;
+
                 pos[1] = NULL;
                 pos[0] = NULL;
                 nrm[1] = NULL;
                 nrm[0] = NULL;
-                sk = (RU32(0x238) & 0x1FF) != 0;
+                slack = ((RU32(0x238) & 0x1FF) != 0) << 17;
                 if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
                     p = D_800D43C0 + *(u16*)(r + 0xAC) * 0x1C;
                     if (*(s16*)(p + 0x16) != 0 && *(s32*)p == R32(0x168)) {
-                        if (ground) {
-                            lo = sk * -0x20000;
+                        if (!air) {
+                            lo = -slack;
                             hi = -0x50000;
                         }
                         pos[1] = (s32*)(p + 4);
                         nrm[1] = (s16*)(p + 0x10);
                     }
                 }
-                sl = R32(0x158);
+                side = R32(0x158);
                 hit = 0;
                 if (*(u8*)(r + 0x3A0) & 0x40) {
                     RU32(0x24) |= 0x200;
                 }
-                k = 0;
                 if ((RU32(0x184) & 1) && R32(0x174) != 0 && !((RU32(0x24) >> 9) & 1)) {
-                    o = *(u8* P32*)(r + 0x154);
-                    v = sl > 0 ? o[0x30] : o[0x31];
+                    u8* o = *(u8* P32*)(r + 0x154);
+                    u8 wid = o[0x31];
+
+                    if (side > 0) {
+                        wid = o[0x30];
+                    }
+                    v = wid;
                     if (v != 0) {
-                        d = Vec3_DotS((s16*)(r + 0x1C2), (s16*)(o + 2));
-                        if (ground) {
-                            hi = v * 0x8000 - 0x50000;
-                            lo = v * 0x8000 + sk * -0x20000;
-                        } else {
+                        s32 dot = Vec3_DotS((s16*)(r + 0x1C2), (s16*)(o + 2));
+
+                        if (air) {
                             hi = v << 15;
+                        } else {
+                            lo = v << 15;
+                            hi = lo - 0x50000;
+                            lo -= slack;
                         }
-                        pen = ABS(sl);
-                        if ((sl > (*(u8* P32*)(r + 0x154))[0x30] << 15 && d > 0) ||
-                            (sl < (*(u8* P32*)(r + 0x154))[0x31] * -0x8000 && d < 0)) {
-                            hit = 1;
+                        {
+                            u8* e = *(u8* P32*)(r + 0x154);
+                            Abs_ToInl(side, &pen);
+                            hit = (side > e[0x30] << 15 && dot > 0) || (side < -(e[0x31] << 15) && dot < 0);
                         }
                     } else {
-                        o = (u8*)Route_FindEdge(r);
-                        if (o != NULL) {
-                            if (ground) {
-                                lo = sk * -0x20000;
+                        u8* e = (u8*)Route_FindEdge(r);
+
+                        if (e != NULL) {
+                            if (!air) {
+                                lo = -slack;
                                 hi = -0x30000;
                             }
-                            pos[0] = (s32*)(o + 4);
-                            nrm[0] = (s16*)(o + 0x10);
+                            pos[0] = (s32*)(e + 4);
+                            nrm[0] = (s16*)(e + 0x10);
                         }
                     }
                 }
                 for (k = 0; k < 2; k++) {
-                    if (pos[k] != NULL && !hit) {
-                        if (Vec3_DotS((s16*)(r + 0x1C2), nrm[k]) >= 1) {
+                    s32* q = pos[k];
+
+                    if (q != NULL && !hit) {
+                        s16* nn = nrm[k];
+
+                        if (Vec3_DotS((s16*)(r + 0x1C2), nn) > 0) {
                             pen = 0;
                         } else {
-                            pen = Fix_Mul64(nrm[k][0] << 4, pos[k][0] - R32(0xB8)) +
-                                  Fix_Mul64(nrm[k][2] << 4, pos[k][2] - R32(0xC0));
-                            hit = hi < pen;
+                            v = Fix_Mul64(nn[0] << 4, q[0] - R32(0xB8)) + Fix_Mul64(nn[2] << 4, q[2] - R32(0xC0));
+
+                            hit = hi < v;
+                            pen = v;
                         }
                     }
                 }
-                if (hit && (ground || !(RU32(0x238) & 0xF))) {
+                if (hit && (!air || !(RU32(0x238) & 0xF))) {
                     if (nrm[0] != NULL) {
                         RS16(0x334) = nrm[0][0];
                         RS16(0x336) = nrm[0][1];
@@ -11496,13 +12127,13 @@ void Racers_UpdateMotion(s32 dt) {
                         RS16(0x334) = *(s16*)(*(u8* P32*)(r + 0x154) + 2);
                         RS16(0x336) = *(s16*)(*(u8* P32*)(r + 0x154) + 4);
                         RS16(0x338) = *(s16*)(*(u8* P32*)(r + 0x154) + 6);
-                        if (sl > 0) {
+                        if (side > 0) {
                             RS16(0x334) = -RS16(0x334);
-                            RS16(0x338) = -RS16(0x338);
                             RS16(0x336) = -RS16(0x336);
+                            RS16(0x338) = -RS16(0x338);
                         }
                     }
-                    if (!ground) {
+                    if (air) {
                         if (Racer_CollideObstacle(r, r + 0xAC, (s16*)(r + 0x334), 3) != 0) {
                             Sfx_PlayWorld(R32(0xB8), R32(0xC0), RS16(0x142), 0);
                             if (RU32(0x238) & 0x1000) {
@@ -11510,35 +12141,39 @@ void Racers_UpdateMotion(s32 dt) {
                             }
                         }
                     } else {
-                        if (lo < pen) {
+                        u32 st;
+
+                        v = pen;
+                        if (lo < v) {
                             R32(0x240) = 0;
                             RU32(0x230) |= 0x2000;
                         } else {
-                            k = FIX_DIV_SIGNED(lo - pen, lo - hi);
-                            R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1, k);
-                            R32(0x2A4) = Fix_Mul64(R32(0x2A4), k);
-                            R32(0x2B8) = R32(0x2B8) < 0x10000 ? R32(0x2B8) : 0xF333;
-                            R32(0x2BC) = R32(0x2BC) < 0x10000 ? R32(0x2BC) : 0xF333;
+                            v = FIX_DIV_SIGNED(lo - v, lo - hi);
+                            R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1, v);
+                            R32(0x2A4) = Fix_Mul64(R32(0x2A4), v);
+                            R32(0x2B8) = Tilt_CapInl(R32(0x2B8));
+                            R32(0x2BC) = Tilt_CapInl(R32(0x2BC));
                         }
-                        f = RU32(0x230);
-                        if ((f & 0x8000000) || R32(0x1E0) == 0) {
-                            if (!(f & 0x2000)) {
-                                f |= 0x6000;
+                        st = RU32(0x230);
+                        if ((st & 0x8000000) || R32(0x1E0) == 0) {
+                            if (!(st & 0x2000)) {
+                                st |= 0x6000;
                             }
-                            RU32(0x230) = f;
+                            RU32(0x230) = st;
                         }
                     }
                 }
             }
             if ((RU32(0x234) & 0x18000) == 0x8000) {
-                sk = RU32(0x238) >> 10;
-                sk &= 1;
+                v = RU32(0x238) >> 10;
+                v &= 1;
+
                 if (R32(0x340) != 0) {
-                    if ((RU32(0x234) & 0x20000) && sk == 0) {
+                    if ((RU32(0x234) & 0x20000) && v == 0) {
                         func_80084BE8(r, 1);
                     }
                     Vlc_Follow(r);
-                    if (sk != 0) {
+                    if (v != 0) {
                         R32(0x33C) = R32(0x340);
                     } else {
                         R32(0x340) = 0;
@@ -11567,49 +12202,21 @@ void Racers_UpdateMotion(s32 dt) {
                     R32(0x2E4) = RS16(0x212) * 0x9D;
                     R32(0x29C) = -((Fix_Atan2(R32(0x2DC), R32(0x2E0)) * 0x6488) >> 8);
                     Racer_Steer(r);
-                    k = 0;
-                    RU32(0x234) |= 0x800;
-                    if (R32(0x268) > 0) {
-                        k = -0x40000;
+                    {
+                        s32 turn = 0;
+
+                        RU32(0x234) |= 0x800;
+                        if (R32(0x268) > 0) {
+                            turn = -0x40000;
+                        }
+                        if (R32(0x268) < 0) {
+                            turn += 0x40000;
+                        }
+                        R32(0x26C) = turn;
                     }
-                    if (R32(0x268) < 0) {
-                        k += 0x40000;
-                    }
-                    R32(0x26C) = k;
                     R32(0x270) = 0;
                 }
-                if (!ground) {
-                    R32(0x310) = Fix_MulInl(RS16(0x1B6) << 4, -0x570A) + R32(0xB8);
-                    R32(0x314) = Fix_MulInl(RS16(0x1B8) << 4, -0x570A) + R32(0xBC);
-                    R32(0x318) = Fix_MulInl(RS16(0x1BA) << 4, -0x570A) + R32(0xC0);
-                    o = *(u8* P32*)(r + 0x358);
-                    if (o != NULL) {
-                        if (R32(0x440) != 0) {
-                            Vec3_AddScaledS((s32*)(r + 0x310), (s16*)(r + 0x1B0), R32(0x130) << 1, (s32*)(r + 0x310));
-                        }
-                        o = *(u8* P32*)(r + 0x358);
-                        if (o != NULL) {
-                            Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(o + 0x130),
-                                            (s32*)(o + 0xB8));
-                        }
-                    }
-                } else {
-                    if (!(RU32(0x238) & 0x100)) {
-                        if (R32(0x268) != 0) {
-                            Racer_ArcPoint(r, (R32(0x268) * 0x28C) >> 16);
-                        } else {
-                            R32(0xB8) = R32(0x1F8);
-                            R32(0xBC) = R32(0x1FC);
-                            R32(0xC0) = R32(0x200);
-                        }
-                    }
-                    Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x210), R32(0x134), (s32*)(r + 0x310));
-                    o = *(u8* P32*)(r + 0x358);
-                    if (o != NULL) {
-                        Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B0), R32(0x130) + *(s32*)(o + 0x130),
-                                        (s32*)(o + 0xB8));
-                    }
-                }
+                Racer_PlaceModelsInl(r, air);
                 if (*(s8*)(r + 8) < 2) {
                     RS16(0x34A) = Fix_ArcSin(RS16(0x212) << 4);
                 }
@@ -11617,591 +12224,33 @@ void Racers_UpdateMotion(s32 dt) {
             }
             RU32(0x234) &= ~0x10000;
         }
-        r += gRacerList[0].stride;
     }
 
-    // Falling (D_8005B2D8): gravity, orientation from angles
-    // Падіння (D_8005B2D8): гравітація, орієнтація з кутів
-    FOR_LIST(n, D_8005B2D8) {
-        r = (u8*)RACER_FROM_NODE(n);
-        v = Fix_MulInl(gEnvTuning.gravity, dt);
-        if (!(RU32(0x234) & 0x100000)) {
-            R32(0x1C8) -= Fix_MulInl(v, R32(0x1C8));
-            R32(0x1CC) -= Fix_MulInl(v, R32(0x1CC)) - Fix_MulInl(R32(0x1E4), dt);
-            R32(0x1D0) -= Fix_MulInl(v, R32(0x1D0));
-        }
-        SPEED_FROM_VEL();
-        if (R32(0x270) != 0) {
-            v = Fix_MulInl(R32(0x270), dt) + R32(0x26C);
-            R32(0x26C) = v;
-            k = -(((s32)(v ^ R32(0x270)) >> 31) != 0); // this way GCC emits slti, as in the original (instruction 8007C49C) / так GCC дає slti, як в оригіналі (інструкція 8007C49C)
-            R32(0x26C) = k & v;
-            R32(0x270) = k & R32(0x270);
-        } else {
-            R32(0x26C) = *(s32*)(*(u8* P32*)(r + 0x22C) + 0x1A8);
-        }
-        v = Fix_MulInl(R32(0x26C), dt) + R32(0x268);
-        R32(0x268) = CLAMP_LOHI(v, -0x138C3, 0x138C3);
-        if ((RU32(0x238) & 0xF) && !(RU32(0x238) & 0x4000)) {
-            R32(0x2D4) += dt;
-            v = dt;
-            if (R32(0x2D8) < R32(0x2D4)) {
-                v = dt + (R32(0x2D8) - R32(0x2D4));
-            }
-            R32(0x2B4) += Fix_MulInl(R32(0x2E8), v);
-        }
-        if (R32(0x280) != 0) {
-            v = Fix_MulInl(R32(0x280), dt) + R32(0x27C);
-            R32(0x2A0) = 0;
-            R32(0x27C) = v;
-            k = -((s32)(v ^ R32(0x280)) < 0);
-            R32(0x27C) = k & v;
-            R32(0x280) = k & R32(0x280);
-        }
-        v = R32(0x27C);
-        if (R32(0x358) != 0) {
-            k = 0;
-            if (v < 0) {
-                k = (u32)R32(0x28C) >> 31;
-            }
-            if (v < R32(0x28C)) {
-                v = R32(0x28C);
-            }
-            v &= -k;
-        }
-        sa = SINCOS(((v * 0x28C) >> 16) & 0xFFF, 0);
-        ca = SINCOS(((v * 0x28C) >> 16) & 0xFFF, 1);
-        sb = SINCOS(ANG(R32(0x268)), 0);
-        cb = SINCOS(ANG(R32(0x268)), 1);
-        sc = SINCOS(ANG(R32(0x2B4)), 0);
-        cc = SINCOS(ANG(R32(0x2B4)), 1);
-        EULER_MAT((s16*)(r + 0x1B0), sc, cb, sb, cc, sa, ca);
-        Basis_OrthoFromZ(r);
-        f = RU32(0x230);
-        if (R32(0x300) > 0x30000) {
-            f |= 0x800000;
-        }
-        RU32(0x230) = f;
-        if (R32(0x300) > 0x30000) {
-            o = *(u8* P32*)(r + 0x354);
-            if (!(*(u32*)(o + 0x228) & 0x2000)) {
-                *(u32*)(o + 0x228) |= 0x2000;
-                func_800C4550(2, (Racer*)o, 10);
-            }
-        }
-        if (!(RU32(0x230) & 0x8000000)) {
-            if (R32(0x358) != 0 && R32(0x440) != 0) {
-                func_80074D58(r);
-            }
-            Racer_StepNitro((Racer*)r, dt);
-        }
-    }
+    Racers_MoveFalling(dt);
     Racers_UpdateEngine(D_8005B2D8, dt);
     Racers_UpdateEngine(D_8005B298, dt);
     Racers_UpdateEngine(D_8005B350, dt);
-
-    // Controlled and sliding (D_8005B350)
-    // Керовані й ті, що ковзають (D_8005B350)
-    FOR_LIST(n, D_8005B350) {
-        r = (u8*)RACER_FROM_NODE(n);
-        o = *(u8* P32*)(r + 0x354);
-        twin = *(u8*)(o + 0x23C) >> 4;
-        twin &= 1;
-        if (RU32(0x238) & 0x100) {
-            if (*(s16*)(o + 0x220) == 0 && ModelEv_IsDone(*(u8* P32*)(o + 0x21C)) == 0) {
-                // Fall-off-bike animation: angle by animation frame
-                // Анімація падіння з мотоцикла: кут за кадром анімації
-                R32(0x304) = 0;
-                R32(0x240) = 0;
-                r[0x351] = 0;
-                p = *(u8* P32*)(o + 0x21C);
-                v = *(s32*)(p + 0x10) * 0x10000;
-                k = (s16)(*(u16*)(*(u8* P32*)(*(u8* P32*)(*(u8* P32*)(p + 0x28) + 4) +
-                                          *(u8*)(*(u8* P32*)(p + 4) + *(s32*)(p + 0xC) * 0xC) * 4) +
-                                  0x10) -
-                          1);
-                v = FIX_DIV_SIGNED(v, k * 0x10000);
-                v = CLAMP_LOHI(v, 0, 0x10000);
-                R32(0x28C) = Fix_Mul64(v, R32(0x29C));
-                R32(0x304) = Fix_Mul64(0x10000 - v, -(R32(0x130) / 2));
-                RU32(0x238) &= ~0x2000;
-            } else if (*(u32*)(o + 0x25C) > 1) {
-                // Body fall: vertical offset and sliding along the ground
-                // Падіння тіла: вертикальний зсув і ковзання по землі
-                v = R32(0x304) + 0x1999;
-                R32(0x304) = v;
-                k = -(R32(0x130) / 2);
-                if (v < k) {
-                    k = v;
-                }
-                R32(0x304) = k;
-                ff = RS16(0x20C) > 0xDDA;
-                Vec3S_Combine(r + 0x210, r + 0x204, (u8*)q, R32(0x2E4), R32(0x2DC));
-                if (R32(0x240) == 0 && !ff) {
-                    if (Fix_MulInl(q[0], RS16(0x334) << 4) + Fix_MulInl(q[1], RS16(0x336) << 4) +
-                            Fix_MulInl(q[2], RS16(0x338) << 4) >
-                        0) {
-                        R32(0x240) = 0x10000;
-                    }
-                }
-                f = RU32(0x238);
-                if (f & 0x2000) {
-                    if (Fix_MulInl(q[0], RS16(0x334) << 4) + Fix_MulInl(q[1], RS16(0x336) << 4) +
-                            Fix_MulInl(q[2], RS16(0x338) << 4) >
-                        0) {
-                        RU32(0x238) = f & ~0x2000;
-                    }
-                    if (RU32(0x238) & 0x2000) {
-                        R32(0x240) = 0;
-                        goto rest;
-                    }
-                }
-                Vec3_ScaleS(R32(0x1E0), (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
-                v = R32(0x2D4) - dt;
-                R32(0x2D4) = v;
-                k = *(u32*)(o + 0x25C) == 4;
-                if (v < 0) {
-                    v = 0;
-                }
-                R32(0x2D4) = -k & v;
-                if (ff) {
-                    v = 0;
-                    if (k) {
-                        v = !(*(u16*)(r + 0xAC) < gGameState->numPlayers);
-                    }
-                    R32(0x2FC) = (-v & 0xFFFD8000) - 0x8000;
-                } else {
-                    R32(0x2D4) = 0x10000;
-                    R32(0x2FC) = 0;
-                }
-                Vec3_Combine(q, (s32*)(r + 0x1C8), q, Fix_Mul64(R32(0x2D4), dt), Fix_Mul64(R32(0x2FC), dt));
-                R32(0x1C8) += q[0];
-                R32(0x1CC) += q[1];
-                R32(0x1D0) += q[2];
-                v = R32(0x240);
-                R32(0x244) = Fix_MulInl(R32(0x1C8), R32(0x1C8)) + Fix_MulInl(R32(0x1CC), R32(0x1CC)) +
-                             Fix_MulInl(R32(0x1D0), R32(0x1D0));
-                sq = SquareRoot12(R32(0x244));
-                R32(0x1E0) = sq * 4;
-                R32(0x240) = sq * 4;
-                R32(0x1E4) = SDivInl(sq * 4 - v, dt);
-                if (R32(0x1E0) != 0) {
-                    Vec3_ScaleToS(R32(0x1E0) < 0 ? -RECIP2(-R32(0x1E0)) : RECIP2(R32(0x1E0)), (s32*)(r + 0x1C8),
-                                  (s16*)(r + 0x1C2));
-                }
-                gte_ldopv1SV((r + 0x20A));
-                gte_ldopv2SV((r + 0x1C2));
-                gte_op12();
-                gte_stsv((r + 0x32E));
-                if (Vec3S_Normalize((s16*)(r + 0x32E)) == 0) {
-                    RS16(0x32E) = R32(0x1B0);
-                    RS16(0x330) = RS16(0x1B2);
-                    RS16(0x332) = R32(0x1B4);
-                }
-                v = (Fix_Atan2(Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x32E)),
-                               Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x1C2))) *
-                     0x6488) >>
-                    8;
-                R32(0x2A4) = v;
-                R32(0x2B0) = v + 0x3243F;
-            rest:
-                if (R32(0x240) == 0) {
-                    R32(0x2A8) = 0;
-                    R32(0x2D4) = 0;
-                    if (R32(0x2A4) != 0) {
-                        RS16(0x1C2) = R32(0x210);
-                        RS16(0x1C4) = RS16(0x212);
-                        RS16(0x1C6) = R32(0x214);
-                        gte_ldopv1SV((r + 0x20A));
-                        gte_ldopv2SV((r + 0x1C2));
-                        gte_op12();
-                        gte_stsv((r + 0x32E));
-                        if (Vec3S_Normalize((s16*)(r + 0x32E)) == 0) {
-                            RS16(0x32E) = R32(0x1B0);
-                            RS16(0x330) = RS16(0x1B2);
-                            RS16(0x332) = R32(0x1B4);
-                        }
-                        R32(0x2A4) = 0;
-                    }
-                }
-            }
-        } else {
-            if (!(RU32(0x238) & 0xF) && R32(0x240) > 0) {
-                R32(0x2F0) = -Fix_Mul64(gEnvTuning.drag[*(s8*)(r + 0x216)],
-                                        Fix_Mul64(*(s32*)(*(u8* P32*)(r + 0x22C) + 0x144), R32(0x244)));
-                if (RU32(0x238) & 0x80) {
-                    v = R32(0x2D4);
-                    k = 10;
-                    if (v > -0x30001) {
-                        k = v < 0 ? 6 - v / 0xC000 : 6;
-                    }
-                    R32(0x2F0) *= k;
-                } else if (RU32(0x238) & 0x10) {
-                    R32(0x2F0) = Fix_Mul64(ABS(R32(0x2A4)) * 100 + 0x10000, R32(0x2F0));
-                }
-                v = R32(0x2F8) + R32(0x2F0);
-                R32(0x2FC) = v;
-                R32(0x1E4) = v;
-                v = R32(0x240) + Fix_Mul64(v, dt);
-                R32(0x240) = v;
-                if (v < 0x23C36) {
-                    v = 0x23C36;
-                }
-                R32(0x240) = v;
-                if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
-                    R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
-                                               Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
-                }
-            }
-            RU32(0x234) &= ~0x3000;
-            if (RU32(0x238) & 0x80) {
-                if (R32(0x358) == 0 || R32(0x440) == 0) {
-                    // Wobble at speed (sliding without a passenger)
-                    // Віляння на швидкості (ковзання без пасажира)
-                    if (!(RU32(0x230) & 0x4000000) && R32(0x240) > 0x4FFFF &&
-                        (R32(0x2D4) <= 0 || ABS(R32(0x27C)) <= 0xCCCC)) {
-                        v = R32(0x240);
-                        if (v >= 0x110000) {
-                            R32(0x2D4) -= dt;
-                        } else {
-                            k = 0x10000;
-                            if (v > 0x4FFFF) {
-                                k = Fix_Mul64(-0xCCC, v - 0x110000) + 0x6666;
-                            }
-                            if (R32(0x2D4) < 0) {
-                                R32(0x2D4) = 0;
-                            } else {
-                                d = RECIP2(k);
-                                R32(0x2D4) += dt;
-                                if (d * 3 <= R32(0x2D4)) {
-                                    R32(0x2D4) -= d;
-                                }
-                            }
-                            d = Fix_Mul64(0x10000, SINCOS((u32)Fix_Mul64(k, R32(0x2D4)) >> 4, 0));
-                            if (R32(0x240) < 0x50000) {
-                                v = 0xCCCC;
-                            } else {
-                                v = Fix_Mul64(-0xEEE, R32(0x240) - 0x110000) + 0x1999;
-                            }
-                            v = Fix_Mul64(v, d);
-                            if (R32(0x2D4) < 0x10000) {
-                                R32(0x1E8) = Fix_Mul64(0x10000 - R32(0x2D4), R32(0x1E8)) + Fix_Mul64(R32(0x2D4), d);
-                                R32(0x27C) = Fix_Mul64(0x10000 - R32(0x2D4), R32(0x27C)) + Fix_Mul64(R32(0x2D4), v);
-                            } else {
-                                R32(0x1E8) = d;
-                                R32(0x27C) = v;
-                            }
-                        }
-                    } else if (*(u32*)(o + 0x25C) > 1) {
-                        RU32(0x230) &= ~0x4000000;
-                        RU32(0x238) = (RU32(0x238) & ~0x80) | 0x200840;
-                    }
-                }
-            } else {
-                if (R32(0x294) != 0) {
-                    R32(0x290) += Fix_Mul64(R32(0x294), dt);
-                }
-                if (R32(0x290) != 0) {
-                    if (R32(0x294) != 0) {
-                        R32(0x2D4) += dt;
-                        v = R32(0x298) + Fix_Mul64(R32(0x2D4), R32(0x290) - Fix_Mul64(R32(0x294), R32(0x2D4)) / 2);
-                    } else {
-                        v = R32(0x28C) + Fix_Mul64(R32(0x290), dt);
-                    }
-                    R32(0x28C) = v;
-                    if (ABS(R32(0x28C)) > 0x1921E) {
-                        R32(0x28C) = R32(0x28C) > 0 ? 0x1921F : -0x1921F;
-                        R32(0x294) = 0;
-                        R32(0x290) = 0;
-                    }
-                    R32(0x2A0) = 0;
-                } else {
-                    if (R32(0x280) != 0) {
-                        v = R32(0x27C) + Fix_Mul64(R32(0x280), dt);
-                        k = 0;
-                        if ((R32(0x284) <= v && R32(0x284) < R32(0x27C)) ||
-                            (v <= R32(0x284) && R32(0x27C) < R32(0x284))) {
-                            k = 1;
-                        }
-                        R32(0x2A0) = 0;
-                        R32(0x27C) = R32(0x284) + (-k & (v - R32(0x284)));
-                        R32(0x280) = -k & R32(0x280);
-                    }
-                }
-                if (R32(0x248) != 0) {
-                    v = R32(0x1E8) + Fix_Mul64(R32(0x248), dt);
-                    if ((v < 0 && R32(0x1E8) >= 0) || (v > 0 && R32(0x1E8) < 1)) {
-                        R32(0x248) = 0;
-                        R32(0x1E8) = 0;
-                    } else {
-                        R32(0x1E8) = v;
-                    }
-                    k = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE8);
-                    R32(0x1E8) = CLAMP_LOHI(R32(0x1E8), -k, k);
-                }
-                f = RU32(0x238);
-                if (f & 0x40) {
-                    if ((f & 0x18000) && (s32)(R32(0x290) ^ R32(0x28C)) >= 0) {
-                        k = R32(0x28C) < 0 ? -0x28000 : 0x28000;
-                        if (R32(0x2AC) != k) {
-                            R32(0x2D4) = 0;
-                            R32(0x2B0) = R32(0x2A4);
-                        }
-                        R32(0x2AC) = k;
-                        RU32(0x238) |= 0x20000;
-                    } else {
-                        R32(0x2AC) = 0;
-                    }
-                    v = ABS(R32(0x28C));
-                    if (v > 0xB2B8 || (RU32(0x238) & 0x200000)) {
-                        if (*(u32*)(o + 0x25C) < 2) {
-                            *(u32*)(o + 0x228) |= 0x8000;
-                        }
-                        if (twin) {
-                            p = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
-                            if (*(u32*)(p + 0x25C) < 2) {
-                                *(u32*)(p + 0x228) |= 0x8000;
-                            }
-                        }
-                    }
-                    if (v == 0x1921F) {
-                        RU32(0x238) = (RU32(0x238) & ~0x238040) | 0x900;
-                        Sfx_PlayWorld(R32(0xB8), R32(0xC0), (((GetRCnt(0xF2000002) & 0xFF) * 5) >> 8) + 0x32, 0);
-                    }
-                } else if (f & 0x20) {
-                    jump = 0;
-                    if (R32(0x358) != 0 && R32(0x440) != 0) {
-                        jump = R32(0x2A4) > 0;
-                    }
-                    if (jump) {
-                        R32(0x27C) = Fix_Mul64(FIX_DIV_SIGNED(R32(0x2B0) - R32(0x2A4), 0x595C) - 0x10000, 0x860A);
-                    }
-                    if (jump ? R32(0x2A4) == R32(0x2B0) : R32(0x27C) == 0) {
-                        // Landing: bounce and nose-down tilt
-                        // Приземлення: підстрибування і нахил вниз
-                        R32(0x1E8) = R32(0x2A4) > 0 ? 0x80000 : -0x80000;
-                        R32(0x2D8) = 0;
-                        RS16(0x31C) = R32(0x210);
-                        RS16(0x31E) = RS16(0x212);
-                        RS16(0x320) = R32(0x214);
-                        k = Fix_ArcSin(RS16(0x1C4) << 4);
-                        lim = ((s16*)gSinCosTbl)[((0x4E3 - k) & 0xFFF) * 2 + 1];
-                        if (R32(0x240) > 0x787EF) {
-                            v = FIX_DIV_SIGNED(0x787EF, R32(0x240));
-                            if ((s16)(v >> 4) >= lim) {
-                                lim = v >> 4;
-                            }
-                        }
-                        if (RS16(0x1C4) < lim || lim != RS16(0x1C4)) {
-                            RS16(0x1C4) = lim;
-                            w[0] = RS16(0x1C2) << 4;
-                            w[2] = RS16(0x1C6) << 4;
-                            d = Fix_Mul64(w[0], w[0]) + Fix_Mul64(w[2], w[2]);
-                            k = lim << 4;
-                            if (d < 6) {
-                                w[0] = 0;
-                                w[2] = 0x28F;
-                                d = 6;
-                            }
-                            sq = SquareRoot12(FIX_DIV_SIGNED(0x10000 - Fix_Mul64(k, k), d));
-                            RS16(0x1C2) = Fix_Mul64(sq << 2, w[0]) >> 4;
-                            RS16(0x1C6) = Fix_Mul64(sq << 2, w[2]) >> 4;
-                        }
-                        RU32(0x238) = (RU32(0x238) & ~0x20) | 0x40A00;
-                    } else if (!jump && (R32(0x2A4) == R32(0x2B0) || R32(0x240) == 0) && !(RU32(0x238) & 0x20000)) {
-                        R32(0x284) = 0;
-                        R32(0x280) = R32(0x27C) > 0 ? -0x48000 : 0x48000;
-                        R32(0x248) = R32(0x1E8) > 0 ? -0x30000 : 0x30000;
-                        RU32(0x238) |= 0x20000;
-                    }
-                    if (!jump && ((RU32(0x238) & 0x200) || (u32)R32(0x27C) < 0x860A ||
-                                  (R32(0x27C) > -0x860A && R32(0x27C) < 0))) {
-                        if (*(u32*)(o + 0x25C) < 2) {
-                            *(u32*)(o + 0x228) |= 0x8000;
-                        }
-                        if (twin) {
-                            p = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
-                            if (*(u32*)(p + 0x25C) < 2) {
-                                *(u32*)(p + 0x228) |= 0x8000;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    Racers_MoveRiding(dt);
     func_80078DB4((RacerNode*)D_8005B350);
     func_80078DB4((RacerNode*)D_8005B2D8);
-    r = (u8*)gRacerList[0].first;
-    for (i = *gRacerList[0].lastIndex; i >= 0; i--) {
-        if (RU32(0x238) & 0x8001800) {
-            Racer_MoveToListEnd(r, dt);
-        }
-        o = *(u8* P32*)(r + 0x354);
-        if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
-            func_8008F404(o, dt);
-        }
-        if ((*(u8*)(*(u8* P32*)(r + 0x354) + 0x23C) & 0x10)) {
-            o = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
-            if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
-                func_8008F404(o, dt);
-            }
-        }
-        r += gRacerList[0].stride;
-    }
-    Steer_UpdateList(D_8005B298);
-    Steer_UpdateList(D_8005B350);
+    Racers_MoveModels(dt);
+    Steer_UpdateList(D_8005B298, dt);
+    Steer_UpdateList(D_8005B350, dt);
+    Racers_MoveWrecked(dt);
+    {
+        u8* list = (u8*)D_8005B270;
 
-    // Wrecked (D_8005B378): rotation and braking
-    // Розбиті (D_8005B378): обертання й гальмування
-    FOR_LIST(n, D_8005B378) {
-        r = (u8*)RACER_FROM_NODE(n);
-        if (RU32(0x238) & 0x80000) {
-            if (R32(0x280) != 0) {
-                v = R32(0x2C4) + Fix_Mul64(R32(0x280), dt);
-                k = 0x1921F;
-                R32(0x2C4) = v;
-                if (R32(0x358) != 0 && v > 0) {
-                    k = 0x2CAE2;
-                }
-                R32(0x2C4) = CLAMP_LOHI(R32(0x2C4), -k, k);
-                if (ABS(R32(0x2C4)) == k) {
-                    R32(0x280) = 0;
-                }
-            }
-            sk = 1;
-            v = Vec3_DotS((s16*)(r + 0x328), (s16*)(r + 0x20A));
-            ff = 0;
-            if (!(RU32(0x238) & 0x100000)) {
-                if (v < 1) {
-                    ff = 1;
-                }
-            } else if (v >= 0) {
-                ff = 1;
-            }
-            if (ff && Vec3_DotS((s16*)(r + 0x322), (s16*)(r + 0x20A)) < 0) {
-                if (RU32(0x238) & 0x100000) {
-                    RU32(0x238) &= ~0x100000;
-                } else {
-                    RU32(0x238) |= 0x100000;
-                }
-                ff = 0;
-            }
-            v = R32(0x1E8);
-            if (v == 0 || ff) {
-                R32(0x1E8) = 0;
-                v = Vec3_DotS((s16*)(r + 0x31C), (s16*)(r + 0x20A));
-                if (ABS(v) >= 0x199A) {
-                    Vec3S_AddScaled((s16*)(r + 0x31C), (s16*)(r + 0x20A), -v, w);
-                    RS16(0x31C) = w[0] >> 4;
-                    RS16(0x31E) = w[1] >> 4;
-                    sk = 0;
-                    RS16(0x320) = w[2] >> 4;
-                } else {
-                    gte_ldopv1SV((r + 0x20A));
-                    gte_ldopv2SV((r + 0x328));
-                    gte_op12();
-                    gte_stsv((r + 0x31C));
-                }
-                Vec3S_Normalize((s16*)(r + 0x31C));
-                gte_ldopv1SV((r + 0x31C));
-                gte_ldopv2SV((r + 0x20A));
-                gte_op12();
-                gte_stsv((r + 0x328));
-                if (sk == 0) {
-                    Vec3S_Normalize((s16*)(r + 0x328));
-                    gte_ldopv1SV((r + 0x328));
-                    gte_ldopv2SV((r + 0x31C));
-                    gte_op12();
-                    gte_stsv((r + 0x322));
-                } else {
-                    RS16(0x322) = RS16(0x20A);
-                    RS16(0x324) = RS16(0x20C);
-                    RS16(0x326) = RS16(0x20E);
-                }
-                v = R32(0x1E8);
-            }
-            if (v == 0 && R32(0x280) == 0 && sk) {
-                RU32(0x238) |= 0x200000;
-            }
-            drag = 0;
-        } else {
-            if (R32(0x2D8) != 0) {
-                v = R32(0x2D4) + dt;
-                R32(0x2D4) = v;
-                if (R32(0x2D8) < v) {
-                    d = dt - (v - R32(0x2D8));
-                    R32(0x2D8) = 0;
-                } else {
-                    d = dt;
-                }
-                if (R32(0x290) != 0) {
-                    R32(0x2B4) += Fix_Mul64(R32(0x290), d);
-                }
-                if (R32(0x280) != 0) {
-                    R32(0x2C4) += Fix_Mul64(R32(0x280), d);
-                }
-            }
-            R32(0x1E8) = Fix_Mul64(0xFEB8, R32(0x1E8));
-            drag = Fix_Mul64(gEnvTuning.brakeDrag, dt);
+        FOR_LIST(n, list) {
+            func_80095724(RACER_FROM_NODE(n), dt);
         }
-        if (R32(0x1E8) != 0) {
-            v = R32(0x268) + Fix_Mul64(R32(0x1E8), dt);
-            R32(0x268) = v;
-            if (v >= 0x6487E) {
-                R32(0x268) = v - 0x6487E;
-            } else if (v < -0x6487D) {
-                R32(0x268) = v + 0x6487E;
-            }
-            k = ANG(R32(0x268));
-            Vec3S_CombineToS((s16*)(r + 0x26C), (s16*)(r + 0x274), (s16*)(r + 0x328), SINCOS(k, 1), SINCOS(k, 0));
-            Vec3S_CombineToS((s16*)(r + 0x26C), (s16*)(r + 0x274), (s16*)(r + 0x322), -SINCOS(k, 0), SINCOS(k, 1));
-        }
-        sa = SINCOS(0, 0);
-        ca = SINCOS(0, 1);
-        sb = SINCOS(ANG(R32(0x2B4)), 0);
-        cb = SINCOS(ANG(R32(0x2B4)), 1);
-        sc = SINCOS(ANG(R32(0x2C4)), 0);
-        cc = SINCOS(ANG(R32(0x2C4)), 1);
-        EULER_MAT(m, sb, ca, sa, cb, sc, cc);
-        gte_SetRotMatrix(m);
-        gte_ldclmv((r + 0x31C));
-        gte_rtir();
-        gte_stclmv((r + 0x1B0));
-        gte_ldclmv((r + 0x31E));
-        gte_rtir();
-        gte_stclmv((r + 0x1B2));
-        gte_ldclmv((r + 0x320));
-        gte_rtir();
-        gte_stclmv((r + 0x1B4));
-        if (!(RU32(0x234) & 0x100000)) {
-            R32(0x1C8) -= Fix_Mul64(drag, R32(0x1C8));
-            R32(0x1CC) -= Fix_Mul64(drag, R32(0x1CC)) - Fix_Mul64(0x9D087, dt);
-            R32(0x1D0) -= Fix_Mul64(drag, R32(0x1D0));
-        }
-        v = R32(0x1E0);
-        SPEED_FROM_VEL();
-        if (v > 0x8F0D7 && R32(0x1E0) < 0x8F0D8) {
-            R32(0x1E0) = 0x8F0D8;
-            Vec3_ScaleS(0x8F0D8, (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
-        }
-        R32(0x2F4) += dt;
-        Basis_OrthoFromZ(r);
     }
-    FOR_LIST(n, D_8005B270) { func_80095724(RACER_FROM_NODE(n), dt); }
 }
+
 #undef R32
 #undef RU32
 #undef RS16
 #undef FOR_LIST
-#undef RECIP2
 #undef SINCOS
-#undef ANG
-#undef SPEED_FROM_VEL
-#undef EULER_MAT
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racers_UpdateMotion);
-#endif
 
 // Sets component v[1] of a unit vector (4.12) to y, but not less than -a/b when a < b; rescales v[0] and v[2] so that
 // the length stays unit. K&R-style definition: y arrives without sign extension
