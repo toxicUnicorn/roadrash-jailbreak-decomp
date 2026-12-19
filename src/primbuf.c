@@ -211,48 +211,61 @@ void Gte_SetCenter(s32 w, s32 h) {
     gGeomOfsY = h;
 }
 
-#ifdef NON_MATCHING
-// Verts_Project is handwritten assembly (marked "Handwritten function" in the .s): a loop with software-pipelined GTE,
-// where the clip bits of a vertex are computed during the rtps of the next one, and v1 is uninitialized on entry; it
-// will not match from C.
-// Here is an equivalent for the port. Projects n vertices v (s16 x, y, z, pad) by matrix m: screen x, y — into xy, the
-// vector in camera space (MAC1–3) — into out (4 words per vertex), clip bits — into clip: 0x20 — z < 0x400, 0x10 — z <
-// 0x28, 8 — y > 0xF0, 4 — y < 0, 2 — x > 0x180, 1 — x < 0. Tables out, xy and clip are allocated by VertTbl_Alloc (16,
-// 4 and 1 byte per vertex)
-// Differences from the original (deliberate): in the pipeline tail the original does not reread x, so bits 1 and 2 of
-// the last vertex come from the x of the second-to-last one (with n = 1 — from the old SXY2); with n = 0 the original
-// still writes garbage into xy[0] and clip[0].
-// Verts_Project — рукописний асемблер (у .s позначено «Handwritten function»): цикл із програмною конвеєризацією GTE,
-// де біти відсікання вершини рахуються під час rtps наступної, а v1 на вході не ініціалізований; з C не збіжеться.
-// Тут — еквівалент для порту. Проєктує n вершин v (s16 x, y, z, pad) матрицею m: екранні x, y — у xy, вектор у просторі
-// камери (MAC1–3) — в out (по 4 слова на вершину), біти відсікання — у clip: 0x20 — z < 0x400, 0x10 — z < 0x28, 8 — y >
-// 0xF0, 4 — y < 0, 2 — x > 0x180, 1 — x < 0. Таблиці out, xy і clip виділяє VertTbl_Alloc (16, 4 і 1 байт на вершину)
-// Відмінності від оригіналу (свідомі): у хвості конвеєра оригінал не перечитує x, тож біти 1 і 2 останньої вершини
-// беруться від x передостанньої (коли n = 1 — від старого SXY2); коли n = 0, оригінал однаково записує сміття в xy[0]
-// і clip[0].
 #include "inline_c.h"
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-void Verts_Project(Mat* m, u16 n, s16* v, s32* out, s16* xy, u8* clip) {
-    s16* end = v + n * 4;
+// 1 if a is negative
+// 1, якщо a від'ємне
+#define SIGN_BIT(a) ((u32)(a) >> 31)
+
+// Projects n vertices v (s16 x, y, z, pad) by matrix m: screen x, y — into xy, the vector in camera space (MAC1–3) —
+// into out (4 words per vertex), clip bits — into clip: 0x20 — z < 0x400, 0x10 — z < 0x28, 8 — y > 0xF0, 4 — y < 0,
+// 2 — x > 0x180, 1 — x < 0. Tables out, xy and clip are allocated by VertTbl_Alloc (16, 4 and 1 byte per vertex).
+// The loop is a pipeline: while the GTE projects a vertex, the CPU computes the clip bits of the previous one, so in
+// the first pass z, x and xy[0] are garbage, which the second pass overwrites. The tail does not reread x: bits 1 and 2
+// of the last vertex come from the x of the second-to-last one (an error of the original)
+// Проєктує n вершин v (s16 x, y, z, pad) матрицею m: екранні x, y — у xy, вектор у просторі камери (MAC1–3) — в out (по
+// 4 слова на вершину), біти відсікання — у clip: 0x20 — z < 0x400, 0x10 — z < 0x28, 8 — y > 0xF0, 4 — y < 0, 2 — x >
+// 0x180, 1 — x < 0. Таблиці out, xy і clip виділяє VertTbl_Alloc (16, 4 і 1 байт на вершину).
+// Цикл — конвеєр: поки GTE проєктує вершину, процесор рахує біти відсікання попередньої, тому в першому проході z, x і
+// xy[0] — сміття, яке перезаписує другий прохід. Хвіст не перечитує x: біти 1 і 2 останньої вершини беруться від x
+// передостанньої (помилка оригіналу)
+void Verts_Project(Mat* m, s32 n, s16* v, s32* out, s16* xy, u8* clip) {
+    s16* p = v;
+    s16* end;
+    s32* o = out;
+    u8* k;
     s32 z;
+    s32 x;
+    s32 c;
 
     gte_SetTransMatrix(m);
     gte_SetRotMatrix(m);
-    for (; v < end; v += 4, out += 4, xy += 2, clip++) {
-        gte_ldv0(v);
-        gte_rtps();
+    end = p + n * 4;
+    k = clip;
+    while (p < end) {
+        gte_ldv0(p);
         gte_stsxy(xy);
-        gte_stlvnl(out);
-        z = out[2];
-        *clip = ((z < 0x400) << 5) | ((z < 0x28) << 4) | ((xy[1] > 0xF0) << 3) | ((xy[1] < 0) << 2) |
-                ((xy[0] > 0x180) << 1) | (xy[0] < 0);
+        x = xy[0];
+        gte_rtps_bare();
+        c = (SIGN_BIT(z - 0x400) << 5) | (SIGN_BIT(z - 0x28) << 4) | (SIGN_BIT(0xF0 - xy[1]) << 3)
+            | (SIGN_BIT(xy[1]) << 2) | ((SIGN_BIT(0x180 - x) << 1) | SIGN_BIT(x));
+        *k = c;
+        if (p != v) {
+            xy += 2;
+            k++;
+        }
+        gte_stlvnl0(&o[0]);
+        gte_stlvnl1(&o[1]);
+        gte_stlvnl2(&o[2]);
+        z = o[2];
+        p += 4;
+        o += 4;
     }
+    gte_stsxy(xy);
+    c = (SIGN_BIT(z - 0x400) << 5) | (SIGN_BIT(z - 0x28) << 4) | (SIGN_BIT(0xF0 - xy[1]) << 3) | (SIGN_BIT(xy[1]) << 2)
+        | ((SIGN_BIT(0x180 - x) << 1) | SIGN_BIT(x));
+    *k = c;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/primbuf", Verts_Project);
-#endif
 
 // Finds id in group g of 24 entries; returns the index or -1
 // Шукає id у групі g із 24 записів; повертає індекс або -1

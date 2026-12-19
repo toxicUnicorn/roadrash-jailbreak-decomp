@@ -159,6 +159,6 @@ void ObjNode_RemoveAll(TrackObj* o);
 extern u8* P32 gVertCam;
 extern Point16* P32 gVertSxy;
 extern u8* P32 gVertClip;
-void Verts_Project(Mat* m, u16 n, s16* v, s32* out, s16* xy, u8* clip);
+void Verts_Project(Mat* m, s32 n, s16* v, s32* out, s16* xy, u8* clip);
 
 #endif // SCENE_H

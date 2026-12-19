@@ -80,6 +80,7 @@ static inline unsigned int PortCFC2(int reg) {
 
 #define gte_rtps() doCOP2(0x0180001)
 #define gte_rtps_b() doCOP2(0x0198001)
+#define gte_rtps_bare() doCOP2(0x0180001)
 #define gte_rtpt() doCOP2(0x0280030)
 #define gte_avsz4() doCOP2(0x168002E)
 #define gte_op12() doCOP2(0x178000C)
@@ -98,6 +99,9 @@ extern void Prec_Store(void* addr, int slot);
      GTE_W(r2, 0) = MFC2(14), GTE_PREC_STORE(r2, 2))
 #define gte_stotz(r0) (GTE_W(r0, 0) = MFC2(7))
 #define gte_stlvnl(r0) (GTE_W(r0, 0) = MFC2(25), GTE_W(r0, 4) = MFC2(26), GTE_W(r0, 8) = MFC2(27))
+#define gte_stlvnl0(r0) (GTE_W(r0, 0) = MFC2(25))
+#define gte_stlvnl1(r0) (GTE_W(r0, 0) = MFC2(26))
+#define gte_stlvnl2(r0) (GTE_W(r0, 0) = MFC2(27))
 #define gte_stflg(r0) (GTE_W(r0, 0) = CFC2(31))
 #define gte_ldlzc(r0) MTC2((unsigned int)(r0), 30)
 #define gte_stlzc(r0) (GTE_W(r0, 0) = MFC2(31))

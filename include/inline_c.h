@@ -188,6 +188,16 @@
 // RTPS з полями 0x18000 у коді команди (0x0198001; звичайна gte_rtps — 0x0180001) і nop на результат
 #define gte_rtps_b() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A198001\n\tnop")
 
+// Bare RTPS without the two nops in front (the caller places another instruction there)
+// Гола RTPS без двох nop попереду (на їхнє місце код ставить іншу інструкцію)
+#define gte_rtps_bare() __asm__ volatile(".word\t0x4A180001")
+
+// MAC1..MAC3 one at a time
+// MAC1..MAC3 по одному
+#define gte_stlvnl0(r0) __asm__ volatile("swc2\t$25, 0(%0)" : : "r"(r0) : "memory")
+#define gte_stlvnl1(r0) __asm__ volatile("swc2\t$26, 0(%0)" : : "r"(r0) : "memory")
+#define gte_stlvnl2(r0) __asm__ volatile("swc2\t$27, 0(%0)" : : "r"(r0) : "memory")
+
 #endif // PC_PORT
 
 #endif
