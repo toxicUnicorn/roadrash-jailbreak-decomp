@@ -370,11 +370,8 @@ typedef struct {
     /* 0x004 */ s32 unk4; // slot by route position (Blk_FindNearObj), -1 — none / слот за позицією на маршруті (Blk_FindNearObj), -1 — немає
     /* 0x008 */ s32 unk8;
     /* 0x00C */ FixVec3 pt; // point on the route (16.16) / точка на маршруті (16.16)
-    /* 0x018 */ s32 corner[4][3]; // corners of the object's outline (16.16) / кути контуру об'єкта (16.16)
-    /* 0x048 */ u8 pad48[0x54 - 0x48];
-    /* 0x054 */ s32 unk54;
-    /* 0x058 */ s32 unk58;
-    /* 0x05C */ u8 pad5C[0x7C - 0x5C];
+    /* 0x018 */ s32 corner[8][3]; // box corners (16.16) / кути паралелепіпеда (16.16)
+    /* 0x078 */ u8 pad78[4];
     /* 0x07C */ s32 unk7C; // 0x7C–0x98 — Racer.unk128–unk144 / 0x7C–0x98 — Racer.unk128–unk144
     /* 0x080 */ s32 unk80;
     /* 0x084 */ s32 unk84;
@@ -382,7 +379,7 @@ typedef struct {
     /* 0x08C */ s32 unk8C;
     /* 0x090 */ u8 pad90[4];
     /* 0x094 */ s16 unk94; // visibility flag (Obj_CheckVisible) / ознака видимості (Obj_CheckVisible)
-    /* 0x096 */ u8 pad96[2];
+    /* 0x096 */ s16 unk96;
     /* 0x098 */ s32 unk98; // distance along the track / відстань уздовж траси
     /* 0x09C */ RouteAt at;
     /* 0x0BC */ RoutePos route; // pos — position along the route (22.10) / pos — позиція вздовж маршруту (22.10)
@@ -393,6 +390,18 @@ typedef struct {
 // RacerSub part of a racer or object o (from 0xAC)
 // Частина RacerSub гонщика чи об'єкта o (з 0xAC)
 #define RACER_SUB(o) ((RacerSub*)((u8*)(o) + 0xAC))
+// The object that RacerSub part s belongs to
+// Об'єкт, до якого належить частина RacerSub s
+#define SUB_OWNER(s) ((Racer*)((u8*)(s) - 0xAC))
+
+// Contact with a surface (kind 8), passed to func_800AF3B0 where objects pass their RacerSub
+// Контакт із поверхнею (вид 8): у func_800AF3B0 передають його там, де для об'єктів — їхній RacerSub
+typedef struct {
+    /* 0x00 */ u16 id; // 8 << 5 — as in RacerSub.unk0 / 8 << 5 — як у RacerSub.unk0
+    /* 0x02 */ s16 flags;
+    /* 0x04 */ s32 dist;
+    /* 0x08 */ s32 pt[3]; // point on the surface (16.16) / точка на поверхні (16.16)
+} SurfHit;
 
 void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x);
 
