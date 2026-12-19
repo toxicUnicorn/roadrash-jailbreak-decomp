@@ -22958,6 +22958,7 @@ void Traffic_TryLaneChange(u8* r, s32 dt);
 void func_8009B4C0(u8* r, s32 a, s32 force);
 void func_8009F9EC(u8* r, u16* id);
 
+// Remembers the route point before the move and finds the distance for time dt
 // Запам'ятовує точку маршруту до руху й знаходить відстань за час dt
 #define TRAFFIC_BEGIN_MOVE(e, dt, seg0, pos, key, step)  \
     do {                                                 \
@@ -23082,7 +23083,7 @@ void Traffic_Step(s32 dt) {
             }
             *(s32*)(e + 0x1E4) = 0;
         }
-moved:
+    moved:
         TRAFFIC_BEGIN_MOVE(e, dt, seg0, pos, key, step);
         seg = Route_AdvanceBy(e + 0xAC, e + 0x148, step);
         if (seg0 != seg) {
