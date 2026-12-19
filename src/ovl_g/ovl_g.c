@@ -5319,7 +5319,7 @@ void Faces_DrawTextured(Racer* o, s32 i);
 void Road_DrawFacesClip(u8* ob, s32 g);
 void Road_DrawFaces(u8* ob, s32 g);
 void Faces_DrawGouraudClip(u8* ob, s32 i);
-void Faces_DrawGouraud(u8* o, s32 i);
+void Faces_DrawGouraud(Racer* o, s32 i);
 void Model_HighlightFace(u8* o);
 
 // Copies 16 words of D_800CC954 to scratchpad 0x1F800078, processes the first *(o)+4 parts (Faces_DrawTexturedClip),
@@ -5370,7 +5370,7 @@ void Model_DrawPartsMasked(u8* o) {
                     Faces_DrawGouraudClip(o, i + *(u16*)(*(u8* P32*)o + 6));
                 } else {
                     Road_DrawFaces(o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
-                    Faces_DrawGouraud(o, i + *(u16*)(*(u8* P32*)o + 6));
+                    Faces_DrawGouraud((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6));
                 }
             } else if (m & 4) {
                 Faces_DrawTexturedClip((Racer*)o, i);
@@ -5978,7 +5978,8 @@ static inline s32 Otz_FromZ(s32 z) {
         z -= *(s32*)0x1F800004;
         z >>= *(s32*)0x1F800000;
     }
-    return CLAMP0(z, *(s32*)0x1F80001C);
+    z = CLAMP0(z, *(s32*)0x1F80001C);
+    return z;
 }
 
 // The larger of two (if equal — the second)
@@ -6531,20 +6532,6 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Faces_DrawGouraudClip38);
 #endif
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 306 structural out of 690. Gouraud variant of Faces_DrawTextured: POLY_GT3/GT4 with a color
-// per vertex (D_800CCE34 + v*8 + 6 → D_800D4CA8) and tpage from table 0x1F800078 by bits 4..7 of the header; the vertex
-// numbers for the primitive are taken by shifts of words 0x1F800048/4C/50, for depth — by u16 fields. Room in the
-// primitive buffer is checked before each face; in a quad the original computes the OT cell a second time (Otz_FromZ
-// twice).
-// The primitive pointer is symbol D_1F800020 (lui/sw $at, as in the original). Remaining: o in s8 throughout the code
-// (ours on the stack), the s-register allocation for the tables.
-// Чернетка (соло, 2026-10-29): 306 структурних з 690. Гуро-варіант Faces_DrawTextured: POLY_GT3/GT4 з кольором кожної
-// вершини (D_800CCE34 + v*8 + 6 → D_800D4CA8) і tpage із таблиці 0x1F800078 за бітами 4..7 заголовка; номери вершин для
-// примітиву беруться зсувами слів 0x1F800048/4C/50, для глибини — полями u16. Місце в буфері примітивів перевіряється
-// перед кожною гранню; у чотирикутнику комірку OT оригінал рахує вдруге (Otz_FromZ двічі). Покажчик примітивів — символ
-// D_1F800020 (lui/sw $at, як в оригіналі). Лишилося: o в s8 через весь код (у нас на стеку), розподіл s-регістрів для
-// таблиць.
 extern u32* P32 D_800CCE2C;
 extern u8* P32 D_800CCE28;
 extern u8* P32 D_800CCE34;
@@ -6560,96 +6547,146 @@ extern u8* P32 D_800CCE34;
 #define SP_W48 (*(u32*)0x1F800048)
 #define SP_W4C (*(u32*)0x1F80004C)
 #define SP_W50 (*(u32*)0x1F800050)
-extern u32* P32 D_1F800020;
-#define SP_PRIM D_1F800020
+#define SP_PRIM (*(u32* P32*)0x1F800020)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
 
-// Gouraud variant of Faces_DrawTextured: faces of group i of model o as POLY_GT3 (0x30 bytes) and POLY_GT4 (0x3C) with
-// a color per vertex from vertex table D_800CCE34 (+6 — index into D_800D4CA8) and tpage from 0x1F800078 by bits 4..7
-// of the header; room in the primitive buffer is checked before each face
-// Checked against asm 2026-12-14: the logic matches.
-// Гуро-варіант Faces_DrawTextured: грані групи i моделі o як POLY_GT3 (0x30 байтів) і POLY_GT4 (0x3C) з кольором кожної
-// вершини з таблиці вершин D_800CCE34 (+6 — індекс у D_800D4CA8) і tpage із 0x1F800078 за бітами 4..7 заголовка; місце
-// в буфері примітивів перевіряється перед кожною гранню
-// Звірено з asm 2026-12-14: логіка збігається.
-void Faces_DrawGouraud(u8* o, s32 i) {
+#define SP_UV0 (*(u32*)0x1F800040)
+#define SP_UV1 (*(u32*)0x1F800044)
+#define SP_UV2 (*(u16*)0x1F800048)
+#define SP_PRIM_PTR ((u32* P32*)0x1F800020)
+#define VCOL(v) pal[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+
+// Adds the current face as a Gouraud textured triangle (POLY_GT3 + DR_TPAGE) to ordering table cell k. The vertex
+// colors come from palette pal by the color number of the vertex
+// Додає поточну грань як текстурований трикутник із гуро-тонуванням (POLY_GT3 + DR_TPAGE) у комірку k таблиці
+// впорядкування. Кольори вершин бере з палітри pal за номером кольору вершини
+static inline void Face_AddGT3(u32* P32* prim, SpFace* face, s32* pal, s32 k) {
+    u32* p;
+
+    if (*prim + 12 >= (u32*)gPrimEnd) {
+        *prim = PrimBuf_Alloc(*prim, 0x30);
+    }
+    **prim = D_800CCE2C[k] | 0x0B000000;
+    p = *prim;
+    p[1] = ((u32*)0x1F800078)[(u8)face->hdr >> 4];
+    p[2] = VCOL(face->v[0]) | 0x34000000;
+    p[3] = SXY(face->v[0]);
+    PREC_COPY(&p[3], &SXY(face->v[0]));
+    p[4] = SP_UV0;
+    p[5] = VCOL(face->v[1]);
+    p[6] = SXY(face->v[1]);
+    PREC_COPY(&p[6], &SXY(face->v[1]));
+    p[7] = SP_UV1;
+    p[8] = VCOL(face->v[2]);
+    p[9] = SXY(face->v[2]);
+    PREC_COPY(&p[9], &SXY(face->v[2]));
+    p[10] = SP_UV2;
+    p[11] = 0xE2000000;
+    *prim = p + 12;
+    D_800CCE2C[k] = (u32)p;
+}
+
+// The same for a quad (POLY_GT4 + DR_TPAGE); z is the depth the cell is computed from
+// Те саме для чотирикутника (POLY_GT4 + DR_TPAGE); z — глибина, за якою рахують комірку
+static inline void Face_AddGT4(u32* P32* prim, SpFace* face, s32* pal, s32 z, s32 k) {
+    u32* p;
+
+    if (*prim + 15 >= (u32*)gPrimEnd) {
+        *prim = PrimBuf_Alloc(*prim, 0x3C);
+    }
+    **prim = D_800CCE2C[k] | 0x0E000000;
+    p = *prim;
+    p[1] = ((u32*)0x1F800078)[(u8)face->hdr >> 4];
+    p[2] = VCOL(face->v[1]) | 0x3C000000;
+    p[3] = SXY(face->v[1]);
+    PREC_COPY(&p[3], &SXY(face->v[1]));
+    p[4] = SP_UV0;
+    p[5] = VCOL(face->v[2]);
+    p[6] = SXY(face->v[2]);
+    PREC_COPY(&p[6], &SXY(face->v[2]));
+    p[7] = SP_UV1;
+    p[8] = VCOL(face->v[4]);
+    p[9] = SXY(face->v[4]);
+    PREC_COPY(&p[9], &SXY(face->v[4]));
+    p[10] = SP_W48 >> 16;
+    p[11] = VCOL(face->v[3]);
+    p[12] = SXY(face->v[3]);
+    PREC_COPY(&p[12], &SXY(face->v[3]));
+    p[13] = SP_W48;
+    p[14] = 0xE2000000;
+    k = Otz_FromZ(z);
+    D_800CCE2C[k] = (u32)*prim;
+    *prim += 15;
+}
+
+// Gouraud variant of Faces_DrawTextured: faces of group i come from ModelDef.facesG, and the room in the primitive
+// buffer is checked before each face
+// Гуро-варіант Faces_DrawTextured: грані групи i беруться з ModelDef.facesG, а місце в буфері примітивів перевіряється
+// перед кожною гранню
+void Faces_DrawGouraud(Racer* o, s32 i) {
     s32 opz;
-    u8* m;
-    s32* g;
     u32* w;
     s32 n;
-    u32* p;
     s32 z;
-    s32 a;
-    s32 b;
-    s32 c;
-    s32 d;
-    s32 k;
+    ModelDef* m;
 
-    m = *(u8* P32*)o;
-    g = (s32*)(*(u8* P32*)(m + 0x28) + i * 12);
-    n = g[1];
-    w = (u32*)(*(u8* P32*)(m + 0x3C) + g[0]);
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    D_800CCE28 = *(u8* P32*)(m + 0x34) + 4;
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
     SP_PRIM = (u32*)gDisp->primNext;
-    D_800CCE34 = *(u8* P32*)(m + 0x34) + 4;
+    D_800CCE28 = o->def->data + 4;
+    D_800CCE34 = m->data + 4;
+    n = FACE_GROUP(o->def, i).numTris;
+    w = (u32*)(o->def->facesG + FACE_GROUP(o->def, i).first);
     for (; n != 0; n--, w += 5) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 k;
+        s32* pal;
+
         SP_FACE->hdr = w[0];
         SP_W48 = w[3];
         SP_W4C = w[4];
-        if (!(SP_FACE->hdr & 4)) {
+        if (!((u8)SP_FACE->hdr & 4)) {
             gte_ldsxy3(SXY(SP_FACE->v[0]), SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]));
-            *(u32*)0x1F800040 = w[1];
+            SP_UV0 = w[1];
             gte_nclip();
-            *(u32*)0x1F800044 = w[2];
+            SP_UV1 = w[2];
             gte_stopz(&opz);
             if (opz < 0) {
                 continue;
             }
         } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
         }
         a = VTX_Z(SP_FACE->v[0]);
         b = VTX_Z(SP_FACE->v[1]);
         c = VTX_Z(SP_FACE->v[2]);
-        z = Max_I(Max_I(a, b), c);
+        a = Max_I(a, b);
+        z = Max_I(a, c);
+        pal = D_800D4CA8;
         k = Otz_FromZ(z);
-        if ((u8*)SP_PRIM + 0x30 >= gPrimEnd) {
-            SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x30);
-        }
-        *SP_PRIM = D_800CCE2C[k] | 0x0B000000;
-        p = SP_PRIM;
-        p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-        p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
-        p[4] = *(u32*)0x1F800040;
-        p[3] = SXY(SP_W48 >> 16);
-        PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
-        p[5] = VCOL(SP_W4C & 0xFFFF);
-        p[7] = *(u32*)0x1F800044;
-        p[6] = SXY(SP_W4C & 0xFFFF);
-        PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
-        p[8] = VCOL(SP_W4C >> 16);
-        p[9] = SXY(SP_W4C >> 16);
-        PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
-        p[11] = 0xE2000000;
-        SP_PRIM = p + 12;
-        p[10] = SP_W48 & 0xFFFF;
-        D_800CCE2C[k] = (u32)p;
+        Face_AddGT3(SP_PRIM_PTR, SP_FACE, pal, k);
     }
-    n = *(s32*)(*(u8* P32*)(*(u8* P32*)o + 0x28) + i * 12 + 8);
+    n = FACE_GROUP(o->def, i).numQuads;
     for (; n != 0; n--, w += 6) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 d;
+        s32 k;
+        s32* pal;
+
         SP_FACE->hdr = w[0];
         SP_W4C = w[4];
         SP_W50 = w[5];
-        if (!(SP_FACE->hdr & 4)) {
+        if (!((u8)SP_FACE->hdr & 4)) {
             gte_ldsxy3(SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]), SXY(SP_FACE->v[3]));
-            *(u32*)0x1F800040 = w[1];
+            SP_UV0 = w[1];
             gte_nclip();
-            *(u32*)0x1F800044 = w[2];
+            SP_UV1 = w[2];
             gte_stopz(&opz);
             gte_ldsxy1(SXY(SP_FACE->v[4]));
             if (opz < 0) {
@@ -6663,41 +6700,21 @@ void Faces_DrawGouraud(u8* o, s32 i) {
                 SP_W48 = w[3];
             }
         } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
             SP_W48 = w[3];
         }
         a = VTX_Z(SP_FACE->v[1]);
         c = VTX_Z(SP_FACE->v[3]);
         b = VTX_Z(SP_FACE->v[2]);
         d = VTX_Z(SP_FACE->v[4]);
-        z = Max_I(Max_I(a, b), Max_I(c, d));
+        a = Max_I(a, b);
+        c = Max_I(c, d);
+        a = Max_I(a, c);
+        z = a;
+        pal = D_800D4CA8;
         k = Otz_FromZ(z);
-        if ((u8*)SP_PRIM + 0x3C >= gPrimEnd) {
-            SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x3C);
-        }
-        *SP_PRIM = D_800CCE2C[k] | 0x0E000000;
-        p = SP_PRIM;
-        p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-        p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
-        p[4] = *(u32*)0x1F800040;
-        p[3] = SXY(SP_W4C & 0xFFFF);
-        PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
-        p[5] = VCOL(SP_W4C >> 16);
-        p[7] = *(u32*)0x1F800044;
-        p[6] = SXY(SP_W4C >> 16);
-        PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
-        p[8] = VCOL(SP_W50 >> 16);
-        p[9] = SXY(SP_W50 >> 16);
-        PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
-        p[10] = SP_W48 >> 16;
-        p[11] = VCOL(SP_W50 & 0xFFFF);
-        p[13] = SP_W48;
-        p[14] = 0xE2000000;
-        p[12] = SXY(SP_W50 & 0xFFFF);
-        PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
-        D_800CCE2C[Otz_FromZ(z)] = (u32)SP_PRIM;
-        SP_PRIM += 15;
+        Face_AddGT4(SP_PRIM_PTR, SP_FACE, pal, z, k);
     }
     gDisp->primNext = (u8*)SP_PRIM;
 }
@@ -6712,12 +6729,13 @@ void Faces_DrawGouraud(u8* o, s32 i) {
 #undef SP_W4C
 #undef SP_W50
 #undef SP_PRIM
+#undef SP_PRIM_PTR
+#undef SP_UV0
+#undef SP_UV1
+#undef SP_UV2
 #undef SXY
 #undef VCOL
 #undef VTX_Z
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Faces_DrawGouraud);
-#endif
 
 extern u32* P32 D_800CCE2C;
 extern u8* P32 D_800CCE34;
