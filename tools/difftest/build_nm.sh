@@ -15,7 +15,7 @@ mkvar() { make -s --no-print-directory "print-$1"; }
 CPP_FLAGS=$(mkvar CPP_FLAGS)
 CC_FLAGS=$(mkvar CC_FLAGS); CC_FLAGS=${CC_FLAGS//-G8/-G0}
 MASPSX_FLAGS=$(mkvar MASPSX_FLAGS); MASPSX_FLAGS=${MASPSX_FLAGS//-G8/-G0}
-cpp $CPP_FLAGS -DNON_MATCHING -DNM_KEEP_HANDASM "$SRC" \
+cpp $CPP_FLAGS -DNON_MATCHING "$SRC" \
   | "$(mkvar CC1)" $CC_FLAGS 2>build_dt/$PART.cc1 \
   | "$(mkvar PYTHON)" tools/expand_ulw.py --jtbl-align4 \
   | $(mkvar MASPSX) $MASPSX_FLAGS -o build_dt/$PART.o \

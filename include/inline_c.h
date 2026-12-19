@@ -198,6 +198,77 @@
 #define gte_stlvnl1(r0) __asm__ volatile("swc2\t$26, 0(%0)" : : "r"(r0) : "memory")
 #define gte_stlvnl2(r0) __asm__ volatile("swc2\t$27, 0(%0)" : : "r"(r0) : "memory")
 
+// Vector normalization with the table D_8005B560 (RsqrtTbl_Init), the game's own versions of VectorNormal and
+// VectorNormalS. The asm changes t0..t3 and, as the saved $ra of the functions without calls shows, lists $31 too
+// Нормування векторів за таблицею D_8005B560 (RsqrtTbl_Init) - власні версії VectorNormal і VectorNormalS. Вставки
+// змінюють t0..t3, а ще, як видно зі збереженого $ra у функціях без викликів, у їхньому списку є $31
+extern u16* P32 D_8005B560;
+
+// IR1..IR3 from three s32
+// IR1..IR3 з трьох s32
+#define gte_ldopv2(r0)                                                             \
+    __asm__ volatile("lw\t$12, 0(%0)\n\tlw\t$13, 4(%0)\n\tlw\t$14, 8(%0)\n\t"      \
+                     ".word\t0x488C4800\n\t.word\t0x488D5000\n\t.word\t0x488E5800" \
+                     :                                                             \
+                     : "r"(r0)                                                     \
+                     : "$12", "$13", "$14")
+
+// 1/sqrt(s): out = the factor in 4.12, s gets the table value before the final shift
+// 1/sqrt(s): out - множник у 4.12, у s лишається табличне значення до останнього зсуву
+#define gte_InvSqrt(out, s)                                                                                                                        \
+    __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+                     "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
+                     "srav\t%1, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t%1, %1, 1\n\tadd\t$11, $11, %1\n\t"                                            \
+                     "lhu\t%1, 0($11)\n\tnop\n\tandi\t$9, %1, 0x1F\n\tsra\t%1, %1, 5\n\t"                                                          \
+                     "sllv\t%1, %1, $9\n\tsrav\t%0, %1, $10"                                                                                       \
+                     : "=r"(out), "=r"(s)                                                                                                          \
+                     : "1"(s)                                                                                                                      \
+                     : "$8", "$9", "$10", "$11", "$31")
+
+// Normalizes the s16 (4.12) vector at address v in place (GTE sqr); sq gets the squared length
+// Нормує вектор s16 (4.12) за адресою v на місці (sqr GTE); у sq лишається квадрат довжини
+#define gte_NormalS(v, sq)                                                                                                                             \
+    {                                                                                                                                                  \
+        gte_ldopv2SV(v);                                                                                                                               \
+        __asm__ volatile("nop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"                                                       \
+                         "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t%0, $8, $10"                                                                       \
+                         : "=r"(sq)                                                                                                                    \
+                         :                                                                                                                             \
+                         : "$8", "$9", "$10");                                                                                                         \
+        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+                         "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
+                         "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"                                            \
+                         "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"                                      \
+                         "srav\t$8, $8, $10\n\tmult\t$12, $8\n\tmflo\t$9\n\tnop\n\tnop\n\tmult\t$13, $8\n\t"                                           \
+                         "mflo\t$10\n\tnop\n\tnop\n\tmult\t$14, $8\n\tsra\t$8, $9, 12\n\tsh\t$8, 0(%0)\n\t"                                            \
+                         "sra\t$8, $10, 12\n\tsh\t$8, 2(%0)\n\tmflo\t$11\n\tsra\t$8, $11, 12\n\tsh\t$8, 4(%0)"                                         \
+                         :                                                                                                                             \
+                         : "r"(v), "r"(sq)                                                                                                             \
+                         : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$31", "memory");                                                            \
+    }
+
+// The same for an s32 (4.12) vector
+// Те саме для вектора s32 (4.12)
+#define gte_Normal(v, sq)                                                                                                                              \
+    {                                                                                                                                                  \
+        gte_ldopv2(v);                                                                                                                                 \
+        __asm__ volatile("nop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"                                                       \
+                         "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t%0, $8, $10"                                                                       \
+                         : "=r"(sq)                                                                                                                    \
+                         :                                                                                                                             \
+                         : "$8", "$9", "$10");                                                                                                         \
+        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+                         "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
+                         "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"                                            \
+                         "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"                                      \
+                         "srav\t$8, $8, $10\n\tmult\t$12, $8\n\tmflo\t$9\n\tnop\n\tnop\n\tmult\t$13, $8\n\t"                                           \
+                         "mflo\t$10\n\tnop\n\tnop\n\tmult\t$14, $8\n\tsra\t$8, $9, 12\n\tsw\t$8, 0(%0)\n\t"                                            \
+                         "sra\t$8, $10, 12\n\tsw\t$8, 4(%0)\n\tmflo\t$11\n\tsra\t$8, $11, 12\n\tsw\t$8, 8(%0)"                                         \
+                         :                                                                                                                             \
+                         : "r"(v), "r"(sq)                                                                                                             \
+                         : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "$31", "memory");                                                            \
+    }
+
 #endif // PC_PORT
 
 #endif

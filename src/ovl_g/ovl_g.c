@@ -12532,48 +12532,6 @@ void Racer_Move(Racer* r, s32 dt) {
 extern u16* P32 D_8005B560;
 s32 func_80075628(Racer* r, s16* n, s32 spd);
 
-// 1/√x in 4.12 via table D_8005B560 (as in VectorNormal): x in s, result in out (registers t0..t3 are busy)
-// 1/√x у 4.12 за таблицею D_8005B560 (як у VectorNormal): x — у s, результат — у out (регістри t0..t3 зайняті)
-#ifndef PC_PORT
-#define gte_InvSqrt(out, s)                                                                     \
-    __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t" \
-                     "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t" \
-                     "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"           \
-                     "srav\t%1, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t%1, %1, 1\n\tadd\t$11, $11, %1\n\t"  \
-                     "lhu\t%1, 0($11)\n\tnop\n\tandi\t$9, %1, 0x1F\n\tsra\t%1, %1, 5\n\t"              \
-                     "sllv\t%1, %1, $9\n\tsrav\t%0, %1, $10"                                            \
-                     : "=r"(out), "=r"(s)                                                               \
-                     : "1"(s)                                                                           \
-                     : "$8", "$9", "$10", "$11")
-#endif // PC_PORT
-
-// Normalizes the s16 (4.12) vector at address v in place (like VectorNormalS: GTE sqr, table D_8005B560); sq gets the
-// squared length
-// Нормує вектор s16 (4.12) за адресою v на місці (як VectorNormalS: GTE sqr, таблиця D_8005B560);
-// у sq лишається квадрат довжини
-#ifndef PC_PORT
-#define gte_NormalS(v, sq)                                                                                             \
-    {                                                                                                                  \
-        gte_ldopv2SV(v);                                                                                               \
-        __asm__ volatile("nop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"                        \
-                         "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t%0, $8, $10"                                      \
-                         : "=r"(sq)                                                                                    \
-                         :                                                                                             \
-                         : "$8", "$9", "$10");                                                                         \
-        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t"            \
-                         "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t"          \
-                         "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                         \
-                         "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"               \
-                         "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"         \
-                         "srav\t$8, $8, $10\n\tmult\t$12, $8\n\tmflo\t$9\n\tnop\n\tnop\n\tmult\t$13, $8\n\t"              \
-                         "mflo\t$10\n\tnop\n\tnop\n\tmult\t$14, $8\n\tsra\t$8, $9, 12\n\tsh\t$8, 0(%0)\n\t"               \
-                         "sra\t$8, $10, 12\n\tsh\t$8, 2(%0)\n\tmflo\t$11\n\tsra\t$8, $11, 12\n\tsh\t$8, 4(%0)"            \
-                         :                                                                                             \
-                         : "r"(v), "r"(sq)                                                                             \
-                         : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "memory");                                   \
-    }
-#endif // PC_PORT
-
 // Normalizes 16.16 vector v in place: shifts it so that the largest component has its top bit at 20 (GTE LZCR) and
 // multiplies by 1/√(x² + y² + z²); the same as Vec3_NormalizeFix
 // Нормує вектор 16.16 v на місці: зсуває так, щоб найбільша компонента мала старший біт 20 (LZCR GTE), і множить на

@@ -88,129 +88,74 @@ void RsqrtTbl_Init(void) {
     }
 }
 
-// Factor 1/√sq from table D_8005B560, as in the three handwritten functions below: sh = 22 − (LZCR(sq) & ~1)
-// (at least 0), entry e = D_8005B560[sq >> sh], x = (e >> 5) << (e & 0x1F); *raw gets x, returns x >> (sh / 2)
-// Множник 1/√sq за таблицею D_8005B560, як у трьох рукописних функціях нижче: sh = 22 − (LZCR(sq) & ~1)
-// (не менше 0), запис e = D_8005B560[sq >> sh], x = (e >> 5) << (e & 0x1F); у *raw — x, повертає x >> (sh / 2)
-static inline s32 Rsqrt_FromTbl(s32 sq, s32* raw) {
-    s32 lz;
-    s32 sh;
-    s32 e;
-    s32 x;
-
-    gte_ldlzc(sq);
-    gte_stlzc(&lz);
-    sh = 22 - (lz & ~1);
-    if (sh <= 0) {
-        sh = 0;
-    }
-    e = D_8005B560[sq >> sh];
-    x = (e >> 5) << (e & 0x1F);
-    *raw = x;
-    return x >> (sh >> 1);
-}
-
-#if defined(NON_MATCHING) && !defined(NM_KEEP_HANDASM) // NM_KEEP_HANDASM: the emulator image (tools/nm_image.sh) keeps the handwritten asm — the C version is longer and would shift the EXE data / NM_KEEP_HANDASM: образ для емулятора (tools/nm_image.sh) лишає рукописний asm — C-версія довша й зсунула б дані EXE
-// Handwritten assembly (will not match from C); here is an equivalent for the port, written 2026-12-14 from the asm.
 // Normalizes a 16.16 vector in place: first shifts all components so that the largest by magnitude has its top bit at
-// 20 (GTE LZCR), then sq = Σ (c² >> 16) (64-bit products); if sq > 0 — c = (c · 1/√sq) >> 16 and returns the
-// unnormalized table factor (x before the shift by sh / 2), otherwise leaves the vector unchanged and returns sq
-// Рукописний асемблер (з C не збіжеться); тут — еквівалент для порту, написано 2026-12-14 за asm.
+// 20 (GTE LZCR), then s = x^2 + y^2 + z^2; if s > 0, multiplies them by 1/sqrt(s) and returns the table factor before
+// the last shift (gte_InvSqrt), otherwise leaves the vector unchanged and returns s
 // Нормує вектор 16.16 на місці: спершу зсуває всі компоненти так, щоб найбільша за модулем мала старший біт 20 (LZCR
-// GTE), далі sq = Σ (c² >> 16) (64-бітні добутки); якщо sq > 0 — c = (c · 1/√sq) >> 16 і повертає ненормований множник
-// таблиці (x до зсуву на sh / 2), інакше вектор не змінює й повертає sq
+// GTE), далі s = x^2 + y^2 + z^2; якщо s > 0, множить їх на 1/sqrt(s) і повертає множник таблиці до останнього зсуву
+// (gte_InvSqrt), інакше вектор не змінює й повертає s
 s32 Vec3_NormalizeFix(s32* v) {
     s32 x = v[0];
     s32 y = v[1];
     s32 z = v[2];
+    s32 lz;
     s32 m;
-    s32 sh;
-    s32 sq;
-    s32 raw;
-    s32 k;
+    s32 s;
+    s32 f;
 
-    m = ABS(y) < ABS(x) ? ABS(x) : ABS(y);
-    if (!(ABS(z) < m)) {
-        m = ABS(z);
+    lz = ABS(y) < ABS(x) ? ABS(x) : ABS(y);
+    m = ABS(z);
+    if (m < lz) {
+        m = lz;
     }
-    if (m != 0) {
-        gte_ldlzc(m);
-        gte_stlzc(&sh);
-        sh = 31 - sh;
+    lz = m;
+    if (lz != 0) {
+        gte_ldlzc(lz);
+        gte_stlzc(&lz);
+        lz = 31 - lz;
     } else {
-        sh = 0;
+        lz = 0;
     }
-    if (sh >= 21) {
-        sh -= 20;
-        x >>= sh;
-        y >>= sh;
-        z >>= sh;
+    if (lz > 20) {
+        lz -= 20;
+        x >>= lz;
+        y >>= lz;
+        z >>= lz;
     } else {
-        sh = 20 - sh;
-        x <<= sh;
-        y <<= sh;
-        z <<= sh;
+        lz = 20 - lz;
+        x <<= lz;
+        y <<= lz;
+        z <<= lz;
     }
-    sq = (s32)(((s64)z * z) >> 16) + ((s32)(((s64)y * y) >> 16) + (s32)(((s64)x * x) >> 16));
-    if (sq <= 0) {
-        return sq;
+    s = Fix_MulInl(x, x) + Fix_MulInl(y, y) + Fix_MulInl(z, z);
+    if (s > 0) {
+        gte_InvSqrt(f, s);
+        v[0] = Fix_MulInl(x, f);
+        v[1] = Fix_MulInl(y, f);
+        v[2] = Fix_MulInl(z, f);
     }
-    k = Rsqrt_FromTbl(sq, &raw);
-    v[0] = ((s64)x * k) >> 16;
-    v[1] = ((s64)y * k) >> 16;
-    v[2] = ((s64)z * k) >> 16;
-    return raw;
+    return s;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/vecmath", Vec3_NormalizeFix);
-#endif
 
-#if defined(NON_MATCHING) && !defined(NM_KEEP_HANDASM)
-// Handwritten assembly; equivalent for the port (2026-12-14). Normalizes an s32 vector (4.12) in place and returns the
-// squared length before normalization. The square is computed by GTE SQR from IR1–3, so only the lower 16 bits of the
-// components (s16) go into it; the multiplication by 1/√sq uses the full 32-bit components, the lower 32 bits of the
-// product >> 12
-// Рукописний асемблер; еквівалент для порту (2026-12-14). Нормує вектор s32 (4.12) на місці й повертає квадрат довжини
-// до нормування. Квадрат рахує GTE SQR з IR1–3, тож у нього йдуть лише молодші 16 біт компонент (s16); множення на
-// 1/√sq — уже повних 32-бітних компонент, молодші 32 біти добутку >> 12
+// Normalizes an s32 vector (4.12) in place and returns its squared length; the square takes only the lower 16 bits of
+// the components (GTE IR1..IR3)
+// Нормує вектор s32 (4.12) на місці й повертає квадрат його довжини; у квадрат ідуть лише молодші 16 біт компонент
+// (IR1..IR3 GTE)
 s32 Vec3_Normalize(s32* v) {
-    s32 x = v[0];
-    s32 y = v[1];
-    s32 z = v[2];
-    s32 sq = (s16)x * (s16)x + (s16)y * (s16)y + (s16)z * (s16)z;
-    s32 raw;
-    s32 k = Rsqrt_FromTbl(sq, &raw);
+    s32 sq;
 
-    v[0] = (x * k) >> 12;
-    v[2] = (z * k) >> 12;
-    v[1] = (y * k) >> 12;
+    gte_Normal(v, sq);
     return sq;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/vecmath", Vec3_Normalize);
-#endif
 
-#if defined(NON_MATCHING) && !defined(NM_KEEP_HANDASM)
-// Handwritten assembly; equivalent for the port (2026-12-14). The same for an s16 vector (4.12): normalizes in place,
-// returns the squared length before normalization (0 — a zero vector, it stays zero)
-// Рукописний асемблер; еквівалент для порту (2026-12-14). Те саме для вектора s16 (4.12): нормує на місці, повертає
-// квадрат довжини до нормування (0 — нульовий вектор, він лишається нульовим)
+// The same for an s16 vector (4.12)
+// Те саме для вектора s16 (4.12)
 s32 Vec3S_Normalize(s16* v) {
-    s32 x = v[0];
-    s32 y = v[1];
-    s32 z = v[2];
-    s32 sq = x * x + y * y + z * z;
-    s32 raw;
-    s32 k = Rsqrt_FromTbl(sq, &raw);
+    s32 sq;
 
-    v[0] = (x * k) >> 12;
-    v[1] = (y * k) >> 12;
-    v[2] = (z * k) >> 12;
+    gte_NormalS(v, sq);
     return sq;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/vecmath", Vec3S_Normalize);
-#endif
 
 s32 Vec3_Len(s32* x) {
     return SquareRoot12(Vec3_LenSq(x)) << 2;

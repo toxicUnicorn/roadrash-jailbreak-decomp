@@ -37,7 +37,7 @@ DATA0=$(grep -E '^\s+0x[0-9a-f]+\s+main_DATA_START = \.' build_nm/orig/slus_010.
 MAIN0=$(grep -oE '^\s*\.main 0x[0-9A-Fa-f]+' build/slus_010.53.ld | awk '{print $2}')
 sed -i "s/^\(\s*\)main_DATA_START = \.;/\1. = $DATA0 - $MAIN0;\n\1main_DATA_START = .;/" build/slus_010.53.ld
 grep -q "^\s*\. = $DATA0 - 0x" build/slus_010.53.ld || { echo "ERROR: could not pin the EXE data"; exit 1; }
-F="$F -DNON_MATCHING -DNM_KEEP_HANDASM"
+F="$F -DNON_MATCHING"
 
 # For bisection: NM_ASM_FILES="src/ovl_g/ovl_g.c" or NM_ASM_FUNCS="Road_DrawFaces …" keep the original asm for
 # the listed files or functions instead of their C drafts
@@ -54,7 +54,7 @@ make -k CPP_FLAGS="$F" > build_nm/pass1.log 2>&1
 for b in $BINS; do [ -f build/$b ] || { echo "ERROR: no build/$b, see build_nm/pass1.log"; exit 1; }; done
 cp build/*.map build_nm/
 te=$(grep -E '^\s+0x[0-9a-f]+\s+main_TEXT_END = \.' build_nm/slus_010.53.map | awk '{print $1}')
-[ $((te)) -le $((DATA0)) ] || { echo "ERROR: EXE code ends at $te, past the data start $DATA0 — keep asm for one more draft (NM_KEEP_HANDASM)"; exit 1; }
+[ $((te)) -le $((DATA0)) ] || { echo "ERROR: EXE code ends at $te, past the data start $DATA0 — keep asm for one more draft"; exit 1; }
 echo "EXE code up to $te, data from $DATA0"
 
 echo "== 2. carrying over cross-module addresses"

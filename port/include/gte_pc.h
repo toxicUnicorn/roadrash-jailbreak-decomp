@@ -173,9 +173,9 @@ extern void Prec_Store(void* addr, int slot);
     (MTC2((int)GTE_H(a, 0), 9), MTC2((int)GTE_H(a, 2), 10), MTC2((int)GTE_H(a, 4), 11),                 \
      gte_ldsvlcrow0(b), doCOP2(0x045E012), GTE_W(out, 0) = (int)MFC2(25) >> 8)
 
-// 1/√x through the table D_8005B560, like the inline gte_InvSqrt macro in ovl_g.c (it modifies s as well: s is
+// 1/√x through the table D_8005B560, like the inline gte_InvSqrt macro in inline_c.h (it modifies s as well: s is
 // left holding m << e)
-// 1/√x за таблицею D_8005B560, як вбудований макрос gte_InvSqrt в ovl_g.c (він змінює й s: у ньому лишається
+// 1/√x за таблицею D_8005B560, як вбудований макрос gte_InvSqrt в inline_c.h (він змінює й s: у ньому лишається
 // m << e)
 PORT_PS1_PTR_EXTERN(unsigned short, D_8005B560);
 static inline int gte_pc_InvSqrt(int* s) {
@@ -192,8 +192,8 @@ static inline int gte_pc_InvSqrt(int* s) {
 }
 #define gte_InvSqrt(out, s) ((out) = gte_pc_InvSqrt(&(s)))
 
-// Normalizes an s16 vector in place (like gte_NormalS in ovl_g.c: SQR, sum of MACs, 1/√ via the table)
-// Нормує s16-вектор на місці (як gte_NormalS в ovl_g.c: SQR, сума MAC, 1/√ за таблицею)
+// Normalizes an s16 vector in place (like gte_NormalS in inline_c.h: SQR, sum of MACs, 1/√ via the table)
+// Нормує s16-вектор на місці (як gte_NormalS в inline_c.h: SQR, сума MAC, 1/√ за таблицею)
 static inline int gte_pc_NormalS(short* v) {
     int x = v[0], y = v[1], z = v[2], sum, sq, f;
     MTC2(x, 9), MTC2(y, 10), MTC2(z, 11);
@@ -206,5 +206,20 @@ static inline int gte_pc_NormalS(short* v) {
     return sq;
 }
 #define gte_NormalS(v, sq) ((sq) = gte_pc_NormalS((short*)(v)))
+
+// The same for an s32 vector: the square takes the lower 16 bits of the components, the product all 32
+// Те саме для вектора s32: у квадрат ідуть молодші 16 біт компонент, у добуток - усі 32
+static inline int gte_pc_Normal(int* v) {
+    int x = v[0], y = v[1], z = v[2], sum, sq, f;
+    MTC2(x, 9), MTC2(y, 10), MTC2(z, 11);
+    doCOP2(0x0A00428);
+    sq = sum = (int)MFC2(25) + (int)MFC2(26) + (int)MFC2(27);
+    f = gte_pc_InvSqrt(&sum);
+    v[0] = (int)((unsigned int)x * (unsigned int)f) >> 12;
+    v[1] = (int)((unsigned int)y * (unsigned int)f) >> 12;
+    v[2] = (int)((unsigned int)z * (unsigned int)f) >> 12;
+    return sq;
+}
+#define gte_Normal(v, sq) ((sq) = gte_pc_Normal((int*)(v)))
 
 #endif
