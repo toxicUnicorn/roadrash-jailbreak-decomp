@@ -641,23 +641,20 @@ void func_8001C590(void) {
     Pad_Init();
 }
 
-#ifdef NON_MATCHING
-// 91 structural mismatches (2026-10-29): GCC builds the pointers in the button loop differently; gGameState->monkey[i -
-// 2] — the flag of controllers 2 and 3
-// 91 структурна розбіжність (2026-10-29): GCC інакше будує вказівники в циклі кнопок; gGameState->monkey[i - 2] —
-// прапорець контролерів 2 і 3
+extern s32 D_8005B478;
+extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
+void Pad_UpdateVibration(s32 i, s32 b);
+
 extern s32 D_8005B478;
 extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
 void Pad_UpdateVibration(s32 i, s32 b);
 
 // Polls the controllers: moves the responses from D_800D70E0 (via multitap — 8 bytes each from offset 2)
 // into gPadsLive, switches the layout when the type changes, counts presses and repeats of 15 buttons
-// (for analog — also 4 extreme axis positions)
-// Checked against asm 2026-12-14: the logic matches.
+// (for analog — also 4 extreme axis positions). gGameState->monkey[i - 2] — the flag of controllers 2 and 3
 // Опитує контролери: переносить відповіді з D_800D70E0 (через мультитап — по 8 байтів із зсуву 2)
 // у gPadsLive, міняє розкладку, коли змінюється тип, рахує натискання й повтори 15 кнопок
-// (для аналогового — ще 4 крайні положення осей)
-// Звірено з asm 2026-12-14: логіка збігається.
+// (для аналогового — ще 4 крайні положення осей). gGameState->monkey[i - 2] — прапорець контролерів 2 і 3
 void Pad_Poll(void) {
     PadCtl* p = gPadsLive;
     s32 tap;
@@ -667,7 +664,12 @@ void Pad_Poll(void) {
     u8* raw;
     u8 buf[8];
     u32 mask[PADK_NUM];
+    PadKey* e;
     s32 cnt;
+    u32* m;
+    u32* down;
+    s32 k;
+    u32* km;
     s32 t;
     s32 old;
 
@@ -675,17 +677,17 @@ void Pad_Poll(void) {
     tap = (D_800D70E0[1] >> 4) == 8;
     n = gGameState->numPads;
     if (!tap && n >= 3) {
-        n = 2;
         if (D_8005B220 == 0) {
             D_8005B478 = 1;
         }
+        n = 2;
     }
     for (i = 0; i < n; i++, p++) {
         p->analog = 0;
         p->time = gGameState->unkC;
         if (tap) {
-            for (j = 0; j < 8; j++) {
-                buf[j] = D_800D70E0[2 + i * 8 + j];
+            for (k = 0; k < 8; k++) {
+                buf[k] = D_800D70E0[k + (i * 4 + 1) * 2];
             }
             raw = buf;
         } else {
@@ -705,39 +707,40 @@ void Pad_Poll(void) {
             p->type = t;
             if (old != t) {
                 switch (t) {
-                    case 0x73:
-                        if (p->layoutId == 1 || p->layoutId == 2) {
-                            Pad_SetLayout(p, 3);
-                        } else {
-                            Pad_SetLayout(p, 4);
-                        }
-                        break;
-                    case 0x41:
-                        if (p->layoutId == 4 || p->layoutId == 1) {
-                            Pad_SetLayout(p, 0);
-                        } else {
-                            Pad_SetLayout(p, 2);
-                        }
-                        break;
+                case 0x73:
+                    if (p->layoutId == 1 || p->layoutId == 2) {
+                        Pad_SetLayout(p, 3);
+                    } else {
+                        Pad_SetLayout(p, 4);
+                    }
+                    break;
+                case 0x41:
+                    if (p->layoutId == 4 || p->layoutId == 1) {
+                        Pad_SetLayout(p, 0);
+                    } else {
+                        Pad_SetLayout(p, 2);
+                    }
+                    break;
                 }
             }
             switch (p->type) {
-                case 0x41:
-                    break;
-                case 0x73:
-                    p->analog = 1;
-                    break;
-                default:
-                    p->type = 0;
-                    break;
+            case 0x41:
+                break;
+            case 0x73:
+                p->analog = 1;
+                break;
+            default:
+                p->type = 0;
+                break;
             }
             p->axis[0] = raw[7];
             p->axis[1] = raw[5];
             p->axis[2] = raw[6];
             p->buttons = (p->buttons >> 24) | ((p->buttons >> 8) & 0xFF00);
         }
-        for (j = 0; j < PADK_NUM_BUTTONS; j++) {
-            mask[j] = p->buttons & gPadKeyMasks[j];
+        e = p->ent;
+        for (j = 0, km = gPadKeyMasks, m = mask; j < PADK_NUM_BUTTONS; j++, km++, m++) {
+            *m = p->buttons & *km;
         }
         if (p->analog) {
             mask[PADK_AX1_MIN] = p->axis[1] == 0;
@@ -748,45 +751,42 @@ void Pad_Poll(void) {
         } else {
             cnt = PADK_NUM_BUTTONS;
         }
-        for (j = 0; j < cnt; j++) {
-            if (mask[j]) {
-                if (p->ent[j].timer <= 0) {
-                    p->ent[j].timer = p->time;
-                    if (p->ent[j].since < 11) {
-                        p->ent[j].pressed = 2;
+        down = mask;
+        for (j = 0; j < cnt; j++, e++, down++) {
+            if (*down) {
+                if (e->timer <= 0) {
+                    e->timer = p->time;
+                    if (e->since < 11) {
+                        e->pressed = 2;
                     } else {
-                        p->ent[j].pressed = 1;
+                        e->pressed = 1;
                     }
-                    p->ent[j].since = 0;
-                    p->ent[j].held = 0;
-                    p->ent[j].firstRep = 1;
+                    e->since = 0;
+                    e->held = 0;
+                    e->firstRep = 1;
                 } else {
-                    if (p->ent[j].firstRep >= 0) {
-                        if ((p->ent[j].firstRep != 0 && p->ent[j].held >= 31)
-                            || (p->ent[j].firstRep == 0 && p->ent[j].held >= 3)) {
-                            p->ent[j].firstRep = 0;
-                            p->ent[j].pressed = -1;
-                            p->ent[j].held = 0;
+                    if (e->firstRep >= 0) {
+                        if (e->held >= (e->firstRep ? 31 : 3)) {
+                            e->firstRep = 0;
+                            e->pressed = -1;
+                            e->held = 0;
                         }
                     }
-                    p->ent[j].held++;
+                    e->held++;
                 }
             } else {
-                p->ent[j].firstRep = 0;
-                if (p->ent[j].timer > 0) {
-                    p->ent[j].timer -= p->time;
+                e->firstRep = 0;
+                if (e->timer > 0) {
+                    e->timer -= p->time;
                 }
             }
-            if (p->ent[j].since < 31) {
-                p->ent[j].since++;
+            if (e->since < 31) {
+                e->since++;
             }
         }
         Pad_UpdateVibration(i, tap);
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/views", Pad_Poll);
-#endif
 
 
 // Sensitivity curve of the analog stick: x (0..255, centre 0x7F) → -0x10000..0x10000 by
