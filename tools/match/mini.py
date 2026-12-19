@@ -52,7 +52,7 @@ class Mini:
     def comp(s,ins):
         s.prep()
         r=s.pp(s.M+'# 1 "VAR.c"\n'+ins); a=subprocess.run([CC]+s.FL,input=s.E+'\n'+r.stdout[r.stdout.index('# 1 "VAR.c"'):],capture_output=True,text=True)
-        return a.stdout,[l for l in (a.stderr+r.stderr).split('\n') if re.match(r'^[^ ]+:\d+: ',l) and 'warning' not in l]
+        return a.stdout,[l for l in (a.stderr+r.stderr).split('\n') if re.match(r'^[^ ]+:\d+: ',l) and 'warning' not in l and ': note: ' not in l]
     def asm(s,vs):
         ins='';rg=[];line=1
         for k,v in enumerate(vs):

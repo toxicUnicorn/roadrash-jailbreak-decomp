@@ -28732,24 +28732,20 @@ void func_800AA34C(u8* a, u8* b, s32* box) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; fewer stores to [0]: tails with identical stores
-// merged by GCC).
-// Coll_BikeBike (G, 2026-10-28, from Ghidra): 43 structural mismatches of 559. Mainly: GCC merges the early exit (side
-// normal shorter than 0x11) with the final “fall-through” into one block, while the original has two (the final one
-// goes through a separate `move v0,zero` before the epilogue); the initial `side` (original: slti/xori in s4, here via
-// `side ^= 1`), the register for 1/length and the order of adding 0xC4 for the first corner. Corner indices, the side
-// and *oq via SEL01(c, a, b) = a + (-(c) & (b - a)), i.e. “c ? b : a” without a branch (this is how the original gets
-// the masks `(-side & -3) + 3`, `~-(hit & 1) & 3`; this GCC does not turn ternaries into masks).
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; менше записів [0] — злиті GCC хвости з однаковими
-// записами).
-// Coll_BikeBike (G, 2026-10-28, з Ghidra): 43 структурні розбіжності з 559. Основне: GCC зливає ранній вихід (нормаль
-// сторони коротша за 0x11) із кінцевим «провалом» в один блок, а в оригіналі їх два (кінцевий іде через окреме `move
-// v0,zero` перед епілогом); початковий `side` (оригінал: slti/xori у s4, тут через `side ^= 1`), регістр 1/довжини і
-// порядок додавання 0xC4 для першого кута.
-// Індекси кутів, сторона й *oq — через SEL01(c, a, b) = a + (-(c) & (b - a)), тобто «c ? b : a» без розгалуження (так
-// оригінал отримує маски `(-side & -3) + 3`, `~-(hit & 1) & 3`; тернарних виразів цей GCC у маски не перетворює).
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a)))) // as in src/ovl_g/ovl_g.c: “c ? b : a” without a branch / як у src/ovl_g/ovl_g.c: «c ? b : a» без розгалуження
+
+// Corner hi (side 1) or lo (side 0) of bike him in the axes of bike me → b[i]
+// Кут hi (сторона 1) чи lo (сторона 0) мотоцикла him в осях мотоцикла me → b[i]
+#define CORNER_TO_LOCAL(i, hi, lo)                                  \
+    {                                                               \
+        u8* c_;                                                     \
+                                                                    \
+        k = SEL01(side, hi, lo);                                    \
+        c_ = him + (k * 12 + 0xC4);                                 \
+        b[i][0] = Plane_SignedDist(c_, me + 0x1B0, me + 0xB8);      \
+        b[i][1] = Plane_SignedDist(c_, me + 0x1B6, me + 0xB8);      \
+    }
+
 // Collision of two bikes o1 and o2 in the plane: the rectangle of one (half-width 0x130, length 0x138) and the four
 // corners of the other (from frame 0xC4, in the axis system 0x1B0/0x1B6 and point 0xB8 of the first). Two passes: the
 // second's corners against the first's sides, then the reverse (side normals from the corners). If a corner has
@@ -28776,8 +28772,6 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
     s32* oq;
     s32* om;
     s32* oh;
-    u8* c;
-    s32 pass;
     s32 side;
     s32 i;
     s32 j;
@@ -28786,23 +28780,18 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
     s32 k;
     s32 px;
     s32 py;
-    s32 e;
     s32 d2;
-    s32 f;
     s32 hx = 0x83;
+    s32 pass = 0;
     s32 hy = 0x83;
     s32 miss = 1;
 
-    pass = 0;
     if (fl & 2) {
         o2 = *(u8* P32*)(o2 + 0x358);
     } else if (fl & 1) {
         o1 = *(u8* P32*)(o1 + 0x358);
     }
-    side = z > 0;
-    if (x <= 0x800) {
-        side ^= 1;
-    }
+    side = !((z > 0) ^ (x > 0x800));
     if (y > 0 ? side != 1 : side != 0) {
         me = o2;
         him = o1;
@@ -28822,20 +28811,11 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
     a[2][1] = -*(s32*)(me + 0x138);
     a[3][0] = -*(s32*)(me + 0x130);
     a[3][1] = -*(s32*)(me + 0x138);
-    c = him + (SEL01(side, 3, 0) * 12 + 0xC4);
-    b[0][0] = Plane_SignedDist(c, me + 0x1B0, me + 0xB8);
-    b[0][1] = Plane_SignedDist(c, me + 0x1B6, me + 0xB8);
-    c = him + (SEL01(side, 2, 1) * 12 + 0xC4);
-    b[1][0] = Plane_SignedDist(c, me + 0x1B0, me + 0xB8);
-    b[1][1] = Plane_SignedDist(c, me + 0x1B6, me + 0xB8);
-    c = him + (SEL01(side, 6, 5) * 12 + 0xC4);
-    b[2][0] = Plane_SignedDist(c, me + 0x1B0, me + 0xB8);
-    b[2][1] = Plane_SignedDist(c, me + 0x1B6, me + 0xB8);
-    c = him + (SEL01(side, 7, 4) * 12 + 0xC4);
-    b[3][0] = Plane_SignedDist(c, me + 0x1B0, me + 0xB8);
-    b[3][1] = Plane_SignedDist(c, me + 0x1B6, me + 0xB8);
-
-    while (1) {
+    CORNER_TO_LOCAL(0, 3, 0);
+    CORNER_TO_LOCAL(1, 2, 1);
+    CORNER_TO_LOCAL(2, 6, 5);
+    CORNER_TO_LOCAL(3, 7, 4);
+    do {
         if (pass > 0) {
             p = him;
             pa = b;
@@ -28849,14 +28829,15 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
                 n[i][0] = b[i][1] - py;
                 n[i][1] = px - b[i][0];
                 len = Fix_Mul64(n[i][0], n[i][0]) + Fix_Mul64(n[i][1], n[i][1]);
-                if (len < 0x11) {
-                    *out1 = 0;
+                if (len >= 0x11) {
+                    len = RECIP_SIGNED(SquareRoot12(len) << 2);
+                    n[i][0] = Fix_Mul64(len, n[i][0]);
+                    n[i][1] = Fix_Mul64(len, n[i][1]);
+                } else {
                     *out2 = 0;
+                    *out1 = 0;
                     return NULL;
                 }
-                len = RECIP_SIGNED(SquareRoot12(len) << 2);
-                n[i][0] = Fix_Mul64(len, n[i][0]);
-                n[i][1] = Fix_Mul64(len, n[i][1]);
                 px = b[i][0];
                 py = b[i][1];
             }
@@ -28898,24 +28879,24 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
                 if (hit & 2) {
                     i = 1;
                 }
-                e = SEL01((pass & 0x10) != 0, 0, n[0][1] < 0 ? 5 : 4);
+                j = SEL01((pass & 0x10) != 0, 0, n[0][1] < 0 ? 5 : 4);
                 py = pb[i][1];
                 px = pb[i][0] - 0x80000;
             } else {
                 i = SEL01(hit & 1, 3, 0);
-                e = SEL01((pass & 0x10) != 0, 2, n[0][1] < 0 ? 4 : 5);
+                j = SEL01((pass & 0x10) != 0, 2, n[0][1] < 0 ? 4 : 5);
                 py = pb[i][1];
                 px = pb[i][0] + 0x80000;
             }
-            d2 = Fix_Mul64(px - pa[e][0], n[e][0]) + Fix_Mul64(py - pa[e][1], n[e][1]);
-            if (d[e] - d2 < 0x83 && d2 < 0x83) {
+            d2 = Fix_Mul64(px - pa[j][0], n[j][0]) + Fix_Mul64(py - pa[j][1], n[j][1]);
+            if (d[j] - d2 < 0x83 && d2 < 0x83) {
                 miss = 0;
             } else {
-                f = FIX_DIV_SIGNED(-d2, d[e] - d2);
-                if (f >= -0xF) {
-                    hx = Fix_Mul64(0x10000 - f, px) + Fix_Mul64(f, pb[i][0]);
+                len = FIX_DIV_SIGNED(-d2, d[j] - d2);
+                if (len >= -0xF) {
+                    hx = Fix_Mul64(0x10000 - len, px) + Fix_Mul64(len, pb[i][0]);
                     miss = 0;
-                    hy = Fix_Mul64(0x10000 - f, py) + Fix_Mul64(f, pb[i][1]);
+                    hy = Fix_Mul64(0x10000 - len, py) + Fix_Mul64(len, pb[i][1]);
                 }
             }
         }
@@ -28923,32 +28904,31 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
         if (miss == 0) {
             break;
         }
-        if (pass >= 2) {
-            *out2 = 0;
-            *out1 = 0;
-            return NULL;
+    } while (pass < 2);
+    if (miss) {
+        *out2 = 0;
+        *out1 = 0;
+    } else {
+        if (j == 1) {
+            j = 4;
+        } else if (j == 3) {
+            j = 5;
         }
+        *oq = i | 0x100;
+        *op = j | 0x200;
+        *oq = SEL01(j == 0 || j == 2, *oq, (j ^ 2) | 0x200);
+        px = (hx - pb[i][0]) * 5 / 4;
+        py = (hy - pb[i][1]) * 5 / 4;
+        Vec3_ScaleS(px, (s16*)(me + 0x1B0), va);
+        Vec3_ScaleS(py, (s16*)(me + 0x1B6), vb);
+        push[0] = va[0] + vb[0];
+        push[1] = va[1] + vb[1];
+        push[2] = va[2] + vb[2];
+        return q;
     }
-    if (e == 1) {
-        e = 4;
-    } else if (e == 3) {
-        e = 5;
-    }
-    *oq = i | 0x100;
-    *op = e | 0x200;
-    *oq = SEL01(e == 0 || e == 2, *oq, (e ^ 2) | 0x200);
-    py = (hy - pb[i][1]) * 5 / 4;
-    px = (hx - pb[i][0]) * 5 / 4;
-    Vec3_ScaleS(px, (s16*)(me + 0x1B0), va);
-    Vec3_ScaleS(py, (s16*)(me + 0x1B6), vb);
-    push[0] = va[0] + vb[0];
-    push[1] = va[1] + vb[1];
-    push[2] = va[2] + vb[2];
-    return q;
+    return NULL;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_BikeBike);
-#endif
+#undef CORNER_TO_LOCAL
 
 s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* face, s32* dist);
 s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32* dist);
