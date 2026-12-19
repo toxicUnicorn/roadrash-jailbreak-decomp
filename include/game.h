@@ -347,7 +347,7 @@ typedef struct Racer {
             /* 0x28C */ s32 unk28C;
             /* 0x290 */ s32 unk290;
             /* 0x294 */ s32 unk294;
-            /* 0x298 */ u8 pad298[4];
+            /* 0x298 */ s32 unk298;
             /* 0x29C */ s32 unk29C, unk2A0, unk2A4, unk2A8, unk2AC, unk2B0, unk2B4, unk2B8, unk2BC, nitroTimer, unk2C4, unk2C8, unk2CC;
         } bike;
     } u260;
@@ -396,8 +396,15 @@ typedef struct Racer {
     /* 0x444 */ u8* P32 listPrev; // gRacerTbl stride — 0x448 / крок gRacerTbl — 0x448
 } Racer;
 
-// Racer by node n of its list (the node is the Racer.unk440 field: n + 4 — next node)
-// Гонщик за вузлом n його списку (вузол — поле Racer.unk440: n + 4 — наступний вузол)
+// Node of a doubly linked racer state list (Racer.listNext/listPrev); the list head has the same layout
+// Вузол двобічно зв'язаного списку станів гонщиків (Racer.listNext/listPrev); голова списку має такий самий вигляд
+typedef struct RacerNode {
+    /* 0x0 */ struct RacerNode* P32 next;
+    /* 0x4 */ struct RacerNode* P32 prev;
+} RacerNode;
+
+// Racer by node n of its list (the node is the Racer.listNext/listPrev pair, see RacerNode)
+// Гонщик за вузлом n його списку (вузол — пара Racer.listNext/listPrev, див. RacerNode)
 #define RACER_FROM_NODE(n) ((Racer*)((u8*)(n) - 0x440))
 // Object number id (Racer.unkAC) is a human racer: group 1 and the number within it is less than the player count.
 // Comparison via `&` without a branch, as in the original

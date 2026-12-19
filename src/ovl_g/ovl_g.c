@@ -10570,314 +10570,244 @@ void Racers_UpdatePhysics(s32 dt) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racers_UpdatePhysics);
 #endif
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 81 structural of 859 (was 120; the fl1 branch from Racer_Steer comes first; 0x294 and 0x2A8
-// via inline Fix_SDivInl). Walks the racer list via node 0x440, bike state machine (flags 0x238): landing, turnaround
-// 0x294/0x2A4, crash with a random direction. The second direction adjustment is the inlined func_8007E868 (Dir_SetYInl
-// from func_80075628). Loop via goto: with for/while GCC hoists the constant 0x10000 out of the loop into s8, while the
-// original reloads it at every use (t1/t2). Remaining: the lower clamp (original: slt t, C; beqz; ours: combine yields
-// C-1 < t), w ± 0x8E, load order in the first adjustment, FIX_DIV_SIGNED divisors in the turnaround.
-// b if c (0 or 1), else a, branch-free (a is evaluated twice)
-// Чернетка (соло, 2026-10-29): 81 структурна з 859 (було 120; гілка fl1 з Racer_Steer — перша; 0x294 і 0x2A8 — через
-// inline Fix_SDivInl). Обхід списку гонщиків через вузол 0x440, автомат стану мотоцикла (прапорці 0x238): приземлення,
-// розворот 0x294/0x2A4, аварія з випадковим напрямком. Друга підгонка напрямку — вбудована func_8007E868 (Dir_SetYInl з
-// func_80075628). Цикл через goto: з for/while GCC виносить константу 0x10000 з циклу в s8, а в оригіналі її беруть
-// заново на кожне використання (t1/t2). Лишилося: обмеження знизу (оригінал — slt t, C; beqz; у нас combine дає C-1 <
-// t), w ± 0x8E, порядок завантажень у першій підгонці, дільники FIX_DIV_SIGNED у розвороті.
-// b, якщо c (0 чи 1), інакше a — без розгалужень (a обчислюється двічі)
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 
-// Sets v[1] = y, no less than -a/b when a < b, and rescales v[0], v[2] to unit length (inlined func_8007E868)
-// Задає v[1] = y, не менше за -a/b, коли a < b, і перемасштабовує v[0], v[2] до одиничної довжини (вбудована
-// func_8007E868)
+#define HALF_PI 0x1921F
 
-// 2026-12-13: the old measurement of 0 was false: the draft itself does not link (Dir_SetYInl is defined in a disabled
-// block of another draft); with the helper added: 757 mismatches (branch target shifts from the start)
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-13: старий обмір 0 був хибним — сама чернетка не лінкується (Dir_SetYInl визначено у вимкненому блоці іншої
-// чернетки); з дописаним помічником — 757 розбіжних (зсуви цілей переходів з початку)
-// Звірено з asm 2026-12-14: логіка збігається.
-void func_80078DB4(u8* head) {
-    u8* n;
+// Landing and falling of the racers in a state list: bike state flags 0x238 (bits 9–10 — airborne), slowing the lean
+// down on landing (0x294), the turn toward the direction of travel (0x2A4) and the crash with a random direction
+// Приземлення й падіння гонщиків зі списку стану: прапорці стану мотоцикла 0x238 (біти 9–10 — у повітрі), гальмування
+// нахилу після приземлення (0x294), розворот до напрямку руху (0x2A4) та аварія з випадковим напрямком
+void func_80078DB4(RacerNode* head) {
+    RacerNode* n;
 
-    n = *(u8* P32*)(head + 4);
-    if (n == head) {
-        return;
-    }
-top: {
-        u8* r = (u8*)RACER_FROM_NODE(n);
-        u8* m = *(u8* P32*)(r + 0x354);
-        u32 f = *(u32*)(r + 0x238);
-        s32 sel;
-        s32 fl1;
+    for (n = head->prev; n != head; n = n->prev) {
+        Racer* r = RACER_FROM_NODE(n);
+        Racer* m = r->model;
+        u32 f = r->u238.flags;
+        s32 air;
+        s32 k;
+        s32 onGround;
         s32 e;
         s16* v;
 
-        if (ABS(*(s32*)(r + 0x16C)) >= 3) {
+        if (ABS(r->route.dir) >= 3) {
             f ^= 0x400000;
         }
-        *(u32*)(r + 0x238) = f;
+        r->u238.flags = f;
         if (f & 0x10) {
-            if (*(s32*)(r + 0x2A4) == 0) {
+            if (r->u260.bike.unk2A4 == 0) {
                 s32 c;
 
-                *(u32*)(r + 0x238) = f & ~0x10;
+                r->u238.flags = f & ~0x10;
                 c = 0;
-                if (*(u32*)(m + 0x25C) < 2 || (*(s32*)(r + 0x358) != 0 && *(s32*)(r + 0x440) != 0)) {
+                if (m->u25C.animClass < 2 || (r->unk358 != NULL && r->listNext != 0)) {
                     c = 1;
                 }
-                *(u32*)(r + 0x238) |= (-c & 0x7FFF780) + 0x880;
+                r->u238.flags |= (-c & 0x7FFF780) + 0x880;
             }
-            goto next;
-        }
-        if (!(f & 0xF)) {
-            goto next;
-        }
-        e = 0;
-        *(s32*)(r + 0x254) = 0;
-        *(s32*)(r + 0x24C) = 0;
-        sel = (*(u32*)(r + 0x238) & 0x600) != 0;
-        *(u32*)(r + 0x230) &= 0xF8000000;
-        fl1 = *(u32*)(r + 0x238) & 1;
-        if (*(s32*)(r + 0x2D4) < *(s32*)(r + 0x2D8)) {
-            e = *(s32*)(r + 0x1E8);
-        }
-        *(s32*)(r + 0x1E8) = e;
-        v = (s16*)(u32)SEL01(sel, (s32)(r + 0x210), (s32)(r + 0x1BC));
-        if (fl1 && ((*(u32*)(r + 0x238) & 0x2000) || Vec3_DotS((s16*)(r + 0x334), v) >= 0)) {
-            if (sel) {
-                s32 px = v[0] << 4;
-                s32 py = *(s16*)(r + 0x1C4) << 4;
-                s32 pz = v[2] << 4;
-                s32 q = Fix_Mul64(px, px) + Fix_Mul64(pz, pz);
-
-                if (q < 6) {
-                    px = 0;
-                    pz = 0x28F;
-                    q = 6;
-                }
-                py = SquareRoot12(FIX_DIV_SIGNED(0x10000 - Fix_Mul64(py, py), q)) << 2;
-                *(s16*)(r + 0x1C2) = Fix_Mul64(py, px) >> 4;
-                *(s16*)(r + 0x1C6) = Fix_Mul64(py, pz) >> 4;
-                Vec3_ScaleS(*(s32*)(r + 0x1E0), (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
-            } else {
-                *(s16*)(r + 0x1C2) = v[0];
-                *(s16*)(r + 0x1C4) = v[1];
-                *(s16*)(r + 0x1C6) = v[2];
-                *(s16*)(r + 0x32E) = *(s16*)(r + 0x204);
-                *(s16*)(r + 0x330) = *(s16*)(r + 0x206);
-                *(s16*)(r + 0x332) = *(s16*)(r + 0x208);
+        } else if (f & 0xF) {
+            r->rider = NULL;
+            r->unk24C = 0;
+            r->unk230 &= 0xF8000000;
+            air = (r->u238.flags & 0x600) != 0;
+            onGround = r->u238.flags & 1;
+            e = 0;
+            if (r->unk2D4 < r->unk2D8) {
+                e = r->unk1E8;
             }
-            *(u32*)(r + 0x238) |= 0x2000;
-        }
-        if ((*(u32*)(r + 0x238) & 8) || ((*(u32*)(r + 0x238) & 4) && *(u32*)(m + 0x25C) < 2)) {
-            if (*(u32*)(m + 0x25C) < 2) {
-                s32 t = *(s32*)(r + 0x268);
+            r->unk1E8 = e;
+            v = (s16*)(u32)SEL01(air, (s32)r->unk204[2], (s32)r->rot[2]);
+            if (onGround && ((r->u238.flags & 0x2000) || Vec3_DotS(r->unk334, v) >= 0)) {
+                if (air) {
+                    s32 x;
+                    s32 y;
+                    s32 z;
 
-                if (t < -0xB2B8) {
-                    t = -0xB2B8;
-                }
-                *(s32*)(r + 0x268) = t;
-                if ((!sel && t < 0) || *(s32*)(r + 0x2D8) < *(s32*)(r + 0x2D4)) {
-                    u32 u = *(u32*)(m + 0x228);
-
-                    if (*(u32*)(m + 0x25C) < 2) {
-                        u |= 0x8000;
+                    x = v[0] << 4;
+                    y = r->rot[3][1] << 4;
+                    z = v[2] << 4;
+                    k = Fix_Mul64(x, x) + Fix_Mul64(z, z);
+                    if (k < 6) {
+                        x = 0;
+                        z = 0x28F;
+                        k = 6;
                     }
-                    *(u32*)(m + 0x228) = u;
-                    if ((*(u8* P32*)(r + 0x354))[0x23C] & 0x10) {
-                        u8* b = *(u8* P32*)(*(u8* P32*)(r + 0x358) + 0x354);
-
-                        if (*(u32*)(b + 0x25C) < 2) {
-                            *(u32*)(b + 0x228) |= 0x8000;
-                        }
-                    }
-                }
-            }
-            if ((!(*(u32*)(r + 0x238) & 8) && (!sel || !(*(u32*)(r + 0x238) & 4)))
-                || ((sel || *(s32*)(r + 0x268) >= -0xDF66) && *(s32*)(r + 0x2D4) <= *(s32*)(r + 0x2D8))) {
-                goto next;
-            }
-            if (sel) {
-                if (*(u32*)(r + 0x238) & 4) {
-                    s32 t = *(s32*)(r + 0x1E0);
-
-                    t = t < 0x20000 ? 0x20000 : t;
-                    *(s32*)(r + 0x1E8) = t;
-                    *(s16*)(r + 0x31C) = *(s16*)(r + 0x204);
-                    *(s16*)(r + 0x31E) = *(s16*)(r + 0x206);
-                    *(s16*)(r + 0x320) = *(s16*)(r + 0x208);
-                    goto done;
-                }
-            } else {
-                Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x20A), *(s32*)(r + 0x134) * -2, (s32*)(r + 0xB8));
-                Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x210), *(s32*)(r + 0x134), (s32*)(r + 0xB8));
-            }
-            {
-                s32 t;
-                s16 w;
-                s16 a;
-                s32 k;
-
-                t = Fix_Mul64(0xE666, *(s32*)(m + 0x1E0));
-                *(s32*)(r + 0x1E0) = t;
-                t = t < 0xA0000 ? 0xA0000 : t;
-                *(s32*)(r + 0x1E0) = t;
-                w = Rand_Next() % 0x11C - 0x8E;
-                a = w > 0 ? w + 0x8E : w - 0x8E;
-                *(s16*)(r + 0x1C4) = *(s16*)(r + 0x32A);
-                *(s16*)(r + 0x1C2) = *(s16*)(r + 0x328) + (a * *(s16*)(r + 0x32C) >> 12);
-                *(s16*)(r + 0x1C6) = *(s16*)(r + 0x32C) - (a * *(s16*)(r + 0x328) >> 12);
-                t = Fix_ArcSin(*(s16*)(r + 0x1C4) << 4);
-                k = *(s32*)(r + 0x1E0);
-                Dir_SetYInl((s16*)(r + 0x1C2), k, ((u16*)gSinCosTbl)[((0x4E3 - t) & 0xFFF) * 2 + 1], 0x8DC28);
-                t = *(s32*)(r + 0x1E0);
-                if (t > 0xA0000) {
-                    t = 0xA0000;
-                }
-                *(s32*)(r + 0x1E8) = t;
-                w = Rand_Next() % 0x2CA - 0x165;
-                *(s16*)(r + 0x31C) = *(s16*)(r + 0x1C6) + (w * *(s16*)(r + 0x1C2) >> 12);
-                t = Rand_Next();
-                *(s32*)(r + 0x2D8) = 0;
-                *(s16*)(r + 0x31E) = (u32)t % 0x2CA - 0x165;
-                *(s16*)(r + 0x320) = (w * *(s16*)(r + 0x1C6) >> 12) - *(s16*)(r + 0x1C2);
-                Vec3S_Normalize((s16*)(r + 0x31C));
-            }
-        done:
-            *(u32*)(r + 0x238) = (*(u32*)(r + 0x238) & 0xFFF00200) | 0x40A00;
-            if (*(u8* P32*)(r + 0x358) != NULL && *(s32*)(r + 0x440) != 0) {
-                *(u32*)(*(u8* P32*)(r + 0x358) + 0x238) |= 0x40000;
-            }
-            {
-                s32 t = *(s32*)(r + 0x268);
-
-                if (t < -0xDF66) {
-                    t = -0xDF66;
-                }
-                *(s32*)(r + 0x268) = t;
-            }
-        } else {
-            if (!fl1) {
-                if (!sel && *(s32*)(r + 0x26C) < 0 && *(s32*)(r + 0x268) <= 0) {
-                    goto next;
-                }
-                if (!sel && *(u32*)(m + 0x25C) >= 2 && ABS_BR(*(s32*)(r + 0x28C)) != 0x1921F) {
-                    s32 t;
-                    s32 k;
-                    s32 d;
-                    s32 q;
-
-                    if (*(s32*)(r + 0x294) != 0 || (*(u32*)(r + 0x238) & 0x4000)) {
-                        goto next;
-                    }
-                    t = *(s32*)(r + 0x26C);
-                    k = 0x8000;
-                    if (t > 0x41) {
-                        k = -FIX_DIV_SIGNED(*(s32*)(r + 0x270), t);
-                    }
-                    if (k < 0x8000) {
-                        k = 0x8000;
-                    }
-                    t = -0x1921F;
-                    if (*(s32*)(r + 0x28C) > 0) {
-                        t = 0x1921F;
-                    }
-                    *(s32*)(r + 0x294) = t;
-                    if (*(s32*)(r + 0x358) != 0 && *(s32*)(r + 0x440) != 0) {
-                        *(s32*)(r + 0x294) = -0x1921F;
-                    }
-                    d = *(s32*)(r + 0x294) - *(s32*)(r + 0x28C);
-                    *(s32*)(r + 0x294) = Fix_SDivInl(d * 2, k);
-                    *(s32*)(r + 0x290) = 0;
-                    *(s32*)(r + 0x240) = 0;
-                    *(s32*)(r + 0x1E8) = 0;
-                    t = *(s32*)(r + 0x2D8) - *(s32*)(r + 0x2D4);
-                    *(s32*)(r + 0x2D8) = t;
-                    *(s32*)(r + 0x298) = *(s32*)(r + 0x28C);
-                    if (t < 0) {
-                        t = 0;
-                    }
-                    *(s32*)(r + 0x2D8) = t;
-                    *(s32*)(r + 0x2D4) = 0;
-                    *(s32*)(r + 0x2B0) = 0;
-                    q = Fix_Atan2(Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x32E)),
-                                  Vec3_DotS((s16*)(r + 0x210), (s16*)(r + 0x1C2)));
-                    q = q * 0x6488 >> 8;
-                    *(s32*)(r + 0x2A4) = q;
-                    *(s32*)(r + 0x2A8) = -Fix_SDivInl(q, k);
-                    *(u32*)(r + 0x238) |= 0x4000;
-                    goto next;
-                }
-            }
-            if (*(s32*)(r + 0x2D8) <= *(s32*)(r + 0x2D4) && (fl1 || sel || *(s32*)(r + 0x268) >= 0)) {
-                u32 mk = -fl1;
-                u32 u;
-
-                *(s32*)(r + 0x26C) &= mk;
-                *(s32*)(r + 0x2B0) = 0;
-                *(s32*)(r + 0x2A4) = 0;
-                *(s32*)(r + 0x268) &= mk;
-                *(s32*)(r + 0x270) &= mk;
-                if (fl1) {
-                    s32 c;
-
-                    Racer_Steer(r);
-                    c = 0;
-                    if (*(u32*)(m + 0x25C) >= 2) {
-                        c = *(s32*)(r + 0x358) == 0;
-                    }
-                    *(u32*)(r + 0x238) |= -c & 0x880;
+                    y = SquareRoot12(FIX_DIV_SIGNED(0x10000 - Fix_Mul64(y, y), k)) << 2;
+                    r->rot[3][0] = Fix_Mul64(y, x) >> 4;
+                    r->rot[3][2] = Fix_Mul64(y, z) >> 4;
+                    Vec3_ScaleS(r->speed, r->rot[3], r->vel);
                 } else {
-                    s32 g = 0;
+                    r->rot[3][0] = v[0];
+                    r->rot[3][1] = v[1];
+                    r->rot[3][2] = v[2];
+                    r->unk32E[0] = r->unk204[0][0];
+                    r->unk32E[1] = r->unk204[0][1];
+                    r->unk32E[2] = r->unk204[0][2];
+                }
+                r->u238.flags |= 0x2000;
+            }
+            if ((r->u238.flags & 8) || ((r->u238.flags & 4) && m->u25C.animClass < 2)) {
+                if (m->u25C.animClass < 2) {
+                    s32 t = r->u260.bike.unk268;
 
-                    *(s32*)(r + 0x1E8) = 0;
-                    if (*(u32*)(r + 0x230) & 0x300) {
-                        g = 0x1C9C4;
+                    if (t < -0xB2B8) {
+                        t = -0xB2B8;
                     }
-                    *(s32*)(r + 0x240) = g;
-                    *(s16*)(r + 0x1C2) = *(s16*)(r + 0x210);
-                    *(s16*)(r + 0x1C4) = *(s16*)(r + 0x212);
-                    *(s16*)(r + 0x1C6) = *(s16*)(r + 0x214);
-                    *(s16*)(r + 0x32E) = *(s16*)(r + 0x204);
-                    *(s16*)(r + 0x330) = *(s16*)(r + 0x206);
-                    *(s16*)(r + 0x332) = *(s16*)(r + 0x208);
-                    if (*(u32*)(m + 0x25C) < 2) {
-                        u = *(u32*)(r + 0x230);
-                        if ((u & 0x8002000) == 0x8000000) {
-                            u |= 0x6000;
+                    r->u260.bike.unk268 = t;
+                    if ((!air && r->u260.bike.unk268 < 0) || r->unk2D4 > r->unk2D8) {
+                        m->unk228 = m->u25C.animClass < 2 ? m->unk228 | 0x8000 : m->unk228;
+                        if (r->model->unk23C & 0x10) {
+                            Racer* b = r->unk358->model;
+
+                            if (b->u25C.animClass < 2) {
+                                b->unk228 |= 0x8000;
+                            }
                         }
-                        *(u32*)(r + 0x230) = u;
-                    } else {
-                        u = GetRCnt(0xF2000002);
-                        Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), ((s32)((u & 0xFF) * 5) >> 8) + 0x32, 0);
-                        *(u32*)(r + 0x238) |= 0x900;
                     }
                 }
-                u = *(u32*)(r + 0x230);
-                if (*(u32*)(m + 0x25C) < 2) {
-                    u |= 0x10080;
+                if (((r->u238.flags & 8) || (air && (r->u238.flags & 4)))
+                    && ((!air && r->u260.bike.unk268 < -0xDF66) || r->unk2D4 > r->unk2D8)) {
+                    if (air) {
+                        if (r->u238.flags & 4) {
+                            r->unk1E8 = r->speed >= 0x20000 ? r->speed : 0x20000;
+                            r->unk31C[0] = r->unk204[0][0];
+                            r->unk31C[1] = r->unk204[0][1];
+                            r->unk31C[2] = r->unk204[0][2];
+                            goto crash;
+                        }
+                    } else {
+                        Vec3_AddScaledS(r->unk1F8, r->unk204[1], r->unk134 * -2, &r->x);
+                        Vec3_AddScaledS(&r->x, r->unk204[2], r->unk134, &r->x);
+                    }
+                    {
+                        s32 w;
+                        s16 a;
+                        s32 b;
+                        s32 t;
+                        s16 y;
+                        s16* tbl;
+
+                        r->speed = Fix_Mul64(0xE666, m->speed);
+                        r->speed = r->speed >= 0xA0000 ? r->speed : 0xA0000;
+                        w = (s16)(Rand_Next() % 0x11C - 0x8E);
+                        a = w > 0 ? w + 0x8E : w - 0x8E;
+                        r->rot[3][1] = r->unk328[1];
+                        r->rot[3][0] = r->unk328[0] + (a * r->unk328[2] >> 12);
+                        r->rot[3][2] = r->unk328[2] - (a * r->unk328[0] >> 12);
+                        t = Fix_ArcSin(r->rot[3][1] << 4);
+                        tbl = (s16*)gSinCosTbl;
+                        y = tbl[(((0x4E3 - t) & 0xFFF) << 1) | 1];
+                        Dir_SetYInl(r->rot[3], r->speed, y, 0x8DC28);
+                        t = r->speed;
+                        if (t > 0xA0000) {
+                            t = 0xA0000;
+                        }
+                        r->unk1E8 = t;
+                        b = (s16)(Rand_Next() % 0x2CA - 0x165);
+                        r->unk31C[0] = r->rot[3][2] + (b * r->rot[3][0] >> 12);
+                        r->unk31C[1] = Rand_Next() % 0x2CA - 0x165;
+                        r->unk31C[2] = (b * r->rot[3][2] >> 12) - r->rot[3][0];
+                        r->unk2D8 = 0;
+                        Vec3S_Normalize(r->unk31C);
+                    }
+                crash:
+                    r->u238.flags = (r->u238.flags & 0xFFF00200) | 0x40A00;
+                    if (r->unk358 != NULL && r->listNext != 0) {
+                        r->unk358->u238.flags |= 0x40000;
+                    }
+                    {
+                        s32 t = r->u260.bike.unk268;
+
+                        if (t < -0xDF66) {
+                            t = -0xDF66;
+                        }
+                        r->u260.bike.unk268 = t;
+                    }
                 }
-                *(u32*)(r + 0x230) = u;
-                u = *(u32*)(r + 0x238);
-                *(u32*)(r + 0x238) = u & 0xFFFF9FF0;
-                if (!(u & 0x600)) {
-                    *(u32*)(r + 0x238) = (u & 0xFFFF9FF0) | 0x8000000;
+            } else if (onGround || air || r->u260.bike.unk26C >= 0 || r->u260.bike.unk268 > 0) {
+                if (!onGround && !air && m->u25C.animClass >= 2 && ABS(r->u260.bike.unk28C) != HALF_PI) {
+                    if (r->u260.bike.unk294 == 0 && !(r->u238.flags & 0x4000)) {
+                        s32 q;
+
+                        k = 0x8000;
+                        if (r->u260.bike.unk26C > 0x41) {
+                            k = -FIX_DIV_SIGNED(r->u260.bike.unk270, r->u260.bike.unk26C);
+                        }
+                        k = k >= 0x8000 ? k : 0x8000;
+                        r->u260.bike.unk294 = r->u260.bike.unk28C > 0 ? HALF_PI : -HALF_PI;
+                        if (r->unk358 != NULL && r->listNext != 0) {
+                            r->u260.bike.unk294 = -HALF_PI;
+                        }
+                        r->u260.bike.unk294 = FIX_DIV_SIGNED((r->u260.bike.unk294 - r->u260.bike.unk28C) * 2, k);
+                        r->u260.bike.unk290 = 0;
+                        r->unk240 = 0;
+                        r->unk1E8 = 0;
+                        r->u260.bike.unk298 = r->u260.bike.unk28C;
+                        r->unk2D8 -= r->unk2D4;
+                        r->unk2D8 = r->unk2D8 < 0 ? 0 : r->unk2D8;
+                        r->unk2D4 = 0;
+                        r->u260.bike.unk2B0 = 0;
+                        q = Fix_Atan2(Vec3_DotS(r->unk204[2], r->unk32E), Vec3_DotS(r->unk204[2], r->rot[3]));
+                        r->u260.bike.unk2A4 = q * 0x6488 >> 8;
+                        r->u260.bike.unk2A8 = -FIX_DIV_SIGNED(r->u260.bike.unk2A4, k);
+                        r->u238.flags |= 0x4000;
+                    }
+                } else if (r->unk2D4 >= r->unk2D8 && (onGround || air || r->u260.bike.unk268 >= 0)) {
+                    s32 mk = -onGround;
+                    u32 clr;
+                    u32 g;
+                    u32 old;
+
+                    r->u260.bike.unk26C = mk & r->u260.bike.unk26C;
+                    r->u260.bike.unk270 = mk & r->u260.bike.unk270;
+                    r->u260.bike.unk268 = mk & r->u260.bike.unk268;
+                    r->u260.bike.unk2B0 = 0;
+                    r->u260.bike.unk2A4 = 0;
+                    if (onGround) {
+                        Racer_Steer(r);
+                        r->u238.flags |= -(m->u25C.animClass >= 2 && r->unk358 == NULL) & 0x880;
+                    } else {
+                        r->unk1E8 = 0;
+                        r->unk240 = r->unk230 & 0x300 ? 0x1C9C4 : 0;
+                        r->rot[3][0] = r->unk204[2][0];
+                        r->rot[3][1] = r->unk204[2][1];
+                        r->rot[3][2] = r->unk204[2][2];
+                        r->unk32E[0] = r->unk204[0][0];
+                        r->unk32E[1] = r->unk204[0][1];
+                        r->unk32E[2] = r->unk204[0][2];
+                        if (m->u25C.animClass < 2) {
+                            u32 u = r->unk230;
+
+                            if ((u & 0x8002000) == 0x8000000) {
+                                u |= 0x6000;
+                            }
+                            r->unk230 = u;
+                        } else {
+                            Sfx_PlayWorld(r->x, r->z, ((s32)((GetRCnt(0xF2000002) & 0xFF) * 5) >> 8) + 0x32, 0);
+                            r->u238.flags |= 0x900;
+                        }
+                    }
+                    clr = r->unk230;
+                    if (m->u25C.animClass < 2) {
+                        clr |= 0x10080;
+                    }
+                    r->unk230 = clr;
+                    old = r->u238.flags;
+                    r->u238.flags &= ~0x600F;
+                    g = r->u238.flags;
+                    if (!(old & 0x600)) {
+                        g |= 0x8000000;
+                    }
+                    r->u238.flags = g;
+                    r->markNode = NULL;
                 }
-                *(s32*)(r + 0x33C) = 0;
             }
         }
-    }
-next:
-    n = *(u8* P32*)(n + 4);
-    if (n != head) {
-        goto top;
     }
 }
+#undef HALF_PI
 #undef SEL01
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_80078DB4);
-#endif
 
 typedef struct {
     /* 0x000 */ u8 pad0[0x14];
@@ -12165,8 +12095,8 @@ void Racers_UpdateMotion(s32 dt) {
             }
         }
     }
-    func_80078DB4(D_8005B350);
-    func_80078DB4(D_8005B2D8);
+    func_80078DB4((RacerNode*)D_8005B350);
+    func_80078DB4((RacerNode*)D_8005B2D8);
     r = (u8*)gRacerList[0].first;
     for (i = *gRacerList[0].lastIndex; i >= 0; i--) {
         if (RU32(0x238) & 0x8001800) {
