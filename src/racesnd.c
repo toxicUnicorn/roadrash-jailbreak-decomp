@@ -1167,7 +1167,7 @@ void Sfx_Frame(void) {
             } else {
                 func_80016768(i, r->x, r->z, r->vel[0], r->vel[2], (s16)gCams[0]->unk7C);
             }
-            want = (((r->model->u25C.animClass < 3 ? r->flags0 : r->model->flags0) >> 5 & 3) == 1) << 1;
+            want = ((r->model->u25C.animClass < 3 ? r->unk5 : r->model->unk5) == 1) << 1;
             if (want != D_8005B40C[i].unk18 && D_8005B434 == 0) {
                 D_8005B40C[i].unk18 = 1;
                 lim = 0;

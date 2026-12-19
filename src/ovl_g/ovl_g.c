@@ -4247,9 +4247,9 @@ void func_800667C4(Racer* r, s32 n) {
         i++;
     } while (i < n);
     if (n >= 2) {
-        k = r->unkA < r->unkB ? r->unkA : r->unkB;
+        k = r->unkA[0] < r->unkA[1] ? r->unkA[0] : r->unkA[1];
     } else {
-        k = r->unkA;
+        k = r->unkA[0];
     }
     if (type == 1 || type == 4) {
         f = 0;
@@ -4710,37 +4710,11 @@ s32 func_8006780C(Racer* a, s32 b) {
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 118 structural out of 617. For comparison the prototype in src (line ~4410) must be changed
-// to `s32 Obj_IsVisible(u8* o, s32 g);` — the function returns the visibility bit. Visibility of object o for camera k:
-// kind 1 (s8 o+0x48) — always; otherwise distance o+0x2C[k] against D_800CC6A4[type], the model variant for the camera
-// (Model_SetVariant), flag 0x80 in o+0x24, position via the matrix stack 0x1F8002BC (copies — gte_CopyMatrix, as in the
-// original: t0/t1), view frustum with radius o+0x28; visible — bit 1 << k in o+9, matrix in o+0x88 and list D_8005B280.
-// Remaining: the frame (0x78 in the original, more s-registers), the load order at the start.
-// Чернетка (соло, 2026-10-29): 118 структурних з 617. Для порівняння прототип у src (рядок ~4410) треба змінити на `s32
-// Obj_IsVisible(u8* o, s32 g);` — функція повертає біт видимості. Видимість об'єкта o для камери k: вид 1 (s8 o+0x48) —
-// завжди; інакше відстань o+0x2C[k] проти D_800CC6A4[тип], варіант моделі для камери (Model_SetVariant), прапорець 0x80
-// у o+0x24, положення через стек матриць 0x1F8002BC (копії — gte_CopyMatrix, як в оригіналі: t0/t1), піраміда видимості
-// з радіусом o+0x28; видимий — біт 1 << k в o+9, матриця в o+0x88 і список D_8005B280. Лишилися: кадр (в оригіналі
-// 0x78, більше s-регістрів), порядок завантажень на початку.
 extern s32 D_800CC6A4[];
 
 #define MSTK (*(Mat* P32*)0x1F8002BC)
-#define OBJ_FLAGS(o) (*(u32*)((u8*)(o) + 0x24))
-#define OBJ_KIND(o) ((*(u16*)(*(u8* P32*)(o) + 0xE) & 0x78) >> 3)
+#define VISIBLE_LIST (*(Racer* P32*)&D_8005B280)
 
-// Visibility of object o for camera k: for kind 1 (o+0x48) — always (position in camera space in o+0x50); otherwise —
-// by distance o+0x2C[k] (limit D_800CC6A4 by model type), the model variant for the camera, flag 0x80 (shadow/details),
-// position via the matrix stack 0x1F8002BC and a view frustum check with radius o+0x28. A visible object gets bit 1 <<
-// k in o+9, a matrix copy in o+0x88 and, if o+0x34 is zero, is added to the list (*(u8**)&D_8005B280)
-// Checked against asm 2026-12-14: fixed the view frustum check — r is also shifted by sh: r = (out[2] + r) >> sh and r
-// = out[2] >> sh for kind 3 (was without the shift).
-// Видимість об'єкта o для камери k: для виду 1 (o+0x48) — завжди (положення в просторі камери в o+0x50); інакше — за
-// відстанню o+0x2C[k] (межа D_800CC6A4 за типом моделі), варіант моделі для камери, прапорець 0x80 (тінь/деталі),
-// положення через стек матриць 0x1F8002BC і перевірка піраміди видимості з радіусом o+0x28. Видимий об'єкт отримує біт
-// 1 << k у o+9, копію матриці в o+0x88 і, якщо o+0x34 нуль, стає в список (*(u8**)&D_8005B280)
-// Звірено з asm 2026-12-14: виправлено перевірку піраміди видимості — r теж зсувається на sh: r = (out[2] + r) >> sh і
-// r = out[2] >> sh для виду 3 (було без зсуву).
 #ifdef PC_PORT
 // The draw distance (port's settings menu) shows objects farther than the GTE's 16-bit input holds: the offset dd
 // from the camera is halved until it fits, turned by m and doubled back as many times, or a far car wraps around
@@ -4771,258 +4745,246 @@ static void Obj_PortProject(s32* dd, s16* d, Mat* m, s32* out) {
 }
 #endif
 
-s32 Obj_IsVisible(u8* o, s32 k) {
+// Object o of variety kind is too far from player k to be drawn (limit D_800CC6A4; kind 6 with setIdx 0 — farther)
+// Об'єкт o різновиду kind надто далеко від гравця k, щоб його малювати (межа D_800CC6A4; вид 6 із setIdx 0 — далі)
+static inline s32 Obj_IsTooFar(Racer* o, u32 kind, s32 k) {
+    s32 lim = D_800CC6A4[kind];
+    s32 dist = o->playerDist[k];
+
+#ifdef PC_PORT
+    // the draw distance (port's settings menu): objects and racers vanish that much farther; their depth past the
+    // GTE's 16-bit range is handled by the patched PsyCross (GTE_RotTransPers) and Obj_PortProject
+    // дальність промальовування (меню налаштувань порту): об'єкти й гонщики зникають настільки ж далі; їхню
+    // глибину понад 16-бітний діапазон GTE враховують PsyCross із латкою (GTE_RotTransPers) і Obj_PortProject
+    if (kind != 6 || o->setIdx != 0) { // the far ones are not scaled / далекі не масштабуємо
+        lim = lim * Port_DrawDistance() / 100;
+    }
+#endif
+    if (kind == 6 && o->setIdx == 0) {
+        return lim + 32000 < dist;
+    }
+    return lim < dist;
+}
+
+// Visibility of object o for camera k: for kind 1 (o+0x48) — always (position in camera space in o+0x50); otherwise —
+// by distance o+0x2C[k] (limit D_800CC6A4 by model type), the model variant for the camera, flag 0x80 (shadow/details),
+// position via the matrix stack 0x1F8002BC and a view frustum check with radius o+0x28. A visible object gets bit 1 <<
+// k in o+9, a matrix copy in o+0x88 and, if o+0x34 is zero, is added to the list (*(u8**)&D_8005B280)
+// Видимість об'єкта o для камери k: для виду 1 (o+0x48) — завжди (положення в просторі камери в o+0x50); інакше — за
+// відстанню o+0x2C[k] (межа D_800CC6A4 за типом моделі), варіант моделі для камери, прапорець 0x80 (тінь/деталі),
+// положення через стек матриць 0x1F8002BC і перевірка піраміди видимості з радіусом o+0x28. Видимий об'єкт отримує біт
+// 1 << k у o+9, копію матриці в o+0x88 і, якщо o+0x34 нуль, стає в список (*(u8**)&D_8005B280)
+s32 Obj_IsVisible(Racer* o, s32 k) {
     s16 d[4];
     s16 sv[4];
     s32 t[4];
-    s32 pos[3];
-    Cam* c;
-    u32 kind;
-    Mat* view;
-    s32* out;
+    s32 pos[4];
+    s32 unused[4]; // not used in the original either / в оригіналі теж не використано
+    Cam* c = gCams[k];
+    Mat* view = &c->view;
+    u32 kind = (o->def->unkE & 0x78) >> 3;
+    s32* out = o->viewPos;
     s32 sh;
     s32 x;
     s32 y;
     s32 r;
     s32 j;
+    s32 n;
+    s32 far;
+    Racer* ch;
 
-    out = (s32*)(o + 0x50);
-    c = gCams[k];
-    kind = OBJ_KIND(o);
-    view = &c->view;
-    if (*(s32*)(o + 0x34) == 0 && *(s32*)(o + 0xB0) == -1) {
+    if (o->owner == NULL && o->unkB0 == -1) {
         return 0;
     }
     MSTK = (Mat*)0x1F8002E0;
-    if (*(s8*)(o + 0x48) == 1) {
-        u16 fl;
-
-        fl = *(u16*)(*(u8* P32*)o + 0xE);
-        o[9] |= 1 << k;
-        gte_CopyMatrix(o + 0x88, o + 0x68);
+    if (o->kind == 1) {
+        o->unk9 |= 1 << k;
+        sh = o->def->unkE >> 12;
+        gte_CopyMatrix(&o->viewM, o->m);
         if (kind != 5) {
-            sh = 10 - (fl >> 12);
 #ifdef PC_PORT
             // a part of a far object (draw distance): the same 16-bit limit as below (Obj_PortProject)
             // частина далекого об'єкта (дальність промальовування): та сама 16-бітна межа, що й нижче (Obj_PortProject)
             {
                 s32 dd[3];
 
-                dd[0] = *(s32*)(o + 0xC) - (gCams[k]->pos[0] >> sh);
-                dd[1] = *(s32*)(o + 0x10) - (gCams[k]->pos[1] >> sh);
-                dd[2] = *(s32*)(o + 0x14) - (gCams[k]->pos[2] >> sh);
+                dd[0] = o->pos[0] - (gCams[k]->pos[0] >> (10 - sh));
+                dd[1] = o->pos[1] - (gCams[k]->pos[1] >> (10 - sh));
+                dd[2] = o->pos[2] - (gCams[k]->pos[2] >> (10 - sh));
                 Obj_PortProject(dd, d, view, out);
             }
 #else
-            d[0] = *(s32*)(o + 0xC) - (gCams[k]->pos[0] >> sh);
-            d[1] = *(s32*)(o + 0x10) - (gCams[k]->pos[1] >> sh);
-            d[2] = *(s32*)(o + 0x14) - (gCams[k]->pos[2] >> sh);
+            d[0] = o->pos[0] - (gCams[k]->pos[0] >> (10 - sh));
+            d[1] = o->pos[1] - (gCams[k]->pos[1] >> (10 - sh));
+            d[2] = o->pos[2] - (gCams[k]->pos[2] >> (10 - sh));
             gte_SetRotMatrix(view);
             gte_ldv0(d);
             gte_rtv0();
             gte_stlvnl(out);
 #endif
         } else {
-            out[0] = *(s32*)(o + 0x9C);
-            out[1] = *(s32*)(o + 0xA0);
-            out[2] = *(s32*)(o + 0xA4);
-            *(s32*)(o + 0xA4) = 0;
-            *(s32*)(o + 0xA0) = 0;
-            *(s32*)(o + 0x9C) = 0;
+            out[0] = o->viewM.t[0];
+            out[1] = o->viewM.t[1];
+            out[2] = o->viewM.t[2];
+            {
+                s32* p = o->viewM.t;
+
+                p[0] = p[1] = p[2] = 0;
+            }
         }
         goto vis;
     }
-    {
-        s32 lim = D_800CC6A4[kind];
-        s32 dist = *(s32*)(o + 0x2C + k * 4);
-        s32 far;
-
-#ifdef PC_PORT
-        // the draw distance (port's settings menu): objects and racers vanish that much farther; their depth past the
-        // GTE's 16-bit range is handled by the patched PsyCross (GTE_RotTransPers) and Obj_PortProject
-        // дальність промальовування (меню налаштувань порту): об'єкти й гонщики зникають настільки ж далі; їхню
-        // глибину понад 16-бітний діапазон GTE враховують PsyCross із латкою (GTE_RotTransPers) і Obj_PortProject
-        lim = lim * Port_DrawDistance() / 100;
-#endif
-        far = lim < dist;
-
-        if (kind == 6) {
-            if (*(s8*)(o + 8) == 0) {
-#ifdef PC_PORT
-                far = D_800CC6A4[kind] + 32000 < dist; // already far: not scaled / і так далеко: не масштабуємо
-#else
-                far = lim + 32000 < dist;
-#endif
-            } else {
-                far = lim < dist;
+    far = Obj_IsTooFar(o, kind, k);
+    if (!far && o->playerDist[k] >= 0) {
+        if (o->unk64 != NULL) {
+            Model_SetVariant(o, o->unkA[k]);
+            o->hasShadow = 0;
+        }
+        for (j = 0; j < 2; j++) {
+            ch = o->parts[j].obj;
+            if (ch != NULL && ch->unk64 != NULL) {
+                Model_SetVariant(ch, ch->unkA[k]);
+                ch->hasShadow = 0;
             }
         }
-        if (!far && *(s32*)(o + 0x2C + k * 4) >= 0) {
-            if (*(s32*)(o + 0x64) != 0) {
-                Model_SetVariant(o, (s8)o[10 + k]);
-                OBJ_FLAGS(o) &= ~0x80;
-            }
-            for (j = 0; j < 2; j++) {
-                u8* ch = *(u8* P32*)(o + 0x38 + j * 8);
-
-                if (ch != NULL && *(s32*)(ch + 0x64) != 0) {
-                    Model_SetVariant(ch, (s8)ch[10 + k]);
-                    OBJ_FLAGS(ch) &= ~0x80;
-                }
-            }
 #ifdef PC_PORT
-            // the shadow distance (port's settings menu): the original draws shadows only nearer than 0x300
-            // дальність тіней (меню налаштувань порту): оригінал малює тіні лише ближче за 0x300
-            if (((OBJ_FLAGS(o) >> 5) & 3) != 1 &&
-                (u32)(*(s32*)(o + 0x2C + k * 4) - 0x81) < (u32)(0x300 * Port_ShadowDistance() / 100 - 0x81)) {
+        // the shadow distance (port's settings menu): the original draws shadows only nearer than 0x300
+        // дальність тіней (меню налаштувань порту): оригінал малює тіні лише ближче за 0x300
+        if (o->unk5 != 1 && (u32)(o->playerDist[k] - 0x81) < (u32)(0x300 * Port_ShadowDistance() / 100 - 0x81)) {
 #else
-            if (((OBJ_FLAGS(o) >> 5) & 3) != 1 && (u32)(*(s32*)(o + 0x2C + k * 4) - 0x81) < 0x27F) {
+        if (o->unk5 != 1 && (u32)(o->playerDist[k] - 0x81) < 0x27F) {
 #endif
-                if (gGameState->numPlayers == 1 && kind != 3) {
-                    s8 n = *(s32*)(*(u8* P32*)o + 0x2C) != 0;
-
-                    if (n) {
-                        OBJ_FLAGS(o) |= 0x80;
-                    }
-                    for (j = 0; j < 2; j++) {
-                        u8* ch = *(u8* P32*)(o + 0x38 + j * 8);
-
-                        if (ch != NULL && *(s32*)(ch + 0x64) != 0 && *(s32*)(*(u8* P32*)ch + 0x2C) != 0) {
-                            n++;
-                            OBJ_FLAGS(ch) |= 0x80;
-                        }
-                    }
-                    o[9] = (n << 4) | (o[9] & 0xCF);
-                } else {
-                    OBJ_FLAGS(o) = (OBJ_FLAGS(o) & ~0x80) | (((u32)(kind - 1) < 2) << 7);
+            if (gGameState->numPlayers == 1 && kind != 3) {
+                n = 0;
+                if (o->def->unk2C != NULL) {
+                    o->hasShadow = 1;
+                    n = 1;
                 }
-            }
-            sh = *(u16*)(*(u8* P32*)o + 0xE) >> 12;
-            if (*(s8*)(o + 0x48) == 3) {
-                Mat* m;
-
-                pos[0] = *(s32*)(o + 0xC) << sh;
-                pos[1] = *(s32*)(o + 0x10) << sh;
-                pos[2] = *(s32*)(o + 0x14) << sh;
-                if (o[9] & 4) {
-                    if (sh != 4) {
-                        sv[0] = *(s16*)(o + 0x1C) >> (4 - sh);
-                        sv[1] = *(s16*)(o + 0x1E) >> (4 - sh);
-                        sv[2] = *(s16*)(o + 0x20) >> (4 - sh);
-                        gte_SetRotMatrix(o + 0x68);
-                        gte_ldv0(sv);
-                        gte_rtv0();
-                        gte_stlvnl(t);
-                    } else {
-                        gte_SetRotMatrix(o + 0x68);
-                        gte_ldv0(o + 0x1C);
-                        gte_rtv0();
-                        gte_stlvnl(t);
+                for (j = 0; j < 2; j++) {
+                    ch = o->parts[j].obj;
+                    if (ch != NULL && ch->unk64 != NULL && ch->def->unk2C != NULL) {
+                        n++;
+                        ch->hasShadow = 1;
                     }
-                    pos[0] += t[0];
-                    pos[1] += t[1];
-                    pos[2] += t[2];
-                    *(s32*)(o + 0xC) += t[0] >> sh;
-                    *(s32*)(o + 0x10) += t[1] >> sh;
-                    *(s32*)(o + 0x14) += t[2] >> sh;
                 }
-                m = MSTK + 1;
-                MSTK = m;
-                gte_CopyMatrix(m, view);
-#ifdef PC_PORT
-                {
-                    s32 dd[3];
-                    dd[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
-                    dd[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
-                    dd[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
-                    Obj_PortProject(dd, d, m, out);
-                }
-#else
-                d[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
-                d[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
-                d[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
-                gte_SetRotMatrix(m);
-                gte_ldv0(d);
-                gte_rtv0();
-                gte_stlvnl(out);
-#endif
+                o->unk9 = (n << 4) | (o->unk9 & 0xCF);
             } else {
-                Mat* m;
-
-#ifdef PC_PORT
-                {
-                    s32 dd[3];
-                    dd[0] = (*(s32*)(o + 0xB8) - gCams[k]->pos[0]) >> 10;
-                    dd[1] = (*(s32*)(o + 0xBC) - gCams[k]->pos[1]) >> 10;
-                    m = MSTK + 1;
-                    dd[2] = (*(s32*)(o + 0xC0) - gCams[k]->pos[2]) >> 10;
-                    MSTK = m;
-                    gte_CopyMatrix(m, view);
-                    Obj_PortProject(dd, d, m, out);
-                }
-#else
-                d[0] = (*(s32*)(o + 0xB8) - gCams[k]->pos[0]) >> 10;
-                d[1] = (*(s32*)(o + 0xBC) - gCams[k]->pos[1]) >> 10;
-                m = MSTK + 1;
-                d[2] = (*(s32*)(o + 0xC0) - gCams[k]->pos[2]) >> 10;
-                MSTK = m;
-                gte_CopyMatrix(m, view);
-                gte_SetRotMatrix(m);
-                gte_ldv0(d);
-                gte_rtv0();
-                gte_stlvnl(out);
-#endif
-                out[0] <<= sh;
-                out[1] <<= sh;
-                out[2] <<= sh;
+                o->hasShadow = kind == 1 || kind == 2;
             }
+        }
+        sh = o->def->unkE >> 12;
+        if (o->kind == 3) {
+            pos[0] = o->pos[0] << sh;
+            pos[1] = o->pos[1] << sh;
+            pos[2] = o->pos[2] << sh;
+            if (o->unk9 & 4) {
+                if (sh != 4) {
+                    sv[0] = o->unk1C[0] >> (4 - sh);
+                    sv[1] = o->unk1C[1] >> (4 - sh);
+                    sv[2] = o->unk1C[2] >> (4 - sh);
+                    gte_SetRotMatrix(o->m);
+                    gte_ldv0(sv);
+                    gte_rtv0();
+                    gte_stlvnl(t);
+                } else {
+                    gte_SetRotMatrix(o->m);
+                    gte_ldv0(o->unk1C);
+                    gte_rtv0();
+                    gte_stlvnl(t);
+                }
+                pos[0] += t[0];
+                pos[1] += t[1];
+                pos[2] += t[2];
+                o->pos[0] += t[0] >> sh;
+                o->pos[1] += t[1] >> sh;
+                o->pos[2] += t[2] >> sh;
+            }
+            MSTK++;
+            gte_CopyMatrix(MSTK, view);
+#ifdef PC_PORT
+            {
+                s32 dd[3];
+
+                dd[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
+                dd[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
+                dd[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
+                Obj_PortProject(dd, d, MSTK, out);
+            }
+#else
+            d[0] = pos[0] - (gCams[k]->pos[0] >> (10 - sh));
+            d[1] = pos[1] - (gCams[k]->pos[1] >> (10 - sh));
+            d[2] = pos[2] - (gCams[k]->pos[2] >> (10 - sh));
+            gte_SetRotMatrix(MSTK);
+            gte_ldv0(d);
+            gte_rtv0();
+            gte_stlvnl(out);
+#endif
+        } else {
+#ifdef PC_PORT
+            {
+                s32 dd[3];
+
+                dd[0] = ((&o->x)[0] - gCams[k]->pos[0]) >> 10;
+                dd[1] = ((&o->x)[1] - gCams[k]->pos[1]) >> 10;
+                dd[2] = ((&o->x)[2] - gCams[k]->pos[2]) >> 10;
+                MSTK++;
+                gte_CopyMatrix(MSTK, view);
+                Obj_PortProject(dd, d, MSTK, out);
+            }
+#else
+            d[0] = ((&o->x)[0] - gCams[k]->pos[0]) >> 10;
+            d[1] = ((&o->x)[1] - gCams[k]->pos[1]) >> 10;
+            d[2] = ((&o->x)[2] - gCams[k]->pos[2]) >> 10;
+            MSTK++;
+            gte_CopyMatrix(MSTK, view);
+            gte_SetRotMatrix(MSTK);
+            gte_ldv0(d);
+            gte_rtv0();
+            gte_stlvnl(out);
+#endif
+            out[0] <<= sh;
+            out[1] <<= sh;
+            out[2] <<= sh;
+        }
+        {
+            s32 rad = o->unk28;
+
             x = out[0];
             y = out[1];
-            r = *(s32*)(o + 0x28);
             if (kind != 3) {
-                x = (x + (x >= 0 ? -r : r)) >> sh;
-                y = (y + (y >= 0 ? -r : r)) >> sh;
-                r = (out[2] + r) >> sh;
+                x = (x >= 0 ? x - rad : x + rad) >> sh;
+                y = (y < 0 ? y + rad : y - rad) >> sh;
+                r = (out[2] + rad) >> sh;
             } else {
                 x >>= sh;
-                r = out[2] >> sh;
                 y >>= sh;
+                r = out[2] >> sh;
             }
-            x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
-            if (x <= r && -x <= r && y <= r && -y <= r && r > 0x27) {
-                o[9] |= 1 << k;
-                gte_CopyMatrix(o + 0x88, MSTK);
-                MSTK--;
-                goto vis;
-            }
+        }
+        x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
+        if (x <= r && -x <= r && y <= r && -y <= r && r >= 0x28) {
+            o->unk9 |= 1 << k;
+            gte_CopyMatrix(&o->viewM, MSTK);
             MSTK--;
+        vis:
+            if (o->owner == NULL) {
+                if (VISIBLE_LIST != NULL) {
+                    o->nextVisible = VISIBLE_LIST;
+                    VISIBLE_LIST = o;
+                } else {
+                    VISIBLE_LIST = o;
+                    o->nextVisible = NULL;
+                }
+            }
+            return o->unk9 & (1 << k);
         }
+        MSTK--;
     }
-    {
-        u32 b = 1 << k;
-        u32 f = o[9] & ~b;
-
-        o[9] = f;
-        return f & b;
-    }
-vis:
-    if (*(s32*)(o + 0x34) == 0) {
-        if ((*(u8* P32*)&D_8005B280) == NULL) {
-            *(u8* P32*)(o + 0xA8) = NULL;
-            (*(u8* P32*)&D_8005B280) = o;
-        } else {
-            *(u8* P32*)(o + 0xA8) = (*(u8* P32*)&D_8005B280);
-            (*(u8* P32*)&D_8005B280) = o;
-        }
-    }
-    return o[9] & (1 << k);
+    o->unk9 &= ~(1 << k);
+    return o->unk9 & (1 << k);
 }
 #undef MSTK
-#undef OBJ_FLAGS
-#undef OBJ_KIND
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Obj_IsVisible);
-#endif
+#undef VISIBLE_LIST
 
 // Loads IR1..IR3 from an SVECTOR (three consecutive s16)
 // Завантажує IR1..IR3 із SVECTOR (три s16 поспіль)
@@ -14351,7 +14313,7 @@ static inline void Mat_SetInl(s16* d, s32 v) {
     *d = v;
 }
 
-s32 Obj_IsVisible(u8* o, s32 k);
+s32 Obj_IsVisible(Racer* o, s32 k);
 
 // Element store via a separate temporary s32 in its own block (lh and its own register per element, as in the original)
 // Запис елемента через окрему тимчасову s32 у власному блоці (lh і свій регістр на кожен елемент, як в оригіналі)
@@ -14445,7 +14407,7 @@ void func_80084E10(Racer* r, s32 g) {
         }
         Mat3_FromAngles(r->unk344[5], 0, ang, (s16*)(((u8*)r->bones) + 0x34));
     }
-    Obj_IsVisible(r, g);
+    Obj_IsVisible((Racer*)r, g);
 }
 #undef MAT_SET
 
@@ -14474,7 +14436,7 @@ void func_80085224(Racer* o, s32 g) {
     Mat_SetInl(&m[0][2], s[2][0]);
     Mat_SetInl(&m[1][2], s[2][1]);
     Mat_SetInl(&m[2][2], s[2][2]);
-    Obj_IsVisible((u8*)o, g);
+    Obj_IsVisible((Racer*)o, g);
 }
 
 // Path (camera) keys: PathRec_LoadScript parses the script, CamPath_MirrorKeys mirrors them
@@ -17581,7 +17543,7 @@ void Objs_CullForView(s32 i) {
                 { s32 t = rot[6]; m[2] = t; }
                 { s32 t = rot[7]; m[5] = t; }
                 { s32 t = rot[8]; m[8] = t; }
-                Obj_IsVisible(e, i);
+                Obj_IsVisible((Racer*)e, i);
             }
             e = (Racer*)((u8*)e + l->stride);
         }
@@ -26308,7 +26270,7 @@ void func_800A2138(s32 g) {
         Mat_SetInl(&m[0][2], s[2][0]);
         Mat_SetInl(&m[1][2], s[2][1]);
         Mat_SetInl(&m[2][2], s[2][2]);
-        Obj_IsVisible((u8*)o, g);
+        Obj_IsVisible((Racer*)o, g);
     }
 }
 

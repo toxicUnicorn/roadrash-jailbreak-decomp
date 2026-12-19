@@ -219,31 +219,50 @@ typedef struct RouteAt {
     /* 0x1C */ struct Ent12* P32 item; // its element that leads to the current segment / її елемент, що веде на поточну ділянку
 } RouteAt;
 
+// GTE matrix: 4.12 rotation and translation
+// Матриця GTE: поворот 4.12 і зсув
+typedef struct {
+    /* 0x00 */ s16 m[3][3];
+    /* 0x14 */ s32 t[3];
+} Mat;
+
 typedef struct Racer {
     /* 0x000 */ ModelDef* P32 def;
     /* 0x004 */ Bone* P32 bones;
     /* 0x008 */ s8 setIdx; // current variant in sets / поточний варіант у sets
     /* 0x009 */ u8 unk9;
-    /* 0x00A */ s8 unkA;
-    /* 0x00B */ s8 unkB;
+    /* 0x00A */ s8 unkA[2]; // model variant for each player (Model_SetVariant) / варіант моделі для кожного гравця (Model_SetVariant)
     /* 0x00C */ s32 pos[3]; // position >> 10 (func_80085224) / позиція >> 10 (func_80085224)
-    /* 0x018 */ u8 pad18[0x24 - 0x18];
-    /* 0x024 */ u32 flags0 : 11;
+    /* 0x018 */ u8 pad18[4];
+    /* 0x01C */ s16 unk1C[3]; // offset of the position in the model's axes (bit 2 in unk9; Obj_IsVisible) / зсув позиції в осях моделі (біт 2 в unk9; Obj_IsVisible)
+    /* 0x022 */ u8 pad22[2];
+    /* 0x024 */ u32 flags0 : 5;
+    /* 0x024 */ u32 unk5 : 2; // 1 — no shadow (Obj_IsVisible) / 1 — без тіні (Obj_IsVisible)
+    /* 0x024 */ u32 hasShadow : 1; // the shadow is drawn in this frame / тінь малюється в цьому кадрі
+    /* 0x024 */ u32 flags8 : 3;
     /* 0x024 */ u32 flag11 : 1;
     /* 0x024 */ u32 unk12 : 6; // bits 12–17: Racer_SpawnSidecar writes func_8005DD9C() + 2 here / біти 12–17: Racer_SpawnSidecar пише сюди func_8005DD9C() + 2
     /* 0x024 */ u32 flag18 : 1;
     /* 0x024 */ u32 flags19 : 13;
     /* 0x028 */ s32 unk28;
     /* 0x02C */ s32 playerDist[2]; // approximate distance to each player, >> 10 (func_8008DBCC) / наближена відстань до кожного гравця, >> 10 (func_8008DBCC)
-    /* 0x034 */ u8 pad34[0x48 - 0x34];
+    /* 0x034 */ struct Racer* P32 owner; // the object this one is a part of, or NULL / об'єкт, частиною якого є цей, або NULL
+    struct {
+        /* 0x0 */ struct Racer* P32 obj;
+        /* 0x4 */ s32 unk4;
+    } parts[2]; // 0x038
+
     /* 0x048 */ s8 kind; // 3 — matrix in m, otherwise in bones[0].m / 3 — матриця в m, інакше в bones[0].m
     /* 0x049 */ u8 pad49[0x4C - 0x49];
     /* 0x04C */ s32 unk4C;
-    /* 0x050 */ u8 pad50[0x60 - 0x50];
+    /* 0x050 */ s32 viewPos[3]; // position in camera space (Obj_IsVisible) / позиція в просторі камери (Obj_IsVisible)
+    /* 0x05C */ u8 pad5C[4];
     /* 0x060 */ ModelSet* P32 sets;
     /* 0x064 */ s32* P32 unk64;
     /* 0x068 */ s16 m[3][3]; // own rotation matrix (kind 3) / власна матриця обертання (вид 3)
-    /* 0x07A */ u8 pad7A[0xAC - 0x7A];
+    /* 0x07A */ u8 pad7A[0x88 - 0x7A];
+    /* 0x088 */ Mat viewM; // copy of the matrix for drawing (Obj_IsVisible) / копія матриці для малювання (Obj_IsVisible)
+    /* 0x0A8 */ struct Racer* P32 nextVisible; // list D_8005B280 / список D_8005B280
     /* 0x0AC */ u16 unkAC;
     /* 0x0AE */ u8 padAE[0xB0 - 0xAE];
     /* 0x0B0 */ s32 unkB0;

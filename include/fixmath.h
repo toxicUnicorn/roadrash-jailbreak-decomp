@@ -19,13 +19,6 @@ s32 SquareRoot12(s32 x);
 s32 Vec3_LenSq(s32* v);
 s32 Vec3_DotS(s16* a, s16* b);
 
-// GTE matrix: 4.12 rotation and translation
-// Матриця GTE: поворот 4.12 і зсув
-typedef struct {
-    /* 0x00 */ s16 m[3][3];
-    /* 0x14 */ s32 t[3];
-} Mat;
-
 static inline s32 Fix_MulInl(s32 a, s32 b) {
     return ((s64)a * b) >> 16;
 }
