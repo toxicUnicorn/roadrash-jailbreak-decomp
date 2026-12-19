@@ -40892,24 +40892,20 @@ void Results_Draw(void) {
     }
 }
 
-#ifdef NON_MATCHING
 extern char D_8005BCF0[];
 extern char D_8005BD04[];
 
 // Two-player time trial summary: a is player 0 if their model (0xB4) ≥ 0x12, otherwise player 1; by the place of a
 // (0xFC/0xFD — strings 0x9C/0x9D or 0x9E with time; 0xFA/0xFF and others — 0xA1 if b also dropped out, otherwise 0x9F
 // and 0xA0).
-// Checked against asm 2026-12-14: logic matches.
 // Підсумок гонки на час для двох гравців: a — гравець 0, якщо його модель (0xB4) ≥ 0x12, інакше гравець 1; за місцем a
 // (0xFC/0xFD — рядки 0x9C/0x9D чи 0x9E з часом; 0xFA/0xFF та інші — 0xA1, якщо b теж зійшов, інакше 0x9F і 0xA0).
-// Звірено з asm 2026-12-14: логіка збігається.
 void Results_DrawTimes(void) {
     Rect16 rc;
     char buf[0x80];
-    u8* a;
-    u8* b;
+    Racer* a;
+    Racer* b;
     s32 y;
-    s32 t;
     char* s1;
     char* s2;
     char* s3;
@@ -40923,91 +40919,86 @@ void Results_DrawTimes(void) {
     rc.h = 0x94;
     rc.y += 15;
     y = rc.y;
-    if (*(u32*)((u8*)gRacerTbl + 0xB4) >= 0x12) {
-        a = (u8*)gRacerTbl;
-        b = a + 0x448;
+    if (gRacerTbl->state >= 0x12) {
+        a = gRacerTbl;
+        b = a + 1;
     } else {
-        a = (u8*)gRacerTbl + 0x448;
-        b = (u8*)gRacerTbl;
+        a = &gRacerTbl[1];
+        b = gRacerTbl;
     }
-    Results_SavePlayer((u8*)gRacerTbl, 0);
-    Results_SavePlayer((u8*)gRacerTbl + 0x448, 1);
+    Results_SavePlayer(gRacerTbl, 0);
+    Results_SavePlayer(&gRacerTbl[1], 1);
     rc.y = y + 0x2D;
-    switch ((*(u8* P32*)(a + 0x43C))[0x27]) {
-        case 0xFC:
-            t = *(s32*)(*(u8* P32*)(a + 0x43C) + 0x28);
-            min = t / 18000;
-            sec = t / 300 - min * 60;
-            cs = t / 3 - t / 300 * 100;
-            s1 = D_8005B544[0x9C];
-            s2 = D_8005B544[0x9D];
-            s3 = D_8005B544[0x8E];
-            sprintf(buf, D_8005BD04, s2, s3, min, sec, cs);
+    switch (a->unk43C->place) {
+    case 0xFC:
+        min = a->unk43C->unk28 / 18000;
+        sec = a->unk43C->unk28 / 300 % 60;
+        cs = a->unk43C->unk28 / 3 % 100;
+        s1 = D_8005B544[0x9C];
+        s2 = D_8005B544[0x9D];
+        s3 = D_8005B544[0x8E];
+        sprintf(buf, D_8005BD04, s2, s3, min, sec, cs);
+        rc.y = y + 0x2D;
+        Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+        rc.y = y + 0x3C;
+        Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
+        break;
+    case 0xFD:
+        min = a->unk43C->unk28 / 18000;
+        sec = a->unk43C->unk28 / 300 % 60;
+        cs = a->unk43C->unk28 / 3 % 100;
+        s1 = D_8005B544[0x9E];
+        s3 = D_8005B544[0x8E];
+        sprintf(buf, D_8005BCF0, s3, min, sec, cs);
+        rc.y = y + 0x2D;
+        Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+        rc.y = y + 0x3C;
+        Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
+        break;
+    case 0xFA:
+        if (b->unk43C->place == 0xFA || b->unk43C->place == 0xFF) {
+            s1 = D_8005B544[0xA1];
+            rc.y = y + 0x2D;
+            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+        } else {
+            s1 = D_8005B544[0x9F];
+            s2 = D_8005B544[0xA0];
             rc.y = y + 0x2D;
             Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
             rc.y = y + 0x3C;
-            Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
-            break;
-        case 0xFD:
-            t = *(s32*)(*(u8* P32*)(a + 0x43C) + 0x28);
-            min = t / 18000;
-            sec = t / 300 - min * 60;
-            cs = t / 3 - t / 300 * 100;
-            s1 = D_8005B544[0x9E];
-            s3 = D_8005B544[0x8E];
-            sprintf(buf, D_8005BCF0, s3, min, sec, cs);
+            Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+        }
+        break;
+    case 0xFF:
+        if (b->unk43C->place == 0xFA || b->unk43C->place == 0xFF) {
+            s1 = D_8005B544[0xA1];
+            rc.y = y + 0x2D;
+            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+        } else {
+            s1 = D_8005B544[0x9F];
+            s2 = D_8005B544[0xA0];
             rc.y = y + 0x2D;
             Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
             rc.y = y + 0x3C;
-            Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
-            break;
-        case 0xFA:
-            if ((*(u8* P32*)(b + 0x43C))[0x27] == 0xFA || (*(u8* P32*)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-            } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-                rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
-            }
-            break;
-        case 0xFF:
-            if ((*(u8* P32*)(b + 0x43C))[0x27] == 0xFA || (*(u8* P32*)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-            } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-                rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
-            }
-            break;
-        default:
-            if ((*(u8* P32*)(b + 0x43C))[0x27] == 0xFA || (*(u8* P32*)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-            } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
-                rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
-                rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
-            }
-            break;
+            Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+        }
+        break;
+    default:
+        if (b->unk43C->place == 0xFA || b->unk43C->place == 0xFF) {
+            s1 = D_8005B544[0xA1];
+            rc.y = y + 0x2D;
+            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+        } else {
+            s1 = D_8005B544[0x9F];
+            s2 = D_8005B544[0xA0];
+            rc.y = y + 0x2D;
+            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+            rc.y = y + 0x3C;
+            Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+        }
+        break;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Results_DrawTimes);
-#endif
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005BCEC);
 
