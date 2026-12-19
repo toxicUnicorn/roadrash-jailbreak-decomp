@@ -15020,331 +15020,316 @@ void func_800871A8(s32* a, s32* b, s32 k, u8* p, s32* out) {
     out[2] = b[2] + d[2];
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block).
-// Draft (solo, 2026-10-29): 182 structural of 840 (first version from Ghidra: 355). Camera following racer c+0x238:
-// target, smoothing 0x248, angles 0x260/0x264 and matrix 0x24C. Found: the main body is in branch `(AC >> 5) == 0`,
-// branches ride != 0, near != 0, fl & 0x400000 and m+0x228 & 0x40000000 come first; busy is 0/1 with mask `-busy &
-// 0x4E`; the target is copied via pointer tgt. Remaining: our GCC folds `k + (-b25 & k)` into `k << b25`, the original
-// uses a mask.
-// Звірено з asm 2026-12-14: логіка збігається (поблоково).
-// Чернетка (соло, 2026-10-29): 182 структурні з 840 (перша версія за Ghidra — 355). Камера за гонщиком c+0x238: ціль,
-// згладжування 0x248, кути 0x260/0x264 і матриця 0x24C. Знайдено: основне тіло — у гілці `(AC >> 5) == 0`, гілки ride
-// != 0, near != 0, fl & 0x400000 і m+0x228 & 0x40000000 перші; busy — 0/1 з маскою `-busy & 0x4E`; копія цілі — через
-// вказівник tgt. Лишилося: у нас GCC згортає `k + (-b25 & k)` у `k << b25`, в оригіналі — маска.
+// Component-wise copy and negation of a vector
+// Покомпонентне копіювання вектора і зміна знака
+#define VEC_COPY3(d, s) \
+    (d)[0] = (s)[0];    \
+    (d)[1] = (s)[1];    \
+    (d)[2] = (s)[2];
+#define VEC_NEG3(v)    \
+    (v)[0] = -(v)[0];  \
+    (v)[1] = -(v)[1];  \
+    (v)[2] = -(v)[2];
+// a, or b if the condition c (0 or 1) holds, without a branch
+// a або b, якщо справджується умова c (0 чи 1), без переходу
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+// Turn rate of player c's camera from the table D_800CD7B8
+// Швидкість повороту камери гравця c з таблиці D_800CD7B8
+#define CAM_YAW_RATE(c) (*(s32*)D_800CD7B8[(c)->unk220].pad0)
+// Sine of angle a (16.16 degrees) from the table gSinCosTbl, 16.16
+// Синус кута a (градуси 16.16) за таблицею gSinCosTbl, 16.16
+static inline s32 SinRad(s32 a) {
+    s16* t = (s16*)gSinCosTbl;
 
-// Signed division with arguments evaluated once: then GCC merges the Fix_Div calls in pairs, as in the original
-// Знакове ділення з аргументами, обчисленими один раз: тоді GCC зливає виклики Fix_Div попарно, як в оригіналі
+    return t[((u32)(a * 0xA3) >> 14 & 0xFFF) << 1] << 4;
+}
+// q = the address of component i of racer m's position: unk1F8 while flag 0x40000000 is set, otherwise x, y, z. Works on
+// the variables p, r and t of Camera_FollowRacer. The checks for NULL only set t, which nobody reads: the original has
+// no code for them either, but shows them by not folding the address p + 0x50
+// q = адреса складової i позиції гонщика m: unk1F8, поки стоїть прапорець 0x40000000, інакше x, y, z. Працює зі
+// змінними p, r і t функції Camera_FollowRacer. Перевірки на NULL лише записують t, якого ніхто не читає: в оригіналі
+// коду для них теж немає, їх видно з того, що адресу p + 0x50 не згорнуто
+#define RACER_POS_AXIS(q, m, i)                                                                                      \
+    p = &(m)->x;                                                                                                     \
+    if ((m) == NULL) {                                                                                               \
+        t = 1;                                                                                                       \
+    }                                                                                                                \
+    if ((m)->unk228 & 0x40000000) {                                                                                  \
+        if ((m) == NULL || r == NULL) {                                                                              \
+            t = 0;                                                                                                   \
+        }                                                                                                            \
+        q = &p[0x50 + (i)];                                                                                          \
+    } else {                                                                                                         \
+        q = &p[i];                                                                                                   \
+    }
 
-void Camera_FollowRacer(Racer* c, s32 dt) {
-    u8* r;
-    u8* m;
-    s32* tgt;
-    s32* from;
-    s32* p;
-    s16* dir;
-    s32 crash;
-    s32 ride;
-    s32 near;
-    u32 rev;
-    u32 b17;
-    u32 b25;
-    u32 sgn;
-    u32 keep;
-    s32 busy;
-    s32 hold;
-    s32 up;
-    s32 oth;
-    s32 kind;
-    s32 k;
-    s32 k2;
-    s32 t;
-    s32 len;
-    s32 yaw;
-    s32 pitch;
-    s32 old;
-    u32 fl;
-    u32 inv;
-    s32 alt[4];
+// Camera following racer c->src: the target point followPos is blended (followBlend) between the rider r and the model
+// m, the angles followYaw / followPitch approach the direction of travel, followRot is the matrix made of them. For
+// other objects copies the position and rotation of the source
+// Камера за гонщиком c->src: цільову точку followPos змішано (followBlend) між гонщиком r і моделлю m, кути followYaw /
+// followPitch наближаються до напряму руху, followRot - матриця з них. Для інших об'єктів копіює позицію й поворот
+// джерела
+void Camera_FollowRacer(Player* c, s32 dt) {
+    s32 alt[3];
     s32 pt[3];
     s32 d[3];
     s16 v[3];
-    s16 a[4];
+    s16 a[3];
+    Racer* r;
+    Racer* m;
+    s32* tgt;
+    s32* from;
+    s16* dir;
+    s32 ride;
+    s32 near;
+    s32 crash;
+    u32 b25;
+    s32 sgn;
+    s32 b17;
+    u32 rev;
+    u32 keep;
+    s32 busy;
+    s32 k;
+    s32 up;  // speed of followBlend, then whether to set flag 0x4000 / швидкість followBlend, потім чи ставити прапорець 0x4000
+    s32 oth; // whether the target is held, then whether the animation allows it / чи ціль утримано, потім чи дозволяє анімація
+    s32 push;
+    s32 len;
+    s32 yaw;
+    s32 pitch;
+    s32 t;
+    s32* p;
+    s32* q;
 
-    r = *(u8* P32*)((u8*)c + 0x238);
-    if ((*(u16*)(r + 0xAC) >> 5) == 0) {
+    if (c->src->unkAC >> 5 == 0) {
+        r = c->src;
         crash = 0;
-        m = *(u8* P32*)(r + 0x354);
-        if ((*(u32*)(r + 0x238) & 0x400) || (*(u32*)(r + 0x234) & 0x8800)) {
+        m = r->model;
+        if ((r->u238.flags & 0x400) || (r->unk234 & 0x8800)) {
             crash = 1;
         }
         ride = 0;
-        c->animStart &= ~(crash << 25);
-        b25 = (u32)c->animStart >> 25;
+        c->flags &= ~(crash << 25);
+        b25 = c->flags >> 25;
         b25 &= 1;
-        if ((*(u32*)(r + 0x238) & 0x100) && ((*(u32*)(m + 0x228) & 0x18) || *(s16*)(m + 0x220) == 0)) {
+        if ((r->u238.flags & 0x100) && ((m->unk228 & 0x18) || m->anim == 0)) {
             ride = 1;
         }
-        if (ride != 0) {
-            c->u260.bike.unk26C = c->vel[0];
-            c->animStart |= 0x20000000;
+        if (ride) {
+            c->unk26C = c->yawRate;
+            c->flags |= 0x20000000;
         } else {
-            if (*(u32*)(m + 0x25C) < 2 && ((u32)c->animStart & 0x20000000)) {
-                c->vel[0] = *(s32*)D_800CD7B8[*(s32*)((u8*)c + 0x220)].pad0;
+            if (m->u25C.animClass < 2 && (c->flags & 0x20000000)) {
+                c->yawRate = CAM_YAW_RATE(c);
                 c->unk13C = 0;
-                c->unk1E4 = 0;
+                c->yawTurn = 0;
             }
-            c->animStart &= ~0x20000000;
+            c->flags &= ~0x20000000;
         }
         near = 0;
-        rev = (u32)c->animStart >> 15;
+        rev = c->flags >> 15;
         rev &= 1;
-        keep = (u32)c->animStart >> 17;
+        keep = c->flags >> 17;
         keep &= 1;
-        if (*(u32*)(m + 0x25C) < 3 || ride != 0 || rev != 0) {
+        if (m->u25C.animClass < 3 || ride || rev) {
             near = 1;
         }
-        k = 0x20000;
-        if ((u32)c->animStart & 2) {
-            k = 0x3E80000;
+        up = 0x20000;
+        if (c->flags & 2) {
+            up = 0x3E80000;
         }
-        dir = (s16*)(m + 0x1C2);
-        if (near != 0) {
+        dir = m->rot[3];
+        if (near) {
             busy = 0;
-            if ((*(u32*)(r + 0x238) & 0x1F) || (*(u32*)(r + 0x234) & 0x3400)) {
+            if ((r->u238.flags & 0x1F) || (r->unk234 & 0x3400)) {
                 busy = 1;
             }
-            dir = (s16*)(r + (-busy & 0x4E) + 0x1C2);
+            dir = (s16*)((u8*)r + SEL01(busy, 0x1C2, 0x210));
             sgn = 0;
-            if (*(u32*)(r + 0x238) & 0x400) {
-                sgn = (u32)Vec3_DotS((s16*)(r + 0x1C2), (s16*)(r + 0x1BC)) >> 31;
+            if (r->u238.flags & 0x400) {
+                sgn = (u32)Vec3_DotS(r->rot[3], r->rot[2]) >> 31;
             }
             b17 = 0;
-            k = -k;
+            up = -up;
         } else {
             sgn = 0;
             b17 = keep;
         }
-        k += -b25 & k;
-        hold = 0;
-        if ((u32)c->animStart & 0x10000000) {
-            hold = (*(u32*)(r + 0x238) & 0x200) != 0;
+        up += -b25 & up;
+        oth = 0;
+        if ((c->flags & 0x10000000) && (r->u238.flags & 0x200)) {
+            oth = 1;
         }
-        if (*(s32*)((u8*)c + 0x460) == 0 && (crash || (*(u32*)(m + 0x228) & 0x40000000) || rev)) {
-            t = 0xCCCC;
-            if (!hold && !crash) {
+        if (c->unk460 == 0 && (crash || (m->unk228 & 0x40000000) || rev)) {
+            if (oth || crash) {
+                t = 0xCCCC;
+            } else if ((c->unk24 >> 8) & 1) {
                 t = 0x3333;
-                if (!((*(u32*)((u8*)c + 0x24) >> 8) & 1)) {
-                    t = Rand_Next() % 0x9999 + 0x3333;
-                }
+            } else {
+                t = Rand_Next() % 0x9999 + 0x3333;
             }
-            *(s32*)((u8*)c + 0x460) = t;
+            c->unk460 = t;
         }
-        fl = (u32)c->animStart;
-        if (fl & 0x400000) {
-            tgt = (s32*)((u8*)c + 0x324);
-            if (fl & 0x200000) {
-                c->unk248 = 0;
-                c->animStart &= ~0x200000;
+        if (c->flags & 0x400000) {
+            tgt = c->unk324;
+            if (c->flags & 0x200000) {
+                c->followBlend = 0;
+                c->flags &= ~0x200000;
             }
-            k = 0x20000;
-            if (c->unk248 == 0x10000) {
-                c->animStart &= ~0x400000;
+            up = 0x20000;
+            if (c->followBlend == 0x10000) {
+                c->flags &= ~0x400000;
             }
-            c->animStart &= ~0x10000000;
+            c->flags &= ~0x10000000;
         } else {
             tgt = pt;
-            k2 = 0;
-            if (crash || hold) {
-                fl |= 0x10000000;
-                k2 = *(s32*)((u8*)c + 0x460);
+            push = 0;
+            if (crash || oth) {
+                c->flags |= 0x10000000;
+                push = c->unk460;
             } else {
-                if (rev != 0) {
-                    k2 = *(s32*)((u8*)c + 0x460);
+                if (rev) {
+                    push = c->unk460;
+                } else if (dir == r->rot[3] && r->u260.bike.unk2A4 != 0) {
+                    Vec3_AddScaledS(r->unk1F8, r->unk32E, Fix_Mul64(SinRad(r->u260.bike.unk2A4), r->unk134), tgt);
                 } else {
-                    if (dir == (s16*)(r + 0x1C2) && *(s32*)(r + 0x2A4) != 0) {
-                        Vec3_AddScaledS((s32*)(r + 0x1F8), (s16*)(r + 0x32E),
-                                        Fix_Mul64(Trig_SinCosInl((u32)(*(s32*)(r + 0x2A4) * 0xA3) >> 14, 0),
-                                                  *(s32*)(r + 0x134)),
-                                        tgt);
-                    } else {
-                        tgt[0] = *(s32*)(r + 0x1F8);
-                        tgt[1] = *(s32*)(r + 0x1FC);
-                        tgt[2] = *(s32*)(r + 0x200);
-                    }
+                    VEC_COPY3(tgt, r->unk1F8);
                 }
-                fl = (u32)c->animStart & ~0x10000000;
+                c->flags &= ~0x10000000;
             }
-            c->animStart = fl;
-            if (k2 != 0) {
-                func_800871A8((s32*)(r + 0xB8), (s32*)(r + 0x1F8), k2, c, tgt);
+            if (push != 0) {
+                func_800871A8(&r->x, r->unk1F8, push, (u8*)c, tgt);
             }
-            if (*(u32*)(r + 0xB4) - 6 < 3 || *(u32*)(r + 0xB4) - 0xF < 3) {
-                Vec3_AddScaledS(tgt, (s16*)(r + 0x204), 0x4666, tgt);
+            if (r->state - 6 < 3 || r->state - 0xF < 3) {
+                Vec3_AddScaledS(tgt, r->unk204[0], 0x4666, tgt);
             }
         }
-        if (*(u32*)(m + 0x228) & 0x40000000) {
-            func_800871A8((s32*)(m + 0xB8), (s32*)(m + 0x1F8), *(s32*)((u8*)c + 0x460), c, alt);
+        if (m->unk228 & 0x40000000) {
+            func_800871A8(&m->x, m->unk1F8, c->unk460, (u8*)c, alt);
             from = alt;
         } else {
-            from = (s32*)(m + 0xB8);
-            if (rev == 0 && crash == 0) {
-                *(s32*)((u8*)c + 0x468) = 0;
-                *(s32*)((u8*)c + 0x464) = 0;
-                *(s32*)((u8*)c + 0x460) = 0;
+            from = &m->x;
+            if (!rev && !crash) {
+                c->unk460 = c->unk464 = c->unk468 = 0;
             }
         }
-        t = c->unk248 + Fix_Mul64(k, dt);
-        c->unk248 = CLAMP0(t, 0x10000);
-        fl = (u32)c->animStart;
-        if ((fl & 0x110000) != 0x100000) {
-            if (fl & 0x10000) {
-                c->animStart = fl & ~0x18000;
-                if (near == 0) {
-                    c->unk248 = 0x10000;
+        c->followBlend += Fix_Mul64(up, dt);
+        c->followBlend = CLAMP0(c->followBlend, 0x10000);
+        if ((c->flags & 0x110000) != 0x100000) {
+            if (c->flags & 0x10000) {
+                c->flags &= ~0x18000;
+                if (!near) {
+                    c->followBlend = 0x10000;
                 } else {
-                    c->unk248 = 0;
+                    c->followBlend = 0;
                 }
             }
-            Vec3_Combine(tgt, from, (s32*)((u8*)c + 0x23C), 0x10000 - c->unk248, c->unk248);
+            Vec3_Combine(tgt, from, c->followPos, 0x10000 - c->followBlend, c->followBlend);
         }
-        hold = 0;
-        if ((*(u32*)(r + 0x238) & 0x400) || ((*(u32*)(m + 0x228) & 0x40000000) && b25 == 0)) {
-            hold = 1;
+        k = 0;
+        if ((r->u238.flags & 0x400) || ((m->unk228 & 0x40000000) && !b25)) {
+            k = 1;
         }
-        if (rev != 0
-            || (near == 0 && !(*(u32*)(m + 0x228) & 0x800)
-                && ((u32)(*(u16*)(m + 0x220) - 0x48) >= 2 || !(*(u32*)(m + 0x228) & 0x1000000)) && !hold)) {
-            p = (s32*)(m + 0xB8);
-            if (*(u32*)(m + 0x228) & 0x40000000) {
-                p = (s32*)(m + 0x1F8);
-            }
-            d[0] = *(s32*)(r + 0x1F8) - *p;
-            if (!(*(u32*)(m + 0x228) & 0x40000000)) {
-                p = (s32*)(m + 0xBC);
-            } else {
-                p = (s32*)(m + 0x1FC);
-            }
-            d[1] = *(s32*)(r + 0x1FC) - *p;
-            if (!(*(u32*)(m + 0x228) & 0x40000000)) {
-                p = (s32*)(m + 0xC0);
-            } else {
-                p = (s32*)(m + 0x200);
-            }
-            hold = 1;
-            d[2] = *(s32*)(r + 0x200) - *p;
+        if (rev || (!near && !(m->unk228 & 0x800) && !((u32)(m->anim - 0x48) < 2 && (m->unk228 & 0x1000000)) && !k)) {
+            RACER_POS_AXIS(q, m, 0);
+            d[0] = r->unk1F8[0] - *q;
+            RACER_POS_AXIS(q, m, 1);
+            d[1] = r->unk1F8[1] - *q;
+            RACER_POS_AXIS(q, m, 2);
+            d[2] = r->unk1F8[2] - *q;
+            k = 1;
             while (ABS(d[0]) > 0x5A8000 || ABS(d[1]) > 0x5A8000 || ABS(d[2]) > 0x5A8000) {
-                hold = 0;
+                k = 0;
                 d[0] >>= 1;
                 d[1] >>= 1;
                 d[2] >>= 1;
             }
             len = Vec3_Len(d);
-            kind = (s16)D_800541D4[*(u16*)(m + 0x220)][1];
-            oth = (u32)(*(u16*)(m + 0x220) - 0x45) >= 2;
+            oth = D_800541D4[m->anim][1] != 8 && (u32)(m->anim - 0x45) >= 2;
             up = 1;
-            if (hold && len < 0x28F) {
-                if ((u32)c->animStart & 0x8000000) {
-                    v[0] = *(s16*)(r + 0x334);
-                    v[1] = *(s16*)(r + 0x336);
-                    v[2] = *(s16*)(r + 0x338);
+            if (k && len < 0x28F) {
+                if (c->flags & 0x8000000) {
+                    VEC_COPY3(v, r->unk334);
                     up = 0;
+                } else if (rev) {
+                    VEC_COPY3(v, m->unk204[2]);
                 } else {
-                    if (rev != 0) {
-                        v[0] = *(s16*)(m + 0x210);
-                        v[1] = *(s16*)(m + 0x212);
-                        v[2] = *(s16*)(m + 0x214);
-                    } else {
-                        v[0] = *(s16*)(r + 0x210);
-                        v[1] = *(s16*)(r + 0x212);
-                        v[2] = *(s16*)(r + 0x214);
-                    }
+                    VEC_COPY3(v, r->unk204[2]);
                 }
-                v[0] = -v[0];
-                v[1] = -v[1];
-                v[2] = -v[2];
+                VEC_NEG3(v);
             } else {
-                if (len < 0) {
-                    inv = -(0x80000000U / ((-len >> 1) + ((-len - 2) >> 31)));
-                } else {
-                    inv = 0x80000000U / ((len >> 1) + ((len - 2) >> 31));
-                }
-                Vec3_ScaleToS(inv, d, v);
-                if ((u32)c->animStart & 0x8000000) {
-                    if (kind != 8 && oth && (len < 0x20000 || Vec3_DotS((s16*)(r + 0x334), v) > 0)) {
-                        v[0] = -*(s16*)(r + 0x334);
-                        v[1] = -*(s16*)(r + 0x336);
-                        v[2] = -*(s16*)(r + 0x338);
+                Vec3_ScaleToS(RECIP_SIGNED(len), d, v);
+                if (c->flags & 0x8000000) {
+                    if (oth && (len < 0x20000 || Vec3_DotS(r->unk334, v) > 0)) {
+                        VEC_COPY3(v, r->unk334);
+                        VEC_NEG3(v);
                     }
                     up = 0;
                 }
             }
             dir = v;
-            if (rev != 0) {
-                v[0] = -v[0];
-                v[1] = -v[1];
-                v[2] = -v[2];
+            if (rev) {
+                VEC_NEG3(dir);
             }
-            hold = 0;
-            if (kind != 8 && oth && up && keep == 0) {
-                c->animStart |= 0x4000;
+            k = 0;
+            if (oth && up && !keep) {
+                c->flags |= 0x4000;
             }
         }
-        if (sgn != 0 || (ABS(dir[0]) <= 0x198 && ABS(dir[2]) <= 0x198)) {
-            yaw = c->u260.bike.unk260;
-            pitch = *(s32*)((u8*)c + 0x264);
+        if (sgn || (ABS(dir[0]) < 0x199 && ABS(dir[2]) < 0x199)) {
+            yaw = c->followYaw;
+            pitch = c->followPitch;
         } else {
-            yaw = b17 != 0 ? c->u260.bike.unk260 : Fix_Atan2(dir[0], dir[2]);
+            yaw = b17 ? c->followYaw : Fix_Atan2(dir[0], dir[2]);
             pitch = 0;
             t = Fix_ArcSin(dir[1] << 4);
-            if (!hold) {
+            if (!k) {
                 pitch = -t;
             }
         }
-        old = c->u260.bike.unk260;
-        if (((u32)c->animStart & 6) == 6) {
-            c->u260.bike.unk260 = yaw;
-            *(s32*)((u8*)c + 0x264) = pitch;
-            c->u260.bike.unk26C = *(s32*)D_800CD7B8[*(s32*)((u8*)c + 0x220)].pad0;
-            c->u260.bike.unk268 = 0;
+        k = c->followYaw;
+        if ((c->flags & 6) == 6) {
+            c->followYaw = yaw;
+            c->followPitch = pitch;
+            c->unk26C = CAM_YAW_RATE(c);
+            c->unk268 = 0;
         } else {
-            if (ride != 0) {
-                if ((yaw <= old && c->u260.bike.unk26C > 0) || (old <= yaw && c->u260.bike.unk26C < 0)) {
-                    c->u260.bike.unk26C = 0;
+            if (ride) {
+                if ((yaw <= k && c->unk26C > 0) || (yaw >= k && c->unk26C < 0)) {
+                    c->unk26C = 0;
                 }
-                Angle_SpringTo(&c->u260.bike.unk260, yaw, dt, &c->u260.bike.unk26C, 0x186A7, 0x753F);
+                Angle_SpringTo(&c->followYaw, yaw, dt, &c->unk26C, 0x186A7, 0x753F);
             } else {
-                c->u260.bike.unk26C = *(s32*)D_800CD7B8[*(s32*)((u8*)c + 0x220)].pad0;
-                Angle_Approach(&c->u260.bike.unk260, yaw, dt, *(s32*)D_800CD7B8[*(s32*)((u8*)c + 0x220)].pad0);
+                c->unk26C = CAM_YAW_RATE(c);
+                Angle_Approach(&c->followYaw, yaw, dt, c->unk26C);
             }
-            Angle_SpringTo((s32*)((u8*)c + 0x264), pitch, dt, &c->u260.bike.unk268, 0x186A7, 0x753F);
+            Angle_SpringTo(&c->followPitch, pitch, dt, &c->unk268, 0x186A7, 0x753F);
         }
-        if (*(u32*)(m + 0x25C) >= 2 && ride == 0) {
+        if (m->u25C.animClass >= 2 && !ride) {
             c->unk13C += dt;
-            t = c->unk13C;
-            k = c->unk1E4 + (c->u260.bike.unk260 - old);
-            c->unk1E4 = k;
-            if (t > 0x10000) {
-                c->vel[0] = SDivInl(k << 16, t);
+            c->yawTurn += c->followYaw - k;
+            if (c->unk13C > 0x10000) {
+                c->yawRate = FIX_DIV_SIGNED(c->yawTurn << 16, c->unk13C);
                 c->unk13C = 0;
-                c->unk1E4 = 0;
+                c->yawTurn = 0;
             }
         }
-        a[0] = -(s16)c->u260.mdl.path[1];
-        a[1] = -(s16)c->u260.mdl.unk260;
+        a[0] = -c->followPitch;
+        a[1] = -c->followYaw;
         a[2] = 0;
-        RotMatrix(a, (Mat*)((u8*)c + 0x24C));
+        RotMatrix(a, (Mat*)c->followRot);
     } else {
-        *(s32*)((u8*)c + 0x23C) = *(s32*)(*(u8* P32*)((u8*)c + 0x238) + 0xB8);
-        c->unk240 = *(s32*)(*(u8* P32*)((u8*)c + 0x238) + 0xBC);
-        c->unk244 = *(s32*)(*(u8* P32*)((u8*)c + 0x238) + 0xC0);
-        Mat3_CopyS(9, (u16*)(*(u8* P32*)((u8*)c + 0x238) + 0x1B0), (u16*)((u8*)c + 0x24C));
-        c->animStart &= ~0x10000000;
+        c->followPos[0] = c->src->x;
+        c->followPos[1] = c->src->y;
+        c->followPos[2] = c->src->z;
+        Mat3_CopyS(9, (u16*)c->src->rot, (u16*)c->followRot);
+        c->flags &= ~0x10000000;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Camera_FollowRacer);
-#endif
+#undef VEC_COPY3
+#undef VEC_NEG3
+#undef SEL01
+#undef CAM_YAW_RATE
+#undef RACER_POS_AXIS
 
 typedef struct {
     u32 lo : 8;
@@ -15582,7 +15567,7 @@ static inline void Camera_TrackStep(PathRec* r, s32 dt, CamVec* toObj, s32* ofs)
             }
             r->unk228 &= ~0x20;
         }
-        Camera_FollowRacer((Racer*)r, dt);
+        Camera_FollowRacer((Player*)r, dt);
         if (r->obj != NULL) {
             SUB3(toObj->v, r->obj, r->org);
             ang = Fix_Atan2(DOT3(toObj->v, r->frame[0]), DOT3(toObj->v, r->frame[2])) * 0x6488 >> 8;
@@ -15680,7 +15665,7 @@ static inline void Camera_TrackStep(PathRec* r, s32 dt, CamVec* toObj, s32* ofs)
         if (r->n > 1) {
             SPLINE_STEP();
         }
-        Camera_FollowRacer((Racer*)r, dt);
+        Camera_FollowRacer((Player*)r, dt);
     }
     POLAR(out, r->cur[2]);
 }
@@ -16015,7 +16000,7 @@ void Camera_Step(void* p, s32 dt) {
                     r->flags = (r->flags & ~0x40) | 0x20;
                 }
             }
-            Camera_FollowRacer((Racer*)r, dt);
+            Camera_FollowRacer((Player*)r, dt);
         }
         if ((r->flags & 0x40004) != 0x40000) {
             if (r->flags & 0x1000000) {
@@ -16077,7 +16062,7 @@ void Camera_Step(void* p, s32 dt) {
             }
             r->flags &= ~0x60;
         }
-        Camera_FollowRacer((Racer*)r, dt);
+        Camera_FollowRacer((Player*)r, dt);
         if (r->state == 0xD) {
             if (r->n > 1) {
                 SPLINE_STEP();
