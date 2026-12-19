@@ -23804,23 +23804,6 @@ s32 Traffic_LaneOffset(s32 w, s32 n, s8 k) {
     return v;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets; the original rereads
-// want[i]).
-// Rivals_SpawnNearPlayers (ovl_g, spawning opponents near the players: once per D_800D871C[i] frames (accumulates dt in
-// D_8005B210) and after time threshold D_80052FAC looks for a route point at ±D_800D872C from the player
-// (RoutePos_Advance), picks a direction and creates the racer with Traffic_Spawn): draft, 19 mismatch blocks out of 412
-// instructions. Needs SpawnDesc.id as u16 (already so in ovl_g.c). Remaining: in the second loop the original keeps i*4
-// in a separate register (s2, shared by want, gRacers and D_800D8710[i + 3]) and rereads want[i]; ours computes i*4
-// each time, register pressure is lower, so spawned is not spilled to the stack (in the original it is at 0x70(sp)).
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення; оригінал перечитує
-// want[i]).
-// Rivals_SpawnNearPlayers (ovl_g, поява суперників біля гравців: раз на D_800D871C[i] кадрів (накопичує dt у
-// D_8005B210) і після порогу часу D_80052FAC шукає точку на маршруті за ±D_800D872C від гравця (RoutePos_Advance),
-// обирає напрям і створює гонщика Traffic_Spawn): чернетка, 19 блоків розбіжностей із 412 інструкцій. Потребує
-// SpawnDesc.id як u16 (у ovl_g.c уже так). Лишилось: у другому циклі оригінал тримає i*4 окремим регістром (s2,
-// спільний для want, gRacers і D_800D8710[i + 3]) і перечитує want[i]; ми щоразу обчислюємо i*4, тиск на регістри
-// менший, тож spawned не витісняється в стек (в оригіналі він за 0x70(sp)).
 extern s32 D_8005ACC4;
 extern s32 D_8005B210;
 extern s32 D_800D872C;
@@ -23828,6 +23811,18 @@ extern s32 D_800D872C;
 void Racer_RouteBounds(s32 i);
 
 void func_8009FF24(s32* out);
+
+// Spawn waits per player in block D_800D8710 / затримки появи для гравців у блоці D_800D8710
+typedef struct {
+    /* 0x00 */ s32 unk0[3];
+    /* 0x0C */ s32 wait[2];
+} SpawnWait;
+
+// Spawns rival racers near the players: not more often than SpawnWait.wait (counter D_8005B210) and after time
+// threshold D_80052FAC looks for a route point at ±D_800D872C from the player (RoutePos_Advance), picks a direction and
+// creates the racer with Traffic_Spawn
+// Створює суперників біля гравців: не частіше за SpawnWait.wait (лічильник D_8005B210) і після порогу часу D_80052FAC
+// шукає точку на маршруті за ±D_800D872C від гравця (RoutePos_Advance), обирає напрям і створює гонщика Traffic_Spawn
 void Rivals_SpawnNearPlayers(s32 dt) {
     SpawnDesc d;
     RoutePos at;
@@ -23843,6 +23838,7 @@ void Rivals_SpawnNearPlayers(s32 dt) {
     RoutePos* rt;
     s32 x;
     s32 k;
+    s32 w;
 
     if (D_8005ACC4 == 0) {
         return;
@@ -23877,11 +23873,12 @@ void Rivals_SpawnNearPlayers(s32 dt) {
             continue;
         }
         r = gRacers[i];
-        if (D_800D8710[i + 3] << 16 >= D_8005B210) {
+        if (D_8005B210 <= ((SpawnWait*)D_800D8710)->wait[i] << 16) {
             continue;
         }
         rt = &r->route;
-        if (want[i] == 1) {
+        w = *(want + i);
+        if (w == 1) {
             x = Rand_Next() % 100;
             if (r->speed > 0x141DDD) {
                 ch = SPAWN16(0x24);
@@ -23899,7 +23896,7 @@ void Rivals_SpawnNearPlayers(s32 dt) {
             if (100 - p > 0 && x <= 100 - p) {
                 dist = -dist;
             }
-        } else if (want[i] == 3) {
+        } else if (w == 3) {
             dist = -dist;
         }
         if (dist < 0) {
@@ -23912,23 +23909,28 @@ void Rivals_SpawnNearPlayers(s32 dt) {
         if ((gGameState->raceMode & 0x10) && (at.key - 0xB < 2 || at.key == 0x14 || at.key == 0x1A)) {
             continue;
         }
+        // w is not used any more, but the original has the check
+        // w далі не використано, але перевірка в оригіналі є
+        if (want[i] == 0) {
+            w = 0;
+        }
         if ((r->route.key >> 16) == 0) {
             if (r->route.key == at.key) {
-                if (r->route.dir > 0) {
-                    at.dir = 1;
-                } else {
-                    at.dir = -1;
-                }
+                at.dir = r->route.dir > 0 ? 1 : -1;
             } else {
                 e = Route_FindDir(*(Ent120* P32*)((u8*)r + 0x1AC), at.key & 0xFFFF);
                 at.dir = e != NULL ? e->dir : 1;
             }
             if (dist > 0) {
                 if (gGameState->raceMode == 0x2C) {
+                    s32 dir;
+
                     x = Rand_Next() % 100;
+                    dir = at.dir;
                     if (x < 0x4C) {
-                        at.dir = -at.dir;
+                        dir = -dir;
                     }
+                    at.dir = dir;
                 } else if (late) {
                     at.dir = -at.dir;
                 } else {
@@ -23967,9 +23969,6 @@ void Rivals_SpawnNearPlayers(s32 dt) {
     }
 }
 #undef SPAWN16
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Rivals_SpawnNearPlayers);
-#endif
 
 extern s32 D_8005B284;
 extern u16 D_800CE578;

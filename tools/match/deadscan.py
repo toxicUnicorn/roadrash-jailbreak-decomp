@@ -48,7 +48,7 @@ elif os.environ.get('X'):
 # K: shape of the check, {x} is the condition operand, {v} the dead variable
 K = os.environ.get('K', 'if ({x} == 0) {{ {v} = 0; }}')
 # statement starts: after ; { } followed by a newline, outside declarations
-pos = [st + x.end() for x in re.finditer(r'[;{}]\s*\n(?=\s*(?!else|case|default|s32|u32|s16|u16|u8|s8|[A-Z]\w+\*? |#|\}|//)\S)', body)]
+pos = [st + x.end() for x in re.finditer(r'[;{}]\s*\n(?=\s*(?!else|case|default|s32|u32|s16|u16|u8|s8|[A-Z]\w+\*? |#|//)\S)', body)]
 out = []
 for p in pos:
     for x, ptr in V:
@@ -70,7 +70,10 @@ def one(c):
 if __name__ == '__main__':
     base = m.fine(m.asm([B])[0])
     print(F, 'base', base, 'positions', len(pos), 'variants', len(out), flush=True)
+    # helpers before the function would be redefined, so compile one variant at a time
+    # допоміжні функції перед нею було б оголошено повторно, тож по одному варіанту за компіляцію
+    step = 1 if re.search(r'^(typedef|static|#define)', B, re.M) else 6
     with mp.get_context('fork').Pool(24) as pool:
-        R = sorted(sum(pool.map(one, [out[k:k + 6] for k in range(0, len(out), 6)]), []))
+        R = sorted(sum(pool.map(one, [out[k:k + step] for k in range(0, len(out), step)]), []))
     for r in R[:8]:
         print(*r)
