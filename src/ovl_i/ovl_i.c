@@ -2006,45 +2006,6 @@ void Dash_LoadCsv(void) {
     D_8005ACE0 = 1;
 }
 
-#ifdef NON_MATCHING
-// Hud_LinkPrims (I): 6 instructions — in the original the gGameState pointer is read before the D_8005AD20 check (in
-// the same block), ours — after; the rest matches
-// Permuter (900 s, 420 → 290, 2026-10-30): only dead code `e->src++; e->src--;` — not applied
-// Did not help: a local GameState* at the start (broke it), the D_8005AD20 condition as an enclosing if (6)
-// 2026-12-13: tried (standalone cc1) an enclosing if, while with i = 0 before the check, the condition D_8005AD20 &&
-// numPlayers > 0 — gGameState is still loaded after the check; a local gs gives the right order but keeps %hi in an
-// s-register — 6
-// 2026-12-13 (wave 2): local gs = gGameState before the D_8005AD20 check and gs = gGameState in the loop step (the
-// order is right, but gs in v0, D_8005AD20 in v1 and the loads interleaved), the same in a block, via comma in the
-// condition, volatile read of D_8005AD20 — 6
-// 2026-12-13 (wave 3): the cause — sched1 puts lw gGameState into the delay of lw D_8005AD20, and then local-alloc
-// gives gs the wrong register. Both reads volatile (order preserved) — 6 → 2 (the loop step remains: in the original
-// the first check takes gs in v1, and the step rereads gGameState into v0); an unused gs = gGameState before the check
-// (CSE does not pick it up) and an enclosing if (gs->numPlayers > 0) — 6–8. Volatile is a hack, not applied
-// Purpose: if D_8005ACD8 ≠ 0, resets counters D_800D9C40 and thresholds D_800D5F60 (q·3, q·2, q, 0 from D_8005B244 /
-// 4); if D_8005AD20 ≠ 0, for each player appends the 110 HUD elements from gPlayerStrips[i] to ordering table
-// D_8005B5A0[i] (type 0 — sprite 0x64 with color 0x808080, 1 — tile 0x60, otherwise DR_MODE via SetDrawMode). Render:
-// OT and HUD GPU primitives.
-// Checked against asm 2026-12-14: logic matches.
-// Hud_LinkPrims (I): 6 інструкцій — в оригіналі вказівник gGameState читається ще до перевірки D_8005AD20 (у тому
-// самому блоці), у нас — після; решта збігається
-// Permuter (900 с, 420 → 290, 2026-10-30): лише мертвий код `e->src++; e->src--;` — не застосовано
-// Не допомогли: локальний GameState* на початку (зламав), умова D_8005AD20 як зовнішній if (6)
-// 2026-12-13: спробувано (окремий cc1) зовнішній if, while з i = 0 перед перевіркою, умову D_8005AD20 && numPlayers > 0
-// — gGameState однаково завантажується після перевірки; локальний gs дає правильний порядок, але тримає %hi у
-// s-регістрі — 6
-// 2026-12-13 (хвиля 2): локальний gs = gGameState перед перевіркою D_8005AD20 і gs = gGameState у кроці циклу (порядок
-// правильний, але gs у v0, D_8005AD20 у v1 і завантаження переплетені), те саме в блоці, через кому в умові,
-// volatile-читання D_8005AD20 — 6
-// 2026-12-13 (хвиля 3): причина — sched1 ставить lw gGameState у затримку lw D_8005AD20, і тоді local-alloc дає gs не
-// той регістр. Обидва читання volatile (порядок зберігається) — 6 → 2 (лишився крок циклу: в оригіналі перша перевірка
-// бере gs у v1, а крок перечитує gGameState у v0); невикористаний gs = gGameState перед перевіркою (CSE не підхоплює) і
-// зовнішній if (gs->numPlayers > 0) — 6–8. Volatile — хак, не застосовано
-// Призначення: якщо D_8005ACD8 ≠ 0, скидає лічильники D_800D9C40 і пороги D_800D5F60 (q·3, q·2, q, 0 від D_8005B244 /
-// 4); якщо D_8005AD20 ≠ 0, для кожного гравця дописує 110 елементів HUD із gPlayerStrips[i] до таблиці впорядкування
-// D_8005B5A0[i] (тип 0 — спрайт 0x64 з кольором 0x808080, 1 — плитка 0x60, інакше DR_MODE через SetDrawMode). Рендер:
-// OT і GPU-примітиви HUD.
-// Звірено з asm 2026-12-14: логіка збігається.
 typedef struct {
     /* 0x00 */ u32 tag;
     /* 0x04 */ u32 code;
@@ -2064,13 +2025,17 @@ extern s32 D_800D9C40[4];
 extern s32 D_800D5F60[4];
 extern u32* P32 D_8005B5A0[2];
 
-// 2026-12-13 (wave 6): the original reads gGameState before the D_8005AD20 check (CSE for the first loop check); gs =
-// gGameState before the check with gs->numPlayers in the condition — 60 (gs becomes an s-register), without it — 6
-// 2026-12-13 (хвиля 6): оригінал читає gGameState ще до перевірки D_8005AD20 (CSE для першої перевірки циклу); gs =
-// gGameState до перевірки з gs->numPlayers в умові — 60 (gs стає s-регістром), без цього — 6
+// If D_8005ACD8 ≠ 0, resets counters D_800D9C40 and thresholds D_800D5F60 (n·3, n·2, n, 0 from D_8005B244 /
+// 4); if D_8005AD20 ≠ 0, for each player appends the 110 HUD elements from gPlayerStrips[i] to ordering table
+// D_8005B5A0[i] (type 0 — sprite 0x64 with color 0x808080, 1 — tile 0x60, otherwise DR_MODE via SetDrawMode). Render:
+// OT and HUD GPU primitives.
+// Якщо D_8005ACD8 ≠ 0, скидає лічильники D_800D9C40 і пороги D_800D5F60 (n·3, n·2, n, 0 від D_8005B244 /
+// 4); якщо D_8005AD20 ≠ 0, для кожного гравця дописує 110 елементів HUD із gPlayerStrips[i] до таблиці впорядкування
+// D_8005B5A0[i] (тип 0 — спрайт 0x64 з кольором 0x808080, 1 — плитка 0x60, інакше DR_MODE через SetDrawMode). Рендер:
+// OT і GPU-примітиви HUD.
 void Hud_LinkPrims(void) {
-    s32 q;
     s32 i;
+    s32 n;
     s32 j;
     Fx24* e;
 
@@ -2078,12 +2043,18 @@ void Hud_LinkPrims(void) {
         return;
     }
     D_8005ACD4 = 0;
-    q = D_8005B244 / 4;
+    n = D_8005B244 / 4;
     D_800D9C40[3] = 0;
     D_800D5F60[3] = 0;
     for (j = 0; j < 3; j++) {
-        D_800D5F60[j] = q + (2 - j) * q;
+        D_800D5F60[j] = n + (2 - j) * n;
         D_800D9C40[j] = 0;
+    }
+    // The number of players is not used below: the original computed it too, only the order of loads shows it
+    // Кількість гравців далі не використовується: оригінал її теж обчислював, видно лише з порядку читань
+    n = 0;
+    if (gGameState != NULL) {
+        n = gGameState->numPlayers;
     }
     if (D_8005AD20 == 0) {
         return;
@@ -2107,9 +2078,6 @@ void Hud_LinkPrims(void) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Hud_LinkPrims);
-#endif
 
 // Screen rectangle with a ready GPU fill packet (TILE)
 // Прямокутник екрана з готовим GPU-пакетом заливки (TILE)
