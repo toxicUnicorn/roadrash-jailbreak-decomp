@@ -592,10 +592,10 @@ static inline s32 Obj_Flag18(u8* obj) {
         s32 rest = 0x10000 - (frac);                                                                                   \
                                                                                                                        \
         a[0] = (ch)[0].val;                                                                                            \
-        a[1] = (ch)[1].val;                                                                                            \
-        a[2] = (ch)[2].val;                                                                                            \
         b[0] = (ch)[0].next;                                                                                           \
+        a[1] = (ch)[1].val;                                                                                            \
         b[1] = (ch)[1].next;                                                                                           \
+        a[2] = (ch)[2].val;                                                                                            \
         b[2] = (ch)[2].next;                                                                                           \
         (v)[0] = Fix_Mul64(rest, a[0]) + Fix_Mul64(frac, b[0]);                                                        \
         (v)[1] = Fix_Mul64(rest, a[1]) + Fix_Mul64(frac, b[1]);                                                        \
@@ -843,184 +843,169 @@ void Model_LerpKeyframe(u8* p) {
     }
 }
 
-#ifdef NON_MATCHING
-// Model_ApplyAnimFrame (G): first draft from Ghidra pseudocode (2026-10-30): 732 of 743, 763 structural differences.
+// Current event of the model animation
+// Поточна подія анімації моделі
+static inline u8* Anim_CurEvent(u8* p) {
+    return *(u8* P32*)(p + 4) + *(s32*)(p + 0xC) * 12;
+}
+
+// Clip id of the animation set of the model
+// Кліп id з набору анімацій моделі
+static inline u8* Anim_Clip(u8* p, s32 id) {
+    return (*(u8* P32* P32*)(*(u8* P32*)(p + 0x28) + 4))[id];
+}
+
+// Sine and cosine of angle a (4096 steps per circle) in 4.12 format
+// Синус і косинус кута a (4096 кроків на коло) у форматі 4.12
+static inline s32 Anim_Cos(s32 a) {
+    s16* t = (s16*)gSinCosTbl;
+
+    return t[((a & 0xFFF) << 1) | 1];
+}
+
+static inline s32 Anim_Sin(s32 a) {
+    s16* t = (s16*)gSinCosTbl;
+
+    return t[(a & 0xFFF) << 1];
+}
+
 // Applies the unpacked animation frame p (AnimChan channels from p+0x34, AnimTrack_Unpack) to model *p: root offset
-// (with mirroring by e[2] & 1 and PoseFix correction for variant 1) — func_80066A60; bone quaternions from mask p+0x6E0
-// (all, if e[2] & 0x40), interpolated to the next frame when p+0x24 & 4, — bone matrices via func_8001005C.
-// For animation 0x2A also rotates bone 0 and model point +0x1C around the z axis by an angle that grows during the
-// first half of the animation.
-// Behavior checked against asm (review 2026-10-30): matches. For the port: the divisions by p+0x18 in branch 0x2A and
-// by len (a one-frame clip → 0) are unguarded — on PS1 garbage without a trap, on PC a check is needed; shifts << 16 /
-// << 14 and a * 0x28C rely on 32-bit overflow
-// Checked against asm 2026-12-14: the logic matches.
-// Model_ApplyAnimFrame (G): перший начерк з псевдокоду Ghidra (2026-10-30): 732 з 743, 763 структурні розбіжності.
+// (with mirroring by event flag 1 and PoseFix correction for variant 1) — func_80066A60; bone quaternions from mask
+// p+0x6E0 (all, if the event has flag 0x40), interpolated to the next frame when p+0x24 & 4, — bone matrices via
+// func_8001005C. For animation 0x2A also rotates bone 0 and model point +0x1C around the z axis by an angle that grows
+// during the first half of the animation.
+// For the port: the divisions by p+0x18 and by len (a one-frame clip → 0) are unguarded — on PS1 garbage without a trap;
+// shifts << 16 / << 14 and a * 0x28C rely on 32-bit overflow
 // Застосовує розпакований кадр анімації p (канали AnimChan від p+0x34, AnimTrack_Unpack) до моделі *p: зсув кореня (з
-// віддзеркаленням за e[2] & 1 і поправкою PoseFix для різновиду 1) — func_80066A60; кватерніони кісток з маски p+0x6E0
-// (усі, якщо e[2] & 0x40), інтерпольовані до наступного кадру, коли p+0x24 & 4, — матриці кісток через func_8001005C.
-// Для анімації 0x2A ще повертає кістку 0 і точку моделі +0x1C навколо осі z на кут, що наростає першу половину
-// анімації.
-// Поведінку звірено з asm (рецензія 2026-10-30): збігається. Для порту: ділення на p+0x18 у гілці 0x2A і на len (кліп з
-// одного кадру → 0) не захищені — на PS1 сміття без пастки, на ПК потрібна перевірка; зсуви << 16 / << 14 і a * 0x28C
-// покладаються на 32-бітне переповнення
-// Звірено з asm 2026-12-14: логіка збігається.
+// віддзеркаленням за прапорцем події 1 і поправкою PoseFix для різновиду 1) — func_80066A60; кватерніони кісток із
+// маски p+0x6E0 (усі, якщо подія має прапорець 0x40), з інтерполяцією до наступного кадру, коли p+0x24 & 4, — матриці
+// кісток через func_8001005C. Для анімації 0x2A ще повертає кістку 0 і точку моделі +0x1C навколо осі z на кут, що
+// зростає протягом першої половини анімації.
+// Для порту: ділення на p+0x18 і на len (кліп з одного кадру → 0) без захисту — на PS1 сміття без пастки; зсуви << 16 /
+// << 14 і a * 0x28C покладаються на 32-бітове переповнення
 void Model_ApplyAnimFrame(u8* p) {
-    u8* e = *(u8* P32*)(p + 4) + *(s32*)(p + 0xC) * 12;
-    u8 fl = e[2];
-    u8* c = *(u8* P32*)(p + 0x2C);
-    u32 mask = 0xFFFFFFFF;
-    AnimChan* ch = (AnimChan*)(p + 0x34);
-    AnimChan* b;
-    u8* o = *(u8* P32*)p;
-    u8* s;
-    s32 t;
-    s32 u;
-    s16 dx = 0;
-    s16 dy = 0;
-    u32 kind;
-    s16 v[4];
     s16 q[4];
-    s32 w[4];
-    u32 i;
-    u32 j;
-    u32 k;
+    s16 root[4];
+    u8* e;
+    u8* c;
+    u32 mask;
+    AnimChan* ch;
+    s32 frac;
+    s16 dx;
+    s16 dy;
+    s32 kind;
+    s32 mir;
+    s32 i;
+    s32 j;
+    s32 t;
+    s32 a;
     s32 len;
     s32 pos;
-    s32 a;
-    u32 ang;
-    Mat m;
+    s32 step;
 
-    if (!(fl & 0x40)) {
+    dy = dx = 0;
+    kind = 0;
+    e = *(u8* P32*)(p + 4) + *(s32*)(p + 0xC) * 12;
+    ch = (AnimChan*)(p + 0x34);
+    mir = e[2] & 1;
+    mask = 0xFFFFFFFF;
+    c = *(u8* P32*)(p + 0x2C);
+    if (!(e[2] & 0x40)) {
         mask = *(u32*)(p + 0x6E0);
     }
-    t = 0;
+    frac = 0;
     if (*(u32*)(p + 0x24) & 4) {
-        t = (*(s32*)(p + 0x20) << 16) / *(s32*)(p + 0x18);
+        frac = (*(s32*)(p + 0x20) << 16) / *(s32*)(p + 0x18);
     }
-    kind = 0;
-    if (((*(u32*)(o + 0x24) >> 18) & 1) == 1 && *(s32*)(o + 0x34) != 0) {
+    if (Obj_Flag18(*(u8* P32*)p) == 1 && *(s32*)(*(u8* P32*)p + 0x34) != 0) {
         dx = 0x47C;
         dy = 10;
-        if (*(s32*)(o + 0x4C) < 0x10000) {
+        if (*(s32*)(*(u8* P32*)p + 0x4C) < 0x10000) {
             dy = 0x8C;
         }
-    } else if ((((ModelDef*)*(u8* P32*)o)->unkE & 0x78) == 8 && (s = *(u8* P32*)(o + 0x34)) != NULL) {
-        kind = ((*(ModelDef* P32*)s)->unkE & 0xF80) >> 7;
+    } else if (((OBJ_MODEL(p)->unkE & 0x78) >> 3) == 1 && *(u8* P32*)(*(u8* P32*)p + 0x34) != NULL) {
+        kind = ((*(ModelDef* P32*)*(u8* P32*)(*(u8* P32*)p + 0x34))->unkE & 0xF80) >> 7;
     }
-    if (t == 0) {
-        v[0] = ch[0].val;
-        v[1] = ch[1].val;
-        v[2] = ch[2].val;
-    } else {
-        u = 0x10000 - t;
-        v[0] = Fix_Mul64(u, (s16)ch[0].val) + Fix_Mul64(t, ch[0].next);
-        v[1] = Fix_Mul64(u, (s16)ch[1].val) + Fix_Mul64(t, ch[1].next);
-        v[2] = Fix_Mul64(u, (s16)ch[2].val) + Fix_Mul64(t, ch[2].next);
-    }
-    if (kind == 1) {
-        v[0] += D_800CC1C4.off[0];
-        v[1] += D_800CC1C4.off[1];
-        v[2] += D_800CC1C4.off[2];
-    }
-    q[2] = v[2];
-    q[1] = v[1] + dy;
-    q[0] = (fl & 1) ? dx - v[0] : v[0];
-    func_80066A60(o, (u16*)q);
-    if (c[0xF] != 0) {
-        t = (t << 14) >> 16;
-        u = 0x4000 - t;
-        for (i = 0; i < c[0xF]; i++) {
-            j = (fl & 1) ? D_800CC1B0[i] : i;
-            if (!((mask >> j) & 1)) {
-                continue;
-            }
-            b = &ch[3 + i * 4];
-            for (k = 0; k < 4; k++) {
-                v[k] = (t == 0) ? (s16)b[k].val : ((u * (s16)b[k].val) >> 14) + ((t * b[k].next) >> 14);
-            }
-            k = (((ModelDef*)*(u8* P32*)o)->unkE & 0x78) >> 3;
-            if (k == 1 || k == 4) {
-                if (kind == 1 && ((D_800CC1C4.mask >> i) & 1)) {
-                    Quat_Mul(D_800CC1C4.quat[i], v, v);
-                }
-                if (!(fl & 1)) {
-                    q[0] = v[0];
-                    q[1] = v[1];
-                    q[2] = v[2];
-                    q[3] = v[3];
-                } else if (i == 0) {
-                    q[0] = -v[2];
-                    q[1] = -v[3];
-                    q[2] = -v[0];
-                    q[3] = -v[1];
-                } else {
-                    q[0] = -v[0];
-                    q[1] = -v[1];
-                    q[2] = v[2];
-                    q[3] = v[3];
-                }
-            } else if (k == 5 && (fl & 1)) {
-                q[0] = -v[0];
-                q[1] = -v[1];
-                q[2] = v[2];
-                q[3] = v[3];
-            } else if (k != 5 && (fl & 1)) {
-                q[0] = v[0];
-                q[1] = -v[1];
-                q[2] = -v[2];
-                q[3] = v[3];
-            } else {
-                q[0] = v[0];
-                q[1] = v[1];
-                q[2] = v[2];
-                q[3] = v[3];
-            }
-            w[0] = q[0] << 2;
-            w[1] = q[1] << 2;
-            w[2] = q[2] << 2;
-            w[3] = q[3] << 2;
-            func_8001005C(j * 0x18 + *(s32*)(o + 4) + 4, w); // &bones[j].m
-        }
-    }
-    if (*(s16*)(o + 0x220) == 0x2A) {
-        pos = (*(s32*)(p + 0x10) << 16) + (*(s32*)(p + 0x20) << 16) / *(s32*)(p + 0x18);
-        len = (s16)(*(u16*)((*(u8* P32* P32*)(*(u8* P32*)(p + 0x28) + 4))[e[0]] + 0x10) - 1);
-        if (pos < (len / 2) << 16) {
-            a = Fix_Mul64(*(s32*)(*(u8* P32*)(o + 0x254) + 0x28C), pos * 2 / len);
+    POSE_ROOT(root, ch, mir, frac);
+    func_80066A60(*(u8* P32*)p, (u16*)root);
+    ch += 3;
+    for (i = 0; i < c[0xF]; i++) {
+        if (mir) {
+            j = D_800CC1B0[i];
         } else {
-            a = *(s32*)(*(u8* P32*)(o + 0x254) + 0x28C);
+            j = i;
         }
-        ang = (a * 0x28C) >> 16;
-        ang &= 0xFFF;
-        m.m[0][0] = ((s16*)gSinCosTbl)[ang * 2 + 1];
-        m.m[0][1] = ((s16*)gSinCosTbl)[ang * 2];
-        m.m[0][2] = 0;
-        m.m[1][0] = -m.m[0][1];
-        m.m[1][1] = m.m[0][0];
-        m.m[1][2] = 0;
-        m.m[2][0] = 0;
-        m.m[2][1] = 0;
-        m.m[2][2] = 0x1000;
+        if ((mask >> j) & 1) {
+            s16 boneFrac = frac >> 2;
+
+            POSE_BONE(q, i, ch, mir, boneFrac);
+            {
+                s32 w[4];
+                s32 d = j * 0x18 + *(s32*)(*(u8* P32*)p + 4) + 4; // &bones[j].m
+                s16* r = q;
+
+                w[0] = r[0] << 2;
+                w[1] = r[1] << 2;
+                w[2] = r[2] << 2;
+                w[3] = r[3] << 2;
+                func_8001005C(d, w);
+            }
+        }
+        ch += 4;
+    }
+    if (*(u16*)(*(u8* P32*)p + 0x220) == 0x2A) {
+        Mat m;
+
+        step = (*(s32*)(p + 0x20) << 16) / *(s32*)(p + 0x18);
+        len = (s16)(*(u16*)(Anim_Clip(p, *Anim_CurEvent(p)) + 0x10) - 1);
+        pos = (*(s32*)(p + 0x10) << 16) + step;
+        if (pos < (len / 2) << 16) {
+            a = Fix_Mul64(*(s32*)(*(u8* P32*)(*(u8* P32*)p + 0x254) + 0x28C), pos * 2 / len) * 0x28C >> 16;
+        } else {
+            a = *(s32*)(*(u8* P32*)(*(u8* P32*)p + 0x254) + 0x28C) * 0x28C >> 16;
+        }
+        {
+            s16 cs = Anim_Cos(a);
+            s16 sn = Anim_Sin(a);
+
+            m.m[0][0] = m.m[1][1] = cs;
+            m.m[0][1] = sn;
+            m.m[1][0] = -sn;
+            m.m[0][2] = m.m[1][2] = m.m[2][0] = m.m[2][1] = 0;
+            m.m[2][2] = 0x1000;
+        }
         gte_SetRotMatrix(&m);
-        s = *(u8* P32*)(o + 4) + 4; // columns of the bone 0 matrix / стовпці матриці кістки 0
-        gte_ldclmv(s);
-        gte_rtir();
-        gte_stclmv(s);
-        gte_ldclmv(s + 2);
-        gte_rtir();
-        gte_stclmv(s + 2);
-        gte_ldclmv(s + 4);
-        gte_rtir();
-        gte_stclmv(s + 4);
+        {
+            u8* col = *(u8* P32*)(*(u8* P32*)p + 4) + 4; // columns of the bone 0 matrix / стовпці матриці кістки 0
+
+            gte_ldclmv(col);
+            gte_rtir();
+            gte_stclmv(col);
+        }
+        {
+            u8* col = *(u8* P32*)(*(u8* P32*)p + 4) + 6;
+
+            gte_ldclmv(col);
+            gte_rtir();
+            gte_stclmv(col);
+        }
+        {
+            u8* col = *(u8* P32*)(*(u8* P32*)p + 4) + 8;
+
+            gte_ldclmv(col);
+            gte_rtir();
+            gte_stclmv(col);
+        }
         gte_SetRotMatrix(&m);
-        gte_ldv0(o + 0x1C);
-        gte_rtv0();
-        gte_stsv(o + 0x1C);
+        {
+            u8* v = *(u8* P32*)p + 0x1C;
+
+            gte_ldv0(v);
+            gte_rtv0();
+            gte_stsv(v);
+        }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Model_ApplyAnimFrame);
-#endif
 
 void func_8005E1D8(void* pp) {
     u8* p = pp;
