@@ -1003,7 +1003,7 @@ s32 func_8005DA38(u8* p) {
     r[0].x = *(u16*)(e + 0x70) + 0x280;
     r[0].y = 0x200 - r[0].h;
     LoadImage(&r[0], (u32*)(p + 0x14));
-    D_800D6118 = *(s16*)(p + 8);
+    D_800D6118[0] = *(s16*)(p + 8);
     return 0;
 }
 
@@ -1033,86 +1033,51 @@ s32 VramRow_Upload(u32* data, s32 n) {
     return n;
 }
 
-#ifdef NON_MATCHING
-// PlayerPal_UploadRows (I): ~38 instructions — the original masks the type (andi 0xFF) after writing the byte, although
-// the values are constants 0/1/2 (it seems the variable could be uninitialized on some path), and sets `m = 3` before
-// computing c*3; the rest is a shift caused by this
-// 2026-12-13: tried the type via s32 and u8 type = t (23 in the quick score, no andi), ternaries and if/else for the
-// type (47) — GCC knows the value is 0–2 and does not mask; andi in the original points to a value of unknown range —
-// 38
-// 2026-12-13 (wave 2): 38 → 16 — the type is computed in s32 tt and only then u8 t = tt (loop registers matched), c3 =
-// c * 3 shared by both branches, m = 3 before choosing c (then CSE does not substitute 3 into (c3 * 2 + m) << 8, as in
-// the original). Remaining: andi 0xFF at t = tt (GCC knows via nonzero_bits that tt ∈ 0..2; the mask would mean tt is
-// live on function entry), sllv instead of sll 1 (CSE takes 1 from the register of the comparison t == 1), li 3 before
-// the branch merge, order of the loop tail. Did not help: three separate ifs for tt (77), else if (37), writing t and
-// rereading D_8006B898[i][0] (50–72), m = 3 in both branches of the c choice (41)
-// 2026-12-13 (wave 3): Ghidra: t = 0; if (k > 8) { t = 2; if (k - 9 < 9) t = 1; }, D_800D6118 is read at every step.
-// Static inline u8 Kind_Of(k) gives andi 0xFF, but directly on the result (sb writes the masked v0, while the original
-// writes raw v1) and shifts the s-registers — 39; inline returning s32 (16–18); parameter p in the role of t (22, andi
-// moves to the comparisons) — 16
-// Purpose: for each player by gGameState->unk48[i] (0–8 → kind 0, 9–17 → kind 1, otherwise 2) uploads to VRAM
-// (VramRow_Upload, slots from D_800D6118) three rows of 0x100 bytes of data p + 0x14 chosen by color c, and writes
-// entry D_8006B898[i] = {kind, c, 3, first slot}; at the end — three shared rows from p + 0x1214 into slots 0x2B–0x2D.
-// Returns 0. Render: palettes (CLUT) in VRAM.
-// Checked against asm 2026-12-14: logic matches.
-// PlayerPal_UploadRows (I): ~38 інструкцій — оригінал маскує тип (andi 0xFF) після запису байта, хоча значення — сталі
-// 0/1/2 (схоже, змінна могла бути неініціалізованою на якомусь шляху), і ставить `m = 3` перед обчисленням c*3; решта —
-// зсув через це
-// 2026-12-13: спробувано тип через s32 і u8 type = t (23 у швидкій оцінці, без andi), тернарні й if/else для типу (47)
-// — GCC знає, що значення 0–2, і не маскує; andi в оригіналі вказує на значення невідомого діапазону — 38
-// 2026-12-13 (хвиля 2): 38 → 16 — тип рахується в s32 tt і лише потім u8 t = tt (регістри циклу збіглися), c3 = c * 3
-// спільне для обох гілок, m = 3 перед вибором c (тоді CSE не підставляє 3 у (c3 * 2 + m) << 8, як в оригіналі).
-// Лишилось: andi 0xFF при t = tt (GCC за nonzero_bits знає, що tt ∈ 0..2; маска означала б, що tt живе на вході
-// функції), sllv замість sll 1 (CSE бере 1 з регістра порівняння t == 1), li 3 до злиття гілок, порядок хвоста циклу.
-// Не допомогли: три окремі if для tt (77), else if (37), запис t і перечитування D_8006B898[i][0] (50–72), m = 3 в обох
-// гілках вибору c (41)
-// 2026-12-13 (хвиля 3): Ghidra: t = 0; if (k > 8) { t = 2; if (k - 9 < 9) t = 1; }, D_800D6118 читається на кожному
-// кроці. Static inline u8 Kind_Of(k) дає andi 0xFF, але одразу на результаті (sb пише замаскований v0, а в оригіналі —
-// сирий v1) і зсуває s-регістри — 39; inline, що повертає s32 (16–18); параметр p у ролі t (22, andi переходить до
-// порівнянь) — 16
-// Призначення: для кожного гравця за gGameState->unk48[i] (0–8 → вид 0, 9–17 → вид 1, інакше 2) вивантажує в VRAM
-// (VramRow_Upload, слоти з D_800D6118) три рядки по 0x100 байтів даних p + 0x14, обраних за кольором c, і пише запис
-// D_8006B898[i] = {вид, c, 3, перший слот}; наприкінці — три спільні рядки з p + 0x1214 у слоти 0x2B–0x2D. Повертає 0.
-// Рендер: палітри (CLUT) у VRAM.
-// Звірено з asm 2026-12-14: логіка збігається.
 typedef struct {
     /* 0x00 */ u8 pad0[0xA];
     /* 0x0A */ s8 unkA;
     /* 0x0B */ u8 padB[0x24 - 0xB];
 } Sel24;
 
+// Render: palettes (CLUT) in VRAM. For each player by gGameState->unk48[i] (0–8 → kind 0, 9–17 → kind 1, otherwise 2)
+// uploads to VRAM (VramRow_Upload, slots from D_800D6118[0]) three rows of 0x100 bytes of data p + 0x14 chosen by color
+// c, and writes entry D_8006B898[i] = {kind, c, 3, first slot}; at the end — three shared rows from p + 0x1214 into
+// slots 0x2B–0x2D. Returns 0.
+// Рендер: палітри (CLUT) у VRAM. Для кожного гравця за gGameState->unk48[i] (0–8 → вид 0, 9–17 → вид 1, інакше 2)
+// вивантажує в VRAM (VramRow_Upload, слоти з D_800D6118[0]) три рядки по 0x100 байтів даних p + 0x14, обраних за
+// кольором c, і пише запис D_8006B898[i] = {вид, c, 3, перший слот}; наприкінці — три спільні рядки з p + 0x1214 у слоти
+// 0x2B–0x2D. Повертає 0.
 s32 PlayerPal_UploadRows(u8* p) {
-    s32 n = D_800D6118;
+    s32 n = D_800D6118[0];
     u8* data;
     u8* q;
     s32 i;
     s32 j;
     s32 k;
-    u8 t;
-    s32 tt;
+    s32 t;
+    u8 kind;
     s32 c;
     s32 m;
-    s32 c3;
+    s32 row;
 
     D_8006B898[1][3] = 0xFF;
     D_8006B898[0][3] = 0xFF;
     data = p + 0x14;
     for (i = 0; i < gGameState->numPlayers; i++) {
         k = gGameState->unk48[i];
-        tt = 0;
+        kind = 0;
         if (k >= 9) {
-            tt = (u32)(k - 9) < 9 ? 1 : 2;
+            kind = (u32)(k - 9) < 9 ? 1 : 2;
         }
-        t = tt;
-        D_8006B898[i][0] = t;
+        t = D_8006B898[i][0] = kind;
         if (t != 2) {
-            m = 3;
             c = gGameState->numPlayers == 2 ? i : ((Sel24*)gPlayerRecs)[i].unkA;
-            c3 = c * 3;
+            m = 3;
+            row = c * 6;
             if (t == 1) {
-                q = data + ((c3 * 2 + m) << 8);
+                q = data + ((row + m) << 8);
             } else {
-                q = data + (c3 << 9);
+                q = data + (row << 8);
             }
             for (j = 0; j < m; j++) {
                 VramRow_Upload((u32*)q, n);
@@ -1124,18 +1089,17 @@ s32 PlayerPal_UploadRows(u8* p) {
             D_8006B898[i][2] = m;
             D_8006B898[i][3] = n - m;
         }
-        D_800D6118 = n;
+        D_800D6118[0] = n;
     }
-    for (j = 0, q = data + 0x1200, n = 0x2B; j < 3; j++) {
+    n = 0x2B;
+    q = data + 0x1200;
+    for (j = 0; j < 3; j++) {
         VramRow_Upload((u32*)q, n);
         n++;
         q += 0x100;
     }
     return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", PlayerPal_UploadRows);
-#endif
 
 s32 func_8005DD9C(s32 i) {
     return D_8006B898[i][3];

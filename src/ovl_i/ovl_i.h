@@ -85,7 +85,7 @@ extern u8 D_800D4B88[];
 extern s8 D_8006B49C[];
 extern s16 gIdMapPool[];
 extern u8 D_80053254[];
-extern s32 D_800D6118;
+extern s32 D_800D6118[];
 extern s32 D_8005AD2C;
 extern char D_8005243C[];
 extern u8 D_8006B8B4[];

@@ -57,6 +57,8 @@ class Mini:
         ins='';rg=[];line=1
         for k,v in enumerate(vs):
             q,_=vt.find_def(v+'\n',s.func)
+            for h in set(re.findall(r'^static inline [^;{}()]*?\b(\w+)\(',v[:q],re.M)): v=re.sub(r'\b%s\('%h,'%s__v%d('%(h,k),v)
+            q,_=vt.find_def(v+'\n',s.func)
             v=v[:q]+re.sub(r'\b'+s.func+r'\(',s.func+'__%d('%k,v[q:],count=1); rg.append((line,line+v.count('\n')+1)); ins+=v+'\n'; line+=v.count('\n')+1
         asm,errs=s.comp(ins); bad=set(); hard=False
         for e in errs:
