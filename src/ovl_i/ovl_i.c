@@ -2399,41 +2399,6 @@ void TexUV_SetRot90(u8* s, s32 mode, s32* t, s32 cx, s32 cy) {
     s[9] = s[0xB] + ((u8*)t)[0xC] - 1;
 }
 
-#ifdef NON_MATCHING
-// Pano_Init (I): 23 instructions (2026-10-30; was 31) — the order of PanoState field writes after bzero was found by
-// ordperm.py (trying permutations in the preprocessed TU, 7 restarts — nothing better); permuter (600 s) — only hacks.
-// The original loads D_8005B394/D_8005B390 (lhu) right after bzero, before the writes to m; local s16 x, y read before
-// m = gPanoState or between the writes (2026-10-30) give the same code (31)
-// 2026-12-13 (wave 2): extern s32 D_8005B390[] in the whole TU (D_8005B390[0]) — 27, because array reads are not merged
-// and happen twice; with local x/y (s32 or s16) and D_8005B390[1] instead of D_8005B394 — 20–21
-// 2026-12-13 (wave 4): 20 → 4 — the order of field writes found by hill climbing (i_scr/hill.py: swaps and moves of
-// lines, ~140 rounds of 24 variants). Remaining: D_8005B390 (lhu a3) is loaded before the prev/unk20 writes, in the
-// original — after; variable y with a shared register for y and y + 0x100 gives 26
-// 2026-12-13 (wave 5): the "4" from wave 4 was 17 — fast.py did not compare sh/sw offsets (i_scr/fast5.py counts them).
-// Reading D_8005B390/394 via a struct (PanoOrg, u16 v) into variables x/y: x is read after the prev/unk20 writes, as in
-// the original; hill climbing (hill5) — 7 (length 61 vs 62): li 0x3048 and addiu a0 (argument of Mem_Set32) come
-// earlier in the original; all writes via gPanoState-> without m put li 0x3048 in place (11 before climbing, 9 after)
-// 2026-12-13 (wave 6): writes prev/size/unk20 — between the reads of y and x (global reads do not move across writes to
-// m), the rest after x; climbing from the natural field order (11) — 6 (qd, with offsets): remaining li 0x3048 before
-// lui y (ours has %hi y in v1, not in a2) and the position of sw unk18 (volatile) before cur/unk14/unk4
-// Checked against asm 2026-12-14: logic matches.
-// Pano_Init (I): 23 інструкції (2026-10-30; було 31) — порядок записів полів PanoState після bzero знайдено ordperm.py
-// (перебір перестановок у препроцесованому TU, 7 перезапусків — кращого немає); permuter (600 с) — лише хаки. Оригінал
-// завантажує D_8005B394/D_8005B390 (lhu) одразу після bzero, ще до записів у m; локальні s16 x, y, прочитані до m =
-// gPanoState або між записами (2026-10-30), дають той самий код (31)
-// 2026-12-13 (хвиля 2): extern s32 D_8005B390[] у всьому TU (D_8005B390[0]) — 27, бо читання масиву не об’єднуються і
-// йдуть двічі; з локальними x/y (s32 чи s16) і D_8005B390[1] замість D_8005B394 — 20–21
-// 2026-12-13 (хвиля 4): 20 → 4 — порядок записів полів знайдено сходженням (i_scr/hill.py: обміни й перенесення рядків,
-// ~140 раундів по 24 варіанти). Лишилось: D_8005B390 (lhu a3) завантажується перед записами prev/unk20, в оригіналі —
-// після; змінна y зі спільним регістром для y і y + 0x100 дає 26
-// 2026-12-13 (хвиля 5): «4» з хвилі 4 було 17 — fast.py не порівнював зміщення sh/sw (i_scr/fast5.py рахує їх). Читання
-// D_8005B390/394 через структуру (PanoOrg, u16 v) у змінні x/y: x читається після записів prev/unk20, як в оригіналі;
-// сходження (hill5) — 7 (довжина 61 проти 62): li 0x3048 і addiu a0 (аргумент Mem_Set32) в оригіналі раніше; усі записи
-// через gPanoState-> без m ставлять li 0x3048 на місце (11 до сходження, 9 після)
-// 2026-12-13 (хвиля 6): записи prev/size/unk20 — між читаннями y і x (читання глобальних не переходять через записи в
-// m), решта після x; сходження від природного порядку полів (11) — 6 (qd, з зміщеннями): лишилось li 0x3048 перед lui y
-// (у нас %hi y у v1, а не в a2) і місце sw unk18 (volatile) перед cur/unk14/unk4
-// Звірено з asm 2026-12-14: логіка збігається.
 extern s32 D_8005B390;
 extern s32 D_8005B394;
 #ifdef PC_PORT
@@ -2448,37 +2413,34 @@ void DecDCTinSync(s32 a);
 void DecDCToutSync(s32 a);
 void DecDCToutCallback(void* f);
 
-typedef struct { u16 v; } PanoOrg;
-void Pano_Init(void) {
-    PanoState* m;
-    s32 x;
-    s32 y;
 
+// Allocates and clears the panorama state gPanoState: empty slots and columns, the VRAM rectangle starts at the origin
+// D_8005B390/D_8005B394; then resets the MDEC and installs the DecDCTout callback D_80013AE4.
+// Виділяє й очищає стан панорами gPanoState: порожні слоти й колонки, прямокутник VRAM починається від
+// D_8005B390/D_8005B394; далі скидає MDEC і ставить обробник DecDCTout D_80013AE4.
+void Pano_Init(void) {
     gPanoState = Mem_Alloc(sizeof(PanoState), 1);
     bzero(gPanoState, sizeof(PanoState));
-    m = gPanoState;
-    y = ((PanoOrg*)&D_8005B394)->v;
-    m->size = sizeof(PanoState);
-    m->prev = -1;
-    m->unk20 = 1;
-    x = ((PanoOrg*)&D_8005B390)->v;
-    m->unk18 = 0;
-    m->cur = 0;
-    m->unk14 = 0;
-    m->unk4 = -1;
-    m->numSlots = 0;
-    m->loX = x;
-    m->seg = -1;
-    m->loY = y;
-    m->hiY = y;
-    m->colEnd[0] = y + 0x100;
-    m->colEnd[1] = y + 0x100;
-    m->pos = -1;
-    m->colEnd[2] = y + 0x100;
-    m->colEnd[3] = y + 0x100;
-    m->unk24 = 0;
-    m->hiX = x;
-    Mem_Set32(m->slots, 0, sizeof(m->slots));
+    gPanoState->size = sizeof(PanoState);
+    gPanoState->prev = -1;
+    gPanoState->unk20 = 1;
+    gPanoState->unk18 = 0;
+    gPanoState->cur = 0;
+    gPanoState->unk14 = 0;
+    gPanoState->unk4 = -1;
+    gPanoState->numSlots = 0;
+    gPanoState->seg = -1;
+    gPanoState->pos = -1;
+    gPanoState->unk24 = 0;
+    gPanoState->loX = D_8005B390;
+    gPanoState->loY = D_8005B394;
+    gPanoState->hiX = D_8005B390;
+    gPanoState->hiY = D_8005B394;
+    gPanoState->colEnd[0] = D_8005B394 + 0x100;
+    gPanoState->colEnd[1] = D_8005B394 + 0x100;
+    gPanoState->colEnd[2] = D_8005B394 + 0x100;
+    gPanoState->colEnd[3] = D_8005B394 + 0x100;
+    Mem_Set32(gPanoState->slots, 0, sizeof(gPanoState->slots));
     gPanoState->mode = 2;
     DecDCTinSync(0);
     DecDCToutSync(0);
@@ -2486,9 +2448,6 @@ void Pano_Init(void) {
     DecDCToutCallback(D_80013AE4);
     ExitCriticalSection();
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Pano_Init);
-#endif
 
 extern s32 D_8005B390;
 extern s32 D_8005B394;
