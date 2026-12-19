@@ -115,30 +115,26 @@ s32 Vlc_BuildTables(u8* a, u8* b, u16* vals) {
     return r;
 }
 
-#ifdef NON_MATCHING
-// Vlc_Decode (vlc): the structure, blocks and instruction order match, 64 of 112 mismatches —
-// only register allocation (in the original q is in v1, buf in a3, bits in t0, src in t1).
-// 2026-12-16: `buf <<= n; … buf |= *src++ << bits` as two statements (in VLC_SKIP and the escape): 66 -> 27. Left: the
-// original loads v (lhu into the vp register) before n and keeps the src load in v0's place. Worse: the escape as one
-// expression (61), VLC_SKIP(*lp) (73), v/n read straight from the tables (48-90), other types of v, n, q (27-28)
-// Vlc_Decode (vlc): структура, блоки й порядок інструкцій збігаються, 64 з 112 розбіжностей —
-// лише розподіл регістрів (в оригіналі q у v1, buf у a3, bits у t0, src у t1).
-// 2026-12-16: `buf <<= n; … buf |= *src++ << bits` двома операторами (у VLC_SKIP і в escape): 66 -> 27. Лишилося:
-// оригінал читає v (lhu у регістр vp) раніше за n і тримає завантаження src на місці v0. Гірше: escape одним виразом
-// (61), VLC_SKIP(*lp) (73), v/n прямо з таблиць (48–90), інші типи v, n, q (27–28)
-#define VLC_SKIP(n)                    \
-    buf <<= (n);                       \
-    bits += (n);                       \
-    if (bits & 0x10) {                 \
-        bits &= 0xF;                   \
-        buf |= *src++ << bits;         \
-    } else {                           \
-        bits &= 0xF;                   \
+// Drops n bits from buf and, when 16 have been used up, adds the next word (via w)
+// Відкидає n бітів із buf, а коли використано 16, додає наступне слово (через w)
+#define VLC_SKIP(n, w)     \
+    buf <<= (n);           \
+    bits += (n);           \
+    if (bits & 0x10) {     \
+        bits &= 0xF;       \
+        w = *src++;        \
+        w <<= bits;        \
+        buf |= w;          \
+    } else {               \
+        bits &= 0xF;       \
     }
 
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
-// stores).
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// Unpacks one movie frame from the bitstream src into run/level codes for the MDEC in dst: 10 bits of DC (0x1FF - the
+// end), then AC codes by two tables: 13 bits (lenA/valA) or, for codes below 0x20, 9 more bits (lenB/valB). Value
+// 0x7C1F - the next 16 bits as they are, 0xFE00 - the end of the block. Pads the output to 0x80 bytes with 0xFE00
+// Розпаковує кадр відео з потоку бітів src у коди run/level для MDEC у dst: 10 бітів DC (0x1FF — кінець), далі коди AC
+// за двома таблицями: 13 бітів (lenA/valA) або, для кодів менших за 0x20, ще 9 бітів (lenB/valB). Значення 0x7C1F —
+// наступні 16 бітів як є, 0xFE00 — кінець блоку. Доповнює вихід до 0x80 байтів значенням 0xFE00
 s32 Vlc_Decode(u16* src, u16* dst) {
     u32 buf;
     s32 bits;
@@ -148,11 +144,10 @@ s32 Vlc_Decode(u16* src, u16* dst) {
     u16* valA;
     u16* valB;
     u8* lp;
-    u16* vp;
     u32 c;
     u32 q;
     u32 v;
-    s32 n;
+    s32 t;
 
     bits = 0;
     start = dst;
@@ -170,24 +165,26 @@ dc:
     if (c == 0x1FF) {
         goto end;
     }
-    VLC_SKIP(10);
-    *dst++ = c | q;
+    VLC_SKIP(10, v);
+    c |= q;
+    *dst++ = c;
 ac:
     c = buf >> 19;
     if (c < 0x20) {
-        VLC_SKIP(8);
+        VLC_SKIP(8, c);
         c = buf >> 23;
         lp = lenB + c;
-        vp = valB;
-        vp += c;
+        // the address of the value, then the value itself
+        // адреса значення, далі саме значення
+        v = (u32)(valB + c);
+        v = *(u16*)v;
     } else {
         lp = lenA + c;
-        vp = valA;
-        vp += c;
+        v = (u32)(valA + c);
+        v = *(u16*)v;
     }
-    v = *vp;
-    n = *lp;
-    VLC_SKIP(n);
+    t = *lp;
+    VLC_SKIP(t, c);
     if (v != 0x7C1F) {
         *dst++ = v;
         if (v != 0xFE00) {
@@ -196,28 +193,28 @@ ac:
         c = buf >> 22;
         goto dc;
     }
-    *dst++ = buf >> 16;
+    c = buf >> 16;
+    *dst++ = c;
+    c = *src++;
     buf <<= 16;
-    buf |= *src++ << bits;
+    c <<= bits;
+    buf |= c;
     goto ac;
 end:
-    n = (s32)dst - (s32)start - 4;
-    if (n & 0x7F) {
+    c = (s32)dst - (s32)start - 4;
+    if (c & 0x7F) {
         if ((s32)dst & 2) {
             *dst++ = 0xFE00;
-            n += 2;
+            c += 2;
         }
-        while (n & 0x7F) {
+        while (c & 0x7F) {
             *(u32*)dst = 0xFE00FE00;
-            n += 4;
+            c += 4;
             dst += 2;
         }
     }
     return 0;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/vlc", Vlc_Decode);
-#endif
 
 // Motorcycle parameters (36 bytes)
 // Параметри мотоцикла (36 байтів)
