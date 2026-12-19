@@ -57,7 +57,7 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   hot-plugging at any time; two control schemes for gamepads: Classic (the original layout) and Modern (analog
   stick steering, triggers for the throttle and the brake).
 
-**Status:** the game has not been played through to the end yet, but most likely it can be: 1714 of 1718 functions
+**Status:** the game has not been played through to the end yet, but most likely it can be: 1714 of 1717 functions
 (99%) compile back into PS1 code byte-identical to the original, and the other 3 are close C drafts that may still
 differ in places. This is an alpha, so expect bugs.
 
@@ -123,7 +123,7 @@ before). **Found a bug?** Open an issue and attach both logs.
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - playing the game through to the end and fixing what turns up;
-- the full decompilation: matching the remaining 3 functions, so that all 1718 equal the original byte for byte.
+- the full decompilation: matching the remaining 3 functions, so that all 1717 equal the original byte for byte.
 
 ## Decompilation status
 
