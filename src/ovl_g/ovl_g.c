@@ -5316,8 +5316,8 @@ extern s32 D_800CC954[];
 void func_8001064C(void);
 void Faces_DrawTexturedClip(Racer* o, s32 i);
 void Faces_DrawTextured(Racer* o, s32 i);
-void Road_DrawFacesClip(u8* ob, s32 g);
-void Road_DrawFaces(u8* ob, s32 g);
+void Road_DrawFacesClip(Racer* o, s32 g);
+void Road_DrawFaces(Racer* o, s32 g);
 void Faces_DrawGouraudClip(Racer* o, s32 i);
 void Faces_DrawGouraud(Racer* o, s32 i);
 void Model_HighlightFace(u8* o);
@@ -5366,10 +5366,10 @@ void Model_DrawPartsMasked(u8* o) {
         if (m & 1) {
             if (m & 2) {
                 if (m & 4) {
-                    Road_DrawFacesClip(o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
+                    Road_DrawFacesClip((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
                     Faces_DrawGouraudClip((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6));
                 } else {
-                    Road_DrawFaces(o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
+                    Road_DrawFaces((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
                     Faces_DrawGouraud((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6));
                 }
             } else if (m & 4) {
@@ -6957,20 +6957,9 @@ void Faces_DrawTextured(Racer* o, s32 i) {
 #undef SP_W50
 #undef SP_PRIM
 
-#ifdef NON_MATCHING
-// Road_DrawFacesClip (G): 373 structural differences (2026-10-29) — a draft made from the Road_DrawFaces draft (the
-// same code plus face clipping by gVertClip and copying only the first four words; depth is computed twice — to choose
-// a far/near face and inside the near one). Remaining is the same as in Road_DrawFaces.
-// Road_DrawFacesClip (G): 373 структурні розбіжності (2026-10-29) — нарис, зроблений з чернетки Road_DrawFaces (той
-// самий код плюс відсікання грані за gVertClip і копіювання лише перших чотирьох слів; глибина рахується двічі — для
-// вибору далекої/близької грані і всередині близької). Лишилося те саме, що й у Road_DrawFaces.
 extern u32* P32 D_800CCE2C;
 extern u8* P32 D_800CCE28;
 extern u8* P32 D_800CCE34;
-extern u32* P32 D_1F800020;
-extern u32* P32 D_1F800028;
-extern u32 D_1F800034;
-extern u32 D_1F800038;
 extern u32 D_800CC874[];
 extern u32 D_800CC914[];
 extern u8 D_800CCA58[];
@@ -6980,30 +6969,55 @@ extern u16 gPalClutIds[];
 extern u16 D_8005B370;
 extern u32 D_800523AC[];
 
+
 #ifndef PC_PORT
-#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
+#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012\n\tnop")
 #endif // PC_PORT
 
-// Face in scratchpad (0x1F80003C): header (bits 0..3 of word 2 — strip kind), uv and vertex numbers
-// Грань у scratchpad (0x1F80003C): заголовок (біти 0..3 слова 2 — вид смуг), uv і номери вершин
+// Road face in scratchpad (0x1F80003C): strip kind (lanes, bits 0..3) and palette row (bits 4..5), uv with clut and
+// tpage, vertex numbers
+// Грань дороги у scratchpad (0x1F80003C): вид смуг (lanes, біти 0..3) і рядок палітр (біти 4..5), uv з clut і tpage,
+// номери вершин
 typedef struct {
     /* 0x00 */ u16 fl;
     /* 0x02 */ u16 lanes;
-    /* 0x04 */ u32 uv0;
-    /* 0x08 */ u32 uv1;
+    /* 0x04 */ u16 uv0;
+    /* 0x06 */ u16 clut;
+    /* 0x08 */ u16 uv1;
+    /* 0x0A */ u16 tpage;
     /* 0x0C */ u16 uv2;
     /* 0x0E */ u16 uv3;
     /* 0x10 */ u16 v[4];
 } SpRoad;
 
+// Step from one strip to the next along an edge of the road (0x1F800054, one per edge)
+// Крок від смуги до смуги вздовж краю дороги (0x1F800054, по одному на край)
+typedef struct {
+    /* 0x0 */ s32 x;
+    /* 0x4 */ s32 y;
+    /* 0x8 */ s32 z;
+    /* 0xC */ s32 pad;
+} RoadStep;
+
+// Texture coordinate of a strip corner in D_800CC8B4 / Координата текстури кута смуги в D_800CC8B4
+typedef struct {
+    /* 0x0 */ u16 uv;
+    /* 0x2 */ u16 pad;
+} RoadUv;
+
 #define SP_R ((SpRoad*)0x1F80003C)
+#define SP_LANES (*(u16*)0x1F80003E)
+#define SP_UV0 (*(u32*)0x1F800040)
+#define SP_UV1 (*(u32*)0x1F800044)
+#define SP_UV2 (*(u16*)0x1F800048)
+#define SP_UV3 (*(u16*)0x1F80004A)
+#define SP_W4C (*(u32*)0x1F80004C)
+#define SP_W50 (*(u32*)0x1F800050)
+#define SP_PRIM (*(u32* P32*)0x1F800020)
+#define SP_LAST (*(u32* P32*)0x1F800028)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+#define VCOL(v) palFar[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-// Increment along the strip (0x1F800054, 16 bytes each) and of the shade (0x1F800074)
-// Приріст уздовж смуги (0x1F800054, по 16 байтів) і відтінку (0x1F800074)
-#define SP_DV ((s32(*)[4])0x1F800054)
-#define SP_DS ((s16*)0x1F800074)
 
 #ifdef PC_PORT
 // Road faces nearer than this are drawn in strips with their lane markings, farther ones as one simple quad, on which
@@ -7019,420 +7033,152 @@ typedef struct {
 #define ROAD_ROW(z) (ABS(z) / 512)
 #endif
 
-// Clip flags of new subdivision vertex p (depth, screen bounds), as in Quad_SubdivideGT4
-// Прапорці відсікання нової вершини поділу p (глибина, межі екрана), як у Quad_SubdivideGT4
-static inline void Sub_Flags(SubVtx* p, s32 one) {
-    u32 sxy = p->sxy;
-    s32 z = p->z;
-    u8 f = (sxy & 0x8000) >> 15;
-    u8 m = one << ((z < 0xC800) + (z < 0x19000 ? 6 : 5));
-
-    if (z < 0x2800) {
-        m |= 0x10;
-    }
-    if ((s32)sxy >> 16 < 0) {
-        m |= 8;
-    }
-    if ((s32)sxy >> 16 > 0xF0) {
-        m |= 4;
-    }
-    if ((sxy & 0xFFFF) > 0x180) {
-        f++;
-    }
-    SUB_FLAGS(p) = m | f;
+// The largest of four / Найбільше з чотирьох
+static inline s32 Max4_I(s32 a, s32 b, s32 c, s32 d) {
+    a = Max_I(a, b);
+    c = Max_I(c, d);
+    return Max_I(a, c);
 }
 
-// Road marking (a strip of color col between subdivision vertices 0x1F800100..): far — POLY_F4, near — subdivision
+// Clip bits common to all four vertices of road face r (0 — the face may be visible)
+// Біти відсікання, спільні для всіх чотирьох вершин грані дороги r (0 — грань може бути видима)
+static inline s32 Road_ClipAnd(SpRoad* r) {
+    s32 f = 0xF;
+    s32 i;
+
+    for (i = 0; i < 4; i++) {
+        f &= gVertClip[r->v[i]];
+    }
+    return f;
+}
+
+// Road marking of color col between subdivision vertices SUB_VTX[0..3]: a far one (z ≥ 0x640) is a POLY_F4, a near one
+// goes through Quad_Subdivide
+// Дорожня розмітка кольору col між вершинами поділу SUB_VTX[0..3]: далека (z ≥ 0x640) — один POLY_F4, близьку ділить
 // Quad_Subdivide
-// Розмітка (смуга кольору col між вершинами поділу 0x1F800100..): далеко — POLY_F4, близько — поділ Quad_Subdivide
 static inline void Road_Mark(s32 z, u32 col) {
     if (z < 0x640) {
         Quad_Subdivide(4, 0x1030200, col);
     } else {
-        if (D_1F800020 + 6 >= (u32*)gPrimEnd) {
-            D_1F800020 = PrimBuf_Alloc(D_1F800020, 0x18);
+        if (SP_PRIM + 6 >= (u32*)gPrimEnd) {
+            SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x18);
         }
-        *D_1F800020 = (u32)D_1F800028 | 0x05000000;
-        D_1F800020[1] = col | 0x28000000;
-        D_1F800020[2] = SUB_VTX[0].sxy;
-        PREC_COPY(&D_1F800020[2], &SUB_VTX[0].sxy);
-        D_1F800020[3] = SUB_VTX[1].sxy;
-        PREC_COPY(&D_1F800020[3], &SUB_VTX[1].sxy);
-        D_1F800028 = D_1F800020;
-        D_1F800020[4] = SUB_VTX[2].sxy;
-        PREC_COPY(&D_1F800020[4], &SUB_VTX[2].sxy);
-        D_1F800020[5] = SUB_VTX[3].sxy;
-        PREC_COPY(&D_1F800020[5], &SUB_VTX[3].sxy);
-        D_1F800020 += 6;
+        Prim_AddF4(col, &SUB_VTX[0], &SUB_VTX[1], &SUB_VTX[2], &SUB_VTX[3]);
     }
 }
 
-// Variant of Road_DrawFaces with clipping: a face is skipped if all vertices are beyond one edge (gVertClip). Road
-// surface of face group g of model o: far faces (z ≥ 0x1000) — one POLY_GT4, near ones are split lengthwise into strips
-// (count — top 4 bits of D_800CC914[kind]), lights the vertices (llv0bk), draws the marking (D_800523AC) and textured
-// strips via Quad_SubdivideGT4Road with uv and clut from D_800CC8B4 / gPalClutIds
-// Checked against asm 2026-12-14: fixed z in Road_Mark — it is the largest z of the face; the vertex lighting loop
-// overwrote it (z = p->z), the vertex depth flags now take p->z directly.
-// Варіант Road_DrawFaces із відсіканням: грань пропускається, якщо всі вершини поза одним краєм (gVertClip). Дорожнє
-// покриття групи граней g моделі o: далекі грані (z ≥ 0x1000) — один POLY_GT4, близькі ділить уздовж на смуги
-// (кількість — старші 4 біти D_800CC914[вид]), освітлює вершини (llv0bk), малює розмітку (D_800523AC) і текстуровані
-// смуги через Quad_SubdivideGT4Road з uv і clut з D_800CC8B4 / gPalClutIds
-// Звірено з asm 2026-12-14: виправлено z у Road_Mark — це найбільша z грані; цикл освітлення вершин переписував її (z =
-// p->z), прапорці глибини вершини тепер беруть p->z напряму.
-void Road_DrawFacesClip(u8* ob, s32 g) {
-    u8* P32* o = (u8* P32*)ob;
+// Road_DrawFaces that skips faces with all vertices beyond the same screen edge
+// Road_DrawFaces, що пропускає грані, усі вершини яких лежать за тим самим краєм екрана
+void Road_DrawFacesClip(Racer* o, s32 g) {
     s32 idx[4];
     SubVtx v[18];
     s32 n;
     u32* w;
-    s32 i;
-    s32 j;
-    s32 z;
-    s32 k;
-    u32 lanes;
-    u32 bits;
-    u32 marks;
-    s32 tex;
-    s32 row;
-    s32 otz;
-    u32 sh;
-    u32 col;
-    s32 one;
-    SubVtx* p;
-    SubVtx* q;
-    u16* uv;
-    u16 c;
-    u8 f;
-    s32 zn;
+    ModelDef* m;
+    s32* palFar = D_800D4CA8;
 
-    n = *(s32*)(*(u8* P32*)(*o + 0x28) + g * 12 + 8);
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    D_1F800020 = (u32*)gDisp->primNext;
-    D_800CCE34 = *(u8* P32*)(*o + 0x34) + 4;
-    D_800CCE28 = *(u8* P32*)(*o + 0x34) + 4;
-    w = (u32*)(*(u8* P32*)(*o + 0x3C) + *(s32*)(*(u8* P32*)(*o + 0x28) + g * 12));
-    one = 1;
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
+    SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE34 = o->def->data + 4;
+    D_800CCE28 = m->data + 4;
+    n = FACE_GROUP(o->def, g).numQuads;
+    w = (u32*)(o->def->facesG + FACE_GROUP(o->def, g).first);
     for (; n != 0; n--, w += 6) {
-        f = 0xF;
-        *(u32*)0x1F80004C = w[4];
-        *(u32*)0x1F800050 = w[5];
-        for (i = 0; i < 4; i++) {
-            f &= gVertClip[SP_R->v[i]];
+        s32 i;
+        s32 j;
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 d;
+        s32 z;
+        s32 word;
+        s32 f;
+
+        SP_W4C = w[4];
+        SP_W50 = w[5];
+        f = Road_ClipAnd(SP_R);
+        if (f != 0) {
+            continue;
         }
-        if (f == 0) {
-            for (i = 0; i < 4; i++) {
-                ((u32*)SP_R)[i] = w[i];
-            }
-            zn = VTX_Z(SP_R->v[0]);
-            j = VTX_Z(SP_R->v[1]);
-            k = VTX_Z(SP_R->v[2]);
-            i = VTX_Z(SP_R->v[3]);
-            z = Max_I(Max_I(zn, j), Max_I(k, i));
-            if (z >= ROAD_NEAR_Z) {
-                c = *(u16*)((u8*)gPalClutIds + (SP_R->lanes >> 1 & 0x18));
-                *(u16*)0x1F800046 = D_8005B370;
-                *(u16*)0x1F800042 = c;
-                if (D_1F800020 + 13 >= (u32*)gPrimEnd) {
-                    D_1F800020 = PrimBuf_Alloc(D_1F800020, 0x34);
-                }
-                k = Otz_FromZ(z);
-                *D_1F800020 = D_800CCE2C[k] | 0x0C000000;
-                p = (SubVtx*)D_1F800020;
-                D_1F800020[1] = VCOL(SP_R->v[0]) | 0x3C000000;
-                D_1F800020[3] = SP_R->uv0;
-                D_1F800020[2] = SXY(SP_R->v[0]);
-                PREC_COPY(&D_1F800020[2], &SXY(SP_R->v[0]));
-                D_1F800020[4] = VCOL(SP_R->v[1]);
-                D_1F800020[6] = SP_R->uv1;
-                D_1F800020[5] = SXY(SP_R->v[1]);
-                PREC_COPY(&D_1F800020[5], &SXY(SP_R->v[1]));
-                D_1F800020[7] = VCOL(SP_R->v[3]);
-                D_1F800020[8] = SXY(SP_R->v[3]);
-                PREC_COPY(&D_1F800020[8], &SXY(SP_R->v[3]));
-                D_1F800020[9] = SP_R->uv3;
-                D_1F800020[10] = VCOL(SP_R->v[2]);
-                D_1F800020[12] = SP_R->uv2;
-                D_1F800020[11] = SXY(SP_R->v[2]);
-                PREC_COPY(&D_1F800020[11], &SXY(SP_R->v[2]));
-                D_800CCE2C[k] = (u32)p;
-                D_1F800020 += 13;
-            } else {
-                z = Max_I(Max_I(zn, j), Max_I(k, i));
-                memset(idx, 0, 0x10);
-                idx[3] = one;
-                k = (SP_R->lanes & 0xF) * 4;
-                tex = (SP_R->lanes >> 2) & 0xC;
-                marks = *(u32*)((u8*)D_800CC914 + k);
-                lanes = marks >> 28;
-                row = D_800CCA58[ROAD_ROW(z)];
-                bits = *(u32*)((u8*)D_800CC874 + k);
-                otz = Otz_FromZ(z);
-                idx[1] = lanes * 2;
-                idx[2] = lanes * 2 + 1;
-                for (i = 0; i < 4; i++) {
-                    p = &v[idx[i]];
-                    gte_ldv0(D_800CCE28 + SP_R->v[i] * 8);
-                    gte_llv0bk();
-                    gte_stlvnl(p);
-                    p->z <<= 8;
-                    p->x <<= 8;
-                    p->y <<= 8;
-                    gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
-                    gte_rtps_b();
-                    gte_stsxy(&p->sxy);
-                    c = *(u8*)(D_800CCE34 + SP_R->v[i] * 8 + 6);
-                    p->shade = c;
-                    p->c.rgb = (p->c.rgb & 0xFF000000) | (D_800D4CA8[c] & 0xFFFFFF);
-                    SUB_FLAGS(p) = gVertClip[SP_R->v[i]] | (one << ((p->z < 0xC800) + (p->z < 0x32000 ? 6 : 5)));
-                }
-                k = D_800CCA10[lanes];
-                for (i = 0; i < 2; i++) {
-                    p = &v[lanes * 2 + i];
-                    q = &v[i];
-                    SP_DV[i][0] = (p->x - q->x) * k >> 12;
-                    SP_DV[i][1] = (p->y - q->y) * k >> 12;
-                    SP_DV[i][2] = (p->z - q->z) * k >> 12;
-                    SP_DS[i] = (p->shade - q->shade) * k >> 12;
-                }
-                for (j = 2; j < (s32)(lanes * 2); j += 2) {
-                    for (i = 0; i < 2; i++) {
-                        q = &v[j + i - 2];
-                        p = &v[j + i];
-                        p->x = q->x + SP_DV[i][0];
-                        p->y = q->y + SP_DV[i][1];
-                        p->z = q->z + SP_DV[i][2];
-                        gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
-                        gte_rtps_b();
-                        gte_stsxy(&p->sxy);
-                        p->shade = q->shade + SP_DS[i];
-                        p->c.rgb = (p->c.rgb & 0xFF000000) | (D_800D4CA8[p->shade & 0xFF] & 0xFFFFFF);
-                        Sub_Flags(p, one);
-                    }
-                }
-                D_1F800028 = (u32*)D_800CCE2C[otz];
-                sh = 0;
-                for (j = 0; j < (s32)(lanes * 2); j += 2, sh += 4) {
-                    col = (marks >> sh) & 3;
-                    if (col != 0) {
-                        col = D_800523AC[col];
-                        for (i = 0; i < 2; i++) {
-                            q = &v[j + i];
-                            SUB_VTX[i].y = q->y + (SP_DV[i][1] >> 6);
-                            SUB_VTX[i].x = q->x + (SP_DV[i][0] >> 6);
-                            SUB_VTX[i + 2].x = SUB_VTX[i].x + (SP_DV[i][0] >> 5);
-                            SUB_VTX[i + 2].y = SUB_VTX[i].y + (SP_DV[i][1] >> 5);
-                            SUB_VTX[i].z = q->z + (SP_DV[i][2] >> 6);
-                            SUB_VTX[i + 2].z = SUB_VTX[i].z + (SP_DV[i][2] >> 5);
-                        }
-                        for (i = 0; i < 4; i++) {
-                            p = &SUB_VTX[i];
-                            gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
-                            gte_rtps_b();
-                            gte_stsxy(&p->sxy);
-                            Sub_Flags(p, one);
-                        }
-                        Road_Mark(z, col);
-                    }
-                    col = (marks >> (sh + 2)) & 3;
-                    if (col != 0) {
-                        col = D_800523AC[col];
-                        for (i = 0; i < 2; i++) {
-                            q = &v[j + i + 2];
-                            SUB_VTX[i + 2].x = q->x - (SP_DV[i][0] >> 6);
-                            SUB_VTX[i + 2].y = q->y - (SP_DV[i][1] >> 6);
-                            SUB_VTX[i + 2].z = q->z - (SP_DV[i][2] >> 6);
-                            SUB_VTX[i].x = SUB_VTX[i + 2].x - (SP_DV[i][0] >> 5);
-                            SUB_VTX[i].y = SUB_VTX[i + 2].y - (SP_DV[i][1] >> 5);
-                            SUB_VTX[i].z = SUB_VTX[i + 2].z - (SP_DV[i][2] >> 5);
-                        }
-                        for (i = 0; i < 4; i++) {
-                            p = &SUB_VTX[i];
-                            gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
-                            gte_rtps_b();
-                            gte_stsxy(&p->sxy);
-                            Sub_Flags(p, one);
-                        }
-                        Road_Mark(z, col);
-                    }
-                }
-                sh = 0;
-                for (j = 0; j < (s32)(lanes * 2); j += 2, sh += 5) {
-                    c = gPalClutIds[((bits >> (sh + 2)) & 3) + tex + 1];
-                    uv = &D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
-                    for (i = 0; i < 4; i++) {
-                        SUB_VTX[i] = v[j + i];
-                        PREC_COPY(&SUB_VTX[i].sxy, &v[j + i].sxy);
-                        SUB_VTX[i].uv = *uv;
-                        uv += 2;
-                    }
-                    D_1F800034 = c << 16;
-                    D_1F800038 = D_8005B370 << 16;
-                    Quad_SubdivideGT4Road(4, 0x1030200, 5);
-                }
-                D_800CCE2C[otz] = (u32)D_1F800028;
-            }
+        for (word = 0; word < 4; word++) {
+            ((u32*)SP_R)[word] = w[word];
         }
-    }
-    gDisp->primNext = (u8*)D_1F800020;
-}
-#ifndef PC_PORT
-#undef gte_llv0bk
-#endif // PC_PORT
-#undef SP_R
-#undef SXY
-#undef VCOL
-#undef VTX_Z
-#undef SP_DV
-#undef SP_DS
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Road_DrawFacesClip);
-#endif
-
-#ifdef NON_MATCHING
-// Road_DrawFaces (G): 370 structural differences (2026-10-29, via Ghidra) — first draft, scratchpad family.
-// The far face (z ≥ 0x1000) goes first; in the original it writes via a pointer to 0x1F800020 from the stack (looks
-// like an inline function with a u32** parameter — close to Prim_AddGT4), and the near one via `lui $at` (symbol
-// D_1F800020).
-// Frame arrays: idx[4] at 0x10, subdivision vertices v[18] (0x20 each) at 0x20; strip counters and masks on the stack
-// at 0x260..0x284.
-// Road_DrawFaces (G): 370 структурних розбіжностей (2026-10-29, з Ghidra) — перший нарис, сімейство scratchpad. Далека
-// грань (z ≥ 0x1000) іде першою; в оригіналі вона пише через вказівник на 0x1F800020 зі стека (схоже на вбудовану
-// функцію з параметром u32** — близьку до Prim_AddGT4), а близька — через `lui $at` (символ D_1F800020). Масиви кадру:
-// idx[4] на 0x10, вершини поділу v[18] (по 0x20) на 0x20; лічильники й маски смуг — на стеку за 0x260..0x284.
-extern u32* P32 D_800CCE2C;
-extern u8* P32 D_800CCE28;
-extern u8* P32 D_800CCE34;
-extern u32* P32 D_1F800020;
-extern u32* P32 D_1F800028;
-extern u32 D_1F800034;
-extern u32 D_1F800038;
-extern u32 D_800CC874[];
-extern u32 D_800CC914[];
-extern u8 D_800CCA58[];
-extern s32 D_800CCA10[];
-extern u16 D_800CC8B4[];
-extern u16 gPalClutIds[];
-extern u16 D_8005B370;
-extern u32 D_800523AC[];
-
-#ifndef PC_PORT
-#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
-#endif // PC_PORT
-
-// Face in scratchpad (0x1F80003C): header (bits 0..3 of word 2 — strip kind), uv and vertex numbers
-// Грань у scratchpad (0x1F80003C): заголовок (біти 0..3 слова 2 — вид смуг), uv і номери вершин
-
-#define SP_R ((SpRoad*)0x1F80003C)
-#define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
-#define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-// Increment along the strip (0x1F800054, 16 bytes each) and of the shade (0x1F800074)
-// Приріст уздовж смуги (0x1F800054, по 16 байтів) і відтінку (0x1F800074)
-#define SP_DV ((s32(*)[4])0x1F800054)
-#define SP_DS ((s16*)0x1F800074)
-
-// Clip flags of new subdivision vertex p (depth, screen bounds), as in Quad_SubdivideGT4
-// Прапорці відсікання нової вершини поділу p (глибина, межі екрана), як у Quad_SubdivideGT4
-
-// Road marking (a strip of color col between subdivision vertices 0x1F800100..): far — POLY_F4, near — subdivision
-// Quad_Subdivide
-// Розмітка (смуга кольору col між вершинами поділу 0x1F800100..): далеко — POLY_F4, близько — поділ Quad_Subdivide
-
-// Road surface of face group g of model o: far faces (z ≥ 0x1000) — one POLY_GT4, near ones are split lengthwise into
-// strips (count — top 4 bits of D_800CC914[kind]), lights the vertices (llv0bk), draws the marking (D_800523AC) and
-// textured strips via Quad_SubdivideGT4Road with uv and clut from D_800CC8B4 / gPalClutIds
-// Checked against asm 2026-12-14: fixed z in Road_Mark — it is the largest z of the face; the vertex lighting loop
-// overwrote it (z = p->z), the vertex depth flags now take p->z directly.
-// Дорожнє покриття групи граней g моделі o: далекі грані (z ≥ 0x1000) — один POLY_GT4, близькі ділить уздовж на смуги
-// (кількість — старші 4 біти D_800CC914[вид]), освітлює вершини (llv0bk), малює розмітку (D_800523AC) і текстуровані
-// смуги через Quad_SubdivideGT4Road з uv і clut з D_800CC8B4 / gPalClutIds
-// Звірено з asm 2026-12-14: виправлено z у Road_Mark — це найбільша z грані; цикл освітлення вершин переписував її (z =
-// p->z), прапорці глибини вершини тепер беруть p->z напряму.
-void Road_DrawFaces(u8* ob, s32 g) {
-    u8* P32* o = (u8* P32*)ob;
-    s32 idx[4];
-    SubVtx v[18];
-    s32 n;
-    u32* w;
-    s32 i;
-    s32 j;
-    s32 z;
-    s32 k;
-    u32 lanes;
-    u32 bits;
-    u32 marks;
-    s32 tex;
-    s32 row;
-    s32 otz;
-    u32 sh;
-    u32 col;
-    s32 one;
-    SubVtx* p;
-    SubVtx* q;
-    u16* uv;
-    u16 c;
-
-    n = *(s32*)(*(u8* P32*)(*o + 0x28) + g * 12 + 8);
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    D_1F800020 = (u32*)gDisp->primNext;
-    D_800CCE34 = *(u8* P32*)(*o + 0x34) + 4;
-    D_800CCE28 = *(u8* P32*)(*o + 0x34) + 4;
-    w = (u32*)(*(u8* P32*)(*o + 0x3C) + *(s32*)(*(u8* P32*)(*o + 0x28) + g * 12));
-    one = 1;
-    for (; n != 0; n--, w += 6) {
-        for (i = 0; i < 6; i++) {
-            ((u32*)SP_R)[i] = w[i];
-        }
-        z = VTX_Z(SP_R->v[0]);
-        k = VTX_Z(SP_R->v[2]);
-        j = VTX_Z(SP_R->v[1]);
-        i = VTX_Z(SP_R->v[3]);
-        z = Max_I(Max_I(z, j), Max_I(k, i));
+        a = VTX_Z(SP_R->v[0]);
+        b = VTX_Z(SP_R->v[1]);
+        c = VTX_Z(SP_R->v[2]);
+        d = VTX_Z(SP_R->v[3]);
+        z = Max4_I(a, b, c, d);
         if (z >= ROAD_NEAR_Z) {
-            c = *(u16*)((u8*)gPalClutIds + (SP_R->lanes >> 1 & 0x18));
-            *(u16*)0x1F800046 = D_8005B370;
-            *(u16*)0x1F800042 = c;
-            if (D_1F800020 + 13 >= (u32*)gPrimEnd) {
-                D_1F800020 = PrimBuf_Alloc(D_1F800020, 0x34);
+            u32* p;
+            s32 k;
+
+            SP_R->clut = gPalClutIds[(SP_R->lanes >> 4 & 3) * 4];
+            SP_R->tpage = D_8005B370;
+            if (SP_PRIM + 13 >= (u32*)gPrimEnd) {
+                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x34);
             }
-            k = Otz_FromZ(z);
-            *D_1F800020 = D_800CCE2C[k] | 0x0C000000;
-            p = (SubVtx*)D_1F800020;
-            D_1F800020[1] = VCOL(SP_R->v[0]) | 0x3C000000;
-            D_1F800020[3] = SP_R->uv0;
-            D_1F800020[2] = SXY(SP_R->v[0]);
-            PREC_COPY(&D_1F800020[2], &SXY(SP_R->v[0]));
-            D_1F800020[4] = VCOL(SP_R->v[1]);
-            D_1F800020[6] = SP_R->uv1;
-            D_1F800020[5] = SXY(SP_R->v[1]);
-            PREC_COPY(&D_1F800020[5], &SXY(SP_R->v[1]));
-            D_1F800020[7] = VCOL(SP_R->v[3]);
-            D_1F800020[8] = SXY(SP_R->v[3]);
-            PREC_COPY(&D_1F800020[8], &SXY(SP_R->v[3]));
-            D_1F800020[9] = SP_R->uv3;
-            D_1F800020[10] = VCOL(SP_R->v[2]);
-            D_1F800020[12] = SP_R->uv2;
-            D_1F800020[11] = SXY(SP_R->v[2]);
-            PREC_COPY(&D_1F800020[11], &SXY(SP_R->v[2]));
+            k = z;
+            k = Otz_FromZ(k);
+            *SP_PRIM = D_800CCE2C[k] | 0x0C000000;
+            p = SP_PRIM;
+            p[1] = VCOL(SP_R->v[0]) | 0x3C000000;
+            p[2] = SXY(SP_R->v[0]);
+            PREC_COPY(&p[2], &SXY(SP_R->v[0]));
+            p[3] = SP_UV0;
+            p[4] = VCOL(SP_R->v[1]);
+            p[5] = SXY(SP_R->v[1]);
+            PREC_COPY(&p[5], &SXY(SP_R->v[1]));
+            p[6] = SP_UV1;
+            p[7] = VCOL(SP_R->v[3]);
+            p[8] = SXY(SP_R->v[3]);
+            PREC_COPY(&p[8], &SXY(SP_R->v[3]));
+            p[9] = SP_UV3;
+            p[10] = VCOL(SP_R->v[2]);
+            p[11] = SXY(SP_R->v[2]);
+            PREC_COPY(&p[11], &SXY(SP_R->v[2]));
+            p[12] = SP_UV2;
+            SP_PRIM = p + 13;
             D_800CCE2C[k] = (u32)p;
-            D_1F800020 += 13;
         } else {
+            RoadStep* dv;
+            s16* ds;
+            s32* pal;
+            s32 k;
+            s32 row;
+            s32 tex;
+            u32 bits;
+            u32 marks;
+            u32 lanes;
+            s32 otz;
+            u32 sh;
+            u32 col;
+            u32 kind;
+            SubVtx* p;
+
+            z = Max4_I(a, b, c, d);
             memset(idx, 0, 0x10);
-            idx[3] = one;
-            k = (SP_R->lanes & 0xF) * 4;
-            tex = (SP_R->lanes >> 2) & 0xC;
-            marks = *(u32*)((u8*)D_800CC914 + k);
-            lanes = marks >> 28;
+            idx[3] = 1;
+            dv = (RoadStep*)0x1F800054;
+            ds = (s16*)0x1F800074;
+            pal = D_800D4CA8;
             row = D_800CCA58[ROAD_ROW(z)];
-            bits = *(u32*)((u8*)D_800CC874 + k);
+            tex = (SP_LANES >> 4 & 3) * 4;
+            bits = D_800CC874[SP_LANES & 0xF];
+            marks = D_800CC914[SP_LANES & 0xF];
+            lanes = marks >> 28;
             otz = Otz_FromZ(z);
             idx[1] = lanes * 2;
             idx[2] = lanes * 2 + 1;
             for (i = 0; i < 4; i++) {
+                u32 c;
+                s32 bit;
+                s32 depth;
+
                 p = &v[idx[i]];
                 gte_ldv0(D_800CCE28 + SP_R->v[i] * 8);
                 gte_llv0bk();
-                gte_stlvnl(p);
+                gte_stlvnl(&p->x);
                 p->x <<= 8;
                 p->y <<= 8;
                 p->z <<= 8;
@@ -7441,110 +7187,353 @@ void Road_DrawFaces(u8* ob, s32 g) {
                 gte_stsxy(&p->sxy);
                 c = *(u8*)(D_800CCE34 + SP_R->v[i] * 8 + 6);
                 p->shade = c;
-                p->c.rgb = (p->c.rgb & 0xFF000000) | (D_800D4CA8[c] & 0xFFFFFF);
-                SUB_FLAGS(p) = gVertClip[SP_R->v[i]] | (one << ((p->z < 0xC800) + (p->z < 0x32000 ? 6 : 5)));
+                p->c.rgb = (p->c.rgb & 0xFF000000) | (pal[c] & 0xFFFFFF);
+                depth = p->z;
+                bit = 1 << ((depth < 0xC800) + (depth < 0x32000 ? 6 : 5));
+                p->c.b.clip = gVertClip[SP_R->v[i]] | bit;
             }
             k = D_800CCA10[lanes];
             for (i = 0; i < 2; i++) {
-                p = &v[lanes * 2 + i];
-                q = &v[i];
-                SP_DV[i][0] = (p->x - q->x) * k >> 12;
-                SP_DV[i][1] = (p->y - q->y) * k >> 12;
-                SP_DV[i][2] = (p->z - q->z) * k >> 12;
-                SP_DS[i] = (p->shade - q->shade) * k >> 12;
+                dv[i].x = (v[lanes * 2 + i].x - v[i].x) * k >> 12;
+                dv[i].y = (v[lanes * 2 + i].y - v[i].y) * k >> 12;
+                dv[i].z = (v[lanes * 2 + i].z - v[i].z) * k >> 12;
+                ds[i] = (v[lanes * 2 + i].shade - v[i].shade) * k >> 12;
             }
             for (j = 2; j < (s32)(lanes * 2); j += 2) {
                 for (i = 0; i < 2; i++) {
-                    q = &v[j + i - 2];
+                    SubVtx* q;
+                    s32 prev;
+                    s32 x;
+                    s32 y;
+                    s32 z;
+
                     p = &v[j + i];
-                    p->x = q->x + SP_DV[i][0];
-                    p->y = q->y + SP_DV[i][1];
-                    p->z = q->z + SP_DV[i][2];
-                    gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
+                    prev = i - 2;
+                    q = &v[j + prev];
+                    x = q->x + dv[i].x;
+                    p->x = x;
+                    y = q->y + dv[i].y;
+                    p->y = y;
+                    z = q->z + dv[i].z;
+                    p->z = z;
+                    gte_ldtr(x >> 5, y >> 5, z >> 5);
                     gte_rtps_b();
                     gte_stsxy(&p->sxy);
-                    p->shade = q->shade + SP_DS[i];
-                    p->c.rgb = (p->c.rgb & 0xFF000000) | (D_800D4CA8[p->shade & 0xFF] & 0xFFFFFF);
-                    Sub_Flags(p, one);
+                    p->shade = q->shade + ds[i];
+                    p->c.rgb = (p->c.rgb & 0xFF000000) | (pal[p->shade & 0xFF] & 0xFFFFFF);
+                    p->c.b.clip = Clip_Flags(p->sxy, p->z);
                 }
             }
-            D_1F800028 = (u32*)D_800CCE2C[otz];
-            sh = 0;
-            for (j = 0; j < (s32)(lanes * 2); j += 2, sh += 4) {
-                col = (marks >> sh) & 3;
-                if (col != 0) {
-                    col = D_800523AC[col];
+            SP_LAST = (u32*)D_800CCE2C[otz];
+            for (j = 0, sh = 0; j < (s32)(lanes * 2); j += 2, sh += 4) {
+                kind = (marks >> sh) & 3;
+                if (kind != 0) {
+                    col = D_800523AC[kind];
                     for (i = 0; i < 2; i++) {
-                        q = &v[j + i];
-                        SUB_VTX[i].y = q->y + (SP_DV[i][1] >> 6);
-                        SUB_VTX[i].z = q->z + (SP_DV[i][2] >> 6);
-                        SUB_VTX[i].x = q->x + (SP_DV[i][0] >> 6);
-                        SUB_VTX[i + 2].x = SUB_VTX[i].x + (SP_DV[i][0] >> 5);
-                        SUB_VTX[i + 2].y = SUB_VTX[i].y + (SP_DV[i][1] >> 5);
-                        SUB_VTX[i + 2].z = SUB_VTX[i].z + (SP_DV[i][2] >> 5);
+                        SUB_VTX[i].x = v[j + i].x + (dv[i].x >> 6);
+                        SUB_VTX[i].y = v[j + i].y + (dv[i].y >> 6);
+                        SUB_VTX[i].z = v[j + i].z + (dv[i].z >> 6);
+                        SUB_VTX[i + 2].x = SUB_VTX[i].x + (dv[i].x >> 5);
+                        SUB_VTX[i + 2].y = SUB_VTX[i].y + (dv[i].y >> 5);
+                        SUB_VTX[i + 2].z = SUB_VTX[i].z + (dv[i].z >> 5);
                     }
                     for (i = 0; i < 4; i++) {
-                        p = &SUB_VTX[i];
-                        gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
+                        gte_ldtr(SUB_VTX[i].x >> 5, SUB_VTX[i].y >> 5, SUB_VTX[i].z >> 5);
                         gte_rtps_b();
-                        gte_stsxy(&p->sxy);
-                        Sub_Flags(p, one);
+                        gte_stsxy(&SUB_VTX[i].sxy);
+                        SUB_VTX[i].c.b.clip = Clip_Flags(SUB_VTX[i].sxy, SUB_VTX[i].z);
                     }
                     Road_Mark(z, col);
                 }
-                col = (marks >> (sh + 2)) & 3;
-                if (col != 0) {
-                    col = D_800523AC[col];
+                kind = (marks >> (sh + 2)) & 3;
+                if (kind != 0) {
+                    col = D_800523AC[kind];
                     for (i = 0; i < 2; i++) {
-                        q = &v[j + i + 2];
-                        SUB_VTX[i + 2].x = q->x - (SP_DV[i][0] >> 6);
-                        SUB_VTX[i + 2].z = q->z - (SP_DV[i][2] >> 6);
-                        SUB_VTX[i].x = SUB_VTX[i + 2].x - (SP_DV[i][0] >> 5);
-                        SUB_VTX[i + 2].y = q->y - (SP_DV[i][1] >> 6);
-                        SUB_VTX[i].y = SUB_VTX[i + 2].y - (SP_DV[i][1] >> 5);
-                        SUB_VTX[i].z = SUB_VTX[i + 2].z - (SP_DV[i][2] >> 5);
+                        s32 next = i + 2;
+
+                        SUB_VTX[i + 2].x = v[j + next].x - (dv[i].x >> 6);
+                        SUB_VTX[i + 2].y = v[j + next].y - (dv[i].y >> 6);
+                        SUB_VTX[i + 2].z = v[j + next].z - (dv[i].z >> 6);
+                        SUB_VTX[i].x = SUB_VTX[i + 2].x - (dv[i].x >> 5);
+                        SUB_VTX[i].y = SUB_VTX[i + 2].y - (dv[i].y >> 5);
+                        SUB_VTX[i].z = SUB_VTX[i + 2].z - (dv[i].z >> 5);
                     }
                     for (i = 0; i < 4; i++) {
-                        p = &SUB_VTX[i];
-                        gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
+                        gte_ldtr(SUB_VTX[i].x >> 5, SUB_VTX[i].y >> 5, SUB_VTX[i].z >> 5);
                         gte_rtps_b();
-                        gte_stsxy(&p->sxy);
-                        Sub_Flags(p, one);
+                        gte_stsxy(&SUB_VTX[i].sxy);
+                        SUB_VTX[i].c.b.clip = Clip_Flags(SUB_VTX[i].sxy, SUB_VTX[i].z);
                     }
                     Road_Mark(z, col);
                 }
             }
-            sh = 0;
-            for (j = 0; j < (s32)(lanes * 2); j += 2, sh += 5) {
-                c = gPalClutIds[((bits >> (sh + 2)) & 3) + tex + 1];
-                uv = &D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
+            for (j = 0, sh = 0; j < (s32)(lanes * 2); j += 2, sh += 5) {
+                u16 c;
+                s32 first;
+                u32 pick;
+                s32 clutIdx;
+                RoadUv* uv;
+
+                pick = (bits >> (sh + 2)) & 3;
+                first = tex + 1;
+                clutIdx = pick + first;
+                c = gPalClutIds[clutIdx];
+                uv = (RoadUv*)&D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
                 for (i = 0; i < 4; i++) {
                     SUB_VTX[i] = v[j + i];
                     PREC_COPY(&SUB_VTX[i].sxy, &v[j + i].sxy);
-                    SUB_VTX[i].uv = *uv;
-                    uv += 2;
+                    SUB_VTX[i].uv = uv->uv;
+                    uv++;
                 }
-                D_1F800034 = c << 16;
-                D_1F800038 = D_8005B370 << 16;
+                *(u32*)0x1F800034 = c << 16;
+                *(u32*)0x1F800038 = D_8005B370 << 16;
                 Quad_SubdivideGT4Road(4, 0x1030200, 5);
             }
-            D_800CCE2C[otz] = (u32)D_1F800028;
+            D_800CCE2C[otz] = (u32)SP_LAST;
         }
     }
-    gDisp->primNext = (u8*)D_1F800020;
+    gDisp->primNext = (u8*)SP_PRIM;
+}
+
+// Road surface of face group g of model o. A far face (z ≥ 0x1000) is one POLY_GT4. A near one is split lengthwise into
+// strips (their number is in the top 4 bits of D_800CC914[kind]): the four corners are lit (llv0bk), the strip vertices
+// are stepped between them, then come the markings (colors D_800523AC) and the textured strips via
+// Quad_SubdivideGT4Road with uv from D_800CC8B4 and clut from gPalClutIds
+// Дорожнє покриття групи граней g моделі o. Далека грань (z ≥ 0x1000) — один POLY_GT4. Близьку ділить уздовж на смуги
+// (їх кількість — у старших 4 бітах D_800CC914[вид]): чотири кути освітлює (llv0bk), вершини смуг рахує кроками між
+// ними, далі йдуть розмітка (кольори D_800523AC) і текстуровані смуги через Quad_SubdivideGT4Road з uv із D_800CC8B4 і
+// clut із gPalClutIds
+void Road_DrawFaces(Racer* o, s32 g) {
+    s32 idx[4];
+    SubVtx v[18];
+    s32 n;
+    u32* w;
+    ModelDef* m;
+    s32* palFar = D_800D4CA8;
+
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
+    SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE34 = o->def->data + 4;
+    D_800CCE28 = m->data + 4;
+    n = FACE_GROUP(o->def, g).numQuads;
+    w = (u32*)(o->def->facesG + FACE_GROUP(o->def, g).first);
+    for (; n != 0; n--, w += 6) {
+        s32 i;
+        s32 j;
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 d;
+        s32 z;
+
+        for (z = 0; z < 6; z++) {
+            ((u32*)SP_R)[z] = w[z];
+        }
+        a = VTX_Z(SP_R->v[0]);
+        c = VTX_Z(SP_R->v[2]);
+        b = VTX_Z(SP_R->v[1]);
+        d = VTX_Z(SP_R->v[3]);
+        z = Max4_I(a, b, c, d);
+        if (z >= ROAD_NEAR_Z) {
+            u32* p;
+            s32 k;
+
+            SP_R->clut = gPalClutIds[(SP_R->lanes >> 4 & 3) * 4];
+            SP_R->tpage = D_8005B370;
+            if (SP_PRIM + 13 >= (u32*)gPrimEnd) {
+                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x34);
+            }
+            k = Otz_FromZ(z);
+            *SP_PRIM = D_800CCE2C[k] | 0x0C000000;
+            p = SP_PRIM;
+            p[1] = VCOL(SP_R->v[0]) | 0x3C000000;
+            p[2] = SXY(SP_R->v[0]);
+            PREC_COPY(&p[2], &SXY(SP_R->v[0]));
+            p[3] = SP_UV0;
+            p[4] = VCOL(SP_R->v[1]);
+            p[5] = SXY(SP_R->v[1]);
+            PREC_COPY(&p[5], &SXY(SP_R->v[1]));
+            p[6] = SP_UV1;
+            p[7] = VCOL(SP_R->v[3]);
+            p[8] = SXY(SP_R->v[3]);
+            PREC_COPY(&p[8], &SXY(SP_R->v[3]));
+            p[9] = SP_UV3;
+            p[10] = VCOL(SP_R->v[2]);
+            p[11] = SXY(SP_R->v[2]);
+            PREC_COPY(&p[11], &SXY(SP_R->v[2]));
+            p[12] = SP_UV2;
+            SP_PRIM = p + 13;
+            D_800CCE2C[k] = (u32)p;
+        } else {
+            RoadStep* dv;
+            s16* ds;
+            s32* pal;
+            s32 k;
+            s32 row;
+            s32 tex;
+            u32 bits;
+            u32 marks;
+            u32 lanes;
+            s32 otz;
+            u32 sh;
+            u32 col;
+            u32 kind;
+            SubVtx* p;
+
+            memset(idx, 0, 0x10);
+            idx[3] = 1;
+            dv = (RoadStep*)0x1F800054;
+            ds = (s16*)0x1F800074;
+            pal = D_800D4CA8;
+            row = D_800CCA58[ROAD_ROW(z)];
+            tex = (SP_LANES >> 4 & 3) * 4;
+            bits = D_800CC874[SP_LANES & 0xF];
+            marks = D_800CC914[SP_LANES & 0xF];
+            lanes = marks >> 28;
+            otz = Otz_FromZ(z);
+            idx[1] = lanes * 2;
+            idx[2] = lanes * 2 + 1;
+            for (i = 0; i < 4; i++) {
+                u32 c;
+                s32 bit;
+                s32 depth;
+
+                p = &v[idx[i]];
+                gte_ldv0(D_800CCE28 + SP_R->v[i] * 8);
+                gte_llv0bk();
+                gte_stlvnl(&p->x);
+                p->x <<= 8;
+                p->y <<= 8;
+                p->z <<= 8;
+                gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
+                gte_rtps_b();
+                gte_stsxy(&p->sxy);
+                c = *(u8*)(D_800CCE34 + SP_R->v[i] * 8 + 6);
+                p->shade = c;
+                p->c.rgb = (p->c.rgb & 0xFF000000) | (pal[c] & 0xFFFFFF);
+                depth = p->z;
+                bit = 1 << ((depth < 0xC800) + (depth < 0x32000 ? 6 : 5));
+                p->c.b.clip = gVertClip[SP_R->v[i]] | bit;
+            }
+            k = D_800CCA10[lanes];
+            for (i = 0; i < 2; i++) {
+                dv[i].x = (v[lanes * 2 + i].x - v[i].x) * k >> 12;
+                dv[i].y = (v[lanes * 2 + i].y - v[i].y) * k >> 12;
+                dv[i].z = (v[lanes * 2 + i].z - v[i].z) * k >> 12;
+                ds[i] = (v[lanes * 2 + i].shade - v[i].shade) * k >> 12;
+            }
+            for (j = 2; j < (s32)(lanes * 2); j += 2) {
+                for (i = 0; i < 2; i++) {
+                    SubVtx* q;
+                    s32 prev;
+                    s32 x;
+                    s32 y;
+                    s32 z;
+
+                    p = &v[j + i];
+                    prev = i - 2;
+                    q = &v[j + prev];
+                    x = q->x + dv[i].x;
+                    p->x = x;
+                    y = q->y + dv[i].y;
+                    p->y = y;
+                    z = q->z + dv[i].z;
+                    p->z = z;
+                    gte_ldtr(x >> 5, y >> 5, z >> 5);
+                    gte_rtps_b();
+                    gte_stsxy(&p->sxy);
+                    p->shade = q->shade + ds[i];
+                    p->c.rgb = (p->c.rgb & 0xFF000000) | (pal[p->shade & 0xFF] & 0xFFFFFF);
+                    p->c.b.clip = Clip_Flags(p->sxy, p->z);
+                }
+            }
+            SP_LAST = (u32*)D_800CCE2C[otz];
+            for (j = 0, sh = 0; j < (s32)(lanes * 2); j += 2, sh += 4) {
+                kind = (marks >> sh) & 3;
+                if (kind != 0) {
+                    col = D_800523AC[kind];
+                    for (i = 0; i < 2; i++) {
+                        SUB_VTX[i].x = v[j + i].x + (dv[i].x >> 6);
+                        SUB_VTX[i].y = v[j + i].y + (dv[i].y >> 6);
+                        SUB_VTX[i].z = v[j + i].z + (dv[i].z >> 6);
+                        SUB_VTX[i + 2].x = SUB_VTX[i].x + (dv[i].x >> 5);
+                        SUB_VTX[i + 2].y = SUB_VTX[i].y + (dv[i].y >> 5);
+                        SUB_VTX[i + 2].z = SUB_VTX[i].z + (dv[i].z >> 5);
+                    }
+                    for (i = 0; i < 4; i++) {
+                        gte_ldtr(SUB_VTX[i].x >> 5, SUB_VTX[i].y >> 5, SUB_VTX[i].z >> 5);
+                        gte_rtps_b();
+                        gte_stsxy(&SUB_VTX[i].sxy);
+                        SUB_VTX[i].c.b.clip = Clip_Flags(SUB_VTX[i].sxy, SUB_VTX[i].z);
+                    }
+                    Road_Mark(z, col);
+                }
+                kind = (marks >> (sh + 2)) & 3;
+                if (kind != 0) {
+                    col = D_800523AC[kind];
+                    for (i = 0; i < 2; i++) {
+                        s32 next = i + 2;
+
+                        SUB_VTX[i + 2].x = v[j + next].x - (dv[i].x >> 6);
+                        SUB_VTX[i + 2].y = v[j + next].y - (dv[i].y >> 6);
+                        SUB_VTX[i + 2].z = v[j + next].z - (dv[i].z >> 6);
+                        SUB_VTX[i].x = SUB_VTX[i + 2].x - (dv[i].x >> 5);
+                        SUB_VTX[i].y = SUB_VTX[i + 2].y - (dv[i].y >> 5);
+                        SUB_VTX[i].z = SUB_VTX[i + 2].z - (dv[i].z >> 5);
+                    }
+                    for (i = 0; i < 4; i++) {
+                        gte_ldtr(SUB_VTX[i].x >> 5, SUB_VTX[i].y >> 5, SUB_VTX[i].z >> 5);
+                        gte_rtps_b();
+                        gte_stsxy(&SUB_VTX[i].sxy);
+                        SUB_VTX[i].c.b.clip = Clip_Flags(SUB_VTX[i].sxy, SUB_VTX[i].z);
+                    }
+                    Road_Mark(z, col);
+                }
+            }
+            for (j = 0, sh = 0; j < (s32)(lanes * 2); j += 2, sh += 5) {
+                u16 c;
+                s32 first;
+                u32 pick;
+                s32 clutIdx;
+                RoadUv* uv;
+
+                pick = (bits >> (sh + 2)) & 3;
+                first = tex + 1;
+                clutIdx = pick + first;
+                c = gPalClutIds[clutIdx];
+                uv = (RoadUv*)&D_800CC8B4[(((bits >> sh) & 3) * 2 + row) * 8];
+                for (i = 0; i < 4; i++) {
+                    SUB_VTX[i] = v[j + i];
+                    PREC_COPY(&SUB_VTX[i].sxy, &v[j + i].sxy);
+                    SUB_VTX[i].uv = uv->uv;
+                    uv++;
+                }
+                *(u32*)0x1F800034 = c << 16;
+                *(u32*)0x1F800038 = D_8005B370 << 16;
+                Quad_SubdivideGT4Road(4, 0x1030200, 5);
+            }
+            D_800CCE2C[otz] = (u32)SP_LAST;
+        }
+    }
+    gDisp->primNext = (u8*)SP_PRIM;
 }
 #ifndef PC_PORT
 #undef gte_llv0bk
 #endif // PC_PORT
 #undef SP_R
+#undef SP_LANES
+#undef SP_UV0
+#undef SP_UV1
+#undef SP_UV2
+#undef SP_UV3
+#undef SP_W4C
+#undef SP_W50
+#undef SP_PRIM
+#undef SP_LAST
 #undef SXY
 #undef VCOL
 #undef VTX_Z
-#undef SP_DV
-#undef SP_DS
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Road_DrawFaces);
-#endif
 
 #ifdef NON_MATCHING
 // Draft (solo, 2026-10-29): 223 structural out of 574. Highlighting of the selected face (gActiveMark: +0x14 part,
