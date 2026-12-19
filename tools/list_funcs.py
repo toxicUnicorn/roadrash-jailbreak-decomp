@@ -63,6 +63,7 @@ def functions(part):
                 continue
             if addr is not None:
                 res.append((addr, 0, name, True, tu))
+                known.add(name) # a name is counted once even if the file defines it twice / назву рахуємо раз, навіть якщо файл визначає її двічі
     res.sort()
     for i, (addr, size, name, done, tu) in enumerate(res):
         if done and i + 1 < len(res):

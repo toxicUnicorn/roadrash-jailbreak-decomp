@@ -1237,7 +1237,8 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
 // у *zmin/*zmax — найменша й найбільша глибина, у *zsum — середня глибина перших чотирьох. Коди відсікання: біт 2 —
 // ближче за площину, біти 1/0 — за межами по x (із запасом 21/16 і без нього).
 // 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
-s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) { // g is not read / g не читається
+// g is not read / g не читається
+s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) {
     s32 flag;
     s32 cand = 7;
     s32 cor = 0;
