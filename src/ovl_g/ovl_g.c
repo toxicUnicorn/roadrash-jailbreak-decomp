@@ -41753,38 +41753,19 @@ void func_800CB02C(u8* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// 9 mismatches, registers only: the original reads the copy of 0xB8..0xC0 into 0x1D4 in order BC, B8, C0 (v1, v0, a0),
-// and byte 0x229 into a0; here C0 goes first. Trying statement orders and a struct copy did not help.
-// Also (2026-10-30): u32 fl for word 0x228 (before or after b), b first in declarations (9), u8 b (57), r[0x229] in the
-// condition (96)
-// Movement step of the racers in list gRacerList[2] by dt: position 0xB8 — free flight (0x228 bits 29/30) or
-// RopeObj_Update on the ground, then Obj_BoxVerts, angle Fix_Atan2 into 0x124 with cos/sin into 0x128/0x12C and
-// visibility 0x140
-// 2026-12-13 (wave 4): 24 permutations of the three copies and b and 40 with u32 fl — the lw order is the same (the
-// last statement first, into a0). The cause is global-alloc: b (4 refs with loop weight / 3 insn after sched) outranks
-// fl (6 / 7) and takes v1; in the original fl is v1, b is a0. A struct copy {x,y,z} — t-registers, worse
-// 9 розбіжностей, лише регістри: копію 0xB8..0xC0 у 0x1D4 оригінал читає в порядку BC, B8, C0 (v1, v0, a0), а байт
-// 0x229 — у a0; тут C0 іде першим. Перебір порядку операторів і копія структурою не допомогли.
-// Також (2026-10-30): u32 fl для слова 0x228 (до чи після b), b першою в оголошеннях (9), u8 b (57), r[0x229] у умові
-// (96)
-// Крок руху гонщиків списку gRacerList[2] на dt: позиція 0xB8 — вільний політ (0x228 біти 29/30) чи RopeObj_Update на
-// землі, далі Obj_BoxVerts, кут Fix_Atan2 у 0x124 з cos/sin у 0x128/0x12C і видимість 0x140
-// 2026-12-13 (хвиля 4): 24 перестановки трьох копій і b та 40 з u32 fl — порядок lw однаковий (останній оператор першим
-// у a0). Причина — global-alloc: b (4 звертання з вагою циклу / 3 insn після sched) випереджає fl (6 / 7) і бере v1; в
-// оригіналі fl — v1, b — a0. Копія структурою {x,y,z} — t-регістри, гірше
 void Obj_BoxVerts(u8* r);
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: b read before the position copy gives the original load/store order — 11 → 9: z and the flags word
-// 0x228 have v1/a0 swapped.
-// 2026-12-15: b, прочитаний до копіювання позиції, дає порядок завантажень і записів оригіналу — 11 → 9: у z і слова
-// прапорців 0x228 переставлені v1/a0.
+// Movement step of the objects in list gRacerList[2] by dt: position 0xB8 — free flight (0x228 bits 29/30) or
+// RopeObj_Update while state byte 0x229 is 0, then Obj_BoxVerts, angle Fix_Atan2 into 0x124 with cos/sin into
+// 0x128/0x12C and visibility 0x140
+// Крок руху об'єктів списку gRacerList[2] на dt: позиція 0xB8 — вільний політ (0x228, біти 29/30) чи RopeObj_Update,
+// поки байт стану 0x229 дорівнює 0, далі Obj_BoxVerts, кут Fix_Atan2 у 0x124 з cos/sin у 0x128/0x12C і видимість 0x140
 void func_800CB304(s32 dt) {
     RacerList* l = &gRacerList[2];
     s32 n = *l->lastIndex;
     u8* r = (u8*)l->first;
+    s32 state;
+    u32 fl;
     s32 k;
     s32 d;
     s32 ang;
@@ -41792,11 +41773,13 @@ void func_800CB304(s32 dt) {
     for (; n >= 0; n--) {
         if (*(u16*)(r + 0xAC) != 0) {
             if (*(s16*)(r + 0x140) != 0) {
+                fl = *(u32*)(r + 0x228);
+                state = (u8)(fl >> 8);
                 *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
                 *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
                 *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
-                if (*(u32*)(r + 0x228) & 0x20000000) {
-                    if (*(u32*)(r + 0x228) & 0x40000000) {
+                if (fl & 0x20000000) {
+                    if (fl & 0x40000000) {
                         Vec3_AddScaled((s32*)(r + 0xB8), (s32*)(r + 0x1C8), dt, (s32*)(r + 0xB8));
                         func_80037450((Unk36614*)r);
                         func_8009246C(r);
@@ -41818,7 +41801,7 @@ void func_800CB304(s32 dt) {
                             *(u32*)(r + 0x238) |= 1;
                         }
                     }
-                } else if (r[0x229] == 0) {
+                } else if (state == 0) {
                     RopeObj_Update((RopeObj*)r, dt);
                 }
                 Obj_BoxVerts(r);
@@ -41832,9 +41815,6 @@ void func_800CB304(s32 dt) {
         r += l->stride;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800CB304);
-#endif
 
 void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm);
 void func_800CAAF0(u8* r);
