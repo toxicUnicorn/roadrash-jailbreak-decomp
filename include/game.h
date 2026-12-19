@@ -79,10 +79,12 @@ typedef struct {
     // 0x28–0x30)
     /* 0x20 */ u8* P32 unk20;
     /* 0x24 */ u32* P32 groups; // groups of two words: first entry << 3 and entry count (ModelGrp_TransformClip) / групи по два слова: перший запис << 3 і кількість записів (ModelGrp_TransformClip)
-    /* 0x28 */ u8* P32 unk28;
+    /* 0x28 */ u8* P32 unk28; // normals or face groups (FaceGroup) / нормалі або групи граней (FaceGroup)
     /* 0x2C */ u8* P32 unk2C;
     /* 0x30 */ u8* P32 unk30;
     /* 0x34 */ u8* P32 data; // entries of 8 bytes / записи по 8 байтів
+    /* 0x38 */ u8* P32 faces; // textured faces of 5 (triangle) or 6 (quad) words / текстуровані грані по 5 (трикутник) або 6 (чотирикутник) слів
+    /* 0x3C */ u8* P32 facesG; // the same for Gouraud faces / те саме для граней із гуро-тонуванням
 } ModelDef;
 
 // Model bone: values and a 3x3 rotation matrix (4096 = 1.0)
