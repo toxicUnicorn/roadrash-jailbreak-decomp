@@ -9477,20 +9477,6 @@ typedef struct {
     /* 0x17 */ s8 tick; // frame counter / лічильник кадрів
 } CreditsItem;
 
-#ifdef NON_MATCHING
-// MenuItem_DrawText (ovl_f): 205 differences, but all due to one register: in the original m moves to a2 (and fs to a0)
-// and there is a move a0,a2 before each call; here m stays in a0. Without variable fs m goes to a2, but then the
-// gMenuFontSlots[0] base differs
-// 2026-12-13 (wave 4): per the global-alloc dump m (27 references) goes first and takes a0 by copy preference; for fs
-// to get a0, as in the original, m would have to go later. Without fs, without tbl, `||` in one condition — 205 (45
-// aligned)
-// Checked against asm 2026-12-14: the logic matches (jump table case 1–56 checked against the handlers).
-// MenuItem_DrawText (ovl_f): 205 розбіжностей, але все через один регістр: в оригіналі m переходить у a2 (а fs — в a0)
-// і перед кожним викликом є move a0,a2; тут m лишається в a0. Без змінної fs m іде в a2, але тоді база
-// gMenuFontSlots[0] інша
-// 2026-12-13 (хвиля 4): за дампом global-alloc m (27 звертань) іде першим і бере a0 за перевагою копії; щоб fs дістав
-// a0, як в оригіналі, m мав би йти пізніше. Без fs, без tbl, `||` в одній умові — 205 (вирівняних 45)
-// Звірено з asm 2026-12-14: логіка збігається (таблиця переходів case 1–56 звірена з обробниками).
 s32 MenuItem_DrawRank(u8* m, u8* p);
 s32 MenuItem_DrawRankWide(u8* m, u8* p);
 s32 MenuItem_DrawQualify(u8* m, u8* p);
@@ -9512,32 +9498,28 @@ s32 Profile_Draw(u16* a, u8* b);
 s32 func_800758D4(s32 a, u8* b);
 s32 Jukebox_Draw(u16* m, u8* e);
 s32 MemCard_DrawMessage(u8* a, u8* b, u32 k);
-s32 SaveSlot_Draw(u8* p, s32 type);
+s32 SaveSlot_Draw(u8* p, s32 type, u16* m);
 s32 Credits_Draw(u16* m, CreditsItem* p);
 s32 Records_Draw(u8* m, u8* p);
 s32 NameEntry_DrawKeys(u8* m, u8* e);
 s32 func_80075AFC(s32 a, u8* b);
 
-// Text item e: with bit 0x20 in +0xA and without bit 1 in m[0] — 1; likewise if fonts fs[2] and fs[1] are not loaded.
+// Text item e: with bit 0x20 in +0xA and without bit 1 in m[0] — 1; likewise if fonts 2 and 1 are not loaded.
 // With bit 0x2000 in +0xA kind s+8 (1–56) selects a line handler (rank, players, time etc.; 26 — string MS->msg),
 // otherwise prints string Menu_LabelForId(s+8) with font gMenuFontSlots[0]. Always returns 1
-// Текстовий пункт e: з бітом 0x20 у +0xA і без біта 1 у m[0] — 1; так само, якщо шрифти fs[2] і fs[1] не завантажено. З
+// Текстовий пункт e: з бітом 0x20 у +0xA і без біта 1 у m[0] — 1; так само, якщо шрифти 2 і 1 не завантажено. З
 // бітом 0x2000 у +0xA вид s+8 (1–56) вибирає обробник рядка (звання, гравці, час тощо; 26 — рядок MS->msg), інакше
 // виводить рядок Menu_LabelForId(s+8) шрифтом gMenuFontSlots[0]. Завжди повертає 1
 s32 MenuItem_DrawText(u16* m, u8* e) {
     u8* s;
-    FontSlot* tbl;
-    s32* fs;
 
     if ((*(u16*)(e + 0xA) & 0x20) && !(m[0] & 2)) {
         return 1;
     }
-    fs = gMenuFontSlots;
-    tbl = gFonts;
-    if (tbl[fs[2]].unk0 == 0) {
+    if (gFonts[gMenuFontSlots[2]].unk0 == 0) {
         return 1;
     }
-    if (tbl[fs[1]].unk0 == 0) {
+    if (gFonts[gMenuFontSlots[1]].unk0 == 0) {
         return 1;
     }
     s = e + 0x10;
@@ -9547,7 +9529,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
             MemCard_DrawMessage(m, s, gSaveFile->state);
             return 1;
         case 46:
-            SaveSlot_Draw(s, gSaveFile->state);
+            SaveSlot_Draw(s, gSaveFile->state, m);
             return 1;
         case 47:
             Credits_Draw(m, (CreditsItem*)(e + 0x10));
@@ -9639,16 +9621,13 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
         s16* t = Menu_LabelForId(*(u16*)(s + 8));
 
         if (t != NULL) {
-            tbl[gMenuFontSlots[0]].clut = 0;
+            gFonts[gMenuFontSlots[0]].clut = 0;
             Font_DrawStrId(gMenuFontSlots[0], t[0], (Rect16*)s, (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4)), *(s32*)(t + 2),
                           ((s8*)t)[2]);
         }
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", MenuItem_DrawText);
-#endif
 
 s32 MenuMovie_Stop(u8* q) {
     MenuState* p = MS;
@@ -10374,12 +10353,12 @@ s32 Alias_NameStrId(s32 a, s32 b);
 // List of 10 save slots of gSaveFile (+0x854, 0x1E4 bytes each) for an item with type 15: headers 0xAC–0xAF in columns
 // +0, +0x78, +0xDC, +0x154, then a line per slot (the current gSaveFile+0xE — in color 0xB9A096): empty — 0xAA and
 // three 0xAB; otherwise game mode (0x126/0x127 or gang alias), func_80071F70 for the mode, rank (Rank_NameStrId) and
-// string "%01d%s%01d" (settings byte 0x11, line 1 of table D_8005B544, 6 or 9)
+// string "%01d%s%01d" (settings byte 0x11, line 1 of table D_8005B544, 6 or 9). m is not read
 // Список 10 слотів збереження gSaveFile (+0x854, по 0x1E4 байти) для пункту з типом 15: заголовки 0xAC–0xAF у колонках
 // +0, +0x78, +0xDC, +0x154, далі рядок на слот (поточний gSaveFile+0xE — кольором 0xB9A096): порожній — 0xAA і три
 // 0xAB; інакше режим гри (0x126/0x127 або прізвисько банди), func_80071F70 для режиму, звання (Rank_NameStrId) і рядок
-// "%01d%s%01d" (байт 0x11 налаштувань, рядок 1 таблиці D_8005B544, 6 чи 9)
-s32 SaveSlot_Draw(u8* p, s32 type) {
+// "%01d%s%01d" (байт 0x11 налаштувань, рядок 1 таблиці D_8005B544, 6 чи 9). m не читається
+s32 SaveSlot_Draw(u8* p, s32 type, u16* m) {
     u32* font = (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4));
     Rect16 r;
     char buf[0x40];
