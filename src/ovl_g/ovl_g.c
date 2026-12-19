@@ -42072,7 +42072,6 @@ typedef struct {
 } RopeCfg;
 extern RopeCfg D_800CCC20[];
 
-#ifdef NON_MATCHING
 extern u16 D_800D5F40[];
 extern s32 D_800CE190[];
 
@@ -42109,26 +42108,35 @@ static inline s32 Anim_NumOf(u16 id) {
     return id >= 0xE0 ? D_800D5F40[id - 0xE0] & 0xFFF : ((AnimEvBits*)D_800541D4[id])->num;
 }
 
-// 2026-12-13 (wave 5): 256 mismatches from the very start (an extra copy move a2,a1 of parameter id in Anim_SetOf and
-// then a shift).
-// 2026-12-13 (wave 6, g6d): 256 → 139. Parameter id in the helpers — u16 (andi 0xFFFF, no copy), u8 ph (andi 0xFF),
-// number — bit field AnimEvBits (srl straight into a1), D_800CCC20 directly in the st 0/1/2 branches, the tail via
-// `*(u16*)(r + 0x220)` without id, `-k + 5` (negu/addiu), D_800D5730 directly for .c and in the 0x228 write, back — as
-// an explicit byte. Remaining: the original reads 0x220 only after the 0x235/0x1E0 writes (ours lhu earlier, nop in the
-// slot), done in a1 (ours a2), sts[3].b via copy a2 = s4; variable p (p = sts / p = D_800D5730) — 136
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-13 (хвиля 5): 256 розбіжностей від самого початку (зайва копія move a2,a1 параметра id в Anim_SetOf і далі
-// зсув).
-// 2026-12-13 (хвиля 6, g6d): 256 → 139. Параметр id у помічниках — u16 (andi 0xFFFF, без копії), u8 ph (andi 0xFF),
-// номер — бітове поле AnimEvBits (srl одразу в a1), D_800CCC20 напряму в гілках st 0/1/2, хвіст через `*(u16*)(r +
-// 0x220)` без id, `-k + 5` (negu/addiu), D_800D5730 напряму для .c і в записі 0x228, back — явним байтом. Лишились:
-// оригінал читає 0x220 лише після записів 0x235/0x1E0 (у нас lhu раніше, nop у слоті), done у a1 (у нас a2), sts[3].b
-// через копію a2 = s4; змінна p (p = sts / p = D_800D5730) — 136
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: f29 shifted and masked in place, D_800D5730[3].b through the global and .c through sts — 38 → 26: the
-// speed load and the 0x220 reload are scheduled differently, and the original writes .b through a copy of sts.
-// 2026-12-15: f29 зсувається й маскується на місці, D_800D5730[3].b — через глобальну, .c — через sts — 38 → 26:
-// інакше сплановано завантаження швидкості й повторне читання 0x220, а .b оригінал пише через копію sts.
+// State 3: next value b is 4 for the listed animations, otherwise 5
+// Стан 3: наступне значення b — 4 для перелічених анімацій, інакше 5
+static inline void RopeSt_SetNext(RopeSt* t, u16 id) {
+    s32 k = 0;
+
+    if (id == 0x33 || id == 0x2D || id == 0x3D || id == 0x3E || id == 0x44 || id == 0x39 || id == 0x35) {
+        k = 1;
+    }
+    t[3].b = -k + 5;
+}
+
+// State 3: bit 0x10 of c — animation 0x3C..0x3F or 0x2C
+// Стан 3: біт 0x10 у c — анімація 0x3C..0x3F або 0x2C
+static inline void RopeSt_SetFlag(RopeSt* t, u16 id) {
+    s32 k = 0;
+
+    if ((u16)(id - 0x3C) < 4 || id == 0x2C) {
+        k = 1;
+    }
+    t[3].c = (k << 4) | (D_800D5730[3].c & ~0x10);
+}
+
+// State step of a kind-2 object r (state r+0x229, kind r+0x236). With bit 1 in 0x228 starts the animation of the state
+// (state 0 — looped, speed from D_800CCC20; 2 — hit, 1 — end). Otherwise, when the animation is over (with bit 29 —
+// Model_StepAnim), takes the next state from D_800D5730 into 0x228 and repeats the step; after animation 0x3F the
+// object turns around
+// Крок стану об'єкта виду 2 r (стан r+0x229, вид r+0x236). З бітом 1 у 0x228 починає анімацію стану (стан 0 — у
+// циклі, швидкість із D_800CCC20; 2 — удар, 1 — кінець). Інакше, коли анімація скінчилася (з бітом 29 —
+// Model_StepAnim), бере наступний стан із D_800D5730 у 0x228 і повторює крок; після анімації 0x3F об'єкт розвертається
 void func_800CAAF0(u8* r) {
     RopeSt* sts = D_800D5730;
     RopeCfg* cfg = D_800CCC20;
@@ -42138,7 +42146,6 @@ void func_800CAAF0(u8* r) {
     s32 arg;
     s32 f29;
     s32 done;
-    s32 k;
     s32 t;
 
     st = r[0x229];
@@ -42181,18 +42188,8 @@ void func_800CAAF0(u8* r) {
             if (done) {
                 *(s32*)(r + 0x1E0) = cfg[r[0x236]].speed;
                 r[0x235] &= ~4;
-                k = 0;
-                if (*(u16*)(r + 0x220) == 0x33 || *(u16*)(r + 0x220) == 0x2D || *(u16*)(r + 0x220) == 0x3D ||
-                    *(u16*)(r + 0x220) == 0x3E || *(u16*)(r + 0x220) == 0x44 || *(u16*)(r + 0x220) == 0x39 ||
-                    *(u16*)(r + 0x220) == 0x35) {
-                    k = 1;
-                }
-                D_800D5730[3].b = -k + 5;
-                k = 0;
-                if ((u16)(*(u16*)(r + 0x220) - 0x3C) < 4 || *(u16*)(r + 0x220) == 0x2C) {
-                    k = 1;
-                }
-                sts[3].c = (k << 4) | (sts[3].c & ~0x10);
+                RopeSt_SetNext(D_800D5730, *(u16*)(r + 0x220));
+                RopeSt_SetFlag(D_800D5730, *(u16*)(r + 0x220));
                 *(u32*)(r + 0x228) &= ~0x20000000;
             }
         }
@@ -42225,9 +42222,6 @@ void func_800CAAF0(u8* r) {
         func_800CAAF0(r);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800CAAF0);
-#endif
 
 #ifdef NON_MATCHING
 // func_800CB02C (G): 16 mismatches in 4 blocks. Two consequences remain of the original's CSE not carrying values
