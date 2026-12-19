@@ -12954,13 +12954,6 @@ s32 func_8007A618(u32 id) {
     return r;
 }
 
-// NON_MATCHING: 23 structural differences — in three places cross-jumping keeps the later copy of the shared tail `ori
-// …; beq; move v0,v1; j` (the original keeps the earlier one), hence an 8-byte shift; the permuter did not help
-// NON_MATCHING: 23 структурні розбіжності — у трьох місцях cross-jumping лишає пізнішу копію спільного хвоста `ori …;
-// beq; move v0,v1; j` (в оригіналі — ранішу), звідси зсув на 8 байтів; пермутатор не допоміг
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: the logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
 extern s16 D_80089CCC[];
 extern s16 D_80089CD4[];
 extern s16 D_80089CDC[];
@@ -12996,8 +12989,12 @@ extern s16 D_80089DC4[];
 extern s16 D_80089DCC[];
 extern s16 D_80089DD4[];
 
-// VRAM coordinates of image id (s16 entry) from tables D_80089CCC–D_80089DD4; unknown id — NULL
-// Координати картинки id у VRAM (запис s16) з таблиць D_80089CCC–D_80089DD4; невідомий id — NULL
+// VRAM coordinates of image id (s16 entry) from tables D_80089CCC-D_80089DD4; unknown id - NULL. Ids are four ASCII
+// characters. The images of D_80089D2C come in families: ES01-ES06, characters and bikes by letter (SPA1, CRB2, KAF3...),
+// logos (*LG), numbered series (SP01, FS10...) and the rest
+// Координати картинки id у VRAM (запис s16) з таблиць D_80089CCC-D_80089DD4; невідомий id - NULL. Номери - чотири
+// символи ASCII. Картинки D_80089D2C ідуть родинами: ES01-ES06, персонажі й мотоцикли за літерою (SPA1, CRB2, KAF3...),
+// логотипи (*LG), нумеровані серії (SP01, FS10...) і решта
 s16* MenuPic_VramPos(s32 a, s32 b) {
     s16* r = NULL;
 
@@ -13158,6 +13155,59 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x36305345:
         r = D_80089D2C;
         break;
+    case 0x31415053:
+    case 0x31415243:
+    case 0x31425053:
+    case 0x31425243:
+    case 0x3146414B:
+    case 0x31504344:
+    case 0x3150434B:
+    case 0x31504F43:
+    case 0x31524744:
+    case 0x3152474B:
+    case 0x31534544:
+    case 0x31535053:
+    case 0x31535243:
+    case 0x31544C44:
+    case 0x31544C4B:
+    case 0x32415053:
+    case 0x32415243:
+    case 0x32425053:
+    case 0x32425243:
+    case 0x3246414B:
+    case 0x32504344:
+    case 0x3250434B:
+    case 0x32504F43:
+    case 0x32524744:
+    case 0x3252474B:
+    case 0x32534544:
+    case 0x32535053:
+    case 0x32535243:
+    case 0x32544C44:
+    case 0x32544C4B:
+    case 0x33415053:
+    case 0x33415243:
+    case 0x33425053:
+    case 0x33425243:
+    case 0x3346414B:
+    case 0x33504F43:
+    case 0x33534544:
+    case 0x33535053:
+    case 0x33535243:
+        r = D_80089D2C;
+        break;
+    case 0x474C424A:
+    case 0x474C4353:
+    case 0x474C4848:
+    case 0x474C4853:
+    case 0x474C4E43:
+    case 0x474C4F35:
+    case 0x474C5243:
+    case 0x474C5252:
+    case 0x474C5454:
+    case 0x474C5954:
+        r = D_80089D2C;
+        break;
     case 0x30315346:
     case 0x30315353:
     case 0x30315542:
@@ -13188,21 +13238,6 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x31355346:
     case 0x31355353:
     case 0x31365346:
-    case 0x31415053:
-    case 0x31415243:
-    case 0x31425053:
-    case 0x31425243:
-    case 0x3146414B:
-    case 0x31504344:
-    case 0x3150434B:
-    case 0x31504F43:
-    case 0x31524744:
-    case 0x3152474B:
-    case 0x31534544:
-    case 0x31535053:
-    case 0x31535243:
-    case 0x31544C44:
-    case 0x31544C4B:
     case 0x3230424A:
     case 0x32304C4A:
     case 0x32304E57:
@@ -13222,21 +13257,6 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x32355346:
     case 0x32355353:
     case 0x32365346:
-    case 0x32415053:
-    case 0x32415243:
-    case 0x32425053:
-    case 0x32425243:
-    case 0x3246414B:
-    case 0x32504344:
-    case 0x3250434B:
-    case 0x32504F43:
-    case 0x32524744:
-    case 0x3252474B:
-    case 0x32534544:
-    case 0x32535053:
-    case 0x32535243:
-    case 0x32544C44:
-    case 0x32544C4B:
     case 0x3330424A:
     case 0x33304C4A:
     case 0x33304E57:
@@ -13254,15 +13274,6 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x33355346:
     case 0x33355353:
     case 0x33365346:
-    case 0x33415053:
-    case 0x33415243:
-    case 0x33425053:
-    case 0x33425243:
-    case 0x3346414B:
-    case 0x33504F43:
-    case 0x33534544:
-    case 0x33535053:
-    case 0x33535243:
     case 0x3430424A:
     case 0x34304C4A:
     case 0x34304E57:
@@ -13340,18 +13351,10 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x39345346:
     case 0x39345353:
     case 0x39355346:
+        r = D_80089D2C;
+        break;
     case 0x414B4C4A:
     case 0x44474E47:
-    case 0x474C424A:
-    case 0x474C4353:
-    case 0x474C4848:
-    case 0x474C4853:
-    case 0x474C4E43:
-    case 0x474C4F35:
-    case 0x474C5243:
-    case 0x474C5252:
-    case 0x474C5454:
-    case 0x474C5954:
     case 0x4B474E47:
     case 0x504C424A:
     case 0x504C5444:
@@ -13362,9 +13365,6 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     }
     return r;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", MenuPic_VramPos);
-#endif
 
 #ifdef NON_MATCHING
 // Career_RaceSummary (F): 384 structural differences (2026-10-29, via Ghidra). The layout of all five switches, the
