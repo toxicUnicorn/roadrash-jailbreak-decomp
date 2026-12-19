@@ -8447,111 +8447,87 @@ void Racer_Reset(Racer* r, s32 b) {
     r->u238.flags &= ~0x1000;
 }
 
-#ifdef NON_MATCHING
 extern s32 D_800CE540[][2];
 #define CLAMP_LOHI(v, lo, hi) ((v) + ((((v) - (lo)) >> 31) & ((lo) - (v))) + ((((hi) - (v)) >> 31) & ((hi) - (v))))
-// Purpose: player steering from the analog axis (D_800CE540) for bike o = r+0x358: direction bits 0x100/0x200 and 0x80
-// in o+0x230, handlebar position o+0x2A0 (±1.0) moves toward the axis at speed m+0x1AC · dt; returns the turn
-// correction o+0x2A0 · m+0x1B0 / r+0x240 when r+0x240 > 0x8000, otherwise 0. Depends on dt.
-// Checked against asm 2026-12-14: the logic matches.
-// Призначення: кермо гравця з аналогової осі (D_800CE540) для мотоцикла o = r+0x358: біти напрямку 0x100/0x200 і 0x80 у
-// o+0x230, положення керма o+0x2A0 (±1.0) рухає до осі зі швидкістю m+0x1AC · dt; повертає поправку повороту o+0x2A0 ·
-// m+0x1B0 / r+0x240 при r+0x240 > 0x8000, інакше 0. Залежить від dt.
-// Звірено з asm 2026-12-14: логіка збігається.
+
+// Pad axes by racer number + 1 (two players: + 2): {x, y}
+// Осі геймпада за номером гонщика + 1 (для двох гравців + 2): {x, y}
+typedef struct {
+    s32 axis[8][2];
+} PadAxes;
+
+// Player steering from the analog axis (D_800CE540) for bike o = r->unk358: direction bits 0x100/0x200 and 0x80 in
+// o+0x230; handlebar position o+0x2A0 (within ±1.0) moves toward the axis (or back to the centre) at speed m+0x1AC * dt.
+// Returns the turn correction o+0x2A0 * m+0x1B0 / r->unk240 when r->unk240 > 0x8000, otherwise 0
+// Кермо гравця з аналогової осі (D_800CE540) для мотоцикла o = r->unk358: біти напрямку 0x100/0x200 і 0x80 в o+0x230;
+// положення керма o+0x2A0 (у межах ±1.0) рухається до осі (або назад до центру) зі швидкістю m+0x1AC * dt. Повертає
+// поправку повороту o+0x2A0 * m+0x1B0 / r->unk240, якщо r->unk240 > 0x8000, інакше 0
 s32 Racer_PadSteerInput(Racer* r, s32 dt) {
     u8* o;
     u8* m;
     u32 fl;
+    s32 id;
     s32 an;
+    PadAxes* pads;
     s32 on;
     s32 ax;
     s32 c;
     s32 b;
     s32 t;
-    s32 clr;
     s32 v;
     s32 n;
-    s32 s;
 
-    o = ((u8*)r->unk358);
-    if (*(s32*)(o + 0x2D0) != 0) {
-        return 0;
-    }
-    fl = *(u32*)(o + 0x230);
-    m = ((u8*)r->unk22C);
-    if (r->unk240 == 0) {
-        fl &= ~0x300;
-    }
-    *(u32*)(o + 0x230) = fl;
-    an = fl >> 20;
-    an &= 1;
-    if (an) {
-        on = an;
-        ax = D_800CE540[r->unkAC + (gGameState->numPlayers < 2 ? on : on * 2)][1];
-        c = *(s32*)(o + 0x2A0);
-        b = (ax < c) << 8;
-        if (c < ax) {
-            b += 0x200;
+    o = (u8*)r->unk358;
+    if (*(s32*)(o + 0x2D0) == 0) {
+        m = (u8*)r->unk22C;
+        fl = *(u32*)(o + 0x230);
+        if (r->unk240 == 0) {
+            fl &= ~0x300;
         }
-        t = 0;
-        if (b) {
-            t = (*(u32*)(o + 0x230) & b) == 0;
-        }
-        fl = *(u32*)(o + 0x230) | (b | (t << 7));
         *(u32*)(o + 0x230) = fl;
-        clr = 0x300;
-        if (b == 0x200) {
-            clr = 0x100;
-        }
-        if (b == 0x100) {
-            clr -= 0x100;
-        }
-        *(u32*)(o + 0x230) = fl & ~clr;
-    } else {
-        ax = 0;
-        on = 0;
-    }
-    fl = *(u32*)(o + 0x230);
-    if (fl & 0x100) {
-        if (fl & 0x200) {
-            v = 0;
+        an = fl >> 20;
+        an &= 1;
+        if (an) {
+            on = 1;
+            pads = (PadAxes*)D_800CE540;
+            id = r->unkAC + 1;
+            ax = pads->axis[id + (gGameState->numPlayers >= 2 ? 1 : 0)][1];
+            b = (ax < *(s32*)(o + 0x2A0) ? 0x100 : 0) + (*(s32*)(o + 0x2A0) < ax ? 0x200 : 0);
+            *(u32*)(o + 0x230) |= b | ((b && !(*(u32*)(o + 0x230) & b)) << 7);
+            *(u32*)(o + 0x230) &= ~(0x300 - (b == 0x200 ? 0x200 : 0) - (b == 0x100 ? 0x100 : 0));
         } else {
-            v = -*(s32*)(m + 0x1AC);
+            on = 0;
+            ax = 0;
         }
-    } else if (fl & 0x200) {
-        v = *(s32*)(m + 0x1AC);
-    } else if (an) {
-        v = 0;
-    } else {
-        on = 1;
-        c = *(s32*)(o + 0x2A0);
-        if (c > 0) {
-            v = -*(s32*)(m + 0x1AC);
-        } else if (c < 0) {
+        if (*(u32*)(o + 0x230) & 0x100) {
+            if (*(u32*)(o + 0x230) & 0x200) {
+                v = 0;
+            } else {
+                v = -*(s32*)(m + 0x1AC);
+            }
+        } else if (*(u32*)(o + 0x230) & 0x200) {
             v = *(s32*)(m + 0x1AC);
-        } else {
+        } else if (an) {
             v = 0;
+        } else {
+            on = 1;
+            if (*(s32*)(o + 0x2A0) > 0) {
+                v = -*(s32*)(m + 0x1AC);
+            } else if (*(s32*)(o + 0x2A0) < 0) {
+                v = *(s32*)(m + 0x1AC);
+            } else {
+                v = 0;
+            }
+            v *= 2;
         }
-        v <<= 1;
+        n = Fix_MulInl(v, dt) + *(s32*)(o + 0x2A0);
+        t = on && ((*(s32*)(o + 0x2A0) <= ax && n >= ax) || (*(s32*)(o + 0x2A0) >= ax && n <= ax));
+        c = Select01(t, ax, n);
+        *(s32*)(o + 0x2A0) = CLAMP_LOHI(c, -0x10000, 0x10000);
+        return -(r->unk240 > 0x8000) & FIX_DIV_SIGNED(Fix_Mul64(*(s32*)(o + 0x2A0), *(s32*)(m + 0x1B0)), r->unk240);
     }
-    c = *(s32*)(o + 0x2A0);
-    n = Fix_MulInl(v, dt) + c;
-    t = 0;
-    if (on && !((c > ax || n < ax) && (c < ax || n > ax))) {
-        t = 1;
-    }
-    n = Select01(t, ax, n);
-    s = 0;
-    n = CLAMP_LOHI(n, -0x10000, 0x10000);
-    *(s32*)(o + 0x2A0) = n;
-    if (r->unk240 > 0x8000) {
-        s = -1;
-    }
-    return s & FIX_DIV_SIGNED(Fix_Mul64(*(s32*)(o + 0x2A0), *(s32*)(m + 0x1B0)), r->unk240);
+    return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_PadSteerInput);
-#endif
 
 extern s32 D_8005285C[];
 
