@@ -30645,60 +30645,34 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
     }
 }
 
-#undef SEL01
+s32 func_800AF3B0(Racer* r, RacerSub* h, s16* n, s32 a3, s32 fl, s32* imp);
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
 // Hit of r with side k on object o: computes point v = 0xB8 ± 0x130/0x134 along 0x1B0/0x1BC (not used afterwards, the
 // same in the original); if func_800AF3B0 found a hit, damage Racer_ApplyCrashDamage from speed 0x1E0 (full when (k &
 // 5) == 1 or r has just “held” o via 0x340 with bit 0x8000 in 0x234, otherwise ¼) with force 0x30000 for kind 6 objects
 // and 0x8000 for the rest.
-// Coll_RacerObjSide (G): 78 instructions: r and f are swapped in s0/s1; in the original d (a3) is separate from len
-// (a2): move a3,a2 / negu a3,a2 / move a2,a3
-// 2026-12-13: a ternary for d (separately or in the Vec3_AddScaledS argument), `d = -d`, ApplySign: no move a3,a2 copy
-// 2026-12-13 (wave 5): len reused as the limit (0x30000/0x8000) keeps len separate from d (CSE no longer substitutes d
-// into -len): the move a3,a2 copy is there, 78 → 21. The r/f swap (s0/s1) remains: the global-alloc priority of f (5
-// references/28) is higher than r (13/126); f = 0 earlier, u32/u8 f, a separate variable for f's second role, if/else:
-// no
-// 2026-12-13 (wave 7, g7d): with alignment 21 (only the s0/s1 swap). Priorities from the dump: r 13/126 = 0.31, f 5/28
-// = 0.357; r needs ≥ 16 references. Splitting `alt || f` into two branches with the same call: r 14 (0.32, not enough);
-// two func_800AF3B0 calls for e ? 1 : 3 give r = s0, but g goes to s7 and cross-jump does not merge the tails (60)
-// Звірено з asm 2026-12-14: логіка збігається.
 // Удар r боком k об об'єкт o: рахує точку v = 0xB8 ± 0x130/0x134 уздовж 0x1B0/0x1BC (далі не вживається — так і в
 // оригіналі); якщо func_800AF3B0 знайшов удар — шкода Racer_ApplyCrashDamage від швидкості 0x1E0 (повна, коли (k & 5)
 // == 1 або r щойно «тримав» o через 0x340 з бітом 0x8000 у 0x234, інакше ¼) з силою 0x30000 для об'єктів виду 6 і
 // 0x8000 для решти.
-// Coll_RacerObjSide (G): 78 інструкцій — r і f у s0/s1 навпаки; в оригіналі d (a3) окремо від len (a2): move
-// a3,a2 / negu a3,a2 / move a2,a3
-// 2026-12-13: тернарний вираз для d (окремо чи в аргументі Vec3_AddScaledS), `d = -d`, ApplySign — копії move a3,a2
-// немає
-// 2026-12-13 (хвиля 5): len, повторно вжита як ліміт (0x30000/0x8000), лишає len окремо від d (CSE більше не підставляє
-// d у -len): копія move a3,a2 є, 78 → 21. Лишився обмін r/f (s0/s1): пріоритет global-alloc f (5 звертань/28) вищий за
-// r (13/126); f = 0 раніше, u32/u8 f, окрема змінна для другої ролі f, if/else — ні
-// 2026-12-13 (хвиля 7, g7d): з вирівнюванням 21 (лише обмін s0/s1). Пріоритети з дампу: r 13/126 = 0.31, f 5/28 =
-// 0.357; r потребує ≥ 16 звертань. Розбиття `alt || f` на дві гілки з однаковим викликом — r 14 (0.32, мало); два
-// виклики func_800AF3B0 для e ? 1 : 3 дають r = s0, але g іде в s7 і cross-jump хвости не зливає (60)
-s32 func_800AF3B0(Racer* r, RacerSub* h, s16* n, s32 a3, s32 fl, s32* imp);
-
 void Coll_RacerObjSide(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
     s32 v[3];
     s32 alt;
-    s32 m;
-    s32 len;
-    s32 f = 0;
+    s32 len; // half length, later the force limit / половина довжини, далі межа сили
     s32 spd;
-    s32 d;
+    s32 f;
+    s32 off;
     s16* dir;
 
     alt = (k & 5) == 1;
-    m = -alt;
-    len = *(s32*)(r + 0x130) + (m & (*(s32*)(r + 0x134) - *(s32*)(r + 0x130)));
-    d = len;
-    dir = (s16*)(r + 0x1B0 + (m & 0xC));
+    len = SEL01(alt, *(s32*)(r + 0x130), *(s32*)(r + 0x134));
+    off = len;
+    dir = (s16*)SEL01(alt, (u32)(r + 0x1B0), (u32)(r + 0x1BC));
     if (k < 2) {
-        d = -len;
+        off = -len;
     }
-    Vec3_AddScaledS((s32*)(r + 0xB8), dir, d, v);
+    Vec3_AddScaledS((s32*)(r + 0xB8), dir, off, v);
+    f = 0;
     if (*(u16* P32*)(r + 0x340) == o) {
         f = r[0x235] >> 7;
     }
@@ -30713,9 +30687,8 @@ void Coll_RacerObjSide(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_RacerObjSide);
-#endif
+
+#undef SEL01
 
 // Hit of r on b by collision result c/d: for c & 0x100 the direction is face d & 0xFF of body b (func_800B675C), side k
 // is 3 or 1 by the dot product with r+0x1C2 (threshold ±0xDDB2), otherwise from bits 0–1 of c; without 0x100 side k = c
