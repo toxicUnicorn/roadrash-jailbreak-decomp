@@ -33355,23 +33355,6 @@ void Coll_SharedDir(Racer* a, Racer* b, s16* out) {
     out[2] = Fix_MulInl(inv, v[2]) >> 4;
 }
 
-// func_800B5EB4 (ovl_g): 429/438: the branch structure and calls are as in the original; the original keeps the
-// differences c0 − a on the stack (frame 0x68 vs 0x60) and does all 64-bit multiplications at once, the >> 16 shifts
-// and sums afterwards. Dir_DotDelta is not inlined here (call 0x800CBED8).
-// Side code for coordinate x on segment [0, lim]: 0 inside, 1 less than 0, 2 greater than lim
-// func_800B5EB4 (ovl_g): 429/438 — структура гілок і виклики як в оригіналі; оригінал тримає різниці c0 − a на стеку
-// (кадр 0x68 проти 0x60) і 64-бітні добутки множить усі одразу, а зсуви >> 16 й суми робить потім. Dir_DotDelta тут не
-// вбудовується (виклик 0x800CBED8).
-// Код сторони для координати x на відрізку [0, lim]: 0 — усередині, 1 — менше 0, 2 — більше lim
-static inline s32 Rect_SideCode(s32 x, s32 lim) {
-    s32 c = -(x >> 31);
-
-    if (lim < x) {
-        c += 2;
-    }
-    return c;
-}
-
 #define VEC_SUB(d, a, b)                                                                                               \
     (d)[0] = (a)[0] - (b)[0];                                                                                          \
     (d)[1] = (a)[1] - (b)[1];                                                                                          \

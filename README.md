@@ -57,7 +57,7 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   hot-plugging at any time; two control schemes for gamepads: Classic (the original layout) and Modern (analog
   stick steering, triggers for the throttle and the brake).
 
-**Status:** the game has not been played through to the end yet, but most likely it can be: 1675 of 1718 functions
+**Status:** the game has not been played through to the end yet, but most likely it can be: 1676 of 1718 functions
 (97%) compile back into PS1 code byte-identical to the original, and the other 42 are close C drafts that may still
 differ in places. This is an alpha, so expect bugs.
 
@@ -133,9 +133,9 @@ before). **Found a bug?** Open an issue and attach both logs.
 |---|---|---|
 | EXE (`SLUS_010.53`, game code) | 662 / 674 | 94.8% |
 | Overlay F (`RASHCDF.BIN`, frontend/menus) | 316 / 319 | 90.9% |
-| Overlay G (`RASHCDG.BIN`, race) | 501 / 527 | 79.7% |
+| Overlay G (`RASHCDG.BIN`, race) | 502 / 528 | 79.7% |
 | Overlay I (`RASHCDI.BIN`) | 196 / 197 | 99.2% |
-| **Total** | **1675 / 1717** | **86.4%** |
+| **Total** | **1676 / 1718** | **86.4%** |
 
 Every function that does not match yet still has equivalent C under `#ifdef NON_MATCHING` (the matching build
 uses the original assembly for it); the PC port compiles that C. See [STATUS.md](STATUS.md) for a short overview.

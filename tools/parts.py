@@ -152,7 +152,7 @@ def map_symbols(path, plain=False):
 
 # A definition whose whole signature is on one line ending with «{» (the project style); group 1 is the name
 # Визначення, вся сигнатура якого в одному рядку, що закінчується на «{» (стиль проєкту); група 1 — ім'я
-C_DEF = re.compile(r'^[\w \t*]+?\b(\w+)\([^;{}\n]*\)[ \t]*\{[ \t]*$', re.M)
+C_DEF = re.compile(r'^[\w \t*]+?\b(\w+)\([^;{}\n]*(?:,\r?\n[^;{}\n]*)*\)[ \t]*\{[ \t]*$', re.M)
 
 
 def c_def_re(name):
