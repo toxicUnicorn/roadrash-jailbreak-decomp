@@ -3757,39 +3757,19 @@ void func_8006335C(void) {
     func_8006326C();
 }
 
-#ifdef NON_MATCHING
-// AnimNoiz_ResetSlot (ovl_i): 20 mismatches — registers in the loop: in the original d is in a1 (a copy from v0 after
-// the c[i].unk1C write), j in a2, k in a3, 0xE0 in t0; ours has d in a2, and 0xE0 occupies a1. permuter (600 s) — only
-// new_var = 0xE0 (60).
-// 2026-12-13: tried d = &c[i] before t (21; move a1,v0 appears as in the original, but d in a2, 0xE0 in a1), c += i
-// (46), without t (32), declaration order (no change) — 20
-// 2026-12-13 (wave 2): d, k/j, t as block variables (19), c = &c[i] or c += i, s += i (44–50) — 19
-// 2026-12-13 (wave 4): greg dump: order 89(d) 82(j) 81(k) 90(t) 147(0xE0); d conflicts with a1 because sched1 puts t =
-// &D_8005B410[i] between the loads of n0/n1 and the addition, and n1 takes a1 (v1 is busy with the D_8005B410 base).
-// Without this conflict the allocation would be as in the original. Order of t/d/the write, (d = &c[i])->unk1C, j = k =
-// 0, c[i].n0 in the condition, t in the for — 19–30
-// Purpose: resets sound slot i: fields of D_8005B42C[i] (unk10–unk28, bank) = -1, D_8005B40C[i].unk1C = -1, and for all
-// n0 + n1 entries of table D_8005B410[i] (step 0x2C) sets the first s16 field to 0xE0.
-// Checked against asm 2026-12-14: logic matches.
-// AnimNoiz_ResetSlot (ovl_i): 20 розбіжностей — регістри в циклі: в оригіналі d у a1 (копія з v0 після запису
-// c[i].unk1C), j у a2, k у a3, 0xE0 у t0; у нас d у a2, а 0xE0 займає a1. permuter (600 с) — лише new_var = 0xE0 (60).
-// 2026-12-13: спробувано d = &c[i] перед t (21; з'являється move a1,v0 як в оригіналі, але d у a2, 0xE0 у a1), c += i
-// (46), без t (32), порядок оголошень (без змін) — 20
-// 2026-12-13 (хвиля 2): d, k/j, t як змінні блоку (19), c = &c[i] чи c += i, s += i (44–50) — 19
-// 2026-12-13 (хвиля 4): дамп greg: порядок 89(d) 82(j) 81(k) 90(t) 147(0xE0); d конфліктує з a1, бо sched1 ставить t =
-// &D_8005B410[i] між завантаженнями n0/n1 і додаванням, і n1 бере a1 (v1 зайнятий базою D_8005B410). Без цього
-// конфлікту розподіл був би як в оригіналі. Порядок t/d/запису, (d = &c[i])->unk1C, j = k = 0, c[i].n0 в умові, t у for
-// — 19–30
-// Призначення: скидає звуковий слот i: поля D_8005B42C[i] (unk10–unk28, bank) = -1, D_8005B40C[i].unk1C = -1, і для
-// всіх n0 + n1 записів таблиці D_8005B410[i] (крок 0x2C) ставить перше s16-поле 0xE0.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Resets sound slot i: fields of D_8005B42C[i] (unk10–unk28, bank) and D_8005B40C[i].unk1C = -1, and the first s16 field
+// of all n0 + n1 entries of table D_8005B410[i] (step 0x2C) = 0xE0.
+// Скидає слот звуку i: поля D_8005B42C[i] (unk10–unk28, bank) і D_8005B40C[i].unk1C = -1, а перше поле s16 усіх
+// n0 + n1 записів таблиці D_8005B410[i] (крок 0x2C) = 0xE0.
 void AnimNoiz_ResetSlot(s32 i) {
     s32 k = 0;
     s32 j = 0;
     Unk84* s = D_8005B42C;
     Unk40C* c = D_8005B40C;
     Unk40C* d;
+    s32* tbl;
     s32* t;
+    s32 mark;
 
     s[i].unk10 = -1;
     s[i].unk14 = -1;
@@ -3798,16 +3778,15 @@ void AnimNoiz_ResetSlot(s32 i) {
     s[i].unk28 = -1;
     s[i].bank = -1;
     c[i].unk1C = -1;
-    t = &D_8005B410[i];
     d = &c[i];
+    tbl = D_8005B410;
+    t = tbl + i;
+    mark = 0xE0;
     for (; j < d->n0 + d->n1; j++) {
-        *(s16*)(u32)(k + *t) = 0xE0;
+        *(s16*)(u32)(k + *t) = mark;
         k += 0x2C;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", AnimNoiz_ResetSlot);
-#endif
 
 void func_80063500(void) {
     s32 i;
