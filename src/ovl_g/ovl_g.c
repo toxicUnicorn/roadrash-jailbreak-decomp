@@ -3929,20 +3929,6 @@ s32 Pano_UploadStrips(void) {
 void func_800662B4(void) {
 }
 
-// Pano_DecodeNextBlock (G): 27 differences, registers only — in the loop the original keeps dir in a0 and the
-// gPanoState copy in a2 (ours the other way round), len in a1. Needed PanoState fields mode, chunk, out and volatile
-// unk18 (decode state).
-// Findings: the `sw/sh zero` chain in each exit separately (crossjumping merges tails with different bases), the unk1E
-// update duplicated in both branches (this way %hi(gPanoState) stays shared), d = k - d.
-// Loads the next compressed panorama block: from the strip beyond edge unk34/unk36 (direction unk1C) searches for a
-// non-empty entry ent, shifts the strip bounds by the skipped ones, unpacks the block via DecDCTvlc and starts the MDEC
-// (DecDCTin/DecDCTout)
-// Pano_DecodeNextBlock (G): 27 розбіжностей, лише регістри — у циклі оригінал тримає dir в a0, а копію gPanoState в a2
-// (у нас навпаки), len — в a1. Потрібні поля PanoState mode, chunk, out і volatile unk18 (стан декодування).
-// Знахідки: ланцюжок `sw/sh zero` у кожному виході окремо (crossjumping зливає хвости з різними базами), оновлення
-// unk1E продубльоване в обох гілках (так %hi(gPanoState) лишається спільним), d = k - d.
-// Підвантажує наступний стиснений блок панорами: від смуги за краєм unk34/unk36 (напрям unk1C) шукає непорожній запис
-// ent, зсуває межі смуг на пропущені, розпаковує блок через DecDCTvlc і запускає MDEC (DecDCTin/DecDCTout)
 s32 Pano_UploadStrips(void);
 s32 DecDCTinSync(s32 mode);
 s32 DecDCToutSync(s32 mode);

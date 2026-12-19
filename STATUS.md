@@ -1,9 +1,8 @@
 # Status
 
-**Decompilation:** 1716 of 1717 game functions match the original byte for byte (99.9% of the code bytes).
-Every other function already has equivalent C under `#ifdef NON_MATCHING`, checked against the original assembly,
-so the whole game builds from C. See the table in [README.md](README.md#decompilation-status).
-On 2026-12-18 and 19, 184 more functions matched; 1 draft is left, in overlay G (the race code).
+**Decompilation:** complete on 2026-12-19: all 1717 game functions match the original byte for byte, in the main
+executable and the three overlays. Only crt0 and the PsyQ libraries are still built from the original assembly.
+See the table in [README.md](README.md#decompilation-status).
 
 **Ports 0.4-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
 movies, saves, sound and races at 60 fps work, with a Classic and a Modern (analog) control scheme. A settings menu (Esc,
@@ -18,8 +17,8 @@ Select+Start on a gamepad, − and + on the Switch) chooses:
 
 The Switch version is homebrew (`rrj.nro`) and draws with deko3d. On a real console, at stock clocks and with 4K and the
 longest distances, races ran at 60 fps. The game has not been played through to the end yet, but most likely it can be:
-96% of its functions match the original byte for byte.
+all its functions match the original byte for byte.
 
 **Next:** the original 320×240 look as a resolution option and a frame rate setting, the far-away panorama across the
-whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and the full
-decompilation: matching the remaining 151 functions (overlay G, the race code, has the most left: 89).
+whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and clearer
+names and types in the decompiled code.

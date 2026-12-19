@@ -57,9 +57,8 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   hot-plugging at any time; two control schemes for gamepads: Classic (the original layout) and Modern (analog
   stick steering, triggers for the throttle and the brake).
 
-**Status:** the game has not been played through to the end yet, but most likely it can be: 1716 of 1717 functions
-(99%) compile back into PS1 code byte-identical to the original, and the last one is a close C draft that may still
-differ in places. This is an alpha, so expect bugs.
+**Status:** the game has not been played through to the end yet, but most likely it can be: all 1717 game functions
+compile back into PS1 code byte-identical to the original. The ports themselves are an alpha, so expect bugs.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
 
@@ -123,7 +122,7 @@ before). **Found a bug?** Open an issue and attach both logs.
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - playing the game through to the end and fixing what turns up;
-- the full decompilation: matching the last function, so that all 1717 equal the original byte for byte.
+- clearer names and types in the decompiled code.
 
 ## Decompilation status
 
@@ -133,12 +132,12 @@ before). **Found a bug?** Open an issue and attach both logs.
 |---|---|---|
 | EXE (`SLUS_010.53`, game code) | 673 / 673 | 100.0% |
 | Overlay F (`RASHCDF.BIN`, frontend/menus) | 319 / 319 | 100.0% |
-| Overlay G (`RASHCDG.BIN`, race) | 527 / 528 | 99.8% |
+| Overlay G (`RASHCDG.BIN`, race) | 528 / 528 | 100.0% |
 | Overlay I (`RASHCDI.BIN`) | 197 / 197 | 100.0% |
-| **Total** | **1716 / 1717** | **99.9%** |
+| **Total** | **1717 / 1717** | **100.0%** |
 
-Every function that does not match yet still has equivalent C under `#ifdef NON_MATCHING` (the matching build
-uses the original assembly for it); the PC port compiles that C. See [STATUS.md](STATUS.md) for a short overview.
+Every game function is C; only crt0 and the PsyQ libraries are still built from the original assembly (the ports
+replace them). The PC port compiles the same C. See [STATUS.md](STATUS.md) for a short overview.
 
 ## Building
 
@@ -190,7 +189,7 @@ Details and debug environment variables: [port/README.md](port/README.md).
 | Path | Contents |
 |---|---|
 | `src/`, `include/` | decompiled C code and headers (EXE in `src/`, overlays in `src/ovl_*`) |
-| `nonmatching/` | older drafts of functions that do not match yet |
+| `nonmatching/` | older drafts, from before the functions matched |
 | `splat.yaml`, `ovl_*.yaml`, `symbol_addrs*.txt` | splitting configs and symbol names |
 | `tools/` | helper scripts (diffing, renaming, statistics, emulator tests) |
 | `port/` | the PC and Switch ports: platform layer, PsyCross patch, build scripts |
