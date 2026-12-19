@@ -3051,15 +3051,6 @@ void Prim_AddG4(PTag* ot, Point16* v0, Point16* v1, Point16* v2, Point16* v3, u8
     ot->addr = (u32)p;
 }
 
-#ifdef NON_MATCHING
-// Pano_Draw (G, drawing the panorama in strips): 334/426. The structure and frame (two separate SVec/p/flg for the two
-// projection loops) match; scratchpad via local pointer w (the original re-reads fields after writing to another part
-// of the structure). One counter cnt for the loops (in the original everything is in s0). Remaining: the computation
-// order around bits/col/a/e, lh instead of lhu for sin/cos.
-// Pano_Draw (G, малювання панорами смугами): 334/426. Структура й кадр (дві окремі SVec/p/flg для двох циклів проєкції)
-// збігаються; scratchpad — через локальний вказівник w (оригінал перечитує поля після запису в іншу частину структури).
-// Один лічильник cnt для циклів (в оригіналі все в s0). Лишилося: порядок обчислень навколо bits/col/a/e, lh замість
-// lhu для sin/cos.
 #ifndef PC_PORT
 #define gte_stdp(r0) __asm__ volatile("swc2\t$8, 0(%0)" : : "r"(r0) : "memory")
 #define gte_stszotz(r0) __asm__ volatile("mfc2\t$12, $19\n\tnop\n\tsra\t$12, $12, 2\n\tsw\t$12, 0(%0)" : : "r"(r0) : "$12", "memory")
@@ -3101,21 +3092,53 @@ typedef struct {
 s32 Pano_UploadStrips(void);
 void func_8004D7B4(s32 a);
 
-// Checked against asm 2026-12-14: the logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// POLY_FT4 as words: ready uv/clut and uv/tpage words are copied from the tiles
+// POLY_FT4 словами: готові слова uv/clut і uv/tpage копіюють із плиток
+typedef struct {
+    /* 0x00 */ u32 tag;
+    /* 0x04 */ u32 col;
+    /* 0x08 */ u32 xy0;
+    /* 0x0C */ u32 uv0;
+    /* 0x10 */ u32 xy1;
+    /* 0x14 */ u32 uv1;
+    /* 0x18 */ u32 xy2;
+    /* 0x1C */ u32 uv2;
+    /* 0x20 */ u32 xy3;
+    /* 0x24 */ u32 uv3;
+} PanoPrim;
+
+// sin and cos of angle a (0x1000 = full turn) from the {sin, cos} table t
+// sin і cos кута a (0x1000 = повний оберт) з таблиці пар {sin, cos} t
+static inline s32 Pano_Sin(s16* t, s32 a) {
+    return t[(a & 0xFFF) << 1];
+}
+
+static inline s32 Pano_Cos(s16* t, s32 a) {
+    return t[((a & 0xFFF) << 1) | 1];
+}
+
+// Number of vertices in column rows from..to inclusive / Кількість вершин у рядках стовпця from..to включно
+static inline s32 Pano_CountRows(s32 from, s32 to) {
+    from--;
+    return to - from;
+}
+
+// Draws the panorama: 25 strips from column col0 of the 110-column ring. Waits for the MDEC upload to finish, projects
+// the vertices of two neighboring columns into scratchpad (bufA, bufB swap after each strip) and links a POLY_FT4 for
+// each tile of the strip; tile words come from the ring at gPanoState+0x2744 (12 bytes per tile)
+// Малює панораму: 25 смуг від стовпця col0 кільця зі 110 стовпців. Чекає, доки MDEC довантажить дані, проєктує вершини
+// двох сусідніх стовпців у scratchpad (bufA і bufB міняються після кожної смуги) і додає POLY_FT4 на кожну плитку
+// смуги; слова плиток беруться з кільця gPanoState+0x2744 (12 байтів на плитку)
 void Pano_Draw(void) {
     PanoSpad* w = PANO_SPAD;
-    PanoState* pano;
-    u32* prim;
+    PanoPrim* prim;
     u32* e;
     u32* sa;
     u32* sb;
     u32 n;
     s32 cnt;
-    u32 k;
-    s32 j;
+    s16 k;
     s32 idx;
-    s32* out;
     SVec v0;
     SVec v1;
     s32 p0;
@@ -3144,7 +3167,7 @@ void Pano_Draw(void) {
             return;
         }
     }
-    prim = (u32*)gDisp->primNext;
+    prim = (PanoPrim*)gDisp->primNext;
     cnt = gPanoState->ringLo;
     idx = gPanoState->unk24;
     while (cnt != gPanoState->col0) {
@@ -3163,19 +3186,19 @@ void Pano_Draw(void) {
     w->bits = gPanoState->unk3E0 + 8;
     w->col = gPanoState->col0;
     w->a = w->bits[w->col] + gPanoState->first[w->col];
-    e = (u32*)((u8*)gPanoState + idx * 12 + 0x2744);
+    e = (u32*)((u8*)gPanoState + (idx * 12 + 0x2744));
     w->b = w->a + gPanoState->count[w->col];
-    k = ((u32)(w->col * 0x94F) >> 6) & 0xFFF;
-    cnt = w->b - (w->a - 1);
-    out = (s32*)w->bufA;
-    out += w->a;
-    v0.vx = ((s16*)gSinCosTbl)[k * 2];
+    k = (u32)(w->col * 0x94F) >> 6;
+    v0.vx = Pano_Sin((s16*)gSinCosTbl, k);
+    v0.vz = Pano_Cos((s16*)gSinCosTbl, k);
     v0.vy = w->a * 0x117 - 0x8B8;
-    v0.vz = ((s16*)gSinCosTbl)[k * 2 + 1];
-    for (; cnt != 0; cnt--) {
-        gte_RotTransPers(&v0, out, &p0, &f0, &w->otz);
-        out++;
+    sa = (u32*)w->bufA + w->a;
+    cnt = Pano_CountRows(w->a, w->b);
+    while (cnt != 0) {
+        gte_RotTransPers(&v0, sa, &p0, &f0, &w->otz);
+        cnt--;
         v0.vy += 0x117;
+        sa++;
     }
     if (w->col == 109) {
         w->col = 0;
@@ -3193,62 +3216,60 @@ void Pano_Draw(void) {
         w->na = w->bits[w->col] + gPanoState->first[w->col];
         w->nb = w->na + gPanoState->count[w->col];
         w->lo = w->a < w->na ? w->a : w->na;
-        w->hi = w->b;
-        if (w->b < w->nb) {
-            w->hi = w->nb;
-        }
-        k = ((u32)(w->col * 0x94F) >> 6) & 0xFFF;
-        out = (s32*)w->bufB + w->lo;
-        cnt = w->hi - (w->lo - 1);
-        v1.vx = ((s16*)gSinCosTbl)[k * 2];
+        w->hi = w->nb < w->b ? w->b : w->nb;
+        k = (u32)(w->col * 0x94F) >> 6;
+        v1.vx = Pano_Sin((s16*)gSinCosTbl, k);
+        v1.vz = Pano_Cos((s16*)gSinCosTbl, k);
         v1.vy = w->lo * 0x117 - 0x8B8;
-        v1.vz = ((s16*)gSinCosTbl)[k * 2 + 1];
-        for (; cnt != 0; cnt--) {
-            gte_RotTransPers(&v1, out, &p1, &f1, &w->otz);
-            out++;
+        sa = (u32*)w->bufB + w->lo;
+        cnt = Pano_CountRows(w->lo, w->hi);
+        while (cnt != 0) {
+            gte_RotTransPers(&v1, sa, &p1, &f1, &w->otz);
+            cnt--;
             v1.vy += 0x117;
+            sa++;
         }
         cnt = w->b - w->a;
         if (cnt > 0) {
-            if ((u32)(prim + cnt * 10) >= gPrimEnd) {
-                prim = PrimBuf_Alloc(prim, cnt * 40);
+            if ((u32)(prim + cnt) >= gPrimEnd) {
+                prim = PrimBuf_Alloc(prim, cnt * sizeof(PanoPrim));
             }
-            pano = gPanoState;
-            sb = (u32*)w->bufB + w->a;
             sa = (u32*)w->bufA + w->a;
+            sb = (u32*)w->bufB + w->a;
             for (; cnt != 0; cnt--) {
                 u32 e0, e1, e2;
+                s32 j;
 
                 idx++;
                 e0 = e[0];
                 e1 = e[1];
                 e2 = e[2];
                 e += 3;
-                prim[0] = w->tag | 0x09000000;
+                prim->tag = w->tag | 0x09000000;
                 w->tag = (u32)prim;
-                prim[1] = gSceneLight.fxCol | 0x2C000000;
-                prim[2] = *sa++;
-                PREC_COPY(&prim[2], sa - 1);
-                prim[3] = e0;
-                prim[4] = *sb++;
-                PREC_COPY(&prim[4], sb - 1);
-                prim[5] = e1;
-                prim[6] = *sa;
-                PREC_COPY(&prim[6], sa);
-                prim[7] = e2 >> 16;
-                prim[8] = *sb;
-                PREC_COPY(&prim[8], sb);
-                prim[9] = e2;
-                prim += 10;
+                prim->col = gSceneLight.fxCol | 0x2C000000;
+                prim->xy0 = *sa++;
+                PREC_COPY(&prim->xy0, sa - 1);
+                prim->uv0 = e0;
+                prim->xy1 = *sb++;
+                PREC_COPY(&prim->xy1, sb - 1);
+                prim->uv1 = e1;
+                prim->xy2 = *sa;
+                PREC_COPY(&prim->xy2, sa);
+                prim->uv2 = e2 >> 16;
+                prim->xy3 = *sb;
+                PREC_COPY(&prim->xy3, sb);
+                prim->uv3 = e2;
+                prim++;
                 if (idx >= w->lim) {
-                    j = pano->unk2E + 1;
+                    j = gPanoState->unk2E + 1;
                     if (idx == j) {
-                        idx = pano->unk2C;
-                        j = pano->nTiles;
-                        e = (u32*)((u8*)pano + idx * 12 + 0x2744);
-                    } else if (idx >= pano->nTiles) {
+                        idx = gPanoState->unk2C;
+                        j = gPanoState->nTiles;
+                        e = (u32*)((u8*)gPanoState + (idx * 12 + 0x2744));
+                    } else if (idx >= gPanoState->nTiles) {
                         idx = 0;
-                        e = (u32*)((u8*)pano + 0x2744);
+                        e = (u32*)((u8*)gPanoState + 0x2744);
                     } else {
                         continue;
                     }
@@ -3271,9 +3292,6 @@ void Pano_Draw(void) {
     *D_8005B59C = w->tag;
     gDisp->primNext = (u8*)prim;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pano_Draw);
-#endif
 
 extern s32 D_8005AD24;
 extern s32 D_8005AD28;
