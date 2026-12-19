@@ -36414,13 +36414,15 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self);
 // b, якщо c (0 чи 1), інакше a — без розгалужень (a обчислюється двічі)
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 
-#define AV_FLIP 0x1
-#define AV_SAME 0x2
-#define AV_EXTRA 0x4
-#define AV_NEG 0x8
-#define AV_CORD 0x10
-#define AV_SKIP 0x20
-#define AV_DBL 0x40
+// Flags of func_800BD4D4
+// Прапорці func_800BD4D4
+#define AV_FLIP 0x1 // pass on the other side / об'їжджати з іншого боку
+#define AV_SAME 0x2 // traffic on the same route segment / трафік на тій самій ділянці маршруту
+#define AV_EXTRA 0x4 // r leans away from the chosen side / r нахилений від обраного боку
+#define AV_NEG 0x8 // the object is on the negative side of the road / об'єкт на від'ємному боці дороги
+#define AV_CORD 0x10 // a hazard with RacerSub.unk8 == 1 / перешкода з RacerSub.unk8 == 1
+#define AV_SKIP 0x20 // do not slow down / не гальмувати
+#define AV_DBL 0x40 // double the slowing distance / подвоїти відстань гальмування
 s32 Racer_TimeToReach(u16 id, Racer* r);
 extern s32 D_80053018[];
 
