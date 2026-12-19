@@ -5024,30 +5024,6 @@ vis:
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Obj_IsVisible);
 #endif
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-28): 43 structural differences (2026-10-29: the inverse basis r+0x100 via inline Mat_InvBasis —
-// the writes go in order; remaining: the original reads from r but writes via a separate pointer, ours the other way
-// round). The rest: (1) GCC keeps address 0x1F8002BC in s0 across the ScaleMatrix call and uses it for the first
-// argument of Verts_Project, the original in a0 (before the call) and then `lw` at the constant address; (2) transposed
-// matrix r+0x100: the original writes via base v1 = r+0x100 (except [0][0]), our GCC folds the offsets.
-// Matched: matrix copies (gte_CopyMatrix/gte_CopyRot), MulMatrix0, the lighting loop (j++ before gte_stmac1sr8, offset
-// `(j * 8 + 4)`), the switch by kind, the bit 0x40000 condition (|= branch first), the box corners via s32 (*)[3] from
-// r+0xC4.
-// Model tree node r (camera i): pushes onto the scratchpad stack matrix r+0x88 and the rotation (kind 3 — r+0x68 ×
-// bone, otherwise the bone) with offset r+0x50, multiplies by the parent, scales by r+0x4C, calls Verts_Project; if the
-// model has normals (+0x28) and bit 0x10 in gGameState->raceMode is not cleared — vertex brightness (0..0x1F) in
-// 0x1F800140; draws by kind, pops the matrix and recursively walks child nodes 0x38/0x40
-// Чернетка (соло, 2026-10-28): 43 структурні розбіжності (2026-10-29: обернений базис r+0x100 через inline Mat_InvBasis
-// — записи йдуть за порядком; лишилося: оригінал читає від r, а пише через окремий покажчик, у нас навпаки). Решта: (1)
-// GCC тримає адресу 0x1F8002BC в s0 під час виклику ScaleMatrix і бере її для першого аргументу Verts_Project, оригінал
-// — у a0 (до виклику) і далі `lw` за сталою адресою; (2) транспонована матриця r+0x100: оригінал пише через базу v1 =
-// r+0x100 (окрім [0][0]), у нас GCC згортає зміщення. Збіглися: копії матриць (gte_CopyMatrix/gte_CopyRot), MulMatrix0,
-// цикл освітлення (j++ перед gte_stmac1sr8, зсув `(j * 8 + 4)`), switch за видом, умова біта 0x40000 (гілка |= першою),
-// кути коробки через s32 (*)[3] від r+0xC4.
-// Вузол дерева моделі r (камера i): кладе на стек scratchpad матрицю r+0x88 і поворот (вид 3 — r+0x68 × кістка, інакше
-// кістка) зі зсувом r+0x50, множить на батьківську, масштабує за r+0x4C, викликає Verts_Project; якщо в моделі є
-// нормалі (+0x28) і не вимкнено біт 0x10 у gGameState->raceMode — яскравість вершин (0..0x1F) у 0x1F800140; малює за
-// видом, знімає матрицю й рекурсивно обходить дочірні вузли 0x38/0x40
 // Loads IR1..IR3 from an SVECTOR (three consecutive s16)
 // Завантажує IR1..IR3 із SVECTOR (три s16 поспіль)
 #ifndef PC_PORT
@@ -5083,41 +5059,58 @@ INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Obj_IsVisible);
     __asm__ volatile(".word\t0x480CC800\n\tnop\n\tsra\t$12, $12, 8\n\tsw\t$12, 0(%0)" : : "r"(r0) : "$12", "memory")
 #endif // PC_PORT
 
-static inline void Mat_SetInl2(s16* d, s32 v) {
-    *d = v;
-}
-
 void ScaleMatrix(Mat* m, s32* v);
 void TransposeMatrix(Mat* src, Mat* dst);
 
-// Inverse (transposed) rotation matrix m into d: rows 1 and 2 — with negated columns 0 and 1, row 0 — column 2
-// Обернена (транспонована) матриця повороту m у d: рядки 1 і 2 — з від'ємними стовпцями 0 і 1, рядок 0 — стовпець 2
-static inline void Mat_InvBasis(s16 (*m)[3], s16 (*d)[3]) {
-    Mat_SetInl2(&d[1][0], -m[0][0]);
-    Mat_SetInl2(&d[1][1], -m[1][0]);
-    Mat_SetInl2(&d[1][2], -m[2][0]);
-    Mat_SetInl2(&d[2][0], -m[0][1]);
-    Mat_SetInl2(&d[2][1], -m[1][1]);
-    Mat_SetInl2(&d[2][2], -m[2][1]);
-    Mat_SetInl2(&d[0][0], m[0][2]);
-    Mat_SetInl2(&d[0][1], m[1][2]);
-    Mat_SetInl2(&d[0][2], m[2][2]);
+static inline s32 S32_Neg(s32 a) {
+    return -a;
 }
 
-// Purpose: draws a model tree node: matrix r+0x88 and the bone rotation, multiplication by the parent, scale r+0x4C,
-// vertex projection and lighting, drawing by kind and recursive walk of children 0x38/0x40. Rendering.
-// Checked against asm 2026-12-14: the logic matches.
-// Призначення: малює вузол дерева моделі: матриця r+0x88 і поворот кістки, множення на батьківську, масштаб r+0x4C,
-// проєкція й освітлення вершин, малювання за видом і рекурсивний обхід дочірніх 0x38/0x40. Малювання.
-// Звірено з asm 2026-12-14: логіка збігається.
+static inline s32 S32_Id(s32 a) {
+    return a;
+}
+
+// Inverse (transposed) rotation matrix r->m into d: rows 1 and 2 are the negated columns 0 and 1, row 0 is column 2
+// Обернена (транспонована) матриця повороту r->m у d: рядки 1 і 2 — від'ємні стовпці 0 і 1, рядок 0 — стовпець 2
+static inline void Racer_InvBasis(Racer* r, s16 (*d)[3]) {
+    d[1][0] = S32_Neg(r->m[0][0]);
+    d[1][1] = S32_Neg(r->m[1][0]);
+    d[1][2] = S32_Neg(r->m[2][0]);
+    d[2][0] = S32_Neg(r->m[0][1]);
+    d[2][1] = S32_Neg(r->m[1][1]);
+    d[2][2] = S32_Neg(r->m[2][1]);
+    d[0][0] = S32_Id(r->m[0][2]);
+    d[0][1] = S32_Id(r->m[1][2]);
+    d[0][2] = S32_Id(r->m[2][2]);
+}
+
+// Projects the vertices of the part of model node r with the top matrix of the scratchpad stack
+// Проєктує вершини частини вузла моделі r верхньою матрицею стека scratchpad
+static inline void Model_ProjectVerts(Racer* r) {
+    ModelDef* def = r->def;
+    ModelDef* part = (ModelDef*)r->bones->part;
+    s32 n = part->unk10;
+    s32* cam = (s32*)(gVertCam + n * 16);
+    u8* clip = gVertClip + n;
+
+    Verts_Project(*(Mat* P32*)0x1F8002BC, part->unkE, (s16*)((u8*)def->groups + (n * 8 + 4)), cam,
+                  (s16*)((u8*)gVertSxy + n * 4), clip);
+}
+
+// Model tree node r (camera i): pushes onto the scratchpad stack matrix r+0x88 and the rotation (kind 3: r+0x68 ×
+// bone, otherwise the bone) with offset r+0x50, multiplies by the parent, scales by r+0x4C, projects the vertices; if the
+// model has normals (+0x28) and bit 0x10 of gGameState->raceMode is clear, writes vertex brightness (0..0x1F) to
+// 0x1F800140; draws by kind, pops the matrix and recursively walks child nodes 0x38/0x40
+// Вузол дерева моделі r (камера i): кладе на стек scratchpad матрицю r+0x88 і поворот (вид 3 — r+0x68 × кістка, інакше
+// кістка) зі зсувом r+0x50, множить на батьківську, масштабує за r+0x4C, проєктує вершини; якщо в моделі є нормалі
+// (+0x28) і біт 0x10 у gGameState->raceMode скинуто, пише яскравість вершин (0..0x1F) у 0x1F800140; малює за видом,
+// знімає матрицю й рекурсивно обходить дочірні вузли 0x38/0x40
 void Obj_DrawTree(u8* r, s32 i) {
     u32 kind;
-    s32 n;
+    s32 cnt;
     s32 j;
     s32 c;
-    u8* h;
     s32 (*c8)[3];
-    s16 (*s)[3];
     s32 v[3];
     Mat m;
     s32 lv[3];
@@ -5136,14 +5129,13 @@ void Obj_DrawTree(u8* r, s32 i) {
     } else {
         gte_MulMatrix0(r + 0x68, *(u8* P32*)(r + 4) + 4, r + 0x68);
         gte_CopyRot(*(Mat* P32*)0x1F8002BC, r + 0x68);
-        if ((kind == 1 || kind == 4) && *(s32*)(r + 0x34) == 0 && *(s32*)(r + i * 4 + 0x2C) < 0x500) {
+        if ((kind == 1 || kind == 4) && *(s32*)(r + 0x34) == 0 && *(s32*)(r + (i << 2) + 0x2C) < 0x500) {
             c8 = (s32(*)[3])(r + 0xC4);
             func_800669E8(r, v);
             c8[4][0] = (v[0] << 10) - *(s32*)(r + 0xB8);
             c8[4][1] = (v[1] << 10) - *(s32*)(r + 0xBC);
             c8[4][2] = (v[2] << 10) - *(s32*)(r + 0xC0);
-
-            Mat_InvBasis(((Racer*)r)->m, (s16(*)[3])(r + 0x100));
+            Racer_InvBasis((Racer*)r, (s16(*)[3])(r + 0x100));
             *(u8*)(r + 0x223) = 1;
         }
     }
@@ -5154,10 +5146,7 @@ void Obj_DrawTree(u8* r, s32 i) {
         v[2] = 0x1000;
         ScaleMatrix(*(Mat* P32*)0x1F8002BC, v);
     }
-    h = **(u8* P32* P32*)(r + 4);
-    n = *(s32*)(h + 0x10);
-    Verts_Project(*(Mat* P32*)0x1F8002BC, *(u16*)(h + 0xE), (s16*)(*(u8* P32*)(*(u8* P32*)r + 0x24) + (n * 8 + 4)),
-                  (s32*)(gVertCam + n * 16), (s16*)((u8*)gVertSxy + n * 4), gVertClip + n);
+    Model_ProjectVerts((Racer*)r);
     if (!(gGameState->raceMode & 0x10) && *(u8* P32*)(*(u8* P32*)r + 0x28) != NULL) {
         mac = 0;
         TransposeMatrix(&gCams[i]->view, &m);
@@ -5172,8 +5161,8 @@ void Obj_DrawTree(u8* r, s32 i) {
         gte_ldsvlcrow0(sv);
         gte_mvlcir();
         gte_stmac1sr8(&mac);
-        n = **(s32* P32*)(*(u8* P32*)r + 0x28);
-        for (j = 1; j < n;) {
+        cnt = **(s32* P32*)(*(u8* P32*)r + 0x28);
+        for (j = 1; j < cnt;) {
             gte_ldsv(*(u8* P32*)(*(u8* P32*)r + 0x28) + (j * 8 + 4));
             gte_ldsvlcrow0(sv);
             gte_mvlcir();
@@ -5227,9 +5216,6 @@ void Obj_DrawTree(u8* r, s32 i) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Obj_DrawTree);
-#endif
 
 void func_80068D20(u8* p, u8* q, s32 i) {
     p += i * 8;
