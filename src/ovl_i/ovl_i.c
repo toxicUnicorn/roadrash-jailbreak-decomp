@@ -1105,50 +1105,40 @@ s32 func_8005DD9C(s32 i) {
     return D_8006B898[i][3];
 }
 
-#ifdef NON_MATCHING
-// ModelVar_LoadTim (I): the original reads gGameState->numPlayers after p[0xC] (ours: the scheduler hoists it above the
-// prologue), the diff does not line up due to the shift; the rest is not yet verified
-// Purpose: loads a model variant texture from TIM (p + 0x18) into VRAM by kind p[0xC]: 1–3 and 4 — into slots
-// gModelVarTbl.v/w (skips if key p[0x10] already exists or the table is full), computes tpage and the CLUT row (pal),
-// loads the palette; 5 and 6 — into fixed entries fixed[0]/[1]. At the end DrawSync(0). Render: VRAM layout
-// (gVramLayout), tpage, CLUT.
-// Checked against asm 2026-12-14: logic matches.
-// ModelVar_LoadTim (I): оригінал читає gGameState->numPlayers після p[0xC] (у нас планувальник піднімає його над
-// прологом), через зсув diff не сходиться; решта ще не вивірена
-// Призначення: завантажує текстуру варіанта моделі з TIM (p + 0x18) у VRAM за видом p[0xC]: 1–3 і 4 — у слоти
-// gModelVarTbl.v/w (пропускає, якщо ключ p[0x10] уже є чи таблиця повна), рахує tpage і рядок CLUT (pal), завантажує
-// палітру; 5 і 6 — у фіксовані записи fixed[0]/[1]. Наприкінці DrawSync(0). Рендер: розкладка VRAM (gVramLayout),
-// tpage, CLUT.
-// Звірено з asm 2026-12-14: логіка збігається.
 extern s32 D_8005AE08[];
 extern s32 D_8005AE10[];
 void Tim_Load(TIM_IMAGE* img, u32* tim);
 void DrawSync(s32 mode);
+
+
+// Loads a model variant texture (TIM inside the file) into VRAM by the kind of the file: 1–3 and 4 — into slots
+// gModelVarTbl.v/w (skips if the key already exists or the table is full), computes tpage and the CLUT row (pal), loads
+// the palette; 5 and 6 — into fixed entries fixed[0]/[1]. At the end DrawSync(0). Render: VRAM layout (gVramLayout),
+// tpage, CLUT.
+// Завантажує текстуру варіанта моделі (TIM усередині файлу) у VRAM за видом файлу: 1–3 і 4 — у слоти gModelVarTbl.v/w
+// (пропускає, якщо ключ уже є чи таблиця повна), рахує tpage і рядок CLUT (pal), завантажує палітру; 5 і 6 — у фіксовані
+// записи fixed[0]/[1]. Наприкінці DrawSync(0). Рендер: розкладка VRAM (gVramLayout), tpage, CLUT.
 void ModelVar_LoadTim(void* buf) {
-    u8* p = buf;
+    ModelVarFile* h = buf;
     Rect16 r;
-    ModelVarTbl* s;
     ModelVar* v;
-    u8* e;
-    u8* t;
+    ModelVarTbl* s;
+    s32 i;
+    s32 cnt;
+    s32 n;
     u32* tim;
     s32 np;
-    s32 i;
-    s32 k;
-    s32 m;
-    s32 n;
-    s32 y;
 
+    tim = h->tim;
     np = gGameState->numPlayers;
-    tim = (u32*)(p + 0x18);
-    switch (p[0xC]) {
+    switch (h->kind) {
     case 1:
     case 2:
     case 3: {
         TIM_IMAGE img;
 
         for (i = 0; i < gModelVarTbl.cnt[0]; i++) {
-            if (gModelVarTbl.v[i].key == *(u16*)(p + 0x10)) {
+            if (gModelVarTbl.v[i].key == h->key) {
                 return;
             }
         }
@@ -1156,20 +1146,18 @@ void ModelVar_LoadTim(void* buf) {
         if (s->cnt[0] >= D_8005AE08[np - 1]) {
             return;
         }
-        v = &s->v[s->cnt[0]];
+        v = &gModelVarTbl.v[s->cnt[0]];
         Tim_Load(&img, tim);
-        e = (u8*)&gVramLayout[np - 1];
-        k = s->cnt[0] & 3;
-        r.x = ((e[0x3A] & 0xF) << 6) + ((s->cnt[0] << 4) & 0x3C0);
+        i = s->cnt[0] & 3;
+        r.x = ((gVramLayout[np - 1].slot[14].page & 0xF) << 6) + (((s->cnt[0] >> 2) & 0xF) << 6);
+        r.y = ((gVramLayout[np - 1].slot[14].page & 0x10) << 4) + gVramLayout[np - 1].slot[14].y + i * 60;
         r.w = 0x40;
         r.h = 0x3C;
-        y = k * 60;
-        r.y = e[0x39] + ((e[0x3A] & 0x10) << 4) + y;
-        v->key = p[0x10];
-        v->unk1 = k;
+        v->key = h->key;
+        v->tpage = getTPage(1, 0, r.x, r.y);
+        v->unk1 = i;
         v->unk2 = 0;
-        v->unk3 = y;
-        v->tpage = 0x80 | (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
+        v->unk3 = i * 60;
         v->unk6 = r.x;
         LoadImage(&r, img.paddr);
         s->cnt[0]++;
@@ -1182,11 +1170,10 @@ void ModelVar_LoadTim(void* buf) {
         } else {
             n = s->cnt[4];
         }
-        t = (u8*)&D_80053254[np - 1];
-        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
+        r.x = D_80053254[np - 1].slot[14].x + (n % D_80053254[np - 1].slot[14].cols) * D_80053254[np - 1].slot[14].w + 0x280;
+        r.y = 0x1FF - n / 3;
         r.w = 0x80;
         r.h = 1;
-        r.y = 0x1FF - n / 3;
         v->pal = (r.y << 6) | ((r.x >> 4) & 0x3F);
         if (n == 0x2E || n == 0x2F || n == 0x29) {
             LoadImage(&r, img.caddr);
@@ -1197,84 +1184,77 @@ void ModelVar_LoadTim(void* buf) {
         TIM_IMAGE img;
 
         for (i = 0; i < gModelVarTbl.cnt[1]; i++) {
-            if (gModelVarTbl.w[i].key == *(u16*)(p + 0x10)) {
+            if (gModelVarTbl.w[i].key == h->key) {
                 return;
             }
         }
         s = &gModelVarTbl;
-        np--;
-        if (s->cnt[1] >= D_8005AE10[np]) {
+
+        if (s->cnt[1] >= D_8005AE10[np - 1]) {
             return;
         }
-        v = &s->w[s->cnt[1]];
+        v = &gModelVarTbl.w[s->cnt[1]];
         Tim_Load(&img, tim);
-        e = (u8*)&gVramLayout[np];
-        k = s->cnt[1] & 7;
-        m = s->cnt[1] & 1;
-        r.x = ((e[0x2E] & 0xF) << 6) + ((s->cnt[1] << 3) & 0x3C0) + (m << 5);
+        cnt = s->cnt[1];
+        i = cnt & 7;
+        r.x = ((gVramLayout[np - 1].slot[11].page & 0xF) << 6) + (((cnt >> 3) & 0xF) << 6) + ((cnt & 1) << 5);
+        r.y = ((gVramLayout[np - 1].slot[11].page & 0x10) << 4) + gVramLayout[np - 1].slot[11].y + ((i >> 1) << 6);
         r.w = 0x20;
         r.h = 0x40;
-        y = (k >> 1) << 6;
-        r.y = e[0x2D] + ((e[0x2E] & 0x10) << 4) + y;
-        v->key = p[0x10];
-        v->unk1 = k;
-        v->unk2 = m << 6;
-        v->unk3 = y;
-        v->tpage = 0x80 | (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
+        v->key = h->key;
+        v->tpage = getTPage(1, 0, r.x, r.y);
+        v->unk1 = i;
+        v->unk2 = (cnt & 1) << 6;
+        v->unk3 = (i >> 1) << 6;
         v->unk6 = r.x;
         LoadImage(&r, img.paddr);
         s->cnt[1]++;
-        t = (u8*)&D_80053254[np];
-        n = s->cnt[4];
-        r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
+        r.x = D_80053254[np - 1].slot[14].x + (s->cnt[4] % D_80053254[np - 1].slot[14].cols) * D_80053254[np - 1].slot[14].w + 0x280;
+        r.y = 0x1FF - s->cnt[4] / 3;
         r.w = 0x80;
         r.h = 1;
-        r.y = 0x1FF - n / 3;
         v->pal = (r.y << 6) | ((r.x >> 4) & 0x3F);
         LoadImage(&r, img.caddr);
         s->cnt[4]++;
         break;
     }
     case 5:
-        e = (u8*)&gVramLayout[np - 1];
-        r.x = (e[0x46] & 0xF) << 6;
-        r.y = e[0x45] + ((e[0x46] & 0x10) << 4);
+        r.x = (gVramLayout[np - 1].slot[17].page & 0xF) << 6;
+        r.y = ((gVramLayout[np - 1].slot[17].page & 0x10) << 4) + gVramLayout[np - 1].slot[17].y;
         r.w = 0x40;
         r.h = 0x20;
         v = &gModelVarTbl.fixed[0];
-        v->key = p[0x10];
-        v->tpage = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
+        v->key = h->key;
+        v->tpage = getTPage(0, 0, r.x, r.y);
         v->unk1 = 0;
-        v->unk2 = e[0x44] << 2;
+        v->unk2 = gVramLayout[np - 1].slot[17].unk0 << 2;
+        v->unk3 = gVramLayout[np - 1].slot[17].y;
         v->unk6 = r.x;
-        v->unk3 = e[0x45];
-        v->unk4 = (v->unk4 & 0xE004) | (((v->unk3 + ((e[0x46] & 0x10) << 4) + 0x1F) & 0x1FF) << 4) | 0xE;
+        v->unk4.b.row = v->unk3 + ((gVramLayout[np - 1].slot[17].page & 0x10) << 4) + 0x1F;
+        v->unk4.val = (v->unk4.val & 0xFFF4) | 0xE;
         LoadImage(&r, tim);
         gModelVarTbl.cnt[2] = 1;
         break;
     case 6:
-        e = (u8*)&gVramLayout[np - 1];
-        r.x = (e[0x12] & 0xF) << 6;
-        r.y = e[0x11] + ((e[0x12] & 0x10) << 4);
+        r.x = (gVramLayout[np - 1].slot[4].page & 0xF) << 6;
+        r.y = ((gVramLayout[np - 1].slot[4].page & 0x10) << 4) + gVramLayout[np - 1].slot[4].y;
         r.w = 0x40;
         r.h = 0xC0;
         v = &gModelVarTbl.fixed[1];
-        v->key = p[0x10];
-        v->tpage = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
+        v->key = h->key;
+        v->tpage = getTPage(0, 0, r.x, r.y);
         v->unk1 = 0;
-        v->unk2 = e[0x10] << 2;
+        v->unk2 = gVramLayout[np - 1].slot[4].unk0 << 2;
+        v->unk3 = gVramLayout[np - 1].slot[4].y;
         v->unk6 = r.x;
-        v->unk3 = e[0x11];
-        v->unk4 = (v->unk4 & 0xE004) | (((v->unk3 + ((e[0x12] & 0x10) << 4) + 0xBF) & 0x1FF) << 4) | 0xE;
+        v->unk4.b.row = v->unk3 + ((gVramLayout[np - 1].slot[4].page & 0x10) << 4) + 0xBF;
+        v->unk4.val = (v->unk4.val & 0xFFF4) | 0xE;
         LoadImage(&r, tim);
         gModelVarTbl.cnt[3] = 1;
         break;
     }
     DrawSync(0);
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", ModelVar_LoadTim);
-#endif
 
 // Loads the object textures "g_obj01.gtp" into VRAM and remembers their tpage
 // Завантажує текстури об'єктів «g_obj01.gtp» у VRAM і запам'ятовує їхню tpage

@@ -43,7 +43,14 @@ typedef struct {
     /* 0x1 */ u8 unk1;
     /* 0x2 */ u8 unk2;
     /* 0x3 */ u8 unk3;
-    /* 0x4 */ u16 unk4; // bits 4–12 — VRAM row (ModelVar_LoadTim) / біти 4–12 — рядок у VRAM (ModelVar_LoadTim)
+    /* 0x4 */ union {
+        u16 val;
+        struct {
+            u16 lo : 4;
+            u16 row : 9; // last VRAM row / останній рядок у VRAM
+            u16 hi : 3;
+        } b;
+    } unk4;
     /* 0x6 */ u16 unk6;
     /* 0x8 */ u16 tpage;
     /* 0xA */ u16 pal; // 6 bits — x, the rest — y (CLUT row) / 6 бітів — x, решта — y (рядок CLUT)
@@ -58,6 +65,17 @@ typedef struct {
     /* 0x138 */ ModelVar w[8]; // kind 4, counter cnt[1] / вид 4, лічильник cnt[1]
     /* 0x198 */ s32 cnt[5];
 } ModelVarTbl;
+
+// Model texture file for ModelVar_LoadTim: kind 1–3 → v, 4 → w, 5 and 6 → fixed
+// Файл текстури моделі для ModelVar_LoadTim: вид 1–3 → v, 4 → w, 5 і 6 → fixed
+typedef struct {
+    /* 0x00 */ u8 pad0[0xC];
+    /* 0x0C */ u8 kind;
+    /* 0x0D */ u8 padD[3];
+    /* 0x10 */ u16 key;
+    /* 0x12 */ u8 pad12[6];
+    /* 0x18 */ u32 tim[1]; // TIM data / дані TIM
+} ModelVarFile;
 
 extern ModelVar* P32 gModelVars; // = gModelVarTbl.fixed: all 34 entries in a row / = gModelVarTbl.fixed: усі 34 записи підряд
 
