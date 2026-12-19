@@ -3,7 +3,7 @@ local scalars as one variable (a is b) and keeps the merge that lowers the score
 A merge that changes the meaning can win by accident, so every accepted pair must be checked by hand.
 Піднімає скаляри з внутрішніх блоків під унікальними іменами, далі жадібно пробує кожну пару локальних скалярів як
 одну змінну. Злиття, що змінює зміст, може виграти випадково, тож кожну прийняту пару треба перевірити вручну."""
-import sys,os,re,multiprocessing as mp
+import sys,os,re,time,random,multiprocessing as mp
 sys.path[:0]=['tools/match','tools']; import mini
 DECL=re.compile(r'^(\s+)((?:s|u)(?:8|16|32)|u8\*|s32\*|s16\*)\s+(\w+)( = [^;\n]*)?;',re.M)
 def hoist(b):
@@ -35,10 +35,17 @@ def main():
     for a in sys.argv[5:]:
         if '=' in a: b=merge(b,*a.split('=')); path.append(a)
     no={a[1:] for a in sys.argv[5:] if a[0]=='-'}; base=_one([((),pre+b)])[0][0]; open(O,'w',encoding='utf-8').write(pre+b)
+    END=time.time()+float(os.environ.get('SECS') or 1e9)
     for r in range(R):
+        if time.time()>END: break
         N=[x for x in names(b) if x[1] not in no]; L=[((x,y),pre+merge(b,x,y)) for tx,x in N for ty,y in N if x!=y and ('*' in tx)==('*' in ty)]
         C=[L[k:k+6] for k in range(0,len(L),6)]
-        with mp.get_context('fork').Pool(os.cpu_count()) as p: res=sorted(sum(p.map(_one,C),[]))
+        with mp.get_context('fork').Pool(int(os.environ.get('PROCS') or os.cpu_count())) as p:
+            res=[]; random.Random(r).shuffle(C)
+            for x in p.imap_unordered(_one,C):
+                res+=x
+                if time.time()>END: break   # SECS: stop in the middle of a round, keep the best pair so far
+            p.terminate(); res.sort()
         print('round',r+1,' | '.join('%d %s=%s'%x for x in res[:8]),flush=True)
         if res[0][0]>=base: break
         base,x,y=res[0]; b=merge(b,x,y); path.append(x+'='+y); open(O,'w',encoding='utf-8').write(pre+b)

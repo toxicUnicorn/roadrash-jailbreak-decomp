@@ -37,6 +37,7 @@ def main(src,func,secs,seed):
             if imp and b>=ch*4: Q.append((s+3.0,s,x,p)); break     # greedy step; come back later
     fin=m.asm([best[1]])[0]; vs=vt.score(fin,m.t)
     print(s0,'->',best[0],'vt',vs,func,src,'n=%d hit=%d %.0fs'%(n,getattr(m,'hit',0),time.time()-t0),best[2][:200],flush=True)
+    if os.environ.get('OUT'): open(os.environ['OUT'],'w',encoding='utf-8').write('// %d vt %d %s\n%s\n'%(best[0],vs,best[2],best[1])); return
     old=10**6
     if os.path.exists('local/dt/bo/%s.c'%func):
         try: old=int(open('local/dt/bo/%s.c'%func,encoding='utf-8').read().split()[1])

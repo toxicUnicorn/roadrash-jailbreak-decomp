@@ -22,6 +22,7 @@ Run from the repository root (WSL). Working data (bodies, score cache, index) st
 | 13 | `blk.py GENERATOR FUNC [KEY...]` | scores variants block by block, keeps good local changes even when the whole score is worse, suggests options to combine | оцінює варіанти поблоково, не губить вдалих локальних змін, коли загальна оцінка гірша, підказує, що поєднати |
 | 13 | `varmerge.py BODY FUNC OUT [ROUNDS]` | greedily merges pairs of local variables (registers shared by unrelated values); check every merge by hand | жадібно зливає пари локальних змінних (спільний регістр для різних значень); кожне злиття перевіряти вручну |
 | 13 | `wrapscan.py OUT MAXROWS ROUNDS [FUNC...]` | finds statements that stood in a do { } while (0) macro (their registers weigh more) | шукає оператори, що стояли в макросі do { } while (0) (їхні регістри важать більше) |
+| 13 | `queue_run.py MINUTES [JOBS] [FUNC...]` | short time slots over every draft, switches the method when it stops helping; writes only to `local/dt/queue` | короткі раунди всіма чернетками, змінює метод, коли той перестає допомагати; пише лише в `local/dt/queue` |
 | 14 | `rtl.py BODY OUTDIR` | dumps every GCC pass | дамп усіх проходів GCC |
 | 15 | `ins.sh`, `save.sh` | insert a match / store a draft | вставити збіг / зберегти чернетку |
 
