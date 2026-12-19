@@ -7960,53 +7960,47 @@ void Quat_Mul(s16* a, s16* b, s16* out) {
     out[3] = t[3];
 }
 
-#ifdef NON_MATCHING
-// Mat_ToQuat (G): the original shifts the SquareRoot12 result in place in v0, while GCC copies it to another register
-// Quaternion q (x, y, z, w; 2.14) from rotation matrix m (s16[3][3], 4.12)
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-16: typed parameters m/q instead of void* copies: m and q now in s1/s4 as in the original, vt 74 -> 30;
-// remaining: the SquareRoot12 result is copied out of v0
-// Mat_ToQuat (G): результат SquareRoot12 оригінал зсуває на місці у v0, тоді як GCC копіює його в інший регістр
-// Кватерніон q (x, y, z, w; 2.14) з матриці повороту m (s16[3][3], 4.12)
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: типізовані параметри m/q замість копій void*: m і q тепер у s1/s4, як в оригіналі, vt 74 -> 30;
-// лишилось: результат SquareRoot12 копіюється з v0
+// Rotation matrix m (4.12) to quaternion q (x, y, z, w; 2.14): by the trace when it is positive, otherwise from the largest
+// diagonal element i
+// Матриця обертання m (4.12) у кватерніон q (x, y, z, w; 2.14): за слідом, якщо він додатний, інакше від найбільшого
+// діагонального елемента i
 void Mat_ToQuat(s16 (*m)[3], s16* q) {
     s32 nxt[3] = { 1, 2, 0 };
-    s32 tr;
-    s32 s;
     s32 i;
+    s32 s;
     s32 j;
     s32 l;
 
-    tr = (m[0][0] + m[1][1] + m[2][2]) << 4;
-    if (tr > 0) {
-        s = SquareRoot12(tr + 0x10000);
-        q[3] = (u32)s >> 1;
-        s <<= 3;
-        s = RECIP_SIGNED(s);
+    s = (m[0][0] + m[1][1] + m[2][2]) << 4;
+    if (s > 0) {
+        s32 root = SquareRoot12(s + 0x10000);
+        s32 inv;
+
+        q[3] = (u32)root >> 1;
+        inv = RECIP_SIGNED(root << 3);
+        s = inv;
         q[0] = ((m[1][2] - m[2][1]) * s) >> 14;
         q[1] = ((m[2][0] - m[0][2]) * s) >> 14;
         q[2] = ((m[0][1] - m[1][0]) * s) >> 14;
     } else {
+        s32 root;
+        s32 inv;
+
         i = m[0][0] < m[1][1];
         if (m[i][i] < m[2][2]) {
             i = 2;
         }
         j = nxt[i];
         l = nxt[j];
-        s = SquareRoot12(((m[i][i] - (m[j][j] + m[l][l])) << 4) + 0x10000);
-        q[i] = (u32)s >> 1;
-        s <<= 3;
-        s = RECIP_SIGNED(s);
+        root = SquareRoot12(((m[i][i] - (m[j][j] + m[l][l])) << 4) + 0x10000);
+        q[i] = (u32)root >> 1;
+        inv = RECIP_SIGNED(root << 3);
+        s = inv;
         q[3] = ((m[j][l] - m[l][j]) * s) >> 14;
         q[j] = ((m[i][j] + m[j][i]) * s) >> 14;
         q[l] = ((m[i][l] + m[l][i]) * s) >> 14;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Mat_ToQuat);
-#endif
 
 void func_8007198C(s16* a, Mat* out) {
     Mat t;
