@@ -7,7 +7,7 @@ Run from the repository root (WSL). Working data (bodies, score cache, index) st
 |---|---|---|---|
 | 1 | `rank.py` | scores all drafts | оцінює всі чернетки |
 | 2 | `why.py FUNC` | likely cause of each difference | імовірна причина кожної розбіжності |
-| 3 | `df.py BODY` | side-by-side diff | порівняння поруч |
+| 3 | `df.py BODY` | side-by-side diff; `T` marks a branch to another place | порівняння поруч; `T` — перехід веде в інше місце |
 | 4 | `frag.py build`, `frag.py FUNC` | the same asm fragment in matched functions, with its C | той самий фрагмент у готових функціях разом із C |
 | 5 | `m2ctry.py FUNC` | m2c body: structure for far drafts | тіло від m2c: структура для далеких чернеток |
 | 6 | `gm.sh GENERATOR FUNC` | scores generated variants | оцінює згенеровані варіанти |
@@ -22,6 +22,7 @@ Run from the repository root (WSL). Working data (bodies, score cache, index) st
 | 13 | `blk.py GENERATOR FUNC [KEY...]` | scores variants block by block, keeps good local changes even when the whole score is worse, suggests options to combine | оцінює варіанти поблоково, не губить вдалих локальних змін, коли загальна оцінка гірша, підказує, що поєднати |
 | 13 | `sharescan.py DRAFT SRC FUNC [2]` | one register off: scores the draft with every pair (or two pairs) of local `s32`/`u32` variables made one; inline small helpers by hand first | збігається все, крім регістра: оцінює чернетку, де кожна пара (або дві пари) локальних `s32`/`u32` — одна змінна; дрібні inline спершу розгорнути вручну |
 | 13 | `varmerge.py BODY FUNC OUT [ROUNDS]` | greedily merges pairs of local variables (registers shared by unrelated values); check every merge by hand | жадібно зливає пари локальних змінних (спільний регістр для різних значень); кожне злиття перевіряти вручну |
+| 14 | `bytes.py` | built images against the disc, word by word, after landing | зібрані файли проти диска, слово за словом, після вставлення |
 | 13 | `wrapscan.py OUT MAXROWS ROUNDS [FUNC...]` | finds statements that stood in a do { } while (0) macro (their registers weigh more) | шукає оператори, що стояли в макросі do { } while (0) (їхні регістри важать більше) |
 | 13 | `queue_run.py MINUTES [JOBS] [FUNC...]` | short time slots over every draft, switches the method when it stops helping; writes only to `local/dt/queue` | короткі раунди всіма чернетками, змінює метод, коли той перестає допомагати; пише лише в `local/dt/queue` |
 | 14 | `rtl.py BODY OUTDIR` | dumps every GCC pass | дамп усіх проходів GCC |
