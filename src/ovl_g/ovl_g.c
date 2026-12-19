@@ -3412,21 +3412,6 @@ void func_800650D0(s32 i) {
     }
 }
 
-#ifdef NON_MATCHING
-// Draft (overlay G): 64 differing instructions, of which 4 are real (the rest is a 2-instruction shift). The original
-// computes unk2E as 1 − 1 at run time (`move a0,a1; addiu a0,a0,-1`, where a1 = 1), while our GCC folds it to zero.
-// Did not help (2026-10-30): unk2C = unk1C/unk20/unk24 (33, but 18 structural — GCC re-reads the field),
-// (unk2C = 1) - 1, (unk2C = unk1C) - 1, unk24 = unk2C = 1 (31/23)
-// Updates the panorama strips for the camera angle of player 1: columns col0/col1 (110 per circle), route segment from
-// gReplayCur; on a new segment recomputes the strips (like func_8006669C) and resets the decode window, otherwise
-// shifts it by Pano_RingBandShift
-// Чернетка (оверлей G): 64 розбіжні інструкції, з них справжніх 4 (решта — зсув на 2 інструкції). Оригінал обчислює
-// unk2E як 1 − 1 під час виконання (`move a0,a1; addiu a0,a0,-1`, де a1 = 1), а в нас GCC згортає це в нуль.
-// Не допомогли (2026-10-30): unk2C = unk1C/unk20/unk24 (33, але 18 структурних — GCC перечитує поле),
-// (unk2C = 1) - 1, (unk2C = unk1C) - 1, unk24 = unk2C = 1 (31/23)
-// Оновлює смуги панорами для кута камери гравця 1: колонки col0/col1 (110 на коло), відрізок маршруту з gReplayCur; на
-// новому відрізку перераховує смуги (як func_8006669C) і скидає вікно декодування, інакше зсуває його за
-// Pano_RingBandShift
 extern Unk3478* P32 gReplayCur;
 extern s32 D_8005B390;
 extern s32 D_8005B394;
@@ -3434,12 +3419,12 @@ s32 Pano_SelectSlot(s32 id, s32 y);
 s32 Pano_RingBandShift(s16 a, s16 b, s16 c, s16 d);
 void Pano_DecodeNextBlock(void);
 
-// 2026-12-13: x = 1 in a variable (i, cnt, s16 r) and x-- — 79–97 (GCC folds it anyway); unk2C = unk1C — 33 (re-reads
-// the field), together right after unk1C = 1 — 60; the a1 → a0 constant copy was never reproduced
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13: x = 1 у змінній (i, cnt, s16 r) і x-- — 79–97 (GCC усе одно згортає); unk2C = unk1C — 33 (перечитує
-// поле), разом одразу після unk1C = 1 — 60; копію сталої a1 → a0 так і не відтворено
-// Звірено з asm 2026-12-14: логіка збігається.
+// Updates the panorama strips for the camera angle of player 1: columns col0/col1 (110 per circle), route segment from
+// gReplayCur; on a new segment recomputes the strips (like func_8006669C) and resets the decode window, otherwise
+// shifts it by Pano_RingBandShift
+// Оновлює смуги панорами для кута камери гравця 1: колонки col0/col1 (110 на коло), відрізок маршруту з gReplayCur; на
+// новому відрізку перераховує смуги (як func_8006669C) і скидає вікно декодування, інакше зсуває його за
+// Pano_RingBandShift
 void Pano_UpdateForCamera(void) {
     s32 v;
     s32 seg;
@@ -3528,8 +3513,8 @@ void Pano_UpdateForCamera(void) {
         gPanoState->unk14 = -1;
         gPanoState->ringLo = gPanoState->col0 / 2 * 2;
         gPanoState->ringHi = gPanoState->ringLo - 1;
-        gPanoState->unk2C = 1;
         gPanoState->unk1C = 1;
+        gPanoState->unk2C = gPanoState->unk24;
         gPanoState->unk2E = gPanoState->unk2C - 1;
         gPanoState->unk2A = gPanoState->col0;
         Pano_DecodeNextBlock();
@@ -3548,9 +3533,6 @@ void Pano_UpdateForCamera(void) {
         gPanoState->unk2A = gPanoState->col0;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pano_UpdateForCamera);
-#endif
 
 // Selects a panorama slot for segment id at height y: first the previous slot (prev), then the slot with the current
 // panorama key, otherwise among the occupied slots — the one whose vertex of segment id is closest to y in height. The
