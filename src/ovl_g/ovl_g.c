@@ -34135,40 +34135,27 @@ s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* fa
     return in[k];
 }
 
-#ifdef NON_MATCHING
-// Draft of Box_FindDeepestCorner (G): 8 mismatches, registers only: v[1] (lh v1 in the original, v0 here) and the
-// reload order of spills 0x20C and r before the points loop. Needs ApplySign (from ovl_g.c) and the surrounding
-// prototypes.
-// Did not help (2026-10-30): -ApplySign(k, dir[i]) (25), ternaries instead of inline for all (189) or only for v[1] (8,
-// 4 → 8 structural)
-// Чернетка Box_FindDeepestCorner (G): 8 розбіжностей — лише регістри: v[1] (lh v1 в оригіналі, тут v0) і порядок
-// перезавантаження вивантажених на стек 0x20C і r перед циклом точок. Потрібні ApplySign (з ovl_g.c) і прототипи
-// навколо.
-// Не допомогли (2026-10-30): -ApplySign(k, dir[i]) (25), тернарні замість inline для всіх (189) чи лише v[1] (8, 4 → 8
-// структурних)
-
 void Box_GetFace(s32 (*c)[3], s16 (*ax)[3], s32 face, s32 (*q)[3], s16 (*n)[3]);
 
-// Intersection of body r (8 corners r+0..0x54, 12 bytes each) with a box (corners a, axes b) along direction ∓dir (sign
-// k): for each face not excluded in mask, a ray from the corner to the plane (Ray_PlaneDist within -0x800..|k|+0x800)
-// and a hit test against the face (func_800B6D70); returns the corner number (8: none), *face/*dist get the face and
-// the depth.
-// Checked against asm 2026-12-14: logic matches.
-// Перетин тіла r (8 кутів r+0..0x54 по 12 байтів) з коробкою (кути a, осі b) уздовж напрямку ∓dir (знак k): для кожної
-// не виключеної в mask грані — промінь від кута до площини (Ray_PlaneDist у межах -0x800..|k|+0x800) і перевірка
-// влучання в грань (func_800B6D70); повертає номер кута (8 — немає), у *face/*dist — грань і глибину.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Intersection of body r (8 corners r+0..0x54, 12 bytes each) with a box (corners a, axes b) along the direction opposite
+// to dir (sign k): for each face not excluded in mask, a ray from the corner to the plane (Ray_PlaneDist within
+// -0x800..|k|+0x800) and a hit test against the face (func_800B6D70); returns the corner number (8: none), *face/*dist
+// get the face and the depth
+// Перетин тіла r (8 кутів r+0..0x54 по 12 байтів) з коробкою (кути a, осі b) уздовж напрямку, протилежного dir (знак k):
+// для кожної не виключеної в mask грані - промінь від кута до площини (Ray_PlaneDist у межах -0x800..|k|+0x800) і
+// перевірка влучання в грань (func_800B6D70); повертає номер кута (8 - немає), у *face/*dist - грань і глибину
 s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32* dist) {
     s32 idx = 0x606600;
     s32 resPt = 8;
     s32 resFace = 6;
-    s32 resDist;
+    s32 resDist = 0;
     u32 pt = 8;
     s32 max = 0;
     s32 lim = 0x800;
     u32 j;
     s32 i;
     s32 d;
+    s32 t;
     u8* p;
     u8* q;
     s32 pts[6][4][3];
@@ -34177,10 +34164,21 @@ s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* f
     s32 out[4];
     s16 n[4];
 
-    v[0] = ApplySign(k, -dir[0]);
-    resDist = 0;
-    v[1] = ApplySign(k, -dir[1]);
-    v[2] = ApplySign(k, -dir[2]);
+    t = -dir[0];
+    if (k < 0) {
+        t = -t;
+    }
+    v[0] = t;
+    t = -dir[1];
+    if (k < 0) {
+        t = -t;
+    }
+    v[1] = t;
+    t = -dir[2];
+    if (k < 0) {
+        t = -t;
+    }
+    v[2] = t;
     k = ABS(k);
     for (j = 0; j < 6; j++) {
         if ((mask >> j) & 1) {
@@ -34193,7 +34191,8 @@ s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* f
         n[0] = -n[0];
         n[1] = -n[1];
         n[2] = -n[2];
-        for (p = r + 0x54; i >= 0; i--, p -= 12) {
+        for (; i >= 0; i--) {
+            p = r + i * 12;
             if (Plane_SignedDist(p, (u8*)n, q) < 0) {
                 continue;
             }
@@ -34226,9 +34225,6 @@ s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* f
     *dist = resDist;
     return resPt;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Box_FindDeepestCorner);
-#endif
 
 // Face face (0–5) of a box with vertices c[0..7]: the face's four vertices into q and two pairs of axes ax (signed)
 // into n[0..3].
