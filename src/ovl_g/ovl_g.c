@@ -27728,62 +27728,85 @@ void Racer_PushOverlapping(Racer* r, u8* v, u16 skip) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_PushOverlapping);
 #endif
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block, all branches and constants).
-// Road_FindContact (G): draft from Ghidra pseudocode, 262 structural mismatches (2026-10-28; 2026-10-29: negation of n
-// in order 0, 1, 2), the logic was not fully checked.
-// The original has heavy register pressure: dist (sp+148), res (124), seg (128) are on the stack; dist and cnt are
-// apparently one variable
-// Contact point of r with the road: section and group from Road_FindSection (cache e), then iteration over the lane
-// triangles/quads of the segment (header table off[4]): the point in v, the normal (−) in n, the material in 0x216;
-// returns the new cache or -1
-// Звірено з asm 2026-12-14: логіка збігається (поблоково, усі гілки й сталі).
-// Road_FindContact (G): чернетка з псевдокоду Ghidra, 262 структурні розбіжності (2026-10-28; 2026-10-29 — заперечення
-// n у порядку 0, 1, 2), логіку не звірено до кінця.
-// В оригіналі сильний тиск регістрів: dist (sp+148), res (124), seg (128) на стеку; dist і cnt, схоже, одна змінна
-// Точка дотику r з дорогою: ділянка й група з Road_FindSection (кеш e), далі перебір трикутників/чотирикутників смуг
-// сегмента (таблиця off[4] заголовка): точка в v, нормаль (−) у n, матеріал у 0x216; повертає новий кеш або -1
 u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8* P32* verts, s32* org, u32* cache);
 
 void Poly_NewellNormal(s32 (*p)[3], s32 cnt, s16* out);
+
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+// Packed place on the road: index in the lane table, segment, lane and section
+// Запаковане місце на дорозі: індекс у таблиці смуг, сегмент, смуга й ділянка
+#define ROAD_KEY(idx, seg, lane, section) (((idx) << 24) | ((seg) << 14) | ((lane) << 12) | (section))
+#define VEC_NEG(v)                                                                                                     \
+    (v)[0] = -(v)[0];                                                                                                  \
+    (v)[1] = -(v)[1];                                                                                                  \
+    (v)[2] = -(v)[2];
+
+// Do two keys point at the same section
+// Чи вказують два ключі на ту саму ділянку
+static inline s32 RoadKey_SameSection(s32 a, s32 b) {
+    if (((a ^ b) & 0xFFF) == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+// Slots of the lane bounds table (first, last for each lane) when going forward (step 1) or backward (step -1):
+// the slot to start from and the slot to stop at
+// Комірки таблиці меж смуг (перша, остання для кожної смуги) під час руху вперед (step 1) чи назад (step -1):
+// звідки починати і де спинитися
+static inline s32 Lane_First(s32 slot, s32 step) {
+    if (step < 0) {
+        return slot + 1;
+    }
+    return slot;
+}
+
+static inline s32 Lane_Last(s32 slot, s32 step) {
+    if (step < 0) {
+        step++;
+        return slot + step;
+    }
+    return slot + step;
+}
+
+// Contact point of r with the road: section and group from Road_FindSection (key e), then iteration over the lane
+// triangles/quads of the segment (header table off[4]): the point in v, the normal (-) in n, the material in 0x216;
+// returns the new key or -1
+// Точка дотику r з дорогою: ділянка й група з Road_FindSection (ключ e), далі перебір трикутників/чотирикутників смуг
+// сегмента (таблиця off[4] заголовка): точка в v, нормаль (-) у n, матеріал у 0x216; повертає новий ключ або -1
 s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
-    s32* pos = (s32*)(u32)a;
+    s32* pos = (s32*)a;
     s32 d[3];
     s32 org[3];
     s32 q[4][3];
     u8 sg[8];
     s32 base;
     u8* P32 verts;
-    u32 cache;
+    s32 cache;
     u32 res;
-    u32 c0;
-    u32 same;
-    u32 seg;
+    s32 seg;
     u8* tbl;
-    u32 fl;
+    s32 dl;
+    s32 last;
+    s32 tries;
     s32 dist;
     s32 i;
-    s32 cnt;
-    u8 b;
-    u32 cur;
-    u32 last;
-    u32 lane;
-    u32 lim;
+    s32 cur;
+    s32 lane;
     s32 step;
-    s32 dl;
+    s32 lim;
     s32 st;
-    s32 tries;
+    s32 j;
+    s32 sel;
     s32 nv;
-    u32 ok;
     u16* ix;
+    u32 c0;
     s32 minx;
     s32 maxx;
     s32 minz;
     s32 maxz;
-    s32 z;
-    s32 j;
-    u32 sel;
-    s32* p;
+    s32 cnt;
+    s32 b;
 
     if (pos == NULL) {
         pos = (s32*)(r + 0xB8);
@@ -27793,158 +27816,147 @@ s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e) {
     cache = e & 0x7FF;
     verts = NULL;
     if (gGameState->numPlayers > 1 && *(s32*)(r + 0x30) < dist) {
-        cache |= 0x80000000;
         dist = *(s32*)(r + 0x30);
+        cache |= 0x80000000;
     }
     if (dist < 0x500) {
         cache |= 0x800;
     }
-    res = Road_FindSection(pos, (s16*)(r + 0x1C2), &base, &verts, org, &cache);
+    res = Road_FindSection(pos, (s16*)(r + 0x1C2), &base, &verts, org, (u32*)&cache);
     c0 = cache;
     cache &= 0x7FFFFFFF;
-    if (res == 0) {
-        return -1;
-    }
-    d[0] = pos[0] - org[0];
-    d[1] = pos[1] - org[1];
-    same = ((c0 ^ e) & 0xFFF) == 0;
-    tries = 0;
-    d[2] = pos[2] - org[2];
-    tbl = (u8*)(u32)gPtxSlots[c0 & 0x3F].unk4->off[4];
-    seg = (-same & (((e >> 14) & 0x3FF) + 1)) - 1;
-    fl = (s32)cache >> 11;
-    if (seg >= 0x200) {
-        cnt = tbl[fl & 1];
+    if (res != 0) {
+        d[0] = pos[0] - org[0];
+        d[1] = pos[1] - org[1];
+        j = RoadKey_SameSection(c0, e);
+        d[2] = pos[2] - org[2];
+        tbl = (u8*)(u32)gPtxSlots[c0 & 0x3F].unk4->off[4];
+        seg = SEL01(j, -1, (e >> 14) & 0x3FF);
+        if ((u32)seg >= 0x200) {
+            nv = tbl[(cache >> 11) & 1];
+            for (i = 0, seg = 2; i < nv; i++, seg += 2 + tbl[seg + 1]) {
+                if ((((cache >> 11) & 1) == (tbl[seg] >> 7)) & (((cache >> 6) & 7) == ((tbl[seg] & 0x70) >> 4)) &
+                    (((cache >> 9) & 3) == ((tbl[seg] & 0xC) >> 2))) {
+                    break;
+                }
+            }
+            if (i >= nv) {
+                return -1;
+            }
+        }
+        tbl += seg;
+        if (tbl[1] == 0) {
+            return ROAD_KEY(0xFF, seg, 0, cache & 0xFFF);
+        }
+        cur = (e >> 24) & 0x7F;
+        sg[0] = 2;
+        lane = (e >> 12) & 3;
+        cnt = tbl[1];
+        sg[2] = cnt + 4;
+        sg[1] = cnt + 1;
+        b = sg[2];
+        b += tbl[b - 1];
+        sg[3] = b - 1;
+        b += 2;
+        sg[4] = b;
+        sg[5] = sg[4] + (-((cache >> 11) & 1) & tbl[sg[4] - 1]) - 1;
+        step = 1 - ((cache >> 12) & 1) * 2;
+        dl = 1 - ((cache >> 13) & 1) * 2;
         i = 0;
-        seg = 2;
-        if (cnt == 0) {
-            return -1;
+        if (lane < 3) {
+            i = sg[lane * 2] <= sg[lane * 2 + 1];
         }
-        do {
-            b = tbl[seg];
-            if ((fl & 1) == (b >> 7) && (((s32)cache >> 6) & 7) == ((b & 0x70) >> 4) &&
-                (((s32)cache >> 9) & 3) == ((b & 0xC) >> 2)) {
-                break;
-            }
-            i++;
-            seg += 2 + tbl[seg + 1];
-        } while (i < cnt);
-        if (i >= cnt) {
-            return -1;
+        lane &= -i;
+        if (!j || cur == 0x7F || cur < 2) {
+            cur = sg[Lane_First(lane * 2, step)];
         }
-    }
-    tbl += seg;
-    if (tbl[1] == 0) {
-        return (seg << 14) | (c0 & 0xFFF) | 0xFF000000;
-    }
-    ok = 0;
-    cur = e >> 24;
-    cur &= 0x7F;
-    sg[0] = 2;
-    lane = (e >> 12) & 3;
-    lim = 0;
-    sg[2] = tbl[1] + 4;
-    sg[1] = tbl[1] + 1;
-    j = sg[2] + tbl[sg[2] - 1];
-    sg[3] = j - 1;
-    c0 = j + 2;
-    sg[4] = c0;
-    sg[5] = (u8)c0 + (tbl[(c0 & 0xFF) - 1] & -((u8)fl & 1)) - 1;
-    dl = 1 - (((s32)cache >> 12) & 2);
-    step = 1 - (fl & 2);
-    if (lane < 3) {
-        ok = !(sg[lane * 2 + 1] < sg[lane * 2]);
-    }
-    lane &= -ok;
-    if (!same || cur == 0x7F || cur < 2) {
-        cur = sg[lane * 2 + (step < 0)];
-    }
-    last = sg[lane * 2 + (step < 0 ? 2 - (fl & 2) : step)];
-    if (dl == 1) {
-        lim = (fl & 1) + 1;
-    }
-    while (lim != 0 && sg[lim * 2] > sg[lim * 2 + 1]) {
-        lim--;
-    }
-    cnt = sg[1] + sg[3] - sg[2] + (-(fl & 1) & (sg[5] - (c0 & 0xFF) + 1));
-    do {
-        minx = 0x3FFF0000;
-        maxx = -0x3FFF0000;
-        maxz = -0x3FFF0000;
-        minz = 0x3FFF0000;
-        sel = !(tbl[cur] < (res & 0xFFFF));
-        j = tbl[cur];
-        j -= -sel & 0xFFFF & res;
-        ix = (u16*)(base + 0xE + (j + (-sel & ((res & 0xFFFF) - j))) * 0x14 + (-sel & (j * 0xC + 1)) * 2);
-        nv = sel + 3;
-        p = q[0];
-        for (i = 0; i < nv; i++) {
-            p[0] = *(s16*)(verts + ix[i] * 8) << 10;
-            p[1] = *(s16*)(verts + ix[i] * 8 + 2) << 10;
-            z = *(s16*)(verts + ix[i] * 8 + 4) << 10;
-            p[2] = z;
-            minx = minx < p[0] ? minx : p[0];
-            minz = minz < z ? minz : z;
-            maxx = p[0] < maxx ? maxx : p[0];
-            maxz = z < maxz ? maxz : z;
-            p += 3;
-        }
-        if (minx <= d[0] && d[0] <= maxx && minz <= d[2] && d[2] <= maxz && Poly_ContainsPoint2D(d, q, nv, 1)) {
-            if (nv == 4) {
-                p = q[1];
-                if (Poly_ContainsPoint2D(d, p, 3, 1) == 0) {
-                    q[2][0] = q[3][0];
-                    q[2][1] = q[3][1];
-                    q[2][2] = q[3][2];
-                    p = q[0];
-                }
-                Poly_NewellNormal((s32(*)[3])p, 3, n);
-                n[0] = -n[0];
-                n[1] = -n[1];
-                n[2] = -n[2];
-                v[0] = q[1][0] + org[0];
-                v[1] = q[1][1] + org[1];
-                v[2] = q[1][2] + org[2];
-            } else {
-                Poly_NewellNormal(q, 3, n);
-                n[0] = -n[0];
-                n[1] = -n[1];
-                n[2] = -n[2];
-                v[0] = q[0][0] + org[0];
-                v[1] = q[0][1] + org[1];
-                v[2] = q[0][2] + org[2];
-            }
-            if (nv >= 4) {
-                r[0x216] = ix[-7] >> 12;
-            } else {
-                r[0x216] = ix[-6] >> 12;
-            }
-            st = 2;
+        last = sg[Lane_Last(lane * 2, step)];
+        if (dl == 1) {
+            lim = ((cache >> 11) & 1) + 1;
         } else {
-            st = 0;
-            if (cur == last) {
-                if (lane == lim) {
-                    st = 1;
-                } else {
-                    lane += dl;
-                    j = lane * 2 - (step >> 31);
-                    cur = sg[j];
-                    last = sg[j + step];
-                }
-            } else {
-                cur += step;
-            }
+            lim = 0;
         }
-        tries++;
-    } while (tries <= cnt && st == 0);
-    if (st == 2) {
-        return (cur << 24) | (seg << 14) | (lane << 12) | (cache & 0xFFF);
+        while (lim != 0 && sg[lim * 2] > sg[lim * 2 + 1]) {
+            lim--;
+        }
+        tries = 0;
+        dist = sg[1] - sg[0] + sg[3] - sg[2] + 2 + (-((cache >> 11) & 1) & (sg[5] - sg[4] + 1));
+        do {
+            minx = minz = 0x3FFF0000;
+            maxx = maxz = -0x3FFF0000;
+            j = tbl[cur];
+            sel = j >= (res & 0xFFFF);
+            j -= (u16)-sel & res;
+            nv = SEL01(sel, j, (res & 0xFFFF));
+            ix = (u16*)(base + 0xE);
+            ix += nv * 10;
+            ix += -sel & (j * 12 + 1);
+            nv = sel + 3;
+            for (i = 0; i < nv; i++) {
+                q[i][0] = *(s16*)(verts + ix[i] * 8) << 10;
+                q[i][1] = *(s16*)(verts + ix[i] * 8 + 2) << 10;
+                q[i][2] = *(s16*)(verts + ix[i] * 8 + 4) << 10;
+                minx = minx < q[i][0] ? minx : q[i][0];
+                maxx = q[i][0] < maxx ? maxx : q[i][0];
+                minz = minz < q[i][2] ? minz : q[i][2];
+                maxz = q[i][2] < maxz ? maxz : q[i][2];
+            }
+            if (d[0] >= minx && d[0] <= maxx && d[2] >= minz && d[2] <= maxz && Poly_ContainsPoint2D(d, q[0], nv, 1)) {
+                if (nv == 4) {
+                    if (Poly_ContainsPoint2D(d, q[1], 3, 1)) {
+                        Poly_NewellNormal(&q[1], 3, n);
+                    } else {
+                        q[2][0] = q[3][0];
+                        q[2][1] = q[3][1];
+                        q[2][2] = q[3][2];
+                        Poly_NewellNormal(q, 3, n);
+                    }
+                    VEC_NEG(n);
+                    v[0] = q[1][0] + org[0];
+                    v[1] = q[1][1] + org[1];
+                    v[2] = q[1][2] + org[2];
+                } else {
+                    Poly_NewellNormal(q, 3, n);
+                    VEC_NEG(n);
+                    v[0] = q[0][0] + org[0];
+                    v[1] = q[0][1] + org[1];
+                    v[2] = q[0][2] + org[2];
+                }
+                if (nv >= 4) {
+                    r[0x216] = ix[-7] >> 12;
+                } else {
+                    r[0x216] = ix[-6] >> 12;
+                }
+                st = 2;
+            } else {
+                st = 0;
+                if (cur == last) {
+                    if (lane == lim) {
+                        st = 1;
+                    } else {
+                        i = (u32)step >> 31;
+                        lane += dl;
+                        i += lane * 2;
+                        cur = sg[i];
+                        last = sg[i + step];
+                    }
+                } else {
+                    cur += step;
+                }
+            }
+            tries++;
+        } while (tries <= dist && st == 0);
+        if (st == 2) {
+            e = ROAD_KEY(cur, seg, lane, cache & 0xFFF);
+        } else {
+            e = SEL01(st, -1, (s32)ROAD_KEY(0xFF, seg, 0, cache & 0xFFF));
+        }
+    } else {
+        e = -1;
     }
-    return (-st & ((seg << 14) | (cache & 0xFFF) | 0xFF000000) + 1) - 1;
+    return e;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Road_FindContact);
-#endif
+#undef SEL01
 
 // Vertex of a road section (four s16)
 // Вершина ділянки дороги (чотири s16)
