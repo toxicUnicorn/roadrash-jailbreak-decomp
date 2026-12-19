@@ -18692,8 +18692,11 @@ void func_8008F404(u8* r, s32 dt) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
+#define FMUL(x, y) ((s32)(((s64)(x) * (y)) >> 16))
+static inline u32 func_8008F754_inv(s32 v) {
+    return 0x80000000 / (u32)((v >> 1) + ((v - 2) >> 31));
+}
+
 // Ground motion step of r in animations 0x2D…0x3B (pushing / sliding): timer *tm by dt, acceleration along 0x1B0/0x1BC,
 // braking for brk states, new velocity 0x1C8/0x1E0 and direction 0x1C2 (with reversal of Ev12 events on a direction
 // change), basis 0x1B0..0x1BC from normal 0x20A via GTE OP. Timing: everything is scaled by dt.
@@ -18701,12 +18704,6 @@ void func_8008F404(u8* r, s32 dt) {
 // Крок руху r по землі в анімаціях 0x2D…0x3B (штовхання / ковзання): таймер *tm за dt, прискорення вздовж 0x1B0/0x1BC,
 // гальмування для станів brk, нова швидкість 0x1C8/0x1E0 і напрямок 0x1C2 (з розворотом подій Ev12 у разі зміни
 // напрямку), базис 0x1B0..0x1BC з нормалі 0x20A через GTE OP. Таймінг: усе масштабовано dt.
-
-#define FMUL(x, y) ((s32)(((s64)(x) * (y)) >> 16))
-static inline u32 func_8008F754_inv(s32 v) {
-    return 0x80000000 / (u32)((v >> 1) + ((v - 2) >> 31));
-}
-
 void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
     s32 low = r->unk204[1][1] < 0xDDB;
     u16 id = r->anim;
@@ -18737,7 +18734,8 @@ void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
     } else {
         fwd = 1;
     }
-    Vec3S_Combine((u8*)r + 0x1BC, (u8*)r + 0x1B0, (u8*)v, Fix_Mul64(r->rot[2][1] << 4, 0x9D087), Fix_Mul64(r->rot[0][1] << 4, 0x9D087));
+    Vec3S_Combine((u8*)r + 0x1BC, (u8*)r + 0x1B0, (u8*)v, Fix_Mul64(r->rot[2][1] << 4, 0x9D087),
+                  Fix_Mul64(r->rot[0][1] << 4, 0x9D087));
     if (r->speed == 0) {
         if (low && (r->unkAC >> 5) == 1) {
             s32 px = FMUL(v[0], (s16)r->u260.mdl.path[6] << 4);
@@ -18754,8 +18752,8 @@ void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
     }
     id = r->anim;
     brk = 0;
-    if (id == 0x2D || id == 0x37 || id == 0x38 || id == 0x39 || id == 0x34 || id == 0x35 || id == 0x3A || id == 0x3B ||
-        id == 0x36 || id == 0x31) {
+    if (id == 0x2D || id == 0x37 || id == 0x38 || id == 0x39 || id == 0x34 || id == 0x35 || id == 0x3A || id == 0x3B
+        || id == 0x36 || id == 0x31) {
         brk = 1;
     }
     *tm -= dt;
@@ -18793,11 +18791,10 @@ void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
         Vec3_ScaleToS(k, r->vel, r->rot[3]);
     }
     if (Vec3_DotS(r->rot[3], d) < 0) {
-        u8* l = ((u8*)r->inst);
-        Ev12* e = &(*(Ev12* P32*)(l + 4))[*(s32*)(l + 0xC)];
-
+        u8* l = (u8*)r->inst;
+        Ev12* e = (Ev12*)(*(s32*)(l + 0xC) * 12 + *(u32*)(l + 4));
         if (e->flags & 1) {
-            e->flags &= ~1;
+            e->flags = e->flags / 2 * 2; // clears the lowest bit / скидає молодший біт
             r->unk228 &= ~0x8000000;
         } else {
             e->flags |= 1;
@@ -18818,12 +18815,9 @@ void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
         r->rot[2][1] = -r->rot[2][1];
         r->rot[2][2] = -r->rot[2][2];
     }
-    x = (u16)r->unk204[1][0];
-    y = (u16)r->unk204[1][1];
-    z = (u16)r->unk204[1][2];
-    r->rot[1][0] = x;
-    r->rot[1][1] = y;
-    r->rot[1][2] = z;
+    r->rot[1][0] = r->unk204[1][0];
+    r->rot[1][1] = r->unk204[1][1];
+    r->rot[1][2] = r->unk204[1][2];
     gte_ldopv1SV((u8*)r + 0x1B6);
     gte_ldopv2SV((u8*)r + 0x1BC);
     gte_op12();
@@ -18844,10 +18838,8 @@ void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm) {
         r->rot[3][2] = -r->rot[3][2];
     }
 }
+
 #undef FMUL
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_StepGroundPush);
-#endif
 
 extern u32 D_80054354;
 extern u8* P32 D_8005B3E4;
