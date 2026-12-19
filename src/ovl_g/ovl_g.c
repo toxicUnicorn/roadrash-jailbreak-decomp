@@ -12006,7 +12006,6 @@ static inline void Racers_MoveWrecked(s32 dt) {
 // обертання матрицею 0x31C через GTE, гальмування gEnvTuning.brakeDrag), моделі та список D_8005B270
 void Racers_UpdateMotion(s32 dt) {
     u8* p;
-    u8* o;
     s32 pen;
     s32 v;
     s32 i;
