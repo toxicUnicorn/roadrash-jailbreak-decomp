@@ -5896,20 +5896,6 @@ void Menu_SetupMode(s32 k) {
 }
 
 
-#ifdef NON_MATCHING
-// Menu_InitTables (F): menu table initialization. 18 differences (2026-12-13; was 49): the fill loops are plain for
-// loops over a shared variable i counting up (GCC turns them into down-counting ones with the counter in t0 and hoists
-// the value before the counter, as in the original; an inline Tbl_Fill or a down-counting for gives other registers).
-// What remains is the placement of li with constants 8, 24, 38 in two groups of stores (D_8009C6C8, D_8009C7B8): the
-// scheduler places them differently. The line order follows the original assembly (the store order of each group was
-// found with ordperm.py); permutations of the first store 8 or 4 — 25–29
-// Checked against asm 2026-12-14: the logic matches (all 173 "address — value" stores match).
-// Menu_InitTables (F): ініціалізація таблиць меню. 18 розбіжностей (2026-12-13; було 49): цикли заповнення — звичайні
-// for за спільною змінною i, що рахують угору (GCC обертає їх у спадні з лічильником у t0, а значення виносить перед
-// лічильником, як в оригіналі; inline Tbl_Fill чи спадний for дають інші регістри). Лишилося розміщення li зі сталими
-// 8, 24, 38 у двох групах записів (D_8009C6C8, D_8009C7B8): планувальник ставить їх інакше. Порядок рядків — як в
-// асемблері оригіналу (порядок записів кожної групи підібрано ordperm.py); перестановки першого запису 8 чи 4 — 25–29
-// Звірено з asm 2026-12-14: логіка збігається (усі 173 записи «адреса — значення» збігаються).
 extern s32 D_8009CAF8[];
 extern s32 D_8009C9B0[];
 extern s32 D_8009C8A8[];
@@ -5940,19 +5926,11 @@ s32 func_8006C290(MenuScreen* p);
 s32 Menu_ExitToGame(void);
 
 // Initial fill of the menu tables: D_8009CAF8, D_8009C9B0 (81 entries), D_8009C8A8 (6), D_8009C6C8, D_8009C7B8 (59
-// entries, one per screen) — with screen numbers, the rest -1; screen handlers D_8009C8C0 (default
+// entries, one per screen) with screen numbers, the rest -1; screen handlers D_8009C8C0 (default
 // Menu_HandleItemButtons) and item handlers D_8009CC40 (default func_8006B7BC)
-// 2026-12-13 (3): what remains is the store order of constants 29/38 in D_8009C7B8 and li 8 in D_8009C6C8; permutations
-// of [39]=38 (19–29) — 13 (with alignment)
 // Початкове заповнення таблиць меню: D_8009CAF8, D_8009C9B0 (81 запис), D_8009C8A8 (6), D_8009C6C8, D_8009C7B8 (59
-// записів, по одному на екран) — номерами екранів, решта -1; обробники екранів D_8009C8C0 (типово
+// записів, по одному на екран) номерами екранів, решта -1; обробники екранів D_8009C8C0 (типово
 // Menu_HandleItemButtons) і пунктів D_8009CC40 (типово func_8006B7BC)
-// 2026-12-13 (3): лишається порядок записів сталих 29/38 у D_8009C7B8 і li 8 у D_8009C6C8; перестановки [39]=38 (19–29)
-// — 13 (з вирівнюванням)
-// 2026-12-15: store order of the D_8009C6C8 and D_8009C7B8 tables found by order search — 13 → 2: one store of 24
-// (D_8009C7B8[25]) lands two stores earlier than in the original.
-// 2026-12-15: порядок записів таблиць D_8009C6C8 і D_8009C7B8 знайдено пошуком — 13 → 2: один запис 24
-// (D_8009C7B8[25]) стоїть на два записи раніше, ніж в оригіналі.
 void Menu_InitTables(void) {
     s32 i;
 
@@ -6071,6 +6049,8 @@ void Menu_InitTables(void) {
         D_8009C7B8[i] = -1;
     }
     D_8009C7B8[5] = 4;
+    D_8009C7B8[29] = 4;
+    D_8009C7B8[42] = 4;
     D_8009C7B8[6] = 5;
     D_8009C7B8[25] = 24;
     D_8009C7B8[30] = 29;
@@ -6084,8 +6064,6 @@ void Menu_InitTables(void) {
     D_8009C7B8[31] = 30;
     D_8009C7B8[35] = 34;
     D_8009C7B8[33] = 32;
-    D_8009C7B8[29] = 4;
-    D_8009C7B8[42] = 4;
     D_8009C7B8[38] = 29;
     D_8009C7B8[39] = 38;
     D_8009C7B8[43] = 42;
@@ -6144,9 +6122,6 @@ void Menu_InitTables(void) {
     }
     D_8009CC40[31] = func_8006BE84;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Menu_InitTables);
-#endif
 
 s32 Menu_HandleItemButtons(s8* p) {
     return Menu_HandleButtons(p, p[0xE], p[0xE] + p[0xF]);
