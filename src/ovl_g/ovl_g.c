@@ -8746,35 +8746,22 @@ void Ai_Steer(Racer* r, s32 dt) {
 #undef F234
 #undef M32
 
-#ifdef NON_MATCHING
 void Ai_Steer(Racer* r, s32 dt);
 void Racer_Steer(Racer* r);
 void Racer_LeanFromSteer(Racer* r);
 
-// 2026-12-13 (wave 6): 46 → 40 (aligned) — Ai_Steer takes (r, dt) (in the original a1 = dt in the jal delay slot),
-// gPads index as numPlayers < 2 ? id + 1 : id + 2. Remaining: in the original id is loaded once before the check (id in
-// a variable — 44), registers f13 (a1) and free (a2) swapped, the order of rev/busy/the 0x230 write at the start; fl
-// for 0x300/0x42 — 42, sign of E8 via if — 50
-// Purpose: steering of all racers of list head for frame dt: analog control bit 0x100000 in 0x230 (also for partner
-// 0x358), for 0x2D0 == 0 — extra turn (bits 27/13, angle 0x2D4 via Fix_Atan2), Ai_Steer or halving the turn; otherwise
-// Racer_Steer; at the end Racer_LeanFromSteer. Depends on dt.
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-16: the partner pad index as r->unkAC + (players < 2 ? 1 : 2) (unkAC is read once): vt 36 -> 34
-// 2026-12-16 (2): rev split into `>> 27` and `&= 1`: 16. The original tests players >= 2 first (fall-through is
-// id + 2 in the id register, id + 1 goes to another register in the bne slot, `* 0xC0` twice); forms tried with an
-// id variable (ternaries of the index, of the element, of the pointer, if/else, id += 2): 16-37
-// 2026-12-13 (хвиля 6): 46 → 40 (вирівняно) — Ai_Steer бере (r, dt) (в оригіналі a1 = dt у слоті затримки jal), індекс
-// gPads як numPlayers < 2 ? id + 1 : id + 2. Лишилося: оригінал завантажує id один раз до перевірки (id у змінній —
-// 44), регістри f13 (a1) і free (a2) навпаки, порядок rev/busy/запису 0x230 на початку; fl для 0x300/0x42 — 42, знак
-// E8 через if — 50
-// Призначення: кермування всіх гонщиків списку head за кадр dt: біт аналогового керування 0x100000 у 0x230 (і для
-// напарника 0x358), для 0x2D0 == 0 — додатковий поворот (біти 27/13, кут 0x2D4 через Fix_Atan2), Ai_Steer або
-// зменшення повороту вдвічі; інакше Racer_Steer; наприкінці Racer_LeanFromSteer. Залежить від dt.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: індекс пульта партнера як r->unkAC + (гравців < 2 ? 1 : 2) (unkAC читається один раз): vt 36 -> 34
-// 2026-12-16 (2): rev розбито на `>> 27` і `&= 1`: 16. Оригінал спершу перевіряє гравців >= 2 (без переходу — id + 2
-// у регістрі id, id + 1 — в іншому регістрі в слоті bne, `* 0xC0` двічі); пробувано зі змінною id (тернарні для
-// індексу, елемента, покажчика, if/else, id += 2): 16–37
+// v with the sign of s
+// v зі знаком s
+static inline s32 SignOf(s32 s, s32 v) {
+    return s < 0 ? -v : v;
+}
+
+// Steering of all racers of list head for frame dt: analog control bit 0x100000 in 0x230 (also for partner 0x358), for
+// 0x2D0 == 0 - the extra turn (bits 27/13, time 0x2D4 from the angle to 0x334), Ai_Steer or halving the turn; otherwise
+// Racer_Steer; at the end Racer_LeanFromSteer. Depends on dt
+// Кермування всіх гонщиків списку head за кадр dt: біт аналогового керування 0x100000 у 0x230 (і для напарника 0x358),
+// для 0x2D0 == 0 — додатковий поворот (біти 27/13, час 0x2D4 з кута до 0x334), Ai_Steer або зменшення повороту вдвічі;
+// інакше Racer_Steer; наприкінці Racer_LeanFromSteer. Залежить від dt
 void Racers_UpdateSteer(u8* head, s32 dt) {
     u8* n;
     u8* r;
@@ -8790,30 +8777,22 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
     s32 free;
 
     for (n = *(u8* P32*)(head + 4); n != head; n = *(u8* P32*)(n + 4)) {
+        GameState* gs;
+
         r = (u8*)RACER_FROM_NODE(n);
         rev = *(u32*)(r + 0x230) >> 27;
+        gs = gGameState;
         rev &= 1;
         busy = (*(u32*)(r + 0x238) & 0x600) != 0;
         *(u32*)(r + 0x230) &= ~0x100000;
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers && !rev) {
+
+        if (*(u16*)(r + 0xAC) < gs->numPlayers && !rev) {
             if (gPads[*(u16*)(r + 0xAC)].analog != 0) {
                 *(u32*)(r + 0x230) |= 0x100000;
             }
-#ifdef PC_PORT
-            // MODERN: the left stick steers as an analog pad's (src/views.c Pad_Frame, port/src/input_pc.c)
-            // MODERN: лівий стик кермує, як в аналогового пада (src/views.c Pad_Frame, port/src/input_pc.c)
-            if (gPortAnalogSteer[*(u16*)(r + 0xAC)]) {
-                *(u32*)(r + 0x230) |= 0x100000;
-            }
-#endif
             if ((*(u8* P32*)(r + 0x354))[0x23C] & 0x10) {
                 if (gGameState->numPads >= 2) {
-#ifdef PC_PORT
-                    if (gPads[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)].analog != 0 ||
-                        gPortAnalogSteer[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)]) {
-#else
-                    if (gPads[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? 1 : 2)].analog != 0) {
-#endif
+                    if (gPads[*(u16*)(r + 0xAC) + 1 + (gGameState->numPlayers >= 2 ? 1 : 0)].analog != 0) {
                         *(u32*)(*(u8* P32*)(r + 0x358) + 0x230) |= 0x100000;
                     } else {
                         *(u32*)(*(u8* P32*)(r + 0x358) + 0x230) &= ~0x100000;
@@ -8835,7 +8814,7 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
                     a = (Fix_Atan2(Vec3_DotS((s16*)(r + 0x204), (s16*)(r + 0x334)), -c) * 25736) >> 8;
                     a = (a > 0 ? 0x1921F : -0x1921F) - a;
                     *(s32*)(r + 0x2D4) = FIX_DIV_SIGNED(ABS(a), *(s32*)(m + 0xE8));
-                    *(s32*)(r + 0x1E8) = a < 0 ? -*(s32*)(m + 0xE8) : *(s32*)(m + 0xE8);
+                    *(s32*)(r + 0x1E8) = SignOf(a, *(s32*)(m + 0xE8));
                     *(u32*)(r + 0x230) &= ~0x4000;
                 }
                 fl = *(u32*)(r + 0x230);
@@ -8885,9 +8864,6 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racers_UpdateSteer);
-#endif
 
 // Steering of racer r (model parameters m = r+0x22C): when r+0x27C ≠ 0 and speed r+0x240 > 0.5, angle x = r+0x27C +
 // r+0x29C (up to ±1.4) gives tq = r+0x2E0·tan(x) + r+0x2DC and coefficient k = (1 + m+0x118·v) / (1 + m+0x11C·v); if k
