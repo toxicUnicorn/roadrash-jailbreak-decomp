@@ -35571,7 +35571,7 @@ void func_800BBE00(u8* r, s32 id) {
         s32 d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) << 4;
 
         if (Racer_CanInteractRival(r, o, d) != 0 && (ABS(d)) < D_80052F70) {
-            func_800C1370(r, o);
+            func_800C1370((Racer*)r, (Racer*)o);
         }
         Racer_BumpRival(r, (u16)id);
     }
@@ -37839,70 +37839,52 @@ void func_800C12D8(u8* r, s32 k) {
     }
 }
 
-#ifdef NON_MATCHING
-// 47 mismatches: register allocation (original: o in s3, dir in s2, a in s4; here o in s2, a in s3, dir in s4) and the
-// later computation of dir; fl = 0 in the original sits in the delay slot of the first bne.
-// Attack of r on opponent o: distance d (along the track with equal 0x168/0x150, or Plane_SignedDist), angle a; for a
-// class 3 model, RacerModel_StepAnimQueue (fl 0x20), otherwise with |a| < 0xFFFF and d within reach, func_800C122C (fl
-// 0x30); then Racer_AttackReaches and func_800C17B0; without an attack a model in state 1 goes to event 0x10
-// 2026-12-13: dir via if, a after ABS(d): no improvement (25–32 by comparison without shifts)
-// 2026-12-13 (wave 4): -dl -dg dump: global-alloc priorities d 11/63, r 18/202, o 10/166 (0.18), a 4/48 (0.167), dir
-// 4/73 (0.11); in the original the order is d, r, dir, o, a, i.e. dir must have ≥7 references or a shorter lifetime.
-// `dir = d > 0; dir <<= 8;`: no change
-// 47 розбіжностей: розподіл регістрів (оригінал: o — s3, dir — s2, a — s4; тут o — s2, a — s3, dir — s4) і пізніше
-// обчислення dir; fl = 0 в оригіналі стоїть у слоті затримки першого bne.
-// Атака r на суперника o: відстань d (уздовж траси за однакових 0x168/0x150 чи Plane_SignedDist), кут a; для моделі
-// класу 3 — RacerModel_StepAnimQueue (fl 0x20), інакше за |a| < 0xFFFF і d в досяжності — func_800C122C (fl 0x30); далі
-// Racer_AttackReaches і func_800C17B0; без атаки модель у стані 1 переходить у подію 0x10
-// 2026-12-13: dir через if, a після ABS(d) — без поліпшень (25–32 за порівнянням без зсувів)
-// 2026-12-13 (хвиля 4): дамп -dl -dg — пріоритети global-alloc d 11/63, r 18/202, o 10/166 (0.18), a 4/48 (0.167), dir
-// 4/73 (0.11); в оригіналі порядок d, r, dir, o, a, тобто dir має мати ≥7 звертань чи коротше життя. `dir = d > 0; dir
-// <<= 8;` — без змін
-
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-void func_800C1370(u8* r, u8* o) {
+// Attack of r on opponent o: distance d (along the track on the same section, otherwise Plane_SignedDist), side — the
+// offset of o to the side; for a model with animation class 3, RacerModel_StepAnimQueue (fl 0x20), otherwise with
+// |side| < 0xFFFF and d within reach, func_800C122C (fl 0x30); then Racer_AttackReaches and func_800C17B0; without an
+// attack a model in class 1 goes to event 0x10
+// Атака r на суперника o: відстань d (уздовж траси на тій самій ділянці, інакше Plane_SignedDist), side — зсув o вбік;
+// для моделі з анімацією класу 3 — RacerModel_StepAnimQueue (fl 0x20), інакше за |side| < 0xFFFF і d в досяжності —
+// func_800C122C (fl 0x30); далі Racer_AttackReaches і func_800C17B0; без атаки модель класу 1 переходить у подію 0x10
+void func_800C1370(Racer* r, Racer* o) {
     u32 fl = 0;
     s32 d;
-    s32 a;
+    s32 side;
     s32 dir;
-    u8* m;
+    Racer* m;
 
-    if (*(u32*)(o + 0x168) == *(u32*)(r + 0x168) &&
-        (!(*(u32*)(o + 0x168) >> 16) || *(s32*)(o + 0x150) == *(s32*)(r + 0x150))) {
-        d = *(s32*)(o + 0x158) - *(s32*)(r + 0x158);
-        d = ApplySign(*(s32*)(r + 0x16C), d);
+    if (o->route.key == r->route.key && ((o->route.key >> 16) == 0 || o->at.seg == r->at.seg)) {
+        d = o->at.unk10 - r->at.unk10;
+        d = ApplySign(r->route.dir, d);
     } else {
-        d = Plane_SignedDist(o + 0xB8, r + 0x1B0, r + 0xB8);
+        d = Plane_SignedDist((u8*)&o->x, (u8*)r->rot[0], (u8*)&r->x);
     }
-    a = Plane_SignedDist(r + 0x1F8, o + 0x210, o + 0x1F8);
-    dir = (d > 0) << 8;
+    side = Plane_SignedDist((u8*)r->unk1F8, (u8*)o->unk204[2], (u8*)o->unk1F8);
+    dir = d > 0;
+    dir = dir ? 0x100 : 0;
     d = ABS(d);
-    if (D_800541D4[*(u16*)(*(u8* P32*)(r + 0x354) + 0x220)][1] == 3) {
-        (*(u8* P32*)(r + 0x43C))[0x3C] = 0x47;
-        if (RacerModel_StepAnimQueue((Racer*)r)) {
+    if (D_800541D4[((Racer*)r->model)->anim][1] == 3) {
+        ((u8*)r->unk43C)[0x3C] = 0x47;
+        if (RacerModel_StepAnimQueue(r)) {
             fl = 0x20;
         }
-    } else if (ABS(a) <= 0xFFFE && d < *(s32*)(*(u8* P32*)(r + 0x43C) + 8) + *(s32*)(r + 0x130)) {
-        (*(u8* P32*)(r + 0x43C))[0x3C] = 0x47;
-        func_800C122C(r, (s32)o, dir);
+    } else if (ABS(side) <= 0xFFFE && d < *(s32*)((u8*)r->unk43C + 8) + r->unk130) {
+        ((u8*)r->unk43C)[0x3C] = 0x47;
+        func_800C122C((u8*)r, (s32)o, dir);
         fl = 0x30;
     }
     if (fl != 0) {
-        if (Racer_AttackReaches(r, o, d, a, &fl)) {
-            func_800C17B0((Racer*)r, o, dir, fl);
+        if (Racer_AttackReaches((u8*)r, (u8*)o, d, side, &fl)) {
+            func_800C17B0(r, o, dir, fl);
         }
     } else {
-        m = *(u8* P32*)(r + 0x354);
-        if (*(u32*)(m + 0x25C) == 1 && D_800541D4[*(u16*)(m + 0x220)][1] != 3 &&
-            (*(u16*)(m + 0x220) != 0x10 || ModelEv_IsDone(*(u8* P32*)(m + 0x21C)))) {
-            func_800C4550(0x10, *(Racer* P32*)(r + 0x354), dir | 2);
+        m = (Racer*)r->model;
+        if (m->u25C.animClass == 1 && D_800541D4[m->anim][1] != 3 && (m->anim != 0x10 || ModelEv_IsDone((u8*)m->inst))) {
+            dir |= 2;
+            func_800C4550(0x10, (Racer*)r->model, dir);
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C1370);
-#endif
 
 // Whether r's hit reaches opponent o: the model's motion entry (field c) and distance 0xBC less than r's 0x138, or bit
 // 8 in *fl. Then, with |t| < 0xFFFF and the distance up to half of o's 0x138, compares |s| with the reach:

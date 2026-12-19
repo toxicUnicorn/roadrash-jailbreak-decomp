@@ -136,7 +136,7 @@ void Vec3S_Combine(s16* a, s16* b, s32* out, s32 ka, s32 kb);
 s32 Obj_InFrontOfPlayers(s32 a, s32 b, s32 c);
 void func_800B9340(u8* p);
 s32 Racer_CanInteractRival(Racer* r, u8* o, s32 d);
-void func_800C1370(u8* r, u8* o);
+void func_800C1370(Racer* r, Racer* o);
 void Racer_BumpRival(Racer* r, u16 id);
 void func_800C12D8(u8* r, s32 k);
 void Results_DrawTable(s32* ids, Rect16 r);
