@@ -27722,48 +27722,29 @@ void Coll_ProcessTable(void) {
 
 extern u32 D_800CCF70[];
 
+// Two-bit field number id & 0xF of word w, with everything above it
+// Двобітове поле номер id & 0xF слова w разом з усім, що вище
+static inline u32 Group_Field(u32 w, u16 id) {
+    return w >> ((id & 0xF) * 2);
+}
+
 // Group of racer id (2 bits from D_800CCF70); Racer_Group leaves the higher bits
 // Група гонщика id (2 біти з D_800CCF70); Racer_Group лишає старші біти
-static inline u32 Racer_Group(u32 id) {
-    return D_800CCF70[id >> 4] >> ((id & 0xF) * 2);
+static inline u32 Racer_Group(u16 id) {
+    return Group_Field(D_800CCF70[id >> 4], id);
 }
 
 static inline u32 Racer_Group3(u32 id) {
-    return (D_800CCF70[id >> 4] >> ((id & 0xF) * 2)) & 3;
+    return Group_Field(D_800CCF70[id >> 4], id) & 3;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Pushes apart the racers that overlap with r: for each i ≠ r->AC and ≠ skip whose group (2 bits of D_800CCF70)
-// intersects r's group, Coll_RacerPair(smaller id, larger, 1); on a collision, Obj_Translate(racer i, v, 1).
-// Racer_PushOverlapping (G): 1 real mismatch remains (the rest is an address shift): the original copies the loaded
-// r->unkAC into a0 (`move a0,v1`) and compares i < id with it, we have no copy. The & 3 mask comes from a separate
-// inline Racer_Group3 for r.
-// Did not help (2026-10-30): one condition via && and `a = e; b = r;` with a swap per Ghidra, variable id (u16/u32)
-// after the checks, u16/s32 helper parameters, the expanded expression without inline, Racer_Group3 with a parameter
-// change (`id &= 0xF`): no copy
-// 2026-12-13: group i as a direct expression (not inline) takes i & 0xF from the raw s1, as the original does; G3 with
-// an s16/u16/s32 parameter, `id &= 0xF` after the address, k in the call expression: no `move a0,v1` copy (best ~20 by
-// comparison without shifts, s32 parameter)
-// 2026-12-13 (wave 5): CSE reduces the id copy to one pseudo: neither a separate k = id with `k &= 0xF` in the
-// expression nor id u16/u32/s32 with inline (the parameter changes) gives the copy; direct expressions for both groups:
-// 58–64
-// Звірено з asm 2026-12-14: логіка збігається.
-// Розштовхує гонщиків, що перекриваються з r: для кожного i ≠ r->AC і ≠ skip, чия група (2 біти D_800CCF70)
-// перетинається з групою r, Coll_RacerPair(менший id, більший, 1); якщо є зіткнення — Obj_Translate(гонщик i, v, 1).
-// Racer_PushOverlapping (G): лишилася 1 справжня розбіжність (решта — зсув адрес): оригінал копіює прочитаний r->unkAC
-// у a0 (`move a0,v1`) і порівнює з ним i < id, у нас копії немає. Маску & 3 дає окрема inline Racer_Group3 для r.
-// Не допомогли (2026-10-30): одна умова через && і `a = e; b = r;` з обміном за Ghidra, змінна id (u16/u32) після
-// перевірок, параметри помічників u16/s32, розгорнутий вираз без inline, Racer_Group3 зі зміною параметра (`id &= 0xF`)
-// — копії немає
-// 2026-12-13: група i прямим виразом (не inline) бере i & 0xF із сирого s1, як оригінал; G3 з параметром s16/u16/s32,
-// `id &= 0xF` після адреси, k у виразі виклику — копії `move a0,v1` немає (найкраще ~20 за порівнянням без зсувів,
-// s32-параметр)
-// 2026-12-13 (хвиля 5): CSE зводить копію id до одного pseudo — ні окрема k = id з `k &= 0xF` у виразі, ні id
-// u16/u32/s32 з inline (параметр змінюється) копії не дають; прямі вирази для обох груп — 58–64
 extern u32 D_800CCF70[];
 s32 Coll_RacerPair(u8* r, u8* q, s32 noRec);
 
+// Pushes apart the racers that overlap with r: for each i ≠ r->AC and ≠ skip whose group (2 bits of D_800CCF70)
+// intersects r's group, Coll_RacerPair(smaller id, larger, 1); on a collision, Obj_Translate(racer i, v, 1).
+// Розштовхує гонщиків, що перекриваються з r: для кожного i ≠ r->AC і ≠ skip, чия група (2 біти D_800CCF70)
+// перетинається з групою r, Coll_RacerPair(менший id, більший, 1); якщо є зіткнення — Obj_Translate(гонщик i, v, 1).
 void Racer_PushOverlapping(Racer* r, u8* v, u16 skip) {
     u16 i;
     u8* e;
@@ -27779,20 +27760,17 @@ void Racer_PushOverlapping(Racer* r, u8* v, u16 skip) {
         }
         e = (u8*)&gRacerTbl[i];
         if (i < r->unkAC) {
-            a = r;
+            a = (u8*)r;
             b = e;
         } else {
             a = e;
-            b = r;
+            b = (u8*)r;
         }
         if (Coll_RacerPair(a, b, 1)) {
             Obj_Translate(e, v, 1);
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_PushOverlapping);
-#endif
 
 u32 Road_FindSection(s32* pos, s16* dir, s32* out, u8* P32* verts, s32* org, u32* cache);
 
