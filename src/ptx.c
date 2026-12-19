@@ -1979,89 +1979,65 @@ u8 func_800363F0(PtxSlot* p) {
     return 1;
 }
 
-// Bubble-sorts n indices of gPtxSlots entries in list by depth (close ones — by unk40),
-// skipping -1; puts D_8005AEE0 at the start
-// Сортує бульбашкою n індексів записів gPtxSlots у list за depth (близькі — за unk40),
-// пропускаючи -1; D_8005AEE0 ставить на початок
-#ifdef NON_MATCHING
-// Ptx_SortByDepth (ptx, restored 2026-10-29 from the old wip): 21 structural — the intro (registers of the gPlayers[g]
-// base); permuter: alias pl = gPlayers with pl[g] gives 17; merging a with t is variable reuse, so it was not taken.
-// Bubble-sorts n indices of gPtxSlots entries in list by depth (close ones — by unk40), skipping -1; puts D_8005AEE0 at
-// the start
-// Checked against asm 2026-12-14: logic matches.
-// Ptx_SortByDepth (ptx, відновлено 2026-10-29 зі старої wip): 21 структурна — вступ (регістри бази gPlayers[g]);
-// permuter: псевдонім pl = gPlayers з pl[g] дає 17; злиття a з t — повторне використання змінної, тому його не взято
-// Сортує бульбашкою n індексів записів gPtxSlots у list за depth (близькі — за unk40),
-// пропускаючи -1; D_8005AEE0 ставить на початок
-// Звірено з asm 2026-12-14: логіка збігається.
+// Bubble-sorts n slot numbers in list by depth for player g (-1 - empty place, skipped); if the depths differ by less
+// than 0x280, compares unk40. Slot D_8005AEE0 (if set) is put first and does not take part in the sorting
+// Сортує бульбашкою n номерів слотів у list за глибиною для гравця g (-1 — порожнє місце, пропускається); якщо глибини
+// відрізняються менш ніж на 0x280, порівнює unk40. Слот D_8005AEE0 (якщо заданий) стає першим і в сортуванні участі не
+// бере
 void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     s16 v[3];
     s32 swapped;
-    s32 lim;
+    Player* pl = gPlayers;
+    s16* fw = pl->rot[2];
+    s32 skip;
     s32 i;
     s32 j;
     s32 a;
     s32 b;
     s32 t;
-    s32 k;
-    s32* q;
     PtxSlot* e;
-    Player* pl = &gPlayers[g];
 
-    v[0] = pl->rot[2][0];
-    v[1] = pl->rot[2][1];
-    v[2] = pl->rot[2][2];
-    Vec3_DotS(((RouteAt*)pl->unk148)->node->r1, pl->rot[2]);
+    v[0] = pl[g].rot[2][0];
+    v[1] = pl[g].rot[2][1];
+    v[2] = pl[g].rot[2][2];
+    Vec3_DotS(((RouteAt*)pl[g].unk148)->node->r1, fw + g * (sizeof(Player) / sizeof(s16)));
     swapped = 1;
     if (D_8005AEE0 != -1) {
-        *list++ = D_8005AEE0;
-        lim = 2;
+        s32* p = list++;
+
+        *p = D_8005AEE0;
+        skip = 2;
     } else {
-        lim = 1;
+        skip = 1;
     }
-    lim = n - lim;
     while (swapped > 0) {
         swapped = 0;
-        for (i = 0; i < lim; i++) {
+        for (i = 0; i < n - skip; i++) {
             if (list[i] == -1) {
                 continue;
             }
             j = i + 1;
             a = gPtxSlots[list[i]].depth;
-            q = &list[j];
-            if (*q == -1) {
-                while (j < lim) {
-                    s32 x;
-                    q++;
-                    j++;
-                    x = *q;
-                    if (x != -1) {
-                        break;
-                    }
-                }
-                if (list[j] == -1) {
-                    continue;
-                }
+            while (list[j] == -1 && j < n - skip) {
+                j++;
             }
-            k = list[j];
-            e = &gPtxSlots[k];
-            b = e->depth;
+            if (list[j] == -1) {
+                continue;
+            }
+            b = gPtxSlots[list[j]].depth;
             if (ABS(a - b) < 0x280) {
-                b = e->unk40;
+                b = gPtxSlots[list[j]].unk40;
                 a = gPtxSlots[list[i]].unk40;
             }
             if (b < a) {
                 t = list[i];
                 swapped++;
-                list[i] = k;
+                list[i] = list[j];
                 list[j] = t;
             }
         }
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", Ptx_SortByDepth);
-#endif
 
 void func_80036614(Unk36614* p, s32 i, u32 v) {
     p->unk34 |= v << (i * 4);
