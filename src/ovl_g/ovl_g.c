@@ -42223,32 +42223,18 @@ void func_800CAAF0(u8* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// func_800CB02C (G): 16 mismatches in 4 blocks. Two consequences remain of the original's CSE not carrying values
-// across the choice of o (gPlayer1Racer or its bike 0x354): 1) `side |= 1` the original does as `ori s3,s3,1`, while
-// GCC knows side == 0 and emits `li s3,1`; 2) for Vec3_DotS the original loads %hi(gPlayer1Racer) a second time, ours
-// keeps it in t2.
-// Did not help: if/else with both assignments of o, static inline with early return, types side u8/u32; permuter (15
-// min) — nothing.
-// 2026-12-13 (wave 5): both symptoms — CSE goes through "if (…) o = bike" (cse-skip-blocks); ternary choice of o — 179,
-// goto around, a separate variable b for the bike — 16, side = 0 after the choice — 181
-// 2026-12-13 (wave 6): switch on state (case 0–2: break; default: o = bike) — 16; inline helper without early return
-// and statement expression ({ … }) for o — 181 (side disappears, both lw gPlayer1Racer in the prologue)
-// func_800CB02C (G): 16 розбіжностей у 4 блоках. Лишились два наслідки того, що в оригіналі CSE не переносить значення
-// через вибір o (gPlayer1Racer чи його мотоцикл 0x354): 1) `side |= 1` оригінал робить як `ori s3,s3,1`, а GCC знає
-// side == 0 і ставить `li s3,1`; 2) для Vec3_DotS оригінал вдруге завантажує %hi(gPlayer1Racer), у нас він лишається в
-// t2. Не допомогли: if/else з обома присвоєннями o, static inline з раннім return, типи side u8/u32; permuter (15 хв) —
-// нічого.
-// 2026-12-13 (хвиля 5): обидва симптоми — CSE іде через «if (…) o = bike» (cse-skip-blocks); тернарний вибір o — 179,
-// goto навколо, окрема змінна b для мотоцикла — 16, side = 0 після вибору — 181
-// 2026-12-13 (хвиля 6): switch за станом (case 0–2: break; default: o = bike) — 16; inline-помічник без раннього return
-// і вираз-інструкція ({ … }) для o — 181 (side зникає, обидва lw gPlayer1Racer у пролозі)
 extern s32 D_800CCC1C;
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Reaction of a kind-2 object r to the approach of player 1 (or their bike/rider 0x354 in state 3 and above): when the
+// player rides at it head-on (dot of directions < -0.9) and is closer than the relative speed · 0x6FC48, at most once
+// per D_800CCC1C frames (300–1199, random) starts a jump aside: state 1 or 2 by the distance, side in bits 16–23 of
+// 0x228. When the player is gone, an object in state 1–2 returns to state 0
+// Реакція об'єкта виду 2 r на наближення гравця 1 (чи його 0x354 у стані 3 і вище): коли гравець їде просто на нього
+// (скалярний добуток напрямків < -0.9) і ближчий за відносну швидкість · 0x6FC48, не частіше ніж раз на D_800CCC1C
+// кадрів (300–1199, випадково) починає відскік: стан 1 або 2 за відстанню, бік — у бітах 16–23 слова 0x228. Коли
+// гравця немає, об'єкт у стані 1–2 вертається до стану 0
 void func_800CB02C(u8* r) {
-    u8* o = (u8*)gPlayer1Racer;
+    u8* o;
     s32 held = r[0x229];
     s32 side = 0;
     s32 dv[3];
@@ -42259,15 +42245,20 @@ void func_800CB02C(u8* r) {
     s32 x;
     s32 y;
     s32 z;
+    u8* p;
 
-    if (*(u32*)(*(u8* P32*)(o + 0x354) + 0x25C) >= 3) {
-        o = *(u8* P32*)(o + 0x354);
+    p = (u8*)gPlayer1Racer;
+    if (*(u32*)(*(u8* P32*)(p + 0x354) + 0x25C) >= 3) {
+        p = *(u8* P32*)(p + 0x354);
+        o = p;
+    } else {
+        o = p;
     }
     dv[0] = *(s32*)(r + 0xB8) - *(s32*)(o + 0xB8);
     dv[1] = *(s32*)(r + 0xBC) - *(s32*)(o + 0xBC);
     dv[2] = *(s32*)(r + 0xC0) - *(s32*)(o + 0xC0);
     sp = ABS(*(s32*)(r + 0x1E0) - *(s32*)(o + 0x1E0));
-    if (((u32)*(s32*)(r + 0x16C) >> 31) != (*(s32*)(r + 0x158) < *(s32*)(o + 0x158))) {
+    if (((u32) * (s32*)(r + 0x16C) >> 31) != (*(s32*)(r + 0x158) < *(s32*)(o + 0x158))) {
         side |= 1;
     }
     x = Fix_MulInl(dv[0], *(s16*)(r + 0x1BC) << 4);
@@ -42290,9 +42281,6 @@ void func_800CB02C(u8* r) {
         *(u32*)(r + 0x228) = (((side << 16) | (*(u32*)(r + 0x228) & 0xFF00FFFF)) & 0xFFFF00FF) | 1;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800CB02C);
-#endif
 
 #ifdef NON_MATCHING
 // 9 mismatches, registers only: the original reads the copy of 0xB8..0xC0 into 0x1D4 in order BC, B8, C0 (v1, v0, a0),
