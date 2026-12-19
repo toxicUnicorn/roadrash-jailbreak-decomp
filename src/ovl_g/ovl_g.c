@@ -33355,7 +33355,6 @@ void Coll_SharedDir(Racer* a, Racer* b, s16* out) {
     out[2] = Fix_MulInl(inv, v[2]) >> 4;
 }
 
-#ifdef NON_MATCHING
 // func_800B5EB4 (ovl_g): 429/438: the branch structure and calls are as in the original; the original keeps the
 // differences c0 − a on the stack (frame 0x68 vs 0x60) and does all 64-bit multiplications at once, the >> 16 shifts
 // and sums afterwards. Dir_DotDelta is not inlined here (call 0x800CBED8).
@@ -33373,21 +33372,43 @@ static inline s32 Rect_SideCode(s32 x, s32 lim) {
     return c;
 }
 
+#define VEC_SUB(d, a, b)                                                                                               \
+    (d)[0] = (a)[0] - (b)[0];                                                                                          \
+    (d)[1] = (a)[1] - (b)[1];                                                                                          \
+    (d)[2] = (a)[2] - (b)[2];
+
+// Side code c of coordinate x on segment [0, lim]: 0 inside, 1 less than 0, 2 greater than lim
+// Код сторони c координати x щодо відрізка [0, lim]: 0 усередині, 1 менше за 0, 2 більше за lim
+#define SIDE_CODE(c, x, lim)                                                                                           \
+    (c) = -((x) >> 31);                                                                                                \
+    if ((lim) < (x)) {                                                                                                 \
+        (c) += 2;                                                                                                      \
+    }
+
+// Dot product of (x, y, z) in 16.16 and direction u (4.12)
+// Скалярний добуток (x, y, z) у 16.16 і напрямку u (4.12)
+static inline s32 Dot_VecS(s32 x, s32 y, s32 z, s16* u) {
+    return Fix_MulInl(x, u[0] << 4) + Fix_MulInl(y, u[1] << 4) + Fix_MulInl(z, u[2] << 4);
+}
+
+static inline s32 Range_Min(s32 a, s32 b) {
+    if (b < a) {
+        a = b;
+    }
+    return a;
+}
+
 // Segment a..b against a rectangle with corner c0 and axes u, v (sizes w, h; other corners c1..c3) in plane pl. Rejects
 // segments lying on one side of the rectangle or of the line (all corners on one side: Plane_SignedDist) and returns
 // -1; otherwise 1, with *out = base + the smaller of the entry/exit parameters along direction n, *inside: whether the
-// exit comes before the entry
-// Checked against asm 2026-12-14: logic matches.
-// Відрізок a..b проти прямокутника з кутом c0 і осями u, v (розміри w, h; інші кути c1..c3) у площині pl. Відсікає
-// відрізки, що лежать з одного боку від прямокутника або від прямої (усі кути з одного боку — Plane_SignedDist), і
-// повертає -1; інакше 1, а в *out — base + менший із параметрів входу/виходу вздовж напрямку n, *inside — чи вихід
-// раніше за вхід
-// Звірено з asm 2026-12-14: логіка збігається.
+// exit comes before the entry. After the side tests va and vb hold the entry and exit parameters
+// Відрізок a..b проти прямокутника з кутом c0 і осями u, v (розміри w, h; інші кути c1..c3) у площині pl. Відкидає
+// відрізки, що лежать з одного боку прямокутника чи прямої (усі кути з одного боку: Plane_SignedDist), і повертає -1;
+// інакше 1, *out = base + менший із параметрів входу/виходу вздовж напрямку n, *inside: чи вихід настає раніше за вхід.
+// Після перевірок сторін va і vb містять параметри входу й виходу
 s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8* c2, u8* c3, s16* u, s16* v, s32 w,
                   s32 h, u32* inside, s32* out) {
-    s32 dx;
-    s32 dy;
-    s32 dz;
+    s32 d[3];
     s32 ua;
     s32 va;
     s32 ub;
@@ -33399,39 +33420,35 @@ s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8*
     s32 s;
     s32 ku;
     s32 kv;
-    s32 ru;
-    s32 rv;
-    s32 e0u;
-    s32 e1u;
-    s32 e0v;
-    s32 e1v;
-    s32 lo;
-    s32 hi;
+    s32 enterU;
+    s32 exitU;
+    s32 t;
+    s32 exitV;
 
-    dx = c0[0] - a[0];
-    dy = c0[1];
-    dy -= a[1];
-    dz = c0[2];
-    dz -= a[2];
-    ua = Fix_MulInl(dx, u[0] << 4) + Fix_MulInl(dy, u[1] << 4);
-    ua += Fix_MulInl(dz, u[2] << 4);
-    va = Fix_MulInl(dx, v[0] << 4) + Fix_MulInl(dy, v[1] << 4) + Fix_MulInl(dz, v[2] << 4);
-    dx = c0[0] - b[0];
-    dy = c0[1] - b[1];
-    dz = c0[2] - b[2];
-    ub = Fix_MulInl(dx, u[0] << 4) + Fix_MulInl(dy, u[1] << 4) + Fix_MulInl(dz, u[2] << 4);
-    vb = Fix_MulInl(dx, v[0] << 4) + Fix_MulInl(dy, v[1] << 4) + Fix_MulInl(dz, v[2] << 4);
-    cau = Rect_SideCode(ua, w);
-    cav = Rect_SideCode(va, h);
-    cbu = Rect_SideCode(ub, w);
-    cbv = Rect_SideCode(vb, h);
+    VEC_SUB(d, c0, a);
+    ua = Dot_VecS(d[0], d[1], d[2], u);
+    va = Dot_VecS(d[0], d[1], d[2], v);
+    VEC_SUB(d, c0, b);
+    ub = Dot_VecS(d[0], d[1], d[2], u);
+    vb = Dot_VecS(d[0], d[1], d[2], v);
+    SIDE_CODE(cau, ua, w);
+    SIDE_CODE(cav, va, h);
+    SIDE_CODE(cbu, ub, w);
+    SIDE_CODE(cbv, vb, h);
     *inside = 0;
     *out = 0;
     if ((cau != 0 || cav != 0) && (cbu != 0 || cbv != 0)) {
-        if (cau != 0 && cau == cbu) {
+        if (cau != 0 && cav != 0) {
+            if (cau == cbu) {
+                return -1;
+            }
+            if (cav == cbv) {
+                return -1;
+            }
+        } else if (cau == 0 && cav == cbv) {
             return -1;
         }
-        if (cav != 0 && cav == cbv) {
+        if (cav == 0 && cau == cbu) {
             return -1;
         }
         if ((cau != 0 || cbu != 0) && (cav != 0 || cbv != 0)) {
@@ -33445,57 +33462,56 @@ s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8*
     ku = Vec3_DotS(n, u);
     kv = Vec3_DotS(n, v);
     if (ABS(ku) < 0x28F) {
+        t = h - va;
         if (kv > 0) {
-            lo = va;
-            hi = h - vb;
-        } else {
-            lo = h - va;
-            hi = vb;
+            t = va;
         }
+        va = t;
+        t = vb;
+        if (kv > 0) {
+            t = h - vb;
+        }
+        vb = t;
     } else if (ABS(kv) < 0x28F) {
+        va = w - ua;
         if (ku > 0) {
-            lo = ua;
-            hi = w - ub;
-        } else {
-            lo = w - ua;
-            hi = ub;
+            va = ua;
+        }
+        vb = ub;
+        if (ku > 0) {
+            vb = w - ub;
         }
     } else {
-        ru = RECIP_SIGNED(ku);
-        rv = RECIP_SIGNED(kv);
-        if (ru <= 0) {
-            e0u = Fix_Mul64(ua - w, ru);
-            e1u = -Fix_Mul64(ub, ru);
+        ku = RECIP_SIGNED(ku);
+        kv = RECIP_SIGNED(kv);
+        if (ku > 0) {
+            enterU = Fix_Mul64(ua, ku);
+            exitU = Fix_Mul64(w - ub, ku);
         } else {
-            e0u = Fix_Mul64(ua, ru);
-            e1u = Fix_Mul64(w - ub, ru);
+            enterU = Fix_Mul64(ua - w, ku);
+            exitU = -Fix_Mul64(ub, ku);
         }
-        if (rv <= 0) {
-            e0v = Fix_Mul64(va - h, rv);
-            e1v = -Fix_Mul64(vb, rv);
+        if (kv > 0) {
+            va = Fix_Mul64(va, kv);
+            exitV = Fix_Mul64(h - vb, kv);
         } else {
-            e0v = Fix_Mul64(va, rv);
-            e1v = Fix_Mul64(h - vb, rv);
+            va = Fix_Mul64(va - h, kv);
+            exitV = -Fix_Mul64(vb, kv);
         }
-        lo = e0v;
-        if (e0u < lo) {
-            lo = e0u;
+        if (enterU < va) {
+            va = enterU;
         }
-        hi = e1u;
-        if (e1v <= hi) {
-            hi = e1v;
+        vb = exitV;
+        if (exitU < vb) {
+            vb = exitU;
         }
     }
-    *inside = hi < lo;
-    if (lo < hi) {
-        hi = lo;
-    }
-    *out = base + hi;
+    *inside = vb < va;
+    *out = base + Range_Min(vb, va);
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B5EB4);
-#endif
+#undef VEC_SUB
+#undef SIDE_CODE
 
 // Hit effect for r with force b (limit c, divisor d): x = 255·b/c and y = 150·b/c, clamped to 255/d and 150/d;
 // Pad_SetVibration for r's number if there is no a or it is a human player, and for number + 1 (+1 more with two
