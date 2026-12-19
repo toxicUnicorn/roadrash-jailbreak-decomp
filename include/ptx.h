@@ -106,7 +106,7 @@ extern Unk9B80 D_800D9B80[2];
 
 s32 Ptx_UpdateSectionModels(s32 g);
 
-void Ptx_PrepareDraw(s32* a, s32 n, Unk9B80* p, s32 g);
+void Ptx_PrepareDraw(s32* count, s32 n, s32* ids, s32 pl);
 
 void Ptx_SortByDepth(s32 n, s32* list, s32 g);
 

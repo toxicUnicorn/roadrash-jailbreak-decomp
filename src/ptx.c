@@ -1286,14 +1286,7 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Ptx_PrepareDraw (ptx, restored 2026-10-29 from an old draft): 36 differences. The main one: the original copies
-// e->mat = view through 2 registers, in groups of 3 words, with base pointers (a2 = e + 12, v1 = view); ours uses 4
-// registers with offsets. Mat* src, Mem_Copy32, memcpy did not help.
 // The part of a gPtxSlots entry starting at offset 0x04, which is what PtxItem_Cull receives
-// Ptx_PrepareDraw (ptx, відновлено 2026-10-29 зі старої чернетки): 36 розбіжностей. Головна: оригінал копіює
-// e->mat = view через 2 регістри, групами по 3 слова, з базовими покажчиками (a2 = e + 12, v1 = view); у нас — 4
-// регістри зі зміщеннями. Не допомогли Mat* src, Mem_Copy32, memcpy.
 // Частина запису gPtxSlots від зміщення 0x04 — саме її отримує PtxItem_Cull
 typedef struct {
     /* 0x00 */ PtxHdr* P32 hdr;
@@ -1306,15 +1299,13 @@ typedef struct {
 // out = (m · v) >> 12 для s32-вектора v і s16-матриці m (gte_asm.s, програмно, без GTE)
 void func_800106DC(s32* v, s32* out, Mat* m);
 
-// Prepares for drawing the gPtxSlots entries from list l (n places) for the camera of player pl: view matrix and
-// position relative to the camera; invisible ones (PtxItem_Cull returned 0) are dropped from the list (*count — how
+// Prepares for drawing the gPtxSlots entries from list ids (n places) for the camera of player pl: view matrix and
+// position relative to the camera; invisible ones (PtxItem_Cull returned 0) are dropped from the list (*count: how
 // many remain), and the player's entry (unk8 == unkB0) is moved to the start of the list
-// Checked against asm 2026-12-14: logic matches.
-// Готує до малювання записи gPtxSlots зі списку l (n місць) для камери гравця pl: матриця виду й положення відносно
+// Готує до малювання записи gPtxSlots зі списку ids (n місць) для камери гравця pl: матриця виду й положення відносно
 // камери; невидимі (PtxItem_Cull повернула 0) викидає зі списку (*count — скільки лишилося), а запис гравця (unk8 ==
 // unkB0) ставить на початок списку
-// Звірено з asm 2026-12-14: логіка збігається.
-void Ptx_PrepareDraw(s32* count, s32 n, Unk9B80* l, s32 pl) {
+void Ptx_PrepareDraw(s32* count, s32 n, s32* ids, s32 pl) {
     s32 tag = gPlayers[pl].unkB0;
     s32 first = -1;
     s32 i;
@@ -1327,42 +1318,39 @@ void Ptx_PrepareDraw(s32* count, s32 n, Unk9B80* l, s32 pl) {
 
     D_8005AEE0 = -1;
     for (i = 0; i < n; i++) {
-        if (l->ids[i] == -1) {
+        if (ids[i] == -1) {
             continue;
         }
-        e = (PtxItem*)&gPtxSlots[l->ids[i]].unk4;
-        e->mat = gCams[pl]->view;
+        e = (PtxItem*)&gPtxSlots[ids[i]].unk4;
+        gte_CopyMatrix(&e->mat, &gCams[pl]->view);
         v[0] = e->hdr->pos[0];
         v[1] = e->hdr->pos[1];
         v[2] = e->hdr->pos[2];
         d[0] = v[0] - gCams[pl]->posK[0];
         d[1] = v[1] - gCams[pl]->posK[1];
         d[2] = v[2] - gCams[pl]->posK[2];
-        func_800106DC(d, r, &e->mat); // the original passes the matrix implicitly: &e->mat remains in a2 after the copy / оригінал передає матрицю неявно: у a2 лишається &e->mat після копіювання
+        func_800106DC(d, r, &e->mat);
         e->mat.t[0] = r[0];
         e->mat.t[1] = r[1];
         e->mat.t[2] = r[2];
         p = (s16*)(u32)e->hdr->off[3];
         vis = PtxItem_Cull(e, p + p[0], p[1] - p[0], pl);
-        if (gPtxSlots[l->ids[i]].unk8 == tag) {
+        if (gPtxSlots[ids[i]].unk8 == tag) {
             if (e->depth < 0) {
                 e->depth = 0x500;
             }
-            D_8005AEE0 = l->ids[i];
+            D_8005AEE0 = ids[i];
             first = i;
         } else if (vis == 0) {
-            l->ids[i] = -1;
+            ids[i] = -1;
             (*count)--;
         }
     }
     if (D_8005AEE0 != -1 && first != -1) {
-        l->ids[first] = l->ids[0];
-        l->ids[0] = D_8005AEE0;
+        ids[first] = ids[0];
+        ids[0] = D_8005AEE0;
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", Ptx_PrepareDraw);
-#endif
 
 s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g);
 
@@ -1453,7 +1441,7 @@ s32 D_8005B578[2];
 void func_800358C0(s32 g) {
     Ptx_UpdateSectionModels(g);
     if (D_8005B568[g] > 0) {
-        Ptx_PrepareDraw(&D_8005B578[g], D_8005B568[g], &D_800D9B80[g], g);
+        Ptx_PrepareDraw(&D_8005B578[g], D_8005B568[g], D_800D9B80[g].ids, g);
         Ptx_SortByDepth(D_8005B568[g], D_800D9B80[g].ids, g);
         Ptx_CalcVisibility(D_8005B568[g], &D_800D9B80[g], g);
     }
