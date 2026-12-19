@@ -12048,35 +12048,16 @@ s32 func_80075BD0(u16* p, s32 b, u16* pos) {
     return Img_DrawToOt(p, &s, ot);
 }
 
-#ifdef NON_MATCHING
-// Jukebox_Draw (F): table of five lines of menu gMenuDescs[31] (headers 0x616–0x618, lines 0x27/0x39/0x3A, note 0x3B).
-// 2026-12-13 (wave 5): 175 → 12 aligned (14 differing). Direct gMenuDescs[31], gMenuFontSlots[2] and MS->songSelPos
-// instead of variables menus/fs/g (loop.c hoists their addresses, the threshold drops, and &d2 stays in the loop in
-// s0); ot/ot3/ot4 before the clut write (D_8009CFC8 is read once); saved before sel; r.x before r.w; Font_DrawStrId in
-// each branch for 0x39/0x3A.
-// Remaining: lui %hi(D_8009CFC8) in the prologue 3 instructions later and the order of lbu saved / lw gMenuDescs[31]
-// before the first loop (sel before saved gives the right order, but i/sel/fs swap s-registers — 45)
-// Checked against asm 2026-12-14: the logic matches.
-// Jukebox_Draw (F): таблиця з п'яти рядків меню gMenuDescs[31] (заголовки 0x616–0x618, рядки 0x27/0x39/0x3A, примітка
-// 0x3B).
-// 2026-12-13 (хвиля 5): 175 → 12 вирівняних (14 розбіжних). Прямі gMenuDescs[31], gMenuFontSlots[2] і MS->songSelPos
-// замість змінних menus/fs/g (loop.c виносить їхні адреси, поріг падає, і &d2 лишається в циклі в s0); ot/ot3/ot4 до
-// запису clut (D_8009CFC8 читається раз); saved перед sel; r.x перед r.w; Font_DrawStrId у кожній гілці для 0x39/0x3A.
-// Лишилося: lui %hi(D_8009CFC8) у пролозі на 3 інструкції пізніше і порядок lbu saved / lw gMenuDescs[31] перед першим
-// циклом (sel перед saved дає правильний порядок, але i/sel/fs міняються s-регістрами — 45)
-// Звірено з asm 2026-12-14: логіка збігається.
 extern u8* P32 D_8009C52C;
 
-// 2026-12-13 (wave 6): saved as u8/s16/u16/u32, sel before saved with u8, saved = MS->song — 14…262; hill climbing over
-// 12 prologue lines (d1/g/s/ot/ot3/ot4/clut/r) — 14 with no improvement
-// 2026-12-13 (хвиля 6): saved як u8/s16/u16/u32, sel перед saved з u8, saved = MS->song — 14…262; сходження по 12
-// рядках прологу (d1/g/s/ot/ot3/ot4/clut/r) — 14 без поліпшень
-// 2026-12-15: d1.x and saved after the OT pointers (order search) — 14 → 11: the rest is the scheduling of the
-// gMenuDescs[31] loads before the song list loop.
-// 2026-12-15: d1.x і saved після покажчиків OT (пошук порядку) — 14 → 11: решта — планування завантажень
-// gMenuDescs[31] перед циклом списку пісень.
-// 2026-12-19: 9 left: the original loads the saved song id after the three header strings
-// 2026-12-19: лишилося 9: оригінал завантажує збережений номер пісні після трьох рядків заголовка
+// Moves a text rectangle h pixels down; a macro because the original has the traces of do { } while (0) here
+// Зсуває прямокутник тексту на h пікселів униз; макрос, бо в оригіналі тут слід do { } while (0)
+#define RECT_MOVE_DOWN(r, h) do { (r).y += (h); } while (0)
+
+// Jukebox_Draw (F): a table of five rows from menu gMenuDescs[31] (headers 0x616-0x618, strings 0x27/0x39/0x3A, note
+// 0x3B). sel and the song id are saved and restored, since the string lookup reads the current song from them
+// Jukebox_Draw (F): таблиця з п'яти рядків меню gMenuDescs[31] (заголовки 0x616-0x618, рядки 0x27/0x39/0x3A, примітка
+// 0x3B). sel і номер пісні зберігаються й відновлюються, бо пошук рядка бере з них поточну пісню
 s32 Jukebox_Draw(u16* m, u8* e) {
     Rect16 r;
     ImgDesc d2;
@@ -12100,7 +12081,6 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     ot3 = base + (g->otLayer * 4 + 0xC);
     ot4 = base + (g->otLayer * 4 + 0x10);
     d1.x = 0x1B;
-    saved = g->song;
     gFonts[gMenuFontSlots[1]].clut = 0;
     r.y = *(s16*)(s + 2);
     r.h = *(s16*)(s + 6);
@@ -12113,8 +12093,9 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     r.x = *(s16*)(e + 0x10) + 0xFF;
     r.w = 0xDC;
     Font_DrawStrId(1, 0x618, &r, ot, 0xB9A096, 2);
-    r.y += 0x14;
+    RECT_MOVE_DOWN(r, 0x14);
     sel = gMenuDescs[31]->sel;
+    saved = g->song;
     for (i = 0; i < MS->songSelPos; i++) {
         gMenuDescs[31]->sel = Menu_PrevItem(gMenuDescs[31]);
     }
@@ -12166,9 +12147,9 @@ s32 Jukebox_Draw(u16* m, u8* e) {
             }
         }
         gMenuDescs[31]->sel = Menu_NextItem(gMenuDescs[31]);
-        r.y += 0xE;
+        RECT_MOVE_DOWN(r, 0xE);
     }
-    D_8009C52C[3] = sel;
+    gMenuDescs[31]->sel = sel;
     MS->song = saved;
     str = Menu_LabelForId(0x3B);
     if (str != NULL) {
@@ -12181,9 +12162,6 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     MS->menus[0] = NULL;
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Jukebox_Draw);
-#endif
 
 extern u8* P32 D_8009D3F0[];
 extern u8 D_800897E4[];
