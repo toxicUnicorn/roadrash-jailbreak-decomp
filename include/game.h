@@ -243,7 +243,9 @@ typedef struct Racer {
     /* 0x024 */ u32 flag11 : 1;
     /* 0x024 */ u32 unk12 : 6; // bits 12–17: Racer_SpawnSidecar writes func_8005DD9C() + 2 here / біти 12–17: Racer_SpawnSidecar пише сюди func_8005DD9C() + 2
     /* 0x024 */ u32 flag18 : 1;
-    /* 0x024 */ u32 flags19 : 13;
+    /* 0x024 */ u32 flags19 : 8;
+    /* 0x024 */ u32 flag27 : 1; // linked into the object lists (ObjNode_RemoveAll on freeing) / є у списках об'єктів (при звільненні ObjNode_RemoveAll)
+    /* 0x024 */ u32 flags28 : 4;
     /* 0x028 */ s32 unk28;
     /* 0x02C */ s32 playerDist[2]; // approximate distance to each player, >> 10 (func_8008DBCC) / наближена відстань до кожного гравця, >> 10 (func_8008DBCC)
     /* 0x034 */ struct Racer* P32 owner; // the object this one is a part of, or NULL / об'єкт, частиною якого є цей, або NULL

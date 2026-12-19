@@ -17015,37 +17015,65 @@ void func_8008C000(u8* p, s32 a) {
 }
 RODATA_PAD();
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structurally and block by block for pools 1C4 and 118; sh 0x94 in the
-// original = two byte stores here; pool 0x1C4 is indeed walked backward, `p -= 0x1C4`).
-// Pools_FreeByKey (G): 82 structural mismatches. Frees everything that belongs to key key: racers (func_80093ED4),
-// models in state 3–4 (Racer_UpdateMountState) and entries of pools 3, 2, 4, 5 (the body is like the func_8008C000
-// branches), and in pool 6 clears the player bit. Pools are walked by a pointer from entry 0 (the counter from [2]
-// down). Remaining: h is on the stack in the original (sp+0x10, frame 0x40 vs 0x38) and the choice of base registers in
-// the loops (the original reads everything from p = entry + 0xAC).
-// Звірено з asm 2026-12-14: логіка збігається (структурно і поблоково для пулів 1C4 і 118; sh 0x94 в оригіналі = два
-// записи байтів тут; пул 0x1C4 справді обходиться назад, `p -= 0x1C4`).
-// Pools_FreeByKey (G): 82 структурні розбіжності. Звільняє все, що належить ключу key: гонщиків (func_80093ED4), моделі
-// в стані 3–4 (Racer_UpdateMountState) і записи пулів 3, 2, 4, 5 (тіло — як гілки func_8008C000), а в пулі 6 знімає біт
-// гравця.
-// Пули обходяться вказівником від запису 0 (лічильник — від [2] вниз). Лишилися: h в оригіналі на стеку (sp+0x10, кадр
-// 0x40 проти 0x38) і вибір базових регістрів у циклах (оригінал усе читає від p = запис + 0xAC).
 void func_800A3ECC(s32 v, s32 i);
 void func_8009C41C(u8* p, u32 k, u8 i, u16 v);
 
+// Pool D_800CF650; the symbol is declared as s32[] for func_8008C000
+// Пул D_800CF650; символ оголошено як s32[] заради func_8008C000
+#define POOL200 (*(ObjPool*)D_800CF650)
+
+// Frees entry id of a pool: last steps back over empty entries (lastId is the id of the entry at last), returning size
+// bytes for each to freeMem; firstFree becomes the lowest free index
+// Звільняє запис id пулу: last відступає через порожні записи (lastId — id запису з індексом last), щоразу повертаючи
+// size байтів у freeMem; firstFree стає найменшим вільним індексом
+#define POOL_FREE_ENTRY(pool, id, size, lastId)          \
+    if ((pool).used > 0) {                               \
+        (pool).used--;                                   \
+    }                                                    \
+    if ((pool).last == (id)) {                           \
+        do {                                             \
+            (pool).last--;                               \
+            D_800D1660.freeMem += (size);                \
+        } while ((pool).last >= 0 && (lastId) == 0);     \
+    }                                                    \
+    if ((id) < (pool).firstFree) {                       \
+        (pool).firstFree = (id);                         \
+    }
+
+// Frees the slot of table D_800D1660 that the object holds at +4; id is a work variable
+// Звільняє запис таблиці D_800D1660, який об'єкт тримає за вказівником +4; id — робоча змінна
+#define OBJ_FREE_SLOT(p, id)                             \
+    ((Slot18*)(p)->bones)->key = 0;                      \
+    (id) = (Slot18*)(p)->bones - D_800D1660.slots;       \
+    if ((id) < D_800D1660.next) {                        \
+        D_800D1660.next = (id);                          \
+    }
+
+// Next record of a pool whose entries are size bytes long (they begin like Racer)
+// Наступний запис пулу із записами по size байтів (початок у них такий, як у Racer)
+#define NEXT_OBJ(p, size) ((Racer*)((u8*)(p) + (size)))
+
+// Whether model m is in animation class 3–4 and belongs to key
+// Чи модель m у класі анімації 3–4 і належить ключу key
+#define MOUNT_HAS_KEY(m, key) ((m)->u25C.animClass - 3 < 2 && (m)->unkB0 == (key) && (m)->unk140 != 0)
+
+// Frees everything that belongs to key: racers (func_80093ED4), models in state 3–4 (Racer_UpdateMountState) and the
+// entries of pools 3, 2, 4, 5 (as the branches of func_8008C000; pool 1C4 goes backward). In pool 6 it clears the
+// player's bit and frees the entry once no player holds it. In mode 0x10 only pool 6 is processed if
+// func_80013360 finds a record for the key
+// Звільняє все, що належить ключу key: гонщиків (func_80093ED4), моделі в стані 3–4 (Racer_UpdateMountState) і записи
+// пулів 3, 2, 4, 5 (як гілки func_8008C000; пул 1C4 іде назад). У пулі 6 знімає біт гравця й звільняє запис, коли його
+// не тримає жоден гравець. У режимі 0x10 обробляє лише пул 6, якщо func_80013360 знаходить запис для key
 void Pools_FreeByKey(s32 key, u32 player) {
     u8* h;
+    s32 i;
+    s32 id;
     RacerList* l;
-    s32 n;
     Racer* r;
     Racer* m;
-    s32 i;
-    u8* p;
-    u8* e;
-    s32 id;
-    Slot18* q;
+    Racer* obj;
+    Unk118* e;
     u32 bit;
-    u8 b;
 
     h = NULL;
     if (gGameState->raceMode & 0x10) {
@@ -17054,168 +17082,92 @@ void Pools_FreeByKey(s32 key, u32 player) {
     }
     if (h == NULL) {
         l = gRacerList;
-        n = *l->lastIndex;
-        r = l->first;
-        for (; n >= 0; n--) {
+        for (i = *l->lastIndex, r = l->first; i >= 0; i--, r = NEXT_OBJ(r, l->stride)) {
             if (r->unkAC >= gGameState->numPlayers && r->unkB0 == key && r->unk140 != 0) {
                 func_80093ED4(r, 1);
             }
-            r = (Racer*)((u8*)r + l->stride);
         }
         l = gRacerList;
-        n = *l->lastIndex;
-        r = l->first;
-        for (; n >= 0; n--) {
+        for (i = *l->lastIndex, r = l->first; i >= 0; i--, r = NEXT_OBJ(r, l->stride)) {
             if (!RACER_IS_HUMAN(r->unkAC)) {
                 m = r->model;
-                if (m->u25C.animClass - 3 < 2 && m->unkB0 == key && m->unk140 != 0) {
+                if (MOUNT_HAS_KEY(m, key)) {
                     Racer_UpdateMountState(m, 1);
                 }
             }
             if (r->model->unk23C & 0x10) {
                 m = r->unk358->model;
-                if (m->u25C.animClass - 3 < 2 && m->unkB0 == key && m->unk140 != 0) {
+                if (MOUNT_HAS_KEY(m, key)) {
                     Racer_UpdateMountState(m, 1);
                 }
             }
-            r = (Racer*)((u8*)r + l->stride);
         }
-        e = D_800CF660[0];
-        for (i = D_800CF650[2], p = e + 0xAC; i >= 0; i--, p += 0x200, e += 0x200) {
-            if (*(u16*)p != 0 && *(s32*)(p + 4) == key) {
-                if (*(s32*)(p + 8) == 0) {
-                    if ((*(u32*)(e + 0x24) >> 27) & 1) {
-                        ObjNode_RemoveAll(e);
-                        func_8002820C((TrackObj*)e);
+        if (POOL200.items != NULL) {
+            Racer* p;
+
+            for (i = POOL200.last, p = (Racer*)POOL200.items; i >= 0; i--, p = NEXT_OBJ(p, 0x200)) {
+                if (p->unkAC != 0 && p->unkB0 == key) {
+                    if (p->state == 0 && p->flag27) {
+                        ObjNode_RemoveAll((TrackObj*)p);
+                        func_8002820C((TrackObj*)p);
                     }
-                }
-                *(s16*)(p + 0x94) = 0;
-                id = *(u16*)p & 0x1F;
-                if (D_800CF650[0] > 0) {
-                    D_800CF650[0]--;
-                }
-                if (D_800CF650[2] == id) {
-                    do {
-                        D_800CF650[2]--;
-                        D_800D1660.freeMem += 0;
-                    } while (D_800CF650[2] >= 0 && ((Obj200*)&D_800CF650[4])[D_800CF650[2]].id == 0);
-                }
-                if (id < D_800CF650[1]) {
-                    D_800CF650[1] = id;
+                    p->unk140 = 0;
+                    id = p->unkAC & 0x1F;
+                    POOL_FREE_ENTRY(POOL200, id, 0, ((Obj200*)D_800CF660)[POOL200.last].id);
                 }
             }
         }
         if (gPoolObj23C.items != NULL) {
-            e = (u8*)gPoolObj23C.items;
-            for (i = gPoolObj23C.last, p = e + 0xAC; i >= 0; i--, p += 0x23C, e += 0x23C) {
-                if (*(u16*)p != 0 && *(s32*)(p + 4) == key) {
-                    *(s16*)(p + 0x94) = 0;
-                    func_800CC0B0((Racer*)e);
-                    id = *(u16*)p & 0x1F;
-                    if (gPoolObj23C.used > 0) {
-                        gPoolObj23C.used--;
-                    }
-                    if (gPoolObj23C.last == id) {
-                        do {
-                            gPoolObj23C.last--;
-                            D_800D1660.freeMem += 0;
-                        } while (gPoolObj23C.last >= 0 && gPoolObj23C.items[gPoolObj23C.last].id == 0);
-                    }
-                    if (id < gPoolObj23C.firstFree) {
-                        gPoolObj23C.firstFree = id;
-                    }
-                    *(u16*)p = 0;
+            Racer* p;
+
+            for (i = gPoolObj23C.last, p = (Racer*)gPoolObj23C.items; i >= 0; i--, p = NEXT_OBJ(p, 0x23C)) {
+                if (p->unkAC != 0 && p->unkB0 == key) {
+                    p->unk140 = 0;
+                    func_800CC0B0(p);
+                    id = p->unkAC & 0x1F;
+                    POOL_FREE_ENTRY(gPoolObj23C, id, 0, gPoolObj23C.items[gPoolObj23C.last].id);
+                    p->unkAC = 0;
                 }
             }
         }
-        for (i = gPoolObj254.last, p = ((u8*)gPoolObj254.items + 0xAC); i >= 0; i--, p += 0x254) {
-            if (*(u16*)p != 0 && *(s32*)(p + 4) == key) {
-                *(s16*)(p + 0x94) = 0;
-                id = *(u16*)p & 0x1F;
-                if (gPoolObj254.used > 0) {
-                    gPoolObj254.used--;
-                }
-                if (gPoolObj254.last == id) {
-                    do {
-                        gPoolObj254.last--;
-                        D_800D1660.freeMem += 0x254;
-                    } while (gPoolObj254.last >= 0 && gPoolObj254.items[gPoolObj254.last].id == 0);
-                }
-                if (id < gPoolObj254.firstFree) {
-                    gPoolObj254.firstFree = id;
-                }
-                q = *(Slot18* P32*)(p - 0xA8);
-                q->key = 0;
-                id = q - D_800D1660.slots;
-                if (id < D_800D1660.next) {
-                    D_800D1660.next = id;
-                }
-                *(u16*)p = 0;
+        for (i = gPoolObj254.last, obj = (Racer*)gPoolObj254.items; i >= 0; i--, obj = NEXT_OBJ(obj, 0x254)) {
+            if (obj->unkAC != 0 && obj->unkB0 == key) {
+                obj->unk140 = 0;
+                id = obj->unkAC & 0x1F;
+                POOL_FREE_ENTRY(gPoolObj254, id, 0x254, gPoolObj254.items[gPoolObj254.last].id);
+                OBJ_FREE_SLOT(obj, id);
+                obj->unkAC = 0;
             }
         }
-        for (i = gPoolObj1C4.last, p = ((u8*)gPoolObj1C4.items + 0xAC); i >= 0; i--, p -= 0x1C4) {
-            if (*(u16*)p != 0 && *(s32*)(p + 4) == key) {
-                *(s16*)(p + 0x94) = 0;
-                id = *(u16*)p & 0x1F;
-                if (gPoolObj1C4.used > 0) {
-                    gPoolObj1C4.used--;
-                }
-                if (gPoolObj1C4.last == id) {
-                    do {
-                        gPoolObj1C4.last--;
-                        D_800D1660.freeMem += 0x1C4;
-                    } while (gPoolObj1C4.last >= 0 && *(u16*)((u8*)gPoolObj1C4.items - gPoolObj1C4.last * 0x1C4 + 0xAC) == 0);
-                }
-                if (id < gPoolObj1C4.firstFree) {
-                    gPoolObj1C4.firstFree = id;
-                }
-                q = *(Slot18* P32*)(p - 0xA8);
-                q->key = 0;
-                id = q - D_800D1660.slots;
-                if (id < D_800D1660.next) {
-                    D_800D1660.next = id;
-                }
-                *(u16*)p = 0;
+        for (i = gPoolObj1C4.last, obj = (Racer*)gPoolObj1C4.items; i >= 0; i--, obj = NEXT_OBJ(obj, -0x1C4)) {
+            if (obj->unkAC != 0 && obj->unkB0 == key) {
+                obj->unk140 = 0;
+                id = obj->unkAC & 0x1F;
+                POOL_FREE_ENTRY(gPoolObj1C4, id, 0x1C4, ((Racer*)(gPoolObj1C4.items - gPoolObj1C4.last))->unkAC);
+                OBJ_FREE_SLOT(obj, id);
+                obj->unkAC = 0;
             }
         }
     }
     if (gPoolObj118.items != NULL) {
-        bit = 1 << player;
-        for (i = gPoolObj118.last, p = (u8*)gPoolObj118.items; i >= 0; i--, p += 0x118) {
-            if (*(u16*)p != 0 && *(s32*)(p + 4) == key) {
-                b = p[3];
-                if (b & bit) {
-                    if (b == (u8)bit) {
-                        if (h != NULL) {
-                            func_8009C41C(h, 6, p[2], 0);
-                        }
-                        p[0x94] = 0;
-                        p[0x95] = 0;
-                        id = *(u16*)p & 0x1F;
-                        if (gPoolObj118.used > 0) {
-                            gPoolObj118.used--;
-                        }
-                        if (gPoolObj118.last == id) {
-                            do {
-                                gPoolObj118.last--;
-                                D_800D1660.freeMem += 0;
-                            } while (gPoolObj118.last >= 0 && gPoolObj118.items[gPoolObj118.last].id == 0);
-                        }
-                        if (id < gPoolObj118.firstFree) {
-                            gPoolObj118.firstFree = id;
-                        }
-                        *(u16*)p = 0;
-                    } else {
-                        p[3] = b & (1 << (player ^ 1));
+        for (i = gPoolObj118.last, e = gPoolObj118.items; i >= 0; i--, e++) {
+            bit = 1 << player;
+            if (e->id != 0 && e->key == key && (e->mask & bit)) {
+                if (e->mask == (u8)bit) {
+                    if (h != NULL) {
+                        func_8009C41C(h, 6, e->unk2, 0);
                     }
+                    e->unk94 = 0;
+                    id = e->id & 0x1F;
+                    POOL_FREE_ENTRY(gPoolObj118, id, 0, gPoolObj118.items[gPoolObj118.last].id);
+                    e->id = 0;
+                } else {
+                    e->mask &= 1 << (player ^ 1);
                 }
             }
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pools_FreeByKey);
-#endif
 
 // The active racer from list gRacerList[2] farthest along the track from gPlayer1Racer (the fallback fb stays NULL: it
 // is assigned only when it is already not NULL); func_8008C000(…, 2) for it, returns its inst or NULL

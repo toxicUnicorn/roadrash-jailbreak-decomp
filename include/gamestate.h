@@ -213,7 +213,9 @@ typedef struct {
     /* 0x004 */ s32 key;
     /* 0x008 */ u8 pad8[0xC - 0x8];
     /* 0x00C */ FixVec3 pos;
-    /* 0x018 */ u8 pad18[0x118 - 0x18];
+    /* 0x018 */ u8 pad18[0x94 - 0x18];
+    /* 0x094 */ s16 unk94; // cleared when freed / скидається під час звільнення
+    /* 0x096 */ u8 pad96[0x118 - 0x96];
 } Unk118;
 
 // Pool of kind-6 objects (0x800CD6A8; gRacerList[6]): D_8005B214 Unk118 entries on the heap (Race_AllocBuffers in I)
