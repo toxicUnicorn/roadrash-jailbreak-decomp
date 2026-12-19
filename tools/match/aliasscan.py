@@ -10,6 +10,16 @@ def seeds(f,src):
         for p in('local/dt/%s/%s.c'%(d,f),'local/dt/%s/%s.src.c'%(d,f)):
             if os.path.exists(p): q.append((d,open(p,encoding='utf-8').read()))
     return [(n,'\n'.join(l for l in b.split('\n') if not l.startswith('//'))) for n,b in q]
+def wrap(b,pat):
+    """`*(T*)(X)` -> `(*(struct { T v; }*)(X)).v`; casts that are already wrapped stay"""
+    i=0
+    while True:
+        m=re.compile(pat).search(b,i)
+        if not m: return b
+        if 'struct' in m.group(1) or m.group(1)=='void': i=m.end(); continue
+        j=m.end(); d=1
+        while d and j<len(b): d+={'(':1,')':-1}.get(b[j],0); j+=1
+        h='(*(struct { %s v; }*)('%m.group(1); b=b[:m.start()]+h+b[m.end():j]+').v'+b[j:]; i=m.start()+len(h)
 def one(a):
     f,src=a; out=[]
     try:
@@ -24,23 +34,15 @@ def one(a):
                 st=lambda t,p=pat,w=w: re.sub(p+r'(?=\s*(?:[-+|&^*]|<<|>>)?=(?!=))',lambda _:w,t); al=lambda t,p=pat,w=w: re.sub(p,lambda _:w,t)
                 T.append((g,al))
                 if st(b)!=b and st(b)!=al(b): T.append((g+':w',st))
-            c=re.sub(r'\*\(((?:\w+ )*\w+)\*\)\(',r'(*(struct { \1 v; }*)(',b)
-            if c!=b:
-                # close the added parenthesis after the matching one
-                o='';i=0
-                while True:
-                    k=c.find('v; }*)(',i)
-                    if k<0: o+=c[i:]; break
-                    j=k+7; d=1
-                    while d: d+={'(':1,')':-1}.get(c[j],0); j+=1
-                    o+=c[i:k+7]; i=k+7; c=c[:j]+').v'+c[j:]
-                T.append(('casts',lambda t,o=o:o))
-            V=[(n,t(b)) for n,t in T if n!='casts']+[(n,t(b)) for n,t in T if n=='casts']
-            for (n1,t1),(n2,t2) in itertools.combinations([z for z in T if z[0]!='casts'][:24],2): V.append((n1+' '+n2,t2(t1(b))))
+            for nm2,pat in (('casts',r'\*\(((?:\w+ )*\w+)\*\)\('),('castp',r'\*\(((?:\w+ )*\w+\* ?P32)\*\)\('),('casta',r'\*\(((?:\w+ )*\w+(?:\* ?P32)?)\*\)\(')):
+                o=wrap(b,pat)
+                if o!=b: T.append((nm2,lambda t,o=o:o))
+            V=[(n,t(b)) for n,t in T if not n.startswith('cast')]+[(n,t(b)) for n,t in T if n.startswith('cast')]
+            for (n1,t1),(n2,t2) in itertools.combinations([z for z in T if not z[0].startswith('cast')][:24],2): V.append((n1+' '+n2,t2(t1(b))))
             z=b
             for n,t in T:
-                if ':' not in n and n!='casts': z=t(z)
-            V.append(('all',z))
+                if ':' not in n and not n.startswith('cast'): z=t(z)
+            V.append(('all',z)); V+=[('all '+k,wrap(z,p)) for k,p in (('casts',r'\*\(((?:\w+ )*\w+)\*\)\('),('casta',r'\*\(((?:\w+ )*\w+(?:\* ?P32)?)\*\)\('))]
             for (n,t),s in zip(V,m.rate([t for _,t in V])):
                 if s[0]<best[0]: best=(s[0],nm+' '+n,t)
         if best[2]: os.makedirs('local/dt/as',exist_ok=True); open('local/dt/as/%s.c'%f,'w',encoding='utf-8').write('// %d %s\n'%best[:2]+best[2])

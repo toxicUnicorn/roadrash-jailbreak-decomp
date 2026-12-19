@@ -26245,23 +26245,6 @@ void func_800A1318(u8* p, s32* v, u8* q) {
     *(s32*)(p + 0xC0) += *(s32*)(p + 0xE8);
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
-// Hazard_UpdateAll (G): 16 structural mismatches (2026-10-29, from Ghidra; was 22).
-// Prototype `void Hazard_UpdateAll(s32 dt);` (the same in src since 2026-10-30).
-// Found: radius rad and distance along the track ds are separate from the k/d variables (otherwise k and d live across
-// calls in s-registers); lim is clamped in place (`lim = rad << 16; lim = lim + …`); the Route_AdvanceBy argument is a
-// ternary; the hi/lo swap and 1.5·lo share one temporary tmp (then both are in a0 and `move` goes into the delay slot);
-// seg is reread only after `0x10C += dur`. Remaining: in the derivative loop loop.c hoists seg*4 out of the loop (the
-// original reloads it from the stack each time), so dur is in s7 instead of s6.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення).
-// Hazard_UpdateAll (G): 16 структурних розбіжностей (2026-10-29, з Ghidra; було 22).
-// Прототип `void Hazard_UpdateAll(s32 dt);` (у src так само з 2026-10-30).
-// Знайдено: радіус rad і відстань уздовж траси ds — окремі від k/d змінні (інакше k і d зберігаються в s-регістрах між
-// викликами); lim обмежено на місці (`lim = rad << 16; lim = lim + …`); аргумент Route_AdvanceBy — тернарний вираз;
-// обмін hi/lo і 1.5·lo — одна тимчасова tmp (тоді обидві в a0, і `move` іде в слот затримки); seg перечитано вже після
-// `0x10C += dur`. Лишилось: у циклі похідної loop.c виносить seg*4 з циклу (в оригіналі — щоразу заново зі стека),
-// через це dur у s7 замість s6.
 extern u8* P32 gHazardStarts;
 extern s32 D_8005B2AC;
 void Racer_Eliminate(Hazard118* h);
@@ -26281,7 +26264,6 @@ void Spline_BasisDeriv(s32 t, s32* p1, s32* p2, s32* p3, s32* p4);
 // сплайном Ерміта (p — точки, q — дотичні), напрям — похідною (Vec3_NormalizeFix), будує базис 0xC4, швидкість 0xDC і
 // вектор 0xD6; після останнього відрізка рухає прямо зі швидкістю 0xDC
 void Hazard_UpdateAll(s32 dt) {
-    s32 tan0;
     RouteAt at;
     s16 mat[9];
     s32 v[3];
@@ -26302,6 +26284,7 @@ void Hazard_UpdateAll(s32 dt) {
     u8* ent;
     u8* pos;
     s32 k;
+    s32 j;
     s32 rad;
     s32 ds;
     s32 tmp;
@@ -26413,8 +26396,8 @@ void Hazard_UpdateAll(s32 dt) {
         }
         seg = *(s32*)(o + 0x108);
         t = *(s32*)(o + 0x110) + dt - *(s32*)(o + 0x10C);
-        *(s32*)(o + 0x110) += dt;
         dur = e->dur[seg];
+        *(s32*)(o + 0x110) += dt;
         if (t >= dur) {
             *(s32*)(o + 0x108) += 1;
             if (*(s32*)(o + 0x108) >= e->n - 1) {
@@ -26438,13 +26421,13 @@ void Hazard_UpdateAll(s32 dt) {
         t = FIX_DIV_SIGNED(t, dur);
         if (e->unk0 < 0) {
             if (e->q[0][0] != 0) {
-                k = 0;
+                j = 0;
                 a = 1;
             } else {
-                k = 1;
+                j = 1;
                 a = 0;
             }
-            *(s32*)(o + 0xDC) = e->q[k][0] + Fix_Mul64(t, e->q[a][1] - e->q[k][0]);
+            *(s32*)(o + 0xDC) = e->q[j][0] + Fix_Mul64(t, e->q[a][1] - e->q[j][0]);
         } else {
             *(s32*)(o + 0xDC) = e->spd[seg] + Fix_Mul64(t, e->spd[seg + 1] - e->spd[seg]);
             Spline_Basis(t, &b0, &b1, &b2, &b3);
@@ -26461,8 +26444,7 @@ void Hazard_UpdateAll(s32 dt) {
         func_800A1318(o, v, (u8*)m);
         Spline_BasisDeriv(t, &b0, &b1, &b2, &b3);
         for (k = 0; k < 3; k++) {
-            tan0 = e->q[k][seg];
-            v[k] = Fix_Mul64(tan0, b2) + FIX_DIV_SIGNED(Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1), dur) + Fix_Mul64(e->q[k][seg + 1], b3);
+                v[k] = FIX_DIV_SIGNED(Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1), dur) + Fix_Mul64(e->q[k][seg], b2) + Fix_Mul64(e->q[k][seg + 1], b3);
         }
         Vec3_NormalizeFix(v);
         n[6] = v[0] >> 4;
@@ -26519,9 +26501,6 @@ void Hazard_UpdateAll(s32 dt) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Hazard_UpdateAll);
-#endif
 
 // Part of a gPtxSlots entry from field unk4: resource and key (unk8)
 // Частина запису gPtxSlots від поля unk4: ресурс і ключ (unk8)
