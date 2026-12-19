@@ -2596,8 +2596,7 @@ void Hud_DrawPlaceFlash(u8* h, u8* b, u8* r, s32 i) {
     }
 }
 
-#ifdef NON_MATCHING
-#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define MAX(a, b) ((a) < (b) ? (b) : (a))
 
 // Hint background rectangle (POLY_F4: tag, color and four vertices)
 // Прямокутник фону підказки (POLY_F4: тег, колір і чотири вершини)
@@ -2611,18 +2610,15 @@ extern HintRect D_800CC674;
 extern u32 D_800CCD50[];
 
 // Police mode: two-line arrest message (GAMESTRG 0x12 «Suspect Apprehended.», 0x14 «Arrest Quota Fulfilled.», 0x16
-// «Apprehension in progress.», 0xF «Arrest Quota Reduced.», 0x18 «Petrovich Down!») with flashing b+0x60
-// Checked against asm 2026-12-14: the logic matches.
+// «Apprehension in progress.», 0xF «Arrest Quota Reduced.», 0x18 «Petrovich Down!») with flashing b+0x60, on a
+// rectangle as wide as the longer line
 // Поліцейський режим: дворядкове повідомлення про арешт (GAMESTRG 0x12 «Suspect Apprehended.», 0x14 «Arrest
 // Quota Fulfilled.», 0x16 «Apprehension in progress.», 0xF «Arrest Quota Reduced.», 0x18 «Petrovich Down!») з
-// миготінням b+0x60
-// Звірено з asm 2026-12-14: логіка збігається.
+// миготінням b+0x60, на прямокутнику завширшки з довший рядок
 void CopHud_DrawArrestMsg(u8* h, u8* r, u8* b, s32 i) {
     s32 id;
     s32 w0;
     s32 w1;
-    s32 hw0;
-    s32 hw1;
     u8* p;
 
     if (((*(u8* P32*)(r + 0x43C))[1] & 0xF) != 2) {
@@ -2652,38 +2648,33 @@ void CopHud_DrawArrestMsg(u8* h, u8* r, u8* b, s32 i) {
     if (D_8005B544 == NULL) {
         return;
     }
-    w0 = D_800D6120[id - 0xE];
     w1 = D_800D6120[id - 0xF];
-    hw1 = w1 >> 1;
-    Font_DrawStrIdAt(D_8005AD2C, id, *(u16*)(p + 0x18) - hw1, *(s16*)(p + 0x1A), D_8005B590[i], 0x808080);
-    hw0 = w0 >> 1;
-    Font_DrawStrIdAt(D_8005AD2C, id + 1, *(u16*)(p + 0x18) - hw0, *(u16*)(p + 0x1A) + gFonts[D_8005AD2C].maxW * 2,
-                  D_8005B590[i], 0x808080);
+    w0 = D_800D6120[id - 0xE];
+    Font_DrawStrIdAt(D_8005AD2C, id, *(u16*)(p + 0x18) - (w1 >> 1), *(s16*)(p + 0x1A), D_8005B590[i], 0x808080);
+    Font_DrawStrIdAt(D_8005AD2C, id + 1, *(u16*)(p + 0x18) - (w0 >> 1),
+                     *(u16*)(p + 0x1A) + (gFonts[D_8005AD2C].maxW << 1), D_8005B590[i], 0x808080);
     if (id == 0xF) {
         Font_DrawStrIdAt(D_8005AD2C, 0x11, *(u16*)(p + 0x18) - (D_800D6120[2] >> 1),
-                      *(u16*)(p + 0x1A) + gFonts[D_8005AD2C].maxW * 3, D_8005B590[i], 0x808080);
+                         *(u16*)(p + 0x1A) + gFonts[D_8005AD2C].maxW * 3, D_8005B590[i], 0x808080);
     }
     D_800CC674.tag = *D_8005B590[i] | 0x05000000;
     *D_8005B590[i] = (u32)&D_800CC674 & 0xFFFFFF;
-    D_800CC674.xy[0][0] = *(u16*)(p + 0x18) - (MAX(w1, w0) >> 1);
+    D_800CC674.xy[0][0] = *(u16*)(p + 0x18) - (MAX(w0, w1) >> 1);
     D_800CC674.xy[0][1] = *(u16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW;
-    D_800CC674.xy[1][0] = *(u16*)(p + 0x18) - (MAX(w1, w0) >> 1) + MAX(w1, w0);
+    D_800CC674.xy[1][0] = *(u16*)(p + 0x18) - (MAX(w0, w1) >> 1) + MAX(w0, w1);
     D_800CC674.xy[1][1] = *(u16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW;
-    D_800CC674.xy[2][0] = *(u16*)(p + 0x18) - (MAX(w1, w0) >> 1);
-    D_800CC674.xy[2][1] = *(s16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW +
-                          (id == 0xF ? gFonts[D_8005AD2C].maxW * 6 : gFonts[D_8005AD2C].maxW * 5);
-    D_800CC674.xy[3][0] = *(u16*)(p + 0x18) - (MAX(w1, w0) >> 1) + MAX(w1, w0);
-    D_800CC674.xy[3][1] = *(s16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW +
-                          (id == 0xF ? gFonts[D_8005AD2C].maxW * 6 : gFonts[D_8005AD2C].maxW * 5);
+    D_800CC674.xy[2][0] = *(u16*)(p + 0x18) - (MAX(w0, w1) >> 1);
+    D_800CC674.xy[2][1] = *(u16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW +
+                          gFonts[D_8005AD2C].maxW * (id == 0xF ? 6 : 5);
+    D_800CC674.xy[3][0] = *(u16*)(p + 0x18) - (MAX(w0, w1) >> 1) + MAX(w0, w1);
+    D_800CC674.xy[3][1] = *(u16*)(p + 0x1A) - gFonts[D_8005AD2C].maxW +
+                          gFonts[D_8005AD2C].maxW * (id == 0xF ? 6 : 5);
     SetDrawMode(D_800CCD50, 1, 1, 0xF, NULL);
     D_800CCD50[0] = *D_8005B590[i] | 0x02000000;
     *D_8005B590[i] = (u32)D_800CCD50 & 0xFFFFFF;
 }
 
 #undef MAX
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", CopHud_DrawArrestMsg);
-#endif
 
 void func_80063408(Racer* r, s32 a, s32 b, s32 i, s32 e) {
     if (gGameState->mode != 1) {
