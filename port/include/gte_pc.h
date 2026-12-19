@@ -194,16 +194,17 @@ static inline int gte_pc_InvSqrt(int* s) {
 
 // Normalizes an s16 vector in place (like gte_NormalS in ovl_g.c: SQR, sum of MACs, 1/√ via the table)
 // Нормує s16-вектор на місці (як gte_NormalS в ovl_g.c: SQR, сума MAC, 1/√ за таблицею)
-static inline void gte_pc_NormalS(short* v) {
-    int x = v[0], y = v[1], z = v[2], sum, f;
+static inline int gte_pc_NormalS(short* v) {
+    int x = v[0], y = v[1], z = v[2], sum, sq, f;
     MTC2(x, 9), MTC2(y, 10), MTC2(z, 11);
     doCOP2(0x0A00428);
-    sum = (int)MFC2(25) + (int)MFC2(26) + (int)MFC2(27);
+    sq = sum = (int)MFC2(25) + (int)MFC2(26) + (int)MFC2(27);
     f = gte_pc_InvSqrt(&sum);
     v[0] = (x * f) >> 12;
     v[1] = (y * f) >> 12;
     v[2] = (z * f) >> 12;
+    return sq;
 }
-#define gte_NormalS(v) gte_pc_NormalS((short*)(v))
+#define gte_NormalS(v, sq) ((sq) = gte_pc_NormalS((short*)(v)))
 
 #endif

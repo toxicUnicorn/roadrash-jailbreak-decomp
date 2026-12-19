@@ -12793,15 +12793,6 @@ void Racer_Move(Racer* r, s32 dt) {
 }
 #undef SEL01
 
-#ifdef NON_MATCHING
-// Racer_MoveOnPlane (G): 50 structural mismatches (2026-10-29, from Ghidra). The two inlined roots are the asm macros
-// below (gte_InvSqrt, gte_NormalS: copies of the VectorNormal(S) body with table D_8005B560, with labels and add/sub).
-// Remaining: busy is on the stack in the original (0x54), ours is in s8 (hence a different s-register allocation), k =
-// 0 after the first collision check is in every branch for us, h/u at the end of the racer block 0x358.
-// Racer_MoveOnPlane (G): 50 структурних розбіжностей (2026-10-29, з Ghidra). Два вбудовані корені — asm-макроси нижче
-// (gte_InvSqrt, gte_NormalS — копії тіла VectorNormal(S) з таблицею D_8005B560, з мітками й add/sub). Лишилось: busy в
-// оригіналі у стеку (0x54), у нас — у s8 (через це інший розподіл s-регістрів), k = 0 після першої перевірки зіткнення
-// — у нас у кожній гілці, h/u у кінці блоку гонщика 0x358.
 extern u16* P32 D_8005B560;
 s32 func_80075628(Racer* r, s16* n, s32 spd);
 
@@ -12811,7 +12802,7 @@ s32 func_80075628(Racer* r, s16* n, s32 spd);
 #define gte_InvSqrt(out, s)                                                                     \
     __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t" \
                      "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t" \
-                     "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\tnop\n\taddiu\t$10, $0, 0\n1:\n\t"           \
+                     "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"           \
                      "srav\t%1, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t%1, %1, 1\n\tadd\t$11, $11, %1\n\t"  \
                      "lhu\t%1, 0($11)\n\tnop\n\tandi\t$9, %1, 0x1F\n\tsra\t%1, %1, 5\n\t"              \
                      "sllv\t%1, %1, $9\n\tsrav\t%0, %1, $10"                                            \
@@ -12820,25 +12811,85 @@ s32 func_80075628(Racer* r, s16* n, s32 spd);
                      : "$8", "$9", "$10", "$11")
 #endif // PC_PORT
 
-// Normalizes the s16 (4.12) vector at address v in place (like VectorNormalS: GTE sqr, table D_8005B560)
-// Нормує вектор s16 (4.12) за адресою v на місці (як VectorNormalS: GTE sqr, таблиця D_8005B560)
+// Normalizes the s16 (4.12) vector at address v in place (like VectorNormalS: GTE sqr, table D_8005B560); sq gets the
+// squared length
+// Нормує вектор s16 (4.12) за адресою v на місці (як VectorNormalS: GTE sqr, таблиця D_8005B560);
+// у sq лишається квадрат довжини
 #ifndef PC_PORT
-#define gte_NormalS(v)                                                                                        \
-    __asm__ volatile("lh\t$12, 0(%0)\n\tlh\t$13, 2(%0)\n\tlh\t$14, 4(%0)\n\tmtc2\t$12, $9\n\tmtc2\t$13, $10\n\t" \
-                     "mtc2\t$14, $11\n\tnop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"     \
-                     "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t$4, $8, $10\n\tmtc2\t$4, $30\n\t"                 \
-                     "addiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t"                             \
-                     "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t"      \
-                     "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\tnop\n\taddiu\t$10, $0, 0\n1:\n\t"                     \
-                     "srav\t$8, $4, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"           \
-                     "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"     \
-                     "srav\t$8, $8, $10\n\tmult\t$12, $8\n\tmflo\t$9\n\tnop\n\tnop\n\tmult\t$13, $8\n\t"          \
-                     "mflo\t$10\n\tnop\n\tnop\n\tmult\t$14, $8\n\tsra\t$8, $9, 12\n\tsh\t$8, 0(%0)\n\t"           \
-                     "sra\t$8, $10, 12\n\tsh\t$8, 2(%0)\n\tmflo\t$11\n\tsra\t$8, $11, 12\n\tsh\t$8, 4(%0)"       \
-                     :                                                                                       \
-                     : "r"(v)                                                                                \
-                     : "$4", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "memory")
+#define gte_NormalS(v, sq)                                                                                             \
+    {                                                                                                                  \
+        gte_ldopv2SV(v);                                                                                               \
+        __asm__ volatile("nop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"                        \
+                         "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t%0, $8, $10"                                      \
+                         : "=r"(sq)                                                                                    \
+                         :                                                                                             \
+                         : "$8", "$9", "$10");                                                                         \
+        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t"            \
+                         "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t"          \
+                         "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                         \
+                         "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"               \
+                         "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"         \
+                         "srav\t$8, $8, $10\n\tmult\t$12, $8\n\tmflo\t$9\n\tnop\n\tnop\n\tmult\t$13, $8\n\t"              \
+                         "mflo\t$10\n\tnop\n\tnop\n\tmult\t$14, $8\n\tsra\t$8, $9, 12\n\tsh\t$8, 0(%0)\n\t"               \
+                         "sra\t$8, $10, 12\n\tsh\t$8, 2(%0)\n\tmflo\t$11\n\tsra\t$8, $11, 12\n\tsh\t$8, 4(%0)"            \
+                         :                                                                                             \
+                         : "r"(v), "r"(sq)                                                                             \
+                         : "$8", "$9", "$10", "$11", "$12", "$13", "$14", "memory");                                   \
+    }
 #endif // PC_PORT
+
+// Normalizes 16.16 vector v in place: shifts it so that the largest component has its top bit at 20 (GTE LZCR) and
+// multiplies by 1/√(x² + y² + z²); the same as Vec3_NormalizeFix
+// Нормує вектор 16.16 v на місці: зсуває так, щоб найбільша компонента мала старший біт 20 (LZCR GTE), і множить на
+// 1/√(x² + y² + z²); те саме, що Vec3_NormalizeFix
+static inline void Vec_NormalizeInl(s32* v) {
+    s32 x = v[0];
+    s32 y = v[1];
+    s32 z = v[2];
+    s32 lz;
+    s32 m;
+    s32 s;
+    s32 f;
+
+    lz = ABS(y) < ABS(x) ? ABS(x) : ABS(y);
+    m = ABS(z);
+    if (m < lz) {
+        m = lz;
+    }
+    lz = m;
+    if (lz != 0) {
+        gte_ldlzc(lz);
+        gte_stlzc(&lz);
+        lz = 31 - lz;
+    } else {
+        lz = 0;
+    }
+    if (lz > 20) {
+        lz -= 20;
+        x >>= lz;
+        y >>= lz;
+        z >>= lz;
+    } else {
+        lz = 20 - lz;
+        x <<= lz;
+        y <<= lz;
+        z <<= lz;
+    }
+    s = Fix_MulInl(x, x) + Fix_MulInl(y, y) + Fix_MulInl(z, z);
+    if (s > 0) {
+        gte_InvSqrt(f, s);
+        v[0] = Fix_MulInl(x, f);
+        v[1] = Fix_MulInl(y, f);
+        v[2] = Fix_MulInl(z, f);
+    }
+}
+
+static inline void Racer_RaiseUnk300(Racer* r, s32 k) {
+    if (k < r->unk300) {
+        k = r->unk300;
+    }
+    r->unk300 = k;
+}
 
 // Moves racer r along a plane (0x10C is the normal, 0xF4 the point): without flags 0x600 in 0x238 checks collision with
 // wall 0x112 and plane 0x10C (func_80075628, or func_80075B08 on the back side), then puts point 0x310 at the
@@ -12847,39 +12898,43 @@ s32 func_80075628(Racer* r, s16* n, s32 spd);
 // cross product; GTE OP orthogonalizes basis 0x204/0x20A. Then flags 0x4000000 (lean angle 0x2C4 by 0x33C) and the
 // position conversion 0xB8 = 0x1F8 + 0x31C or func_800374D4 / Vec3S_Combine / Racer_ResetMotion by flags 0x400000,
 // 0x40000, 0x600
-// Checked against asm 2026-12-14: logic matches.
 // Рух гонщика r уздовж площини (0x10C — нормаль, 0xF4 — точка): без прапорців 0x600 у 0x238 перевіряє зіткнення зі
 // стіною 0x112 і площиною 0x10C (func_80075628, або func_80075B08 на зворотному боці), потім ставить точку 0x310 на
 // перетині з бісектрисою нормалей, напрям 0x210 — нормований вектор від 0x1F8 до неї, і зсуває 0x1F8 на 0x134 уздовж
 // нього. Поряд із гонщиком 0x358 (якщо 0x440) так само підтягує його й будує бічну вісь векторним добутком; базис
 // 0x204/0x20A ортогоналізує GTE OP. Далі прапорці 0x4000000 (кут нахилу 0x2C4 за 0x33C) і переведення позиції 0xB8 =
 // 0x1F8 + 0x31C або func_800374D4 / Vec3S_Combine / Racer_ResetMotion за прапорцями 0x400000, 0x40000, 0x600
-// Звірено з asm 2026-12-14: логіка збігається.
 void Racer_MoveOnPlane(Racer* r) {
     s32 d[3];
     s32 c[3];
     s32 n[3];
     s16 h[3];
-    s32 lz;
     s32 busy;
     s32 k;
-    s32 ok;
+    s32 sum;
     s32 hit;
     s32 free;
     s32 side;
     s32 dot;
-    s32 a;
-    s32 b;
+    s32 t;
+    u32 flags;
+    s32 ny;
+    s32 nx;
     s32 z;
-    s32 s;
+    s32 nz;
     s32 x;
+    s32 dx;
+    s32 dy;
+    s32 dz;
     s32 y;
     u8* o;
     s16* u;
+    s16* v;
     u32 f;
 
     k = r->unk104;
-    busy = (r->u238.flags & 0x600) != 0;
+    busy = r->u238.flags & 0x600;
+    busy = busy != 0;
     r->unk234 &= ~0x400000;
     if (!(r->u238.flags & 0x600)) {
         free = !(r->u238.flags & 0x80000F);
@@ -12893,7 +12948,6 @@ void Racer_MoveOnPlane(Racer* r) {
         } else {
             hit = 0;
         }
-        k = 0;
         if (hit == 0) {
             d[0] = r->unk118[0] - r->unkF4[0];
             d[1] = r->unk118[1] - r->unkF4[1];
@@ -12917,78 +12971,42 @@ void Racer_MoveOnPlane(Racer* r) {
                 h[1] = (r->unk10C[1] + r->unk204[1][1]) / 2;
                 h[2] = (r->unk10C[2] + r->unk204[1][2]) / 2;
                 dot = Vec3_DotS(h, r->unk10C);
-                k = FIX_DIV_SIGNED(k, dot);
-                Vec_AddScaledInl(h, k, r->unkF4, r->unk310);
+                t = k; // distance to the plane along the bisector / відстань до площини вздовж бісектриси
+                t = FIX_DIV_SIGNED(t, dot);
+                Vec_AddScaledInl(h, t, r->unkF4, r->unk310);
                 n[0] = r->unk310[0] - r->unk1F8[0];
                 n[1] = r->unk310[1] - r->unk1F8[1];
                 n[2] = r->unk310[2] - r->unk1F8[2];
-                x = n[0];
-                y = n[1];
-                z = n[2];
-                lz = ABS_BR(x);
-                a = ABS(y);
-                if (lz <= a) {
-                    lz = a;
-                }
-                a = ABS(z);
-                if (a < lz) {
-                    a = lz;
-                }
-                lz = a;
-                if (lz != 0) {
-                    gte_ldlzc(lz);
-                    gte_stlzc(&lz);
-                    lz = 31 - lz;
-                } else {
-                    lz = 0;
-                }
-                if (lz > 20) {
-                    lz -= 20;
-                    x >>= lz;
-                    y >>= lz;
-                    z >>= lz;
-                } else {
-                    lz = 20 - lz;
-                    x <<= lz;
-                    y <<= lz;
-                    z <<= lz;
-                }
-                s = Fix_MulInl(x, x) + Fix_MulInl(y, y) + Fix_MulInl(z, z);
-                if (s > 0) {
-                    gte_InvSqrt(a, s);
-                    n[0] = Fix_MulInl(x, a);
-                    n[1] = Fix_MulInl(y, a);
-                    n[2] = Fix_MulInl(z, a);
-                }
+                Vec_NormalizeInl(n);
                 r->unk204[2][0] = n[0] >> 4;
                 r->unk204[2][1] = n[1] >> 4;
                 r->unk204[2][2] = n[2] >> 4;
                 Vec_AddScaledInl(r->unk204[2], r->unk134, r->unk1F8, r->unk1F8);
-                o = ((u8*)r->unk358);
                 u = h;
-                if (o != NULL && r->listNext != 0) {
+                if (r->unk358 != NULL && r->listNext != 0) {
+                    o = (u8*)r->unk358;
                     h[0] = (*(s16*)(o + 0x32E) + r->unk204[1][0]) / 2;
                     h[1] = (*(s16*)(o + 0x330) + r->unk204[1][1]) / 2;
                     h[2] = (*(s16*)(o + 0x332) + r->unk204[1][2]) / 2;
                     dot = Vec3_DotS(h, (s16*)(o + 0x32E));
-                    n[0] = x = *(s32*)(o + 0xB8) - *(s32*)(o + 0x310);
-                    n[1] = y = *(s32*)(o + 0xBC) - *(s32*)(o + 0x314);
-                    n[2] = z = *(s32*)(o + 0xC0) - *(s32*)(o + 0x318);
-                    ok = Fix_MulInl(x, *(s16*)(o + 0x32E) << 4) + Fix_MulInl(y, *(s16*)(o + 0x330) << 4) +
-                        Fix_MulInl(z, *(s16*)(o + 0x332) << 4);
-                    ok = FIX_DIV_SIGNED(ok, dot);
-                    Vec3_AddScaledS((s32*)(o + 0xB8), h, -ok, (s32*)(o + 0xB8));
+                    n[0] = dx = *(s32*)(o + 0xB8) - *(s32*)(o + 0x310);
+                    n[1] = dy = *(s32*)(o + 0xBC) - *(s32*)(o + 0x314);
+                    n[2] = dz = *(s32*)(o + 0xC0) - *(s32*)(o + 0x318);
+                    sum = Fix_MulInl(dx, *(s16*)(o + 0x32E) << 4) + Fix_MulInl(dy, *(s16*)(o + 0x330) << 4) +
+                        Fix_MulInl(dz, *(s16*)(o + 0x332) << 4);
+                    t = FIX_DIV_SIGNED(sum, dot);
+                    Vec3_AddScaledS((s32*)(o + 0xB8), h, -t, (s32*)(o + 0xB8));
                     n[0] = x = *(s32*)(o + 0xB8) - r->unk1F8[0];
                     n[1] = y = *(s32*)(o + 0xBC) - r->unk1F8[1];
                     n[2] = z = *(s32*)(o + 0xC0) - r->unk1F8[2];
-                    a = r->unk204[2][1] << 4;
-                    b = r->unk204[2][0] << 4;
-                    s = r->unk204[2][2] << 4;
-                    c[0] = Fix_Mul64(a, z) - Fix_Mul64(s, y);
-                    c[1] = Fix_Mul64(s, x) - Fix_Mul64(b, z);
-                    c[2] = Fix_Mul64(b, y) - Fix_Mul64(a, x);
+                    v = r->unk204[2];
+                    ny = v[1] << 4;
+                    nx = v[0] << 4;
+                    nz = v[2] << 4;
+                    c[0] = Fix_Mul64(ny, z) - Fix_Mul64(nz, y);
+                    c[1] = Fix_Mul64(nz, x) - Fix_Mul64(nx, z);
+                    c[2] = Fix_Mul64(nx, y) - Fix_Mul64(ny, x);
                     Vec3_NormalizeFix(c);
-                    u = r->unk204[1];
                     if (c[1] > 0x2670) {
                         r->unk204[1][0] = c[0] >> 4;
                         r->unk204[1][1] = c[1] >> 4;
@@ -12998,6 +13016,8 @@ void Racer_MoveOnPlane(Racer* r) {
                         gte_op12();
                         gte_stsv((u8*)r + 0x204);
                         u = NULL;
+                    } else {
+                        u = r->unk204[1];
                     }
                 }
                 if (u != NULL) {
@@ -13005,26 +13025,25 @@ void Racer_MoveOnPlane(Racer* r) {
                     gte_ldopv2SV((u8*)r + 0x210);
                     gte_op12();
                     gte_stsv((u8*)r + 0x204);
-                    gte_NormalS((u8*)r + 0x204);
+                    gte_NormalS((u8*)r + 0x204, sum);
                     gte_ldopv1SV((u8*)r + 0x210);
                     gte_ldopv2SV((u8*)r + 0x204);
                     gte_op12();
                     gte_stsv((u8*)r + 0x20A);
                 }
             }
-            k = 0;
         }
+        k = 0;
     }
     if (r->unk234 & 0x4000000) {
-        f = r->u238.flags;
-        if (f & 0x400) {
+        flags = r->u238.flags;
+        if (flags & 0x400) {
             if (((u8*)r->markNode) != NULL) {
                 if ((*(s16*)(((u8*)r->markNode) + 0x32) ^ r->route.dir) >= 0) {
-                    f |= 0x20000000;
+                    r->u238.flags = flags | 0x20000000;
                 } else {
-                    f &= ~0x20000000;
+                    r->u238.flags = flags & ~0x20000000;
                 }
-                r->u238.flags = f;
             }
             if (r->u238.flags & 0x20000000) {
                 r->u260.bike.unk2C4 = 0x1999;
@@ -13036,15 +13055,10 @@ void Racer_MoveOnPlane(Racer* r) {
         r->unk234 &= ~0x4000000;
     }
     if (busy) {
-        if (k < r->unk300) {
-            k = r->unk300;
-        }
-        r->unk300 = k;
+        Racer_RaiseUnk300(r, k);
         f = r->unk234 & ~0x800000;
         r->unk234 = f;
-        if (Vec3_DotS(r->unk204[1], r->rot[3]) < 0) {
-            f |= 0x800000;
-        }
+        r->unk234 = Vec3_DotS(r->unk204[1], r->rot[3]) < 0 ? f | 0x800000 : f;
     } else if (r->unk234 & 0x400000) {
         r->x = r->unk1D4[0];
         r->y = r->unk1D4[1];
@@ -13053,7 +13067,6 @@ void Racer_MoveOnPlane(Racer* r) {
         r->unk1F8[1] = r->y - *(s32*)((u8*)r + 0x320);
         r->unk1F8[2] = r->z - *(s32*)((u8*)r + 0x324);
         func_800374D4((Unk36614*)r, ((r->unk230 >> 27) ^ 1) & 1);
-        return;
     } else {
         if (r->unk234 & 0x40000) {
             Vec3S_Combine(((u8*)r->unk340) + 0x104, ((u8*)r->unk340) + 0x110, (u8*)r + 0x1F8, r->unk308,
@@ -13071,17 +13084,12 @@ void Racer_MoveOnPlane(Racer* r) {
             r->y = r->unk1F8[1] + *(s32*)((u8*)r + 0x320);
             r->z = r->unk1F8[2] + *(s32*)((u8*)r + 0x324);
         }
-        return;
     }
-    r->unk234 = f;
 }
 #ifndef PC_PORT
 #undef gte_InvSqrt
 #undef gte_NormalS
 #endif // PC_PORT
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_MoveOnPlane);
-#endif
 
 // Lean of racer r (only when byte 0x8 < 2): dt becomes the angle step 0x1E0 · dt · 2608 >> 16, by which angles
 // 0x344/0x346 decrease (in states 0x7FF via the decaying step 0x348, with bit 0x08000000 in 0x234 or by the sign of
