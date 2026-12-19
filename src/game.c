@@ -66,13 +66,116 @@ void Exc_SaveGp(void) {
 #endif
 }
 
-// Handwritten assembly (in .s — "Handwritten function"): CPU exception handler. Via $k0 it saves into gCrashRegs $at,
-// $v0, Cause and, for exceptions other than interrupt (code 0), syscall (8) and break (9), EPC, BadVAddr, Status, PRId
-// etc. Cannot be reproduced from C; not needed by the PC port (it has its own crash handler)
-// Рукописний асемблер (у .s — «Handwritten function»): обробник винятків CPU. Через $k0 зберігає в gCrashRegs $at, $v0,
-// Cause і для винятків, крім переривання (код 0), syscall (8) і break (9), — EPC, BadVAddr, Status, PRId тощо. З C не
-// відтворюється; ПК-порту не потрібен (там — власний обробник збою)
-INCLUDE_ASM("asm/nonmatchings/game", Exc_CrashHandler);
+// CPU exception handler. It is assembly by nature: it runs on $k0 alone, has no stack frame and does not return. Saves
+// into gCrashRegs $at, $v0 and Cause; for exceptions other than interrupt (code 0), syscall (8) and break (9) also the
+// code, EPC, BadVAddr, Status, PRId and all 32 registers, then calls the empty func_80014264. The nops at the end are
+// room for the instructions of the previous handler. Not needed by the PC port (it has its own crash handler)
+// Обробник винятків CPU. Це асемблер за своєю природою: працює лише через $k0, без стекового кадру й без повернення.
+// Зберігає в gCrashRegs $at, $v0 і Cause; для винятків, крім переривання (код 0), syscall (8) і break (9), - ще код,
+// EPC, BadVAddr, Status, PRId і всі 32 регістри, потім викликає порожню func_80014264. Команди nop у кінці - місце для
+// команд попереднього обробника. ПК-порту не потрібен (там власний обробник збою)
+#ifndef PC_PORT
+__asm__(
+    ".section .text\n"
+    "    .set noat\n"
+    "    .set noreorder\n"
+    "    .globl Exc_CrashHandler\n"
+    "    .type Exc_CrashHandler, @function\n"
+    "Exc_CrashHandler:\n"
+    "    lui     $k0, %hi(gCrashRegs)\n"
+    "    addiu   $k0, $k0, %lo(gCrashRegs)\n"
+    "    nop\n"
+    "    sw      $at, 0x00($k0)\n"
+    "    nop\n"
+    "    sw      $v0, 0x04($k0)\n"
+    "    nop\n"
+    "    mfc0    $at, $13\n"
+    "    nop\n"
+    "    sw      $at, 0x08($k0)\n"
+    "    nop\n"
+    "    srl     $at, $at, 2\n"
+    "    andi    $at, $at, 0x1F\n"
+    "    beqz    $at, 1f\n"
+    "    nop\n"
+    "    xori    $v0, $at, 9\n"
+    "    beqz    $v0, 1f\n"
+    "    nop\n"
+    "    xori    $v0, $at, 8\n"
+    "    beqz    $v0, 1f\n"
+    "    nop\n"
+    "    sw      $at, 0x0C($k0)\n"
+    "    nop\n"
+    "    mfc0    $at, $14\n"
+    "    nop\n"
+    "    sw      $at, 0x10($k0)\n"
+    "    nop\n"
+    "    mfc0    $at, $8\n"
+    "    nop\n"
+    "    sw      $at, 0x14($k0)\n"
+    "    nop\n"
+    "    mfc0    $at, $12\n"
+    "    nop\n"
+    "    sw      $at, 0x18($k0)\n"
+    "    nop\n"
+    "    mfc0    $at, $15\n"
+    "    nop\n"
+    "    sw      $at, 0x1C($k0)\n"
+    "    nop\n"
+    "    lw      $at, 0x00($k0)\n"
+    "    nop\n"
+    "    lw      $v0, 0x04($k0)\n"
+    "    nop\n"
+    "    sw      $zero, 0x20($k0)\n"
+    "    sw      $at, 0x24($k0)\n"
+    "    sw      $v0, 0x28($k0)\n"
+    "    sw      $v1, 0x2C($k0)\n"
+    "    sw      $a0, 0x30($k0)\n"
+    "    sw      $a1, 0x34($k0)\n"
+    "    sw      $a2, 0x38($k0)\n"
+    "    sw      $a3, 0x3C($k0)\n"
+    "    sw      $t0, 0x40($k0)\n"
+    "    sw      $t1, 0x44($k0)\n"
+    "    sw      $t2, 0x48($k0)\n"
+    "    sw      $t3, 0x4C($k0)\n"
+    "    sw      $t4, 0x50($k0)\n"
+    "    sw      $t5, 0x54($k0)\n"
+    "    sw      $t6, 0x58($k0)\n"
+    "    sw      $t7, 0x5C($k0)\n"
+    "    sw      $s0, 0x60($k0)\n"
+    "    sw      $s1, 0x64($k0)\n"
+    "    sw      $s2, 0x68($k0)\n"
+    "    sw      $s3, 0x6C($k0)\n"
+    "    sw      $s4, 0x70($k0)\n"
+    "    sw      $s5, 0x74($k0)\n"
+    "    sw      $s6, 0x78($k0)\n"
+    "    sw      $s7, 0x7C($k0)\n"
+    "    sw      $t8, 0x80($k0)\n"
+    "    sw      $t9, 0x84($k0)\n"
+    "    sw      $k0, 0x88($k0)\n"
+    "    sw      $k1, 0x8C($k0)\n"
+    "    sw      $gp, 0x90($k0)\n"
+    "    sw      $sp, 0x94($k0)\n"
+    "    sw      $fp, 0x98($k0)\n"
+    "    sw      $ra, 0x9C($k0)\n"
+    "    nop\n"
+    "    jal     func_80014264\n" // maspsx adds the delay slot nop / nop у слот затримки додає maspsx
+    "1:\n"
+    "    lw      $at, 0x00($k0)\n"
+    "    nop\n"
+    "    lw      $v0, 0x04($k0)\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    nop\n"
+    "    .size Exc_CrashHandler, . - Exc_CrashHandler\n"
+    "    .set reorder\n"
+    "    .set at\n");
+#endif
 
 void func_80014264(void) {
 }
