@@ -412,8 +412,7 @@ typedef struct Racer {
     /* 0x3B3 */ s8 unk3B3; // remembered fork choice (Route_ChooseBranch), -1 — none / запам'ятований вибір розгалуження (Route_ChooseBranch), -1 — немає
     /* 0x3B4 */ struct Ent12* P32 unk3B4; // for which fork (RouteAt.unk18) / для якого розгалуження (RouteAt.unk18)
     /* 0x3B8 */ struct Ent12* P32 unk3B8; // RouteAt.item (Route_ChooseBranch)
-    /* 0x3BC */ HitHist hits[15];
-    /* 0x434 */ u8 pad434[0x43C - 0x434];
+    /* 0x3BC */ HitHist hits[16];
     /* 0x43C */ ObjSlotInfo* P32 unk43C;
     /* 0x440 */ u8* P32 listNext; // state list node (D_8005B270…; Racer_MoveToListEnd): next, prev — node addresses / вузол списку стану (D_8005B270…; Racer_MoveToListEnd): next, prev — адреси вузлів
     /* 0x444 */ u8* P32 listPrev; // gRacerTbl stride — 0x448 / крок gRacerTbl — 0x448

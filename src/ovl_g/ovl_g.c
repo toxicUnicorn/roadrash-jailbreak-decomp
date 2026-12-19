@@ -35861,57 +35861,31 @@ void HitHist_Pop(u8* r) {
     }
 }
 
-#ifdef NON_MATCHING
-// HitHist_Push (G): 36 mismatches. Control flow almost matches; remaining: 1) the r/q/n register swap (original: n s0,
-// r s1, q s3); 2) the exit from the search loop (--i <= 0) in the original goes straight to default, ours to a repeated
-// i > 0 check. The function returns 1: for this draft the prototype in ovl_g.c must be s32, not void. An empty case 0
-// gives the tree beq 1 / slti 2 / bne 2, and goto append is the shared p++ for case 1 and default.
-// Did not help (2026-10-30): the “found” code inside the loop (155) or behind goto found (154), if (i <= 0) break;
-// (36), for instead of do (155)
-// 2026-12-13: `i--;` on a separate line and `while (i > 0)`: the exit from the search loop now goes straight to
-// default, as in the original (36 → 35); the r/q/n register swap remains. A separate pointer n after the check and e
-// without an r copy: no change
-// Writes q (type, id) into the hit history of racer e (up to 15 HitHist entries from 0x3BC, counter 0x3B2): mode 0
-// always appends, 1 does not append if the last entry is the same, 2 moves the same entry to the end (with the old
-// unk6). Returns 1.
-// Checked against asm 2026-12-14: logic matches.
-// HitHist_Push (G): 36 розбіжностей. Керування майже збігається; лишились: 1) обмін регістрів r/q/n (оригінал: n s0, r
-// s1, q s3); 2) вихід із циклу пошуку (--i <= 0) в оригіналі йде одразу на default, а в нас — на повторну перевірку i >
-// 0. Функція повертає 1 — для цієї чернетки прототип у ovl_g.c має бути s32, а не void. Порожній case 0 дає дерево beq
-// 1 / slti 2 / bne 2, а goto append — спільне p++ для case 1 і default.
-// Не допомогли (2026-10-30): код «знайдено» в циклі (155) чи за goto found (154), if (i <= 0) break; (36), for замість
-// do (155)
-// 2026-12-13: `i--;` окремим рядком і `while (i > 0)` — вихід із циклу пошуку тепер іде одразу на default, як в
-// оригіналі (36 → 35); лишився обмін регістрів r/q/n. Окремий покажчик n після перевірки й e без копії r — без змін
-// Запис q (тип, id) в історію ударів гонщика e (до 15 записів HitHist з 0x3BC, лічильник 0x3B2): mode 0 — завжди
-// дописати, 1 — не дописувати, якщо останній запис такий самий, 2 — такий самий запис переносить у кінець (зі старим
-// unk6). Повертає 1.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: one pointer e for the racer (no u8* copy r — the original keeps only s1) and q as a HitHist* local h —
-// 33 → 23: q and n have s3/s0 swapped.
-// 2026-12-15: один покажчик e на гонщика (без копії u8* r — оригінал тримає лише s1) і q як локальна HitHist* h —
-// 33 → 23: у q і n переставлені s3/s0.
+// Writes q (type, id) into the hit history of racer e (e->hits, at most 16 entries, the counter is e->numHits; a full
+// history is cleared down to its first entry): mode 0 always appends, 1 does not append if the last entry is the same, 2
+// moves the same entry to the end (with the old unk6). Returns 1.
+// Записує q (тип, id) в історію ударів гонщика e (e->hits, не більше 16 записів, лічильник e->numHits; повну історію
+// очищено до першого запису): mode 0 — завжди дописати, 1 — не дописувати, якщо останній запис такий самий, 2 — такий
+// самий запис перенести в кінець (зі старим unk6). Повертає 1.
 s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
-    s8* n = (s8*)((u8*)e + 0x3B2);
+    s8* n;
     HitHist* p;
-    HitHist* h = (HitHist*)q;
     s8 i;
 
-    if (*n >= 16) {
-        *n = 1;
-        Mem_Set32((u8*)e + 0x3C4, 0, 0x78);
+    n = &e->numHits;
+    if (e->numHits >= 16) {
+        e->numHits = 1;
+        Mem_Set32((u8*)&e->hits[1], 0, 15 * sizeof(HitHist));
     }
     if (*n == 0) {
-        p = (HitHist*)((u8*)e + 0x3BC);
+        p = e->hits;
     } else {
         switch (mode) {
-            case 0:
-                break;
             case 2:
                 i = *n;
                 do {
-                    p = (HitHist*)((u8*)e + 0x3BC) + i - 1;
-                    if (p->type == h->type && p->id == h->id) {
+                    p = e->hits + i - 1;
+                    if (p->type == ((HitHist*)q)->type && p->id == ((HitHist*)q)->id) {
                         break;
                     }
                     i--;
@@ -35920,29 +35894,32 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
                     if (i == *n) {
                         return 1;
                     }
-                    h->unk6 = p->unk6;
+                    ((HitHist*)q)->unk6 = p->unk6;
                     do {
                         i++;
                         p[0] = p[1];
                         p++;
                     } while (i < *n);
-                    *p = *h;
+                    *p = *(HitHist*)q;
+                    return 1;
+                }
+                p = e->hits + *n - 1;
+                break;
+            case 1:
+                p = e->hits + *n - 1;
+                if (p->type == ((HitHist*)q)->type && p->id == ((HitHist*)q)->id) {
                     return 1;
                 }
                 break;
-            case 1:
-                p = (HitHist*)((u8*)e + 0x3BC) + *n - 1;
-                if (p->type == h->type && p->id == h->id) {
-                    return 1;
-                }
-                goto append;
+            case 0:
+            default:
+                p = e->hits + *n - 1;
+                break;
         }
-        p = (HitHist*)((u8*)e + 0x3BC) + *n - 1;
-    append:
         p++;
     }
     (*n)++;
-    *p = *h;
+    *p = *(HitHist*)q;
     p->unk4 = 0;
     p->unk6 = 0;
     p->unk6 = ((u32)(gGameState->frame * 0x884 + 0x8000) >> 16) | 0xC000;
@@ -35951,9 +35928,6 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", HitHist_Push);
-#endif
 
 void func_800BCD10(u8* p) {
     Mem_Set32(p + 0x3BC, 0, (s8)p[0x3B2] * 8);
