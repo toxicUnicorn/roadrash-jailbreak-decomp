@@ -995,7 +995,7 @@ void func_8005DA30(void) {
 s32 func_8005DA38(u8* p) {
     Rect16 r[3]; // stack frame 0x30: the local buffer is larger than one Rect16, the rest is unused / кадр стеку 0x30: локальний буфер більший за один Rect16, решта не використовується
     u8* e;
-    u8* t = D_80053254;
+    u8* t = (u8*)D_80053254;
 
     r[0].w = *(u16*)(p + 0xC);
     r[0].h = *(u16*)(p + 0xE);
@@ -1025,7 +1025,7 @@ s32 VramRow_Upload(u32* data, s32 n) {
     }
     r.w = 0x80;
     r.h = 1;
-    t = D_80053254;
+    t = (u8*)D_80053254;
     e = &t[(gGameState->numPlayers - 1) * 0xB0];
     r.x = *(u16*)(e + 0x70) + (n % e[0x74]) * e[0x76] + 0x280;
     r.y = 0x1FF - n / 3;
@@ -1182,7 +1182,7 @@ void ModelVar_LoadTim(void* buf) {
         } else {
             n = s->cnt[4];
         }
-        t = &D_80053254[(np - 1) * 0xB0];
+        t = (u8*)&D_80053254[np - 1];
         r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         r.w = 0x80;
         r.h = 1;
@@ -1224,7 +1224,7 @@ void ModelVar_LoadTim(void* buf) {
         v->unk6 = r.x;
         LoadImage(&r, img.paddr);
         s->cnt[1]++;
-        t = &D_80053254[np * 0xB0];
+        t = (u8*)&D_80053254[np];
         n = s->cnt[4];
         r.x = *(u16*)(t + 0x70) + (n % t[0x74]) * t[0x76] + 0x280;
         r.w = 0x80;
@@ -3090,44 +3090,6 @@ void func_80061C24(u16* p, u8* src) {
     }
 }
 
-#ifdef NON_MATCHING
-// Pal_LoadToVram (I): 50 structural mismatches (2026-10-29, from Ghidra; was 67). The second loop — with pointers over
-// D_8006B4EC and off, two-dimensional arrays [n][...] (the original computes n·11 in the loop), the new off[8] goes
-// straight into LoadImage (pal). Remaining: register allocation and order in the second loop body; the first loop with
-// a pointer is worse; the slot for r.y is read separately into slot (like sVar1 in Ghidra), so sel++ is in the body
-// after it
-// VramPage (struct below): VRAM page in a gVramLayout entry (an entry is 22 such elements, 0x58 bytes)
-// 2026-12-13 (wave 5): 75. The original computes n*11 in the second loop every time (loop.c does not hoist: "not
-// desirable"), while ours hoists the multiplication chain (s4/s3) and s8 appears; src in the original is in two
-// registers (s4 for "+ src", s7 for o). off[i] += (s32)off with o = src — 76, without o — 127
-// Checked against asm 2026-12-14: logic matches.
-// Pal_LoadToVram (I): 50 структурних розбіжностей (2026-10-29, з Ghidra; було 67). Другий цикл — вказівниками по
-// D_8006B4EC і off, двовимірні масиви [n][...] (оригінал рахує n·11 у циклі), нове off[8] одразу йде в LoadImage (pal).
-// Лишилося: розподіл регістрів і порядок у тілі другого циклу; перший цикл із вказівником гірший; слот для r.y
-// читається окремо в slot (як sVar1 у Ghidra), тому sel++ — у тілі після нього
-// VramPage (структура нижче): сторінка VRAM у записі gVramLayout (запис — 22 такі елементи, 0x58 байтів)
-// 2026-12-13 (хвиля 5): 75. Оригінал рахує n*11 у другому циклі щоразу (loop.c не виносить: «not desirable»), а в нас
-// ланцюг множення винесено (s4/s3) і з'являється s8; src в оригіналі — у двох регістрах (s4 для «+ src», s7 для o).
-// off[i] += (s32)off з o = src — 76, без o — 127
-// Звірено з asm 2026-12-14: логіка збігається.
-typedef struct {
-    /* 0x0 */ u8 unk0;
-    /* 0x1 */ u8 y;
-    /* 0x2 */ u8 page;
-    /* 0x3 */ u8 unk3;
-} VramPage;
-
-// Palette slot in D_80053254 (8 bytes): start in VRAM, column count and step
-// Слот палітр у D_80053254 (8 байтів): початок у VRAM, кількість стовпців і крок
-typedef struct {
-    /* 0x0 */ u16 x;
-    /* 0x2 */ u16 y;
-    /* 0x4 */ u8 cols;
-    /* 0x5 */ u8 pad5;
-    /* 0x6 */ u8 step;
-    /* 0x7 */ u8 pad7;
-} PalSlot;
-
 typedef struct {
     /* 0x0 */ s16 slot;
     /* 0x2 */ s16 unk2;
@@ -3137,28 +3099,27 @@ extern s16 D_8005B370;
 extern PalSel D_8006B4EC[12];
 extern u16 gPalClutIds[12];
 
+// Loads the palette file src: four TIM images (the first three go to VRAM slots 7, 6, 5 of the layout for the current
+// player count; the page of the first one is kept in D_8005B370), then 12 palettes of 16 colors into the grid cells
+// chosen by D_8006B4EC, with their CLUT ids in gPalClutIds. Offsets in the file become pointers in place
+// Завантажує файл палітр src: чотири зображення TIM (перші три — у слоти VRAM 7, 6, 5 розкладки для поточної кількості
+// гравців; сторінку першого збережено в D_8005B370), далі 12 палітр по 16 кольорів у клітинки сітки, які обирає
+// D_8006B4EC, з їхніми CLUT у gPalClutIds. Зсуви у файлі на місці стають вказівниками
 void Pal_LoadToVram(u16* p, u8* src) {
     Rect16 r;
     TIM_IMAGE img;
-    s32* off = (s32*)src;
     s32 n = gGameState->numPlayers;
+    s32* w = (s32*)src;
     s32 i;
     s32 k;
-    u8* t = (u8*)gVramLayout;
-    VramPage* e;
-    PalSel* sel;
-    PalSlot* ps;
-    s32* o;
-    u32* pal;
-    s32 slot;
+    s32 pal;
 
-    for (i = 0, k = 7; i < 4; i++, k--) {
-        off[i] += (s32)src;
-        Tim_Load(&img, (u32*)(u32)off[i]);
+    for (i = 0, k = 7; i < 4; k--, i++) {
+        w[i] += (s32)w;
+        Tim_Load(&img, (u32*)(u32)w[i]);
         if (i != 3) {
-            e = (VramPage*)&t[(n - 1) * 0x58 + k * 4];
-            r.x = (e->page & 0xF) << 6;
-            r.y = e->y + ((e->page & 0x10) << 4);
+            r.x = (gVramLayout[n - 1].slot[k].page & 0xF) << 6;
+            r.y = gVramLayout[n - 1].slot[k].y + ((gVramLayout[n - 1].slot[k].page & 0x10) << 4);
             r.w = img.prect->w;
             r.h = img.prect->h;
             LoadImage(&r, img.paddr);
@@ -3167,35 +3128,22 @@ void Pal_LoadToVram(u16* p, u8* src) {
             }
         }
     }
-    n--;
-    for (i = 0, sel = D_8006B4EC, o = off; i < 12; i++) {
-        pal = (u32*)(u32)(o[8] += (s32)src);
-        r.x = ((gVramLayout[n].slot[sel->slot].page & 0xF) << 6) + ((PalSlot(*)[22])D_80053254)[n][sel->slot].x +
-              (s16)(i % ((PalSlot(*)[22])D_80053254)[n][sel->slot].cols) * ((PalSlot(*)[22])D_80053254)[n][sel->slot].step;
-        slot = sel->slot;
-        o++;
-        sel++;
+    for (i = 0; i < 12; i++) {
+        pal = ((s32*)src)[i + 8] += (s32)w;
+        r.x = ((gVramLayout[n - 1].slot[D_8006B4EC[i].slot].page & 0xF) << 6)
+              + (D_80053254[n - 1].slot[D_8006B4EC[i].slot].x
+                 + (s16)(i % D_80053254[n - 1].slot[D_8006B4EC[i].slot].cols)
+                       * D_80053254[n - 1].slot[D_8006B4EC[i].slot].w);
+        r.y = ((gVramLayout[n - 1].slot[D_8006B4EC[i].slot].page & 0x10) << 4)
+              + (D_80053254[n - 1].slot[D_8006B4EC[i].slot].y
+                 + (s16)(i / D_80053254[n - 1].slot[D_8006B4EC[i].slot].cols));
         r.w = 16;
         r.h = 1;
-        r.y = ((gVramLayout[n].slot[slot].page & 0x10) << 4) + ((PalSlot(*)[22])D_80053254)[n][slot].y +
-              (s16)(i / ((PalSlot(*)[22])D_80053254)[n][slot].cols);
-        LoadImage(&r, pal);
+        LoadImage(&r, (u32*)(u32)pal);
         gPalClutIds[i] = (r.y << 6) | ((r.x >> 4) & 0x3F);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Pal_LoadToVram);
-#endif
 
-#ifdef NON_MATCHING
-// TexRects_Load (I): 243 instructions (the count matches) — register and spill allocation (the original keeps src,
-// numPlayers, (n-1)*11, i*4, i*0x1C on the stack); permuter (900 s) — 8595 → 5645
-// TexPos (struct below): texture location within the page and palette count
-// Checked against asm 2026-12-14: logic matches.
-// TexRects_Load (I): 243 інструкції (кількість збігається) — розподіл регістрів і спілів (оригінал тримає src,
-// numPlayers, (n-1)*11, i*4, i*0x1C на стеку); permuter (900 с) — 8595 → 5645
-// TexPos (структура нижче): розташування текстури в сторінці й кількість палітр
-// Звірено з asm 2026-12-14: логіка збігається.
 typedef struct {
     /* 0x0 */ u8 u;
     /* 0x1 */ u8 v;
@@ -3203,55 +3151,61 @@ typedef struct {
 } TexPos;
 extern TexPos D_8006B4C0[];
 extern Rect16 D_8005B398;
+
+// Loads the file src of 11 texture rectangles into VRAM slot 13 of the layout for the current player count: position
+// inside the page and palette count from D_8006B4C0, result in gTexRects (u/v/w/h in texels, texture page — the first
+// one semi-transparent — and CLUT ids). Then clears the 32x1 strip D_8005B398 next to them
+// Завантажує файл src з 11 текстурних прямокутників у слот VRAM 13 розкладки для поточної кількості гравців: місце на
+// сторінці й кількість палітр — з D_8006B4C0, результат — у gTexRects (u/v/w/h у текселях, текстурна сторінка — перша
+// напівпрозора — і CLUT). Далі очищає поруч смужку 32x1 D_8005B398
 void TexRects_Load(u16* p, u8* src) {
     Rect16 r;
     TIM_IMAGE img;
     s32 buf[16];
     s32* w;
-    u8* t;
-    TexRect* e;
-    s32 n;
+    s32 n = gGameState->numPlayers;
     s32 i;
     s32 j;
-    s32 k;
+    s32 k = 0;
+    s32 pal;
+    TexRect* e;
 
-    k = 0;
-    w = (s32*)src;
-    n = gGameState->numPlayers;
-    t = (u8*)&gVramLayout[n - 1];
     for (i = 0; i < 11; i++) {
-        w[i] += (s32)src;
         e = &gTexRects[i];
+        w = (s32*)src;
+        w[i] += (s32)w;
         Tim_Load(&img, (u32*)(u32)w[i]);
-        r.x = D_8006B4C0[i].u + ((t[0x36] & 0xF) << 6);
-        r.y = D_8006B4C0[i].v + (t[0x35] + ((t[0x36] & 0x10) << 4));
+        r.x = ((gVramLayout[n - 1].slot[13].page & 0xF) << 6) + D_8006B4C0[i].u;
+        r.y = ((gVramLayout[n - 1].slot[13].page & 0x10) << 4) + gVramLayout[n - 1].slot[13].y + D_8006B4C0[i].v;
         r.w = img.prect->w;
         r.h = img.prect->h;
         e->u = D_8006B4C0[i].u * 4;
-        e->v = ((t[0x36] & 0x10) << 4) + t[0x35] + D_8006B4C0[i].v;
+        e->v = ((gVramLayout[n - 1].slot[13].page & 0x10) << 4) + gVramLayout[n - 1].slot[13].y + D_8006B4C0[i].v;
         e->w = r.w * 4;
         e->h = img.prect->h;
         LoadImage(&r, img.paddr);
         if (i == 0) {
-            e->tpage = ((r.y & 0x100) >> 4) | ((r.x & 0x3FF) >> 6) | 0x40 | ((r.y & 0x200) << 2);
+            e->tpage = ((r.y & 0x100) >> 4) | (s32)(((r.x & 0x3FF) >> 6) | 0x40U) | ((r.y & 0x200) << 2);
         } else {
             e->tpage = ((r.y & 0x100) >> 4) | ((r.x & 0x3FF) >> 6) | ((r.y & 0x200) << 2);
         }
         e->nclut = D_8006B4C0[i].nclut;
         for (j = 0; j < e->nclut; j++) {
-            ((s32*)src)[k + 22] += (s32)src;
-            r.x = ((t[0x36] & 0xF) << 6) + (*(u16*)&D_80053254[(n - 1) * 0xB0 + 0x68] +
-                                             (k % D_80053254[(n - 1) * 0xB0 + 0x6C]) * D_80053254[(n - 1) * 0xB0 + 0x6E]);
-            r.y = ((t[0x36] & 0x10) << 4) + (*(u16*)&D_80053254[(n - 1) * 0xB0 + 0x6A] + k / D_80053254[(n - 1) * 0xB0 + 0x6C]);
+            pal = ((s32*)src)[k + 22] += (s32)w;
+            r.x =
+                ((gVramLayout[n - 1].slot[13].page & 0xF) << 6)
+                + (D_80053254[n - 1].slot[13].x + (k % D_80053254[n - 1].slot[13].cols) * D_80053254[n - 1].slot[13].w);
+            r.y = ((gVramLayout[n - 1].slot[13].page & 0x10) << 4)
+                  + (D_80053254[n - 1].slot[13].y + k / D_80053254[n - 1].slot[13].cols);
             r.w = 16;
             r.h = 1;
-            LoadImage(&r, (u32*)(u32)((s32*)src)[k++ + 22]);
+            LoadImage(&r, (u32*)(u32)pal);
+            k++;
             e->clut[j] = (r.y << 6) | ((r.x >> 4) & 0x3F);
         }
     }
-    t = (u8*)&gVramLayout[n - 1];
-    D_8005B398.x = ((t[0x36] & 0xF) << 6) + 12;
-    D_8005B398.y = t[0x35] + ((t[0x36] & 0x10) << 4) + 0x78;
+    D_8005B398.x = ((gVramLayout[n - 1].slot[13].page & 0xF) << 6) + 12;
+    D_8005B398.y = ((gVramLayout[n - 1].slot[13].page & 0x10) << 4) + gVramLayout[n - 1].slot[13].y + 0x78;
     D_8005B398.w = 0x20;
     D_8005B398.h = 1;
     for (i = 15; i >= 0; i--) {
@@ -3259,9 +3213,6 @@ void TexRects_Load(u16* p, u8* src) {
     }
     LoadImage(&D_8005B398, (u32*)buf);
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", TexRects_Load);
-#endif
 
 void func_80062384(s32 a, u8* c) {
     D_800523D0[0x28] = c[0];

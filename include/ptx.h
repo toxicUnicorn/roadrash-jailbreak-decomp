@@ -133,10 +133,10 @@ s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused);
 s32 Ptx_DropKey(s32 key, s32 g);
 s32 PtxGrp_Release(s32 id, s32 kind, s32 g);
 
-// Texture placement in the VRAM grid (D_80053254, 8 bytes): start, step in cells and their count per row. The
-// TexGrid D_80053254[][22] array itself is declared in the TUs that use it: overlay I reads it as bytes (u8[])
+// Texture placement in the VRAM grid (D_80053254, 8 bytes): start, step in cells and their count per row. The array
+// itself is declared in the TUs that use it: TexGrid [][22] in the EXE, TexLayout [] in overlay I
 // Розміщення текстури в сітці VRAM (D_80053254, 8 байтів): початок, крок по клітинках і їх кількість у рядку. Сам
-// масив TexGrid D_80053254[][22] оголошено в TU, що ним користуються: оверлей I читає його як байти (u8[])
+// масив оголошено в TU, що ним користуються: TexGrid [][22] в EXE, TexLayout [] в оверлеї I
 typedef struct {
     /* 0x0 */ s16 x;
     /* 0x2 */ s16 y;
@@ -145,6 +145,12 @@ typedef struct {
     /* 0x6 */ u8 w;
     /* 0x7 */ u8 pad7;
 } TexGrid;
+
+// Texture placement for one player count: the same 22 slots as in VramLayout
+// Розміщення текстур для однієї кількості гравців: ті самі 22 слоти, що й у VramLayout
+typedef struct {
+    /* 0x00 */ TexGrid slot[22];
+} TexLayout;
 
 // Block header in a texture file
 // Заголовок блоку у файлі текстур
