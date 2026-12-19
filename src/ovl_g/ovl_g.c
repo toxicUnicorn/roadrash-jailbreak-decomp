@@ -30780,21 +30780,8 @@ s32 Coll_PointVsBikeOct(u8* r, u8* p, s32 rad, s32* out, s32* dep) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_PointVsBikeOct);
 #endif
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block: frame heights, the margin and the Obj_InFrontOfPlayers
-// condition; the rest structurally).
-// Coll_RacerVsObject (G, 2026-10-28, from Ghidra): 89 structural mismatches of 579. Known causes: GCC turns `again =
-// attached & (own == 0)` into a branch (the original: sltiu/and in the jal delay slot); the kind check `*o >> 5 == 6`
-// (the original: xori/bnez); t = along ± len (the original keeps −len separately) and across ± wid (the original does
-// not fold `across + −wid` into a subtraction); s2/s4/s5 allocation for fast/wid/len; the store into D_800CCE48 and the
-// ending.
-// Звірено з asm 2026-12-14: логіка збігається (поблоково — висоти рамки, запас margin і умова Obj_InFrontOfPlayers;
-// решта структурно).
-// Coll_RacerVsObject (G, 2026-10-28, з Ghidra): 89 структурних розбіжностей з 579. Відомі причини: `again = attached &
-// (own == 0)` GCC робить переходом (оригінал — sltiu/and у слоті затримки jal); перевірка виду `*o >> 5 == 6` (оригінал
-// — xori/bnez); t = along ± len (оригінал тримає −len окремо) і across ± wid (оригінал не згортає `across + −wid` у
-// віднімання); розподіл s2/s4/s5 для fast/wid/len; запис у D_800CCE48 і кінцівка.
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+
 // Checks the collision of racer r with object o (kind in the upper bits of *o, 6 is another racer): first by the height
 // of frame 0xC4 (with 0x600 in 0x238 the whole frame, otherwise the top of the front and the bottom of the rear
 // corners) against the object's 0x8C/0x58; then in the plane: via Coll_PointVsBikeOct near the edge (angle 0x2A4 up to
@@ -30815,7 +30802,6 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
     s32 own;
     s32 moved;
     s32 flag;
-    u32 i;
     s32 hi;
     s32 lo;
     s32 y;
@@ -30824,25 +30810,31 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
     s32 hit;
     s32 again;
     s32 attached;
-    s32 fast;
     s32 along;
     s32 across;
     s32 wid;
     s32 len;
     s32 lim;
-    s32 a;
     s16* d;
     s32 side;
+    s32 isRacer;
+    s32 idle;
+    // sin/cos index, then the "fast" flag (speed over 0x100000)
+    // індекс sin/cos, далі ознака «швидко» (швидкість понад 0x100000)
+    s32 idx;
+    s32 back;
 
     own = 0;
-    if (((u8*)r->unk340) == o) {
+    if ((u8*)r->unk340 == o) {
         own = *(u8*)((u8*)r + 0x235) >> 7;
     }
-    if (((u8*)r->markNode) == o && own == 0) {
+    if ((u8*)r->markNode == o && own == 0) {
         return;
     }
     moved = Racer_HeadingFromMove(r);
     if (r->u238.flags & 0x600) {
+        u32 i;
+
         lo = hi = ((s32*)((u8*)r + 0xC4))[1];
         for (i = 1; i < 8; i++) {
             y = ((s32*)((u8*)r + 0xC4))[i * 3 + 1];
@@ -30853,24 +30845,30 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
             }
         }
     } else {
+        u32 i;
+        u32 j;
+
         hi = ((s32*)((u8*)r + 0xC4))[1];
         lo = ((s32*)((u8*)r + 0xC4))[4 * 3 + 1];
-        for (i = 5; i < 8; i++) {
-            if (hi < ((s32*)((u8*)r + 0xC4))[(i - 4) * 3 + 1]) {
-                hi = ((s32*)((u8*)r + 0xC4))[(i - 4) * 3 + 1];
+        for (i = 5, j = 1; i < 8; j++, i++) {
+            if (hi < ((s32*)((u8*)r + 0xC4))[j * 3 + 1]) {
+                hi = ((s32*)((u8*)r + 0xC4))[j * 3 + 1];
             }
             if (((s32*)((u8*)r + 0xC4))[i * 3 + 1] < lo) {
                 lo = ((s32*)((u8*)r + 0xC4))[i * 3 + 1];
             }
         }
     }
-    if (*(s32*)(o + 0x8C) < r->unk1F8[1] - hi) {
+    hi = r->unk1F8[1] - hi;
+    if (*(s32*)(o + 0x8C) < hi) {
         return;
     }
-    if (*(u16*)o >> 5 == 6) {
+    isRacer = *(u16*)o >> 5 == 6;
+    if (isRacer) {
+        lo = r->unk1F8[1] - lo;
+        below = *(s32*)(o + 0x58) < lo;
         flag = 0;
-        below = *(s32*)(o + 0x58) < r->unk1F8[1] - lo;
-        margin = SEL01(below, *(s32*)(o + 0x84), *(s32*)(o + 0x54)) - 0x10;
+        margin = Select01(below, *(s32*)(o + 0x54), *(s32*)(o + 0x84)) - 0x10;
         if (margin > 0x10000) {
             flag = below & 1;
         }
@@ -30883,20 +30881,21 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
         k = 6;
         attached = 0;
         t = 0;
-        if (((u8*)r->unk358) != NULL) {
+        if (r->unk358 != NULL) {
             attached = *(u32*)((u8*)r + 0x440) != 0;
         }
-        again = attached & (own == 0);
+        idle = own == 0;
+        again = attached & idle;
         if (Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000) != 0 && r->u260.bike.unk2A4 > -0x1921F
             && r->u260.bike.unk2A4 <= 0x1921E && r->u260.bike.unk2A4 != 0) {
             k = Coll_PointVsBikeOct(r, o, margin, v, &t);
             hit = k < 6;
         } else {
             if (moved) {
-                a = Fix_Atan2(r->rot[3][0] << 4, r->rot[3][2] << 4);
-                r->unk124 = a;
-                r->unk128 = ((s16*)gSinCosTbl)[((a & 0xFFF) << 1) | 1] << 4;
-                r->unk12C = ((s16*)gSinCosTbl)[(r->unk124 & 0xFFF) << 1] << 4;
+                r->unk124 = Fix_Atan2(r->rot[3][0] << 4, r->rot[3][2] << 4);
+                idx = (r->unk124 & 0xFFF) << 1;
+                r->unk128 = ((s16*)gSinCosTbl)[idx | 1] << 4;
+                r->unk12C = Trig_SinInl(r->unk124);
             }
             hit = 0;
             len = r->unk134 + margin;
@@ -30905,27 +30904,38 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
                   + Fix_Mul64(r->unk128, *(s32*)(o + 0x14) - r->z);
             across = Fix_Mul64(r->unk128, *(s32*)(o + 0xC) - r->x)
                    + Fix_Mul64(-r->unk12C, *(s32*)(o + 0x14) - r->z);
-            fast = r->speed > 0x100000;
-            lim = SEL01(fast, 0, Fix_Mul64(D_800CCE38, r->speed));
+            idx = r->speed > 0x100000;
+            lim = SEL01(idx, 0, Fix_Mul64(D_800CCE38, r->speed));
             if (along < len && -len - lim < along) {
                 t = ((s16*)gSinCosTbl)[(((u32)(r->u260.bike.unk27C * 0xA3) >> 14) & 0xFFF) << 1] << 4;
                 t = Fix_Mul64(t, r->unk138);
                 if (r->u260.bike.unk27C < 0) {
                     if (across < wid) {
-                        hit = t - wid < across;
+                        hit = across > t - wid;
                     }
                 } else if (across < wid + t) {
-                    hit = -wid < across;
+                    back = -wid;
+                    hit = back < across;
                 }
             }
             if (hit) {
                 if (ABS(across) - margin < 0x2147) {
-                    t = along + len + (along > 0 ? len * -2 : SEL01(fast, 0, len * -2));
-                    k = (along > 0) ? 3 : fast * 2 + 1;
+                    lim = -len - len;
+                    t = along + (along > 0 ? len + lim : len + (-idx & lim));
+                    if (along > 0) {
+                        k = 3;
+                    } else {
+                        k = idx * 2 + 1;
+                    }
                     v[0] = Fix_Mul64(r->unk12C, t);
                     v[2] = Fix_Mul64(r->unk128, t);
                 } else {
-                    t = across + (across < 0 ? wid : -wid);
+                    back = -wid;
+                    if (across < 0) {
+                        t = across + wid;
+                    } else {
+                        t = across + back;
+                    }
                     k = SEL01(across >= 0, 0, 2);
                     v[0] = Fix_Mul64(r->unk128, t);
                     v[2] = -Fix_Mul64(r->unk12C, t);
@@ -30962,7 +30972,7 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
             again = 2;
         }
         if (again) {
-            r = ((u8*)r->unk358);
+            r = (Racer*)r->unk358;
             moved = 1;
         }
     } while (again == 1);
@@ -30974,7 +30984,7 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
                 dir[0] = -r->rot[3][0];
                 dir[1] = -r->rot[3][1];
                 dir[2] = -r->rot[3][2];
-                Vec3_AddScaledS(v, dir, r->unk134 - *(s32*)(((u8*)r->unk358) + 0x134), v);
+                Vec3_AddScaledS(v, dir, r->unk134 - ((Racer*)r->unk358)->unk134, v);
                 v[0] += best.v[0];
                 v[1] += best.v[1];
                 v[2] += best.v[2];
@@ -31014,10 +31024,8 @@ void Coll_RacerVsObject(Racer* r, u8* o) {
         }
     }
 }
+
 #undef SEL01
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_RacerVsObject);
-#endif
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches.
