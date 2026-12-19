@@ -610,204 +610,183 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     return n;
 }
 
-#ifdef NON_MATCHING
 Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x);
-// 171 structural: as in Route_StepFwd — the original keeps o on the stack, n in s8 (frame 88, ours 96); permuter gave
-// only hacks
+
+static inline s32 RouteSeg_EdgeIdxBack(RouteSeg* seg, s32 dir) {
+    s32 i = seg->first;
+
+    if (dir > 0) {
+        return i;
+    }
+    i--;
+    return i + seg->count;
+}
+
+// RouteSeg_EdgeNode for moving backwards: the last node for dir == 0 too
+// RouteSeg_EdgeNode для руху назад: останній вузол і тоді, коли dir == 0
+static inline RouteNode* RouteSeg_EdgeNodeBack(RouteNode* nodes, RouteSeg* seg, s32 dir) {
+    return &nodes[RouteSeg_EdgeIdxBack(seg, dir)];
+}
+
 // Mirror of Route_StepFwd for moving backwards (dir < 0): the previous node of the section; otherwise the section that
 // the track file leads to (RouteGrp_BackRoutes), an Ent104 node boundary or a fork (up to mode variants via IdTables).
 // Writes the variants into nx (x — directions), returns their count
-// Checked against asm 2026-12-14: fixed — the original calls RouteGrp_BackRoutes (all three calls), not
-// RouteGrp_FwdRoutes as in Route_StepFwd.
-// 171 структурна: як у Route_StepFwd — оригінал тримає o на стеку, n у s8 (кадр 88, у нас 96); permuter дав лише хаки
 // Дзеркало Route_StepFwd для руху назад (dir < 0): попередній вузол ділянки; інакше ділянка, на яку веде файл траси
 // (RouteGrp_BackRoutes), межа вузла Ent104 або розгалуження (до mode варіантів за IdTables). Варіанти пише в nx (x —
 // напрямки), повертає їх кількість
-// Звірено з asm 2026-12-14: виправлено — оригінал викликає RouteGrp_BackRoutes (усі три виклики), а не
-// RouteGrp_FwdRoutes, як у Route_StepFwd.
 s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
-    RouteNode* node;
-    s32 n = 0;
-    s32 k = -1;
     Ent20List* l = at->list;
     RouteEnt* r = at->route;
+    RouteNode* node = NULL;
+    s32 n = 0;
+    Ent24* lk = (Ent24*)-1; // also holds the link id until the search below / також тримає id зв'язку до пошуку нижче
+    s32 st = 0;
     RouteSeg* seg = at->seg;
     RouteNode* orig = at->node;
     Ent12* ref = at->item;
-    s32 st = 0;
     Ent20List* old;
     Ent104* t;
-    Ent24* lk;
     Ent12* g;
-    Ent12* e;
     Ent12* f;
+    RouteAt* d;
     Ent12* P32 buf[4];
     s32 cnt;
     s32 i;
-    s32 idx;
 
-    node = NULL;
     if (orig->idx != 0) {
         node = orig;
-        node -= 1;
+        node--;
+        r = NULL;
         st = 1;
-        r = NULL;
-        goto end;
-    }
-    old = l;
-    if (l->unk10 == 0) {
+    } else if (old = l, l->unk10 == 0) {
         l = RouteGrp_BackRoutes((s32)o, &l->unk0, -1);
-        if (l == NULL) {
-            goto end;
-        }
-        if (l->unk10 == 0) {
-        routes:
-            r = l->routes;
-            goto found;
-        }
-        k = old->unk8;
-        goto link;
-    }
-    t = func_80039AFC(l->unk0);
-    if (t == NULL) {
-        goto end;
-    }
-    if (l->unkC == 1) {
-        lk = func_8003A37C(t, r->lo);
-        if (lk != NULL) {
-            l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
-        }
-        if (l == NULL || lk == NULL) {
-            goto end;
-        }
-        if (l->unk10 == 0) {
-            goto routes;
-        }
-        goto id;
-    }
-    if (r->hi == 0) {
-        lk = func_8003A37C(t, r->lo);
-        if (lk == NULL) {
-            goto end;
-        }
-        if (lk->unk2 > 0) {
-            g = IdTables_FindInList(l->unk0);
-            if (g == NULL) {
-                goto end;
-            }
-            cnt = IdTables_CollectKind((ItemGroup*)g, lk->id, buf, mode);
-            if (cnt <= 0 || cnt >= mode) {
-                goto end;
-            }
-            for (i = 0; i < cnt; i++) {
-                e = buf[i];
-                f = func_80039C38((RefHolder*)e);
-                if (f == NULL) {
-                    continue;
-                }
-                r = &l->routes[f->unk2];
-                seg = &l->segs[r->seg + f->unk4];
-                if (e->unk6 > 0) {
-                    idx = seg->first;
-                    if (f->kind <= 0) {
-                        idx = seg->first - 1 + seg->count;
-                    }
-                    node = &l->nodes[idx];
-                    x[n] = f->kind;
-                } else {
-                    idx = seg->first;
-                    if (f->kind > 0) {
-                        idx = seg->first - 1 + seg->count;
-                    }
-                    node = &l->nodes[idx];
-                    x[n] = -f->kind;
-                }
-                nx->at[n].grp = g;
-                nx->at[n].unk14 = at->unk14;
-                nx->at[n].list = l;
-                nx->at[n].unk10 = at->unk10;
-                nx->at[n].route = r;
-                nx->at[n].seg = seg;
-                nx->at[n].node = node;
+        if (l != NULL) {
+            r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, old->unk8);
+            if (r != NULL) {
                 st = 1;
-                nx->at[n].item = e;
-                n++;
             }
-            goto end;
         }
-        l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
-        r = NULL;
-        if (l == NULL) {
-            goto found;
-        }
-    id:
-        k = lk->id;
-    link:
-        r = (RouteEnt*)func_80039C90((Ent32Holder*)l, k);
-    found:
-        if (r != NULL) {
-            st = 1;
-        }
-        goto end;
-    }
-    r = NULL;
-    if (ref != NULL) {
-        f = func_80039C38((RefHolder*)ref);
-        if (ref->unk6 > 0) {
-            if (f->kind > 0) {
-                k = ref->kind;
+    } else {
+        t = func_80039AFC(l->unk0);
+        if (t != NULL) {
+            if (l->unkC == 1) {
+                lk = func_8003A37C(t, r->lo);
+                if (lk != NULL) {
+                    l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
+                }
+                if (l != NULL && lk != NULL) {
+                    r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                    if (r != NULL) {
+                        st = 1;
+                    }
+                }
+            } else if (r->hi == 0) {
+                lk = func_8003A37C(t, r->lo);
+                if (lk != NULL) {
+                    if (lk->unk2 > 0) {
+                        g = IdTables_FindInList(l->unk0);
+                        if (g != NULL) {
+                            cnt = IdTables_CollectKind((ItemGroup*)g, lk->id, buf, mode);
+                            if (cnt > 0 && cnt < mode) {
+                                for (i = 0; i < cnt; i++) {
+                                    ref = buf[i];
+                                    f = func_80039C38((RefHolder*)ref);
+                                    if (f != NULL) {
+                                        r = &l->routes[f->unk2];
+                                        seg = &l->segs[r->seg + f->unk4];
+                                        if (ref->unk6 > 0) {
+                                            node = RouteSeg_EntryNodeFwd(l, seg, f);
+                                            x[n] = f->kind;
+                                        } else {
+                                            node = RouteSeg_EntryNodeBack(l, seg, f);
+                                            x[n] = -f->kind;
+                                        }
+                                        d = &nx->at[n];
+                                        d->unk14 = at->unk14;
+                                        d->unk10 = at->unk10;
+                                        d->list = l;
+                                        d->route = r;
+                                        d->seg = seg;
+                                        d->node = node;
+                                        d->grp = g;
+                                        d->item = ref;
+                                        n++;
+                                        st = 1;
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
+                        r = NULL;
+                        if (l != NULL) {
+                            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                        }
+                        if (r != NULL) {
+                            st = 1;
+                        }
+                    }
+                }
             } else {
-                k = ref->unkA;
+                if (ref != NULL) {
+                    f = func_80039C38((RefHolder*)ref);
+                    if (ref->unk6 > 0) {
+                        lk = (Ent24*)(ref->unkA);
+                        if (f->kind > 0) {
+                            lk = (Ent24*)(ref->kind);
+                        }
+                    } else {
+                        lk = (Ent24*)(ref->kind);
+                        if (f->kind > 0) {
+                            lk = (Ent24*)(ref->unkA);
+                        }
+                    }
+                }
+                r = NULL;
+                lk = func_8003A37C(t, (s32)lk);
+                if (lk != NULL) {
+                    r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                }
+                if (r != NULL) {
+                    seg = &l->segs[r->seg];
+                    node = RouteSeg_EdgeNodeBack(l->nodes, seg, lk->unk2);
+                    *x = lk->unk2;
+                    st = 2;
+                }
             }
-        } else if (f->kind > 0) {
-            k = ref->unkA;
-        } else {
-            k = ref->kind;
         }
     }
-    lk = func_8003A37C(t, k);
-    if (lk != NULL) {
-        r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+    if (st != 0) {
+        if (n == 0) {
+            n = 1;
+            d = &nx->at[0];
+            if (r == NULL && (seg == at->seg || node == orig)) {
+                d->seg = at->seg;
+                d->node = node;
+            } else {
+                if (st != 2) {
+                    seg = &l->segs[r->seg];
+                    node = &l->nodes[seg->first + seg->count - 1];
+                    *x = -1;
+                }
+                d->unk14 = at->unk14;
+                d->unk10 = at->unk10;
+                d->list = l;
+                d->route = r;
+                d->seg = seg;
+                d->node = node;
+                d->grp = NULL;
+                d->item = NULL;
+            }
+        }
+    } else {
+        d = &nx->at[n];
+        d->seg = at->seg;
+        d->node = at->node;
+        n++;
     }
-    if (r != NULL) {
-        seg = &l->segs[r->seg];
-        node = &l->nodes[lk->unk2 <= 0 ? seg->first - 1 + seg->count : seg->first];
-        st = 2;
-        *x = lk->unk2;
-    }
-end:
-    if (st == 0) {
-        nx->at[n].seg = at->seg;
-        nx->at[n].node = at->node;
-        return n + 1;
-    }
-    if (n != 0) {
-        return n;
-    }
-    n = 1;
-    if (r == NULL && (seg == at->seg || node == orig)) {
-        nx->at[0].seg = at->seg;
-        nx->at[0].node = node;
-        return n;
-    }
-    if (st != 2) {
-        seg = &l->segs[r->seg];
-        *x = -1;
-        node = &l->nodes[seg->first - 1 + seg->count];
-    }
-    nx->at[0].unk10 = at->unk10;
-    nx->at[0].list = l;
-    nx->at[0].route = r;
-    nx->at[0].seg = seg;
-    nx->at[0].node = node;
-    nx->at[0].unk14 = at->unk14;
-    nx->at[0].grp = NULL;
-    nx->at[0].item = NULL;
     return n;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_StepBack);
-#endif
 
 s32 Fix_Mul64(s32 a, s32 b);
 s32 Vec3S_Normalize(s16* v); // normalizes an s16 vector (4.12) in place, returns the squared length before normalization / нормує вектор s16 (4.12) на місці, повертає квадрат довжини до нормування
