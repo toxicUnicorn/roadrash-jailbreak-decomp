@@ -41261,7 +41261,6 @@ void Hud_DrawOt(s32 i) {
     DrawOTag(D_8005B5A8);
 }
 
-#ifdef NON_MATCHING
 // 81 structural (2026-10-29: hits[numHits - 1], u8 table D_80054114). func_800C8D4C (ovl_g, race mode events by
 // gGameState->unk39: 1 — finish by time D_8005ACC8 and camera on D_8005B330, 2 — player crash (camera on the pair's
 // bike), 3 — placing opponents of the same team, 4 — all others fall, 5 — time on the scoreboard): first draft,
@@ -41283,24 +41282,37 @@ void Race_PlaceStartObjects(s32 a);
 #define PW(o) (*(s32*)((u8*)gPlayer1Racer + (o)))
 #define RW(o) (*(s32*)((u8*)r + (o)))
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+extern Racer* P32 gPlayer1Racer;
+extern u8* P32 D_8005B330;
+extern s32 D_8005ACC0;
+extern s32 D_8005ACC4;
+extern u8 D_80054114[];
+extern s32 D_800CE5A8[];
+void Race_PlaceStartObjects(s32 a);
+
+// Race mode events by gGameState->unk39: 1 — finish by time D_8005ACC8 with the camera on D_8005B330, 2 — player crash
+// (camera on the pair's bike), 3 — placing the opponents of the player's team along the route from D_80053174[3],
+// 4 — everyone outside the team falls, 5 — the time on the scoreboard. Returns nonzero when the player is finished
+// Події режиму гонки за gGameState->unk39: 1 — фініш за часом D_8005ACC8 з камерою на D_8005B330, 2 — аварія гравця
+// (камера на мотоцикл пари), 3 — розставлення суперників із команди гравця вздовж маршруту від D_80053174[3],
+// 4 — падають усі, хто не з команди, 5 — час на табло. Повертає не нуль, коли гравець закінчив
 s32 func_800C8D4C(void) {
     Racer* r;
     s32 off = D_8005ADF0.unk0 << 16;
     s32 res = 0;
     s32 n;
-    s32 st;
-    u8 kind;
-    u8* m;
+    s32 kind;
+    s32 dir;
+    RacerList* l;
+    ModelObj* m;
     Player* p;
     s16 q[2];
 
     switch (gGameState->unk39) {
     case 1:
-        PW(0x2C0) = 0;
+        gPlayer1Racer->u260.bike.nitroTimer = 0;
         gPlayer1Racer->unk234 &= ~0x200;
-        res = D_8005ACC8 < gGameState->frame;
+        res = gGameState->frame > D_8005ACC8;
         if (res) {
             *(s32*)((u8*)gPlayer1Racer->unk43C + 0x28) = gGameState->frame;
             *((u8*)gPlayer1Racer->unk43C + 0x27) = 0xFA;
@@ -41317,83 +41329,78 @@ s32 func_800C8D4C(void) {
         }
         break;
     case 2:
-        PW(0x2C0) = 0;
-        PW(0x39C) = 0;
+        gPlayer1Racer->u260.bike.nitroTimer = 0;
+        gPlayer1Racer->unk39C = 0;
         gPlayer1Racer->unk230 |= 0x28000000;
         gPlayer1Racer->unk234 &= ~0x200;
-        st = gPlayer1Racer->hits[gPlayer1Racer->numHits - 1].type;
-        res = 0;
-        if (st != 0) {
-            res = 1;
-            if (st != 0x12) {
-                func_800BCD10((u8*)gPlayer1Racer);
-                q[0] = 2;
-                q[1] = 0xE0;
-                HitHist_Push(q, 0, gPlayer1Racer);
-                *((u8*)gPlayer1Racer->unk43C + 0x45) = 0x40;
-                Vec3_AddScaledS((s32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x154) + 0x14),
-                                (s16*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x154) + 0xE), *(s32*)((u8*)gPlayer1Racer + 0x15C),
-                                D_800CE5A8);
-                p = &gPlayers[gPlayer1Racer->unkAC];
-                p->unk308 = 3;
-                p->unk2F0 = (s32*)((u8*)gPlayer1Racer->unk358->model + 0xB8);
-                p->unk2F4 = (s16*)((u8*)gPlayer1Racer->unk358->model + 0x140);
-                p->unk228 |= 0x12;
-                func_8008A998((u8*)p, 0xC);
-                res = 0;
-            }
+        kind = gPlayer1Racer->hits[gPlayer1Racer->numHits - 1].type;
+        if (kind == 0) {
+            return 0;
         }
+        if (kind == 0x12) {
+            return 1;
+        }
+        func_800BCD10((u8*)gPlayer1Racer);
+        q[0] = 2;
+        q[1] = 0xE0;
+        HitHist_Push(q, 0, gPlayer1Racer);
+        *((u8*)gPlayer1Racer->unk43C + 0x45) = 0x40;
+        Vec3_AddScaledS((s32*)((u8*)gPlayer1Racer->at.node + 0x14), (s16*)((u8*)gPlayer1Racer->at.node + 0xE), gPlayer1Racer->at.unk14,
+                        D_800CE5A8);
+        p = &gPlayers[gPlayer1Racer->unkAC];
+        p->unk308 = 3;
+        p->unk2F0 = &gPlayer1Racer->unk358->model->x;
+        p->unk2F4 = &gPlayer1Racer->unk358->model->unk140;
+        p->unk228 |= 0x12;
+        func_8008A998((u8*)p, 0xC);
         break;
     case 3:
         gPlayer1Racer->unk230 &= ~0x28000000;
         *((u8*)gPlayer1Racer->unk43C + 0x45) = D_8005ADF0.unk1;
         D_8005ACC0 = 1;
-        D_8005B2E8 = 1;
-        if (D_80053174[4].pos < D_80053174[3].pos) {
-            D_8005B2E8 = -1;
-        }
-        kind = gPlayer1Racer->unk43C->unk1;
+        D_8005B2E8 = D_80053174[4].pos < D_80053174[3].pos ? -1 : 1;
+        kind = gPlayer1Racer->unk43C->unk1 & 0xF;
         if (D_8005B2E8 < 0) {
             off = -off;
         }
-        r = gRacerList[0].first;
-        for (n = *gRacerList[0].lastIndex; n >= 0; n--) {
-            if ((r->unk43C->unk1 & 0xF) == (kind & 0xF) && r != gPlayer1Racer) {
-                RW(0x168) = D_80053174[3].key;
-                RW(0x16C) = D_8005B2E8;
-                RW(0x39C) = 0;
+        l = gRacerList;
+        r = l->first;
+        for (n = *l->lastIndex; n >= 0; n--) {
+            if ((r->unk43C->unk1 & 0xF) == kind && r != gPlayer1Racer) {
+                r->route.key = D_80053174[3].key;
+                r->route.pos = (D_80053174[3].pos << 16) + off;
+                r->route.dir = D_8005B2E8;
+                r->unk39C = 0;
                 r->speed = 0;
-                RW(0x170) = (D_80053174[3].pos << 16) + off;
                 *((u8*)r->unk43C + 0x45) = D_8005ADF0.unk1;
-                RW(0x2C0) = 0;
+                r->u260.bike.nitroTimer = 0;
                 r->unk234 &= ~0x200;
                 off += D_8005B2E8 < 0 ? -0x60000 : 0x60000;
                 func_800903F4((u8*)r, 1);
-                m = (u8*)r->model;
-                *(s16*)((u8*)r + 0x3BC) = 1;
-                ModelVar_Select(m, D_80054114[*(s32*)(m + 0xB4)]);
-                *(u32*)(m + 0x24) = (*(u32*)(m + 0x24) & ~0x3F000) | (((kind & 0xF) ? 4 : 8) << 12);
+                m = (ModelObj*)r->model;
+                r->hits[0].type = 1;
+                ModelVar_Select(m, D_80054114[((Racer*)m)->state]);
+                MODEL_FLAGS(m)->pal = kind == 0 ? 8 : 4;
             }
-            r = (Racer*)((u8*)r + gRacerList[0].stride);
+            r = (Racer*)((u8*)r + l->stride);
         }
-        res = 0;
         break;
     case 4:
         D_8005ACC0 = 0;
         D_8005ACC4 = 0;
         gPlayer1Racer->unk230 |= 0x28000000;
-        kind = gPlayer1Racer->unk43C->unk1;
-        r = gRacerList[0].first;
-        for (n = *gRacerList[0].lastIndex; n >= 0; n--) {
-            if ((r->unk43C->unk1 & 0xF) != (kind & 0xF)) {
+        kind = gPlayer1Racer->unk43C->unk1 & 0xF;
+        l = gRacerList;
+        r = l->first;
+        for (n = *l->lastIndex; n >= 0; n--) {
+            if ((r->unk43C->unk1 & 0xF) != kind) {
                 func_800BCD10((u8*)r);
                 q[0] = 2;
                 q[1] = 0xE0;
                 HitHist_Push(q, 1, r);
             }
-            r = (Racer*)((u8*)r + gRacerList[0].stride);
+            r = (Racer*)((u8*)r + l->stride);
         }
-        res = 0;
         func_8008A998((u8*)&gPlayers[gPlayer1Racer->unkAC], 10);
         break;
     case 5:
@@ -41407,9 +41414,6 @@ s32 func_800C8D4C(void) {
 
 #undef RW
 #undef PW
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C8D4C);
-#endif
 
 #define RR ((u8*)gPlayer1Racer)
 
