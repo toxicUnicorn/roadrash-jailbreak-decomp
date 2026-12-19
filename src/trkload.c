@@ -2358,26 +2358,10 @@ Unk39A08* func_8003B9A8(s32 a, s32 b) {
     return r;
 }
 
-// Finds entries of kind kind in the group of object id and converts them into route positions at and directions dirs
+// Finds records of kind in the group of object id and converts them into route positions at and directions dirs
 // (the sign — the side of movement); returns the count or 0
 // Знаходить записи виду kind у групі об'єкта id і переводить їх у положення на маршруті at та напрями dirs (знак — бік
 // руху); повертає кількість або 0
-#ifdef NON_MATCHING
-// Route_FindKindAts (trkload, restored 2026-10-29 from an old draft): 33 — in the original the address of found[i] is
-// reduced to a separate offset (s6 += 4, one more s register and frame 72), ours does sll every time; the e->unk6
-// branches do not merge the node computation. Did not help: declaration order, *(found + i), u32 i, pointer at++.
-// Permuter (9 min) — only hacks
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-16: node index as a ternary on k (k = seg->first first): vt 62 -> 27, and found[i] now gets its own offset
-// giv as in the original; remaining: the original adjusts k with an if and multiplies once after the join (that form
-// loses the found[i] giv again — 62)
-// Route_FindKindAts (trkload, відновлено 2026-10-29 зі старої чернетки): 33 — в оригіналі адреса found[i] зведена до
-// окремого зсуву (s6 += 4, ще один s-регістр і кадр 72), у нас sll щоразу; гілки e->unk6 не зливають обчислення node.
-// Не допомогли: порядок оголошень, *(found + i), u32 i, вказівник at++. Permuter (9 хв) — лише хаки
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: індекс node тернарним виразом від k (спершу k = seg->first): vt 62 -> 27, і found[i] тепер має
-// власний giv зсуву, як в оригіналі; лишилось: оригінал поправляє k через if і множить один раз після злиття (у такій
-// формі giv для found[i] знову зникає — 62)
 s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
     Ent12* P32 found[4];
     s32 n = 0;
@@ -2390,7 +2374,6 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
     RouteSeg* seg;
     RouteNode* node;
     s32 i;
-    s32 k;
 
     p = func_8003B9A8(id, 0);
     if (p != NULL && p->list != NULL) {
@@ -2410,12 +2393,10 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
                 route = &l->routes[r->unk2];
                 seg = &l->segs[route->seg + r->unk4];
                 if (e->unk6 > 0) {
-                    k = seg->first;
-                    node = &l->nodes[r->kind > 0 ? k : k - 1 + seg->count];
+                    node = &l->nodes[seg->first + (r->kind > 0 ? 0 : seg->count - 1)];
                     dirs[i] = r->kind;
                 } else {
-                    k = seg->first;
-                    node = &l->nodes[r->kind <= 0 ? k : k - 1 + seg->count];
+                    node = &l->nodes[seg->first + (r->kind <= 0 ? 0 : seg->count - 1)];
                     dirs[i] = -r->kind;
                 }
                 at[i].unk14 = 0;
@@ -2431,9 +2412,6 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
     }
     return n;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_FindKindAts);
-#endif
 
 // Writes into out the unkA field of entries of type kind from the group of object id; the count or 0
 // Записує в out поле unkA записів типу kind із групи об'єкта id; кількість або 0
