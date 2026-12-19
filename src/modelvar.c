@@ -25,10 +25,6 @@ extern u8 D_8005412C[];
 extern s32 D_80054144[];
 
 
-// Palette p in bits 12–17 of flags word f
-// Палітра p у бітах 12–17 слова прапорців f
-#define PAL_SET(f, p) (((f) & 0xFFFC0FFF) | (((p) & 0x3F) << 12))
-
 extern u8 D_80054160[];
 extern u8 D_80054178[];
 extern u8 D_80054198[];
@@ -137,19 +133,6 @@ s32 Model_ApplyVariant(void* o, s32 kind, u32 idx, s32 a) {
     return res;
 }
 
-#ifdef NON_MATCHING
-// Model_InitVariants (modelvar, solo 2026-10-29): 6 structural out of 310 — only the inner chain of ids 300/0x13B/0x135
-// in case 3: in the original each branch does the and itself (cross-jump merged only or+sw), in ours sched1 hoists the
-// constant load above the and, and the and gets merged. Did not help: &=/|= separately, constant first in |, PAL_SET as
-// an inline function, pal = constant in the branch, switch (gives a tree), permuter 10 min. Found: case 5 together with
-// default (jump table 1..5), Vec3i_Zero/Vec3s_Zero inline (array address in a register), order of unkA/unkB, pal =
-// flags >> 12 before the stores and &= 0x3F before the switch, unk28 before save
-// Model_InitVariants (modelvar, соло 2026-10-29): 6 структурних з 310 — лише внутрішній ланцюжок id 300/0x13B/0x135 у
-// case 3: в оригіналі кожна гілка робить and сама (cross-jump злив лише or+sw), у нас sched1 піднімає завантаження
-// сталої вище and, і and зливається. Не допомогли: &=/|= окремо, стала першою в |, PAL_SET inline-функцією, pal = стала
-// у гілці, switch (дає дерево), permuter 10 хв. Знайдено: case 5 разом із default (таблиця переходів 1..5),
-// Vec3i_Zero/Vec3s_Zero inline (адреса масиву в регістрі), порядок unkA/unkB, pal = flags >> 12 до записів і &= 0x3F
-// перед switch, unk28 перед save
 static inline void Vec3i_Zero(s32* v) {
     v[2] = 0;
     v[1] = 0;
@@ -162,15 +145,12 @@ static inline void Vec3s_Zero(s16* v) {
     v[0] = 0;
 }
 
-// Initializes model o with variant set v (gModelSets, up to 50): the last variant, bones from the set (a — allocate a
-// bone array for the largest variant), identity matrices, animation and palette by model subtype (bits 3–6 of
-// def->unkE); b — select the default palette variant immediately. Returns 0 or -1
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, store sizes and
-// offsets).
-// Ініціалізує модель o набором варіантів v (gModelSets, до 50): останній варіант, кістки з набору (a — виділити масив
-// кісток під найбільший варіант), одиничні матриці, анімація й палітра за різновидом моделі (біти 3–6 def->unkE); b —
-// одразу вибрати типовий варіант палітри. Повертає 0 або -1
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
+// Fills model object o for model set v (<50): definition, bones (allocated if a != 0), zero pose, flags and the
+// animation table by kind; the palette is kept, fixed by the model id or random. b != 0 — selects the default variant.
+// Returns -1 if there is no such set or no bones
+// Заповнює об'єкт моделі o для набору моделей v (<50): опис, кістки (виділяє, якщо a != 0), нульова поза, прапорці й
+// таблиця анімацій за видом; палітра зберігається, задана номером моделі або випадкова. b != 0 — вибирає типовий
+// варіант. Повертає -1, якщо такого набору чи кісток немає
 s32 Model_InitVariants(ModelObj* o, u32 v, s32 a, s32 b) {
     ModelSet* s = NULL;
     s32 n;
@@ -225,49 +205,48 @@ s32 Model_InitVariants(ModelObj* o, u32 v, s32 a, s32 b) {
     }
     o->dist[0] = 0x7FFFFFFF;
     o->dist[1] = 0x7FFFFFFF;
-    pal = o->flags >> 12;
+    pal = MODEL_FLAGS(o)->pal;
     o->unk28 = o->def->unk10;
     save = o->unk4C;
     o->unk4C = 0x10000;
     o->flags = 0x3F000;
-    pal &= 0x3F;
     switch ((o->def->unkE & 0x78) >> 3) {
     case 1:
         o->anim = D_80054198;
         o->unk4C = save;
-        o->flags |= 0x400;
-        o->flags = PAL_SET(o->flags, pal);
-        o->flags &= ~0x40000;
+        MODEL_FLAGS(o)->hasAnim = 1;
+        MODEL_FLAGS(o)->pal = pal;
+        MODEL_FLAGS(o)->flag18 = 0;
         break;
     case 4:
         o->anim = D_800541B8;
-        o->flags |= 0x400;
+        MODEL_FLAGS(o)->hasAnim = 1;
         break;
     case 2:
         o->anim = D_80054178;
-        o->flags |= 0x400;
-        o->flags = PAL_SET(o->flags, pal);
-        o->flags &= ~1;
-        o->flags &= ~0x40000;
-        o->flags &= ~0x08000000;
-        o->flags &= ~0x20000000;
-        o->flags &= ~0x10000000;
-        o->flags &= ~0x00780000;
-        o->flags &= ~0xC0000000;
+        MODEL_FLAGS(o)->hasAnim = 1;
+        MODEL_FLAGS(o)->pal = pal;
+        MODEL_FLAGS(o)->bit0 = 0;
+        MODEL_FLAGS(o)->flag18 = 0;
+        MODEL_FLAGS(o)->bit27 = 0;
+        MODEL_FLAGS(o)->bit29 = 0;
+        MODEL_FLAGS(o)->bit28 = 0;
+        MODEL_FLAGS(o)->unk19 = 0;
+        MODEL_FLAGS(o)->unk30 = 0;
         break;
     case 3:
         o->anim = D_80054160;
-        o->flags |= 0x400;
+        MODEL_FLAGS(o)->hasAnim = 1;
         if (o->def->unk8 == 300) {
-            o->flags = PAL_SET(o->flags, 0x2F);
+            MODEL_FLAGS(o)->pal = 0x2F;
         } else if (o->def->unk8 == 0x13B) {
-            o->flags = PAL_SET(o->flags, 0x2E);
+            MODEL_FLAGS(o)->pal = 0x2E;
         } else if (o->def->unk8 == 0x135) {
-            o->flags = PAL_SET(o->flags, 0x1C);
+            MODEL_FLAGS(o)->pal = 0x1C;
         } else {
-            o->flags = PAL_SET(o->flags, Rand_Next() % 15 + 14);
+            MODEL_FLAGS(o)->pal = Rand_Next() % 15 + 14;
         }
-        o->flags &= ~0x40000;
+        MODEL_FLAGS(o)->flag18 = 0;
         break;
     case 5:
     default:
@@ -280,9 +259,6 @@ s32 Model_InitVariants(ModelObj* o, u32 v, s32 a, s32 b) {
     }
     return 0;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/modelvar", Model_InitVariants);
-#endif
 
 
 // Selects a model variant by key key (0 — the default from def) and writes its palette to bits 12..17 of flags
@@ -319,7 +295,7 @@ s32 ModelVar_Select(ModelObj* o, s32 key) {
         w += o->var;
         pal = w->pal;
 
-        o->flags = PAL_SET(o->flags, (0x1FF - (pal >> 6)) * 3 + (((pal & 0x3F) - 40) >> 3));
+        MODEL_FLAGS(o)->pal = (0x1FF - (pal >> 6)) * 3 + (((pal & 0x3F) - 40) >> 3);
     }
     return 0;
 }

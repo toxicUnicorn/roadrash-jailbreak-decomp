@@ -7,6 +7,23 @@
 #include "game.h"
 #include "cddir.h"
 
+// Bits of ModelObj.flags / Біти ModelObj.flags
+typedef struct {
+    u32 bit0 : 1;
+    u32 unk1 : 9;
+    u32 hasAnim : 1;
+    u32 unk11 : 1;
+    u32 pal : 6; // palette number / номер палітри
+    u32 flag18 : 1; // like Racer.flag18 / як Racer.flag18
+    u32 unk19 : 4;
+    u32 unk23 : 4;
+    u32 bit27 : 1;
+    u32 bit28 : 1;
+    u32 bit29 : 1;
+    u32 unk30 : 2;
+} ModelFlags;
+#define MODEL_FLAGS(o) ((ModelFlags*)&(o)->flags)
+
 // Model with a variant set: the header of Racer and other objects up to 0x68. A separate type because modelvar.c writes
 // flags with masks, while G code (Racer) uses bit fields; both variants match the original
 // Модель з набором варіантів: заголовок Racer та інших об'єктів до 0x68. Окремий тип, бо modelvar.c пише flags масками,
@@ -22,7 +39,7 @@ typedef struct ModelObj {
     /* 0x18 */ u8 pad18[4];
     /* 0x1C */ s16 unk1C[3];
     /* 0x22 */ u8 pad22[2];
-    /* 0x24 */ u32 flags; // bit 10 — has animation, bits 12–17 — palette (PAL_SET), bit 18 — like Racer.flag18 / біт 10 — є анімація, біти 12–17 — палітра (PAL_SET), біт 18 — як Racer.flag18
+    /* 0x24 */ u32 flags; // ModelFlags
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 dist[2];
     /* 0x34 */ s32 unk34;
