@@ -22951,23 +22951,31 @@ void func_8009A038(u8* r) {
     m->unk228 = (m->unk228 & 0xFEFFF07F) | 0x80;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; D_800CE500 = gRacerList[3]).
-// Traffic_Step (G, 2026-10-28, from Ghidra): 23 structural mismatches of 562, all instruction scheduling and registers:
-// placement of the distance-to-player checks (−0x140000…0x280000 / 0…0x5A0000), lhu order in the direction negation, a
-// few moves near Fix_Div; permuter (15 min) gave only hacks with new_var. In src the prototype is `void
-// Traffic_Step(void* a)`, here the argument is s32 dt
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; D_800CE500 = gRacerList[3]).
-// Traffic_Step (G, 2026-10-28, з Ghidra): 23 структурні розбіжності з 562 — порядок інструкцій і регістри: розміщення
-// перевірок відстані до гравця (−0x140000…0x280000 / 0…0x5A0000), порядок lhu у запереченні напрямків, кілька move біля
-// Fix_Div; permuter (15 хв) дав лише хаки з new_var. У src прототип — `void Traffic_Step(void* a)`, тут аргумент — s32
-// dt
 extern s32 D_800530F0[];
 u8* Ai_PickObstacleAhead(u8* r);
 void Traffic_TryLaneChange(u8* r, s32 dt);
 
 void func_8009B4C0(u8* r, s32 a, s32 force);
 void func_8009F9EC(u8* r, u16* id);
+
+// Запам'ятовує точку маршруту до руху й знаходить відстань за час dt
+#define TRAFFIC_BEGIN_MOVE(e, dt, seg0, pos, key, step)  \
+    do {                                                 \
+        seg0 = *(u8 * P32*)((e) + 0x154);                \
+        pos = *(s32*)((e) + 0x15C);                      \
+        key = *(u16*)((e) + 0x16A);                      \
+        step = Fix_Mul64(dt, *(s32*)((e) + 0x1E0));      \
+    } while (0)
+
+// Acceleration up to the cruising speed (half of it without boost) if nothing is in the way
+// Прискорення до крейсерської швидкості (без boost — до половини), якщо попереду нічого немає
+#define TRAFFIC_ACCELERATE(e, boost)                                                          \
+    do {                                                                                      \
+        if (*(s32*)((e) + 0x1E0) < (0x141DDD << (boost)) >> 1 && !((e)[0x1FD] & 0x11)) {      \
+            *(s32*)((e) + 0x1E4) = 0x26666;                                                   \
+        }                                                                                     \
+    } while (0)
+
 // Traffic motion step of list gRacerList[3] over time dt: for visible ones (Obj_CheckVisible), speed 0x1E0 with
 // acceleration 0x1E4 (in mode 1–2 slow ones stop, in the oncoming lane near the player braking −0x26666); with bit 8 in
 // 0x1FD no faster than 0x8F0D8, with bit 1 in a game mode without 0xB4 no faster than toward the player
@@ -22988,14 +22996,14 @@ void Traffic_Step(s32 dt) {
     s32 fl;
     s32 boost;
     s32 kind;
-    s32 dist;
     s32 k;
     s32 top;
     s32 dot;
     s32 side;
     s32 rate;
-    s32 maxd;
-    s32 lim;
+
+    s32 d;    // lateral step of this frame / бічний крок за кадр
+    s32 dist; // distance to the player, then the speed limit / відстань до гравця, далі межа швидкості
     s32 t;
     s32 step;
     u8* seg0;
@@ -23040,16 +23048,9 @@ void Traffic_Step(s32 dt) {
                 }
             } else if (gPlayer1Racer->unk43C->unk28 == 0) {
                 dist = *(s32*)(e + 0x170) - (D_8005317A << 16);
-                if ((*(s32*)(e + 0x16C) ^ D_8005B2E8) >= 0) {
-                    if (dist > -0x140000) {
-                        if (dist <= 0x27FFFF) {
-                            *(s32*)(e + 0x1E4) = -0x26666;
-                        }
-                    }
-                } else if (dist > 0) {
-                    if (dist < 0x5A0000) {
-                        *(s32*)(e + 0x1E4) = -0x26666;
-                    }
+                if (((*(s32*)(e + 0x16C) ^ D_8005B2E8) >= 0 && dist > -0x140000 && dist < 0x280000)
+                    || ((*(s32*)(e + 0x16C) ^ D_8005B2E8) < 0 && dist > 0 && dist < 0x5A0000)) {
+                    *(s32*)(e + 0x1E4) = -0x26666;
                 }
             }
         }
@@ -23061,31 +23062,28 @@ void Traffic_Step(s32 dt) {
             if (!boost && (e[0x1FD] & 8) && *(s32*)(e + 0x1E0) > 0x8F0D8) {
                 *(s32*)(e + 0x1E0) = 0x8F0D8;
             } else {
-                lim = 0x141DDD;
+                dist = 0x141DDD;
                 if (boost) {
                     k = D_800530F0[gGameState->difficulty];
                     top = FIX_DIV_SIGNED(0x9C0000, k);
                     pl = gRacers[(gPlayer1Racer->unk43C->unk1 & 0xF) != 2];
                     if (pl != NULL) {
                         top -= *(s32*)((u8*)pl + 0x1E0);
-                        lim = 0x10000;
+                        dist = 0x10000;
                         if (top > 0xFFFF) {
-                            lim = top;
+                            dist = top;
                         }
                     }
                 }
-                if (*(s32*)(e + 0x1E0) < lim) {
+                if (*(s32*)(e + 0x1E0) < dist) {
                     goto moved;
                 }
-                *(s32*)(e + 0x1E0) = lim;
+                *(s32*)(e + 0x1E0) = dist;
             }
             *(s32*)(e + 0x1E4) = 0;
         }
-    moved:
-        seg0 = *(u8* P32*)(e + 0x154);
-        pos = *(s32*)(e + 0x15C);
-        key = *(u16*)(e + 0x16A);
-        step = Fix_Mul64(dt, *(s32*)(e + 0x1E0));
+moved:
+        TRAFFIC_BEGIN_MOVE(e, dt, seg0, pos, key, step);
         seg = Route_AdvanceBy(e + 0xAC, e + 0x148, step);
         if (seg0 != seg) {
             dot = Vec3_DotS((s16*)(seg + 0xE), (s16*)(e + 0x1C2));
@@ -23100,15 +23098,15 @@ void Traffic_Step(s32 dt) {
             *(s16*)(e + 0x1C6) = *(s16*)(seg + 0x12);
             if (dot < 0) {
                 fl |= 2;
-                *(s16*)(e + 0x1C6) = -*(s16*)(e + 0x1C6);
                 *(s16*)(e + 0x1C2) = -*(s16*)(e + 0x1C2);
-                *(s16*)(e + 0x1BE) = -*(s16*)(e + 0x1BE);
                 *(s16*)(e + 0x1C4) = -*(s16*)(e + 0x1C4);
-                *(s16*)(e + 0x1B0) = -*(s16*)(e + 0x1B0);
-                *(s16*)(e + 0x1C0) = -*(s16*)(e + 0x1C0);
-                *(s16*)(e + 0x1B4) = -*(s16*)(e + 0x1B4);
-                *(s16*)(e + 0x1B2) = -*(s16*)(e + 0x1B2);
+                *(s16*)(e + 0x1C6) = -*(s16*)(e + 0x1C6);
                 *(s16*)(e + 0x1BC) = -*(s16*)(e + 0x1BC);
+                *(s16*)(e + 0x1BE) = -*(s16*)(e + 0x1BE);
+                *(s16*)(e + 0x1C0) = -*(s16*)(e + 0x1C0);
+                *(s16*)(e + 0x1B0) = -*(s16*)(e + 0x1B0);
+                *(s16*)(e + 0x1B2) = -*(s16*)(e + 0x1B2);
+                *(s16*)(e + 0x1B4) = -*(s16*)(e + 0x1B4);
             }
             *(s16*)(e + 0x1B6) = *(s16*)(seg + 8);
             *(s16*)(e + 0x1B8) = *(s16*)(seg + 0xA);
@@ -23119,8 +23117,8 @@ void Traffic_Step(s32 dt) {
             *(s32*)(e + 0x124) = Fix_Atan2(*(s16*)(e + 0x1BC) << 4, *(s16*)(e + 0x1C0) << 4);
             *(s32*)(e + 0x128) = Trig_SinCosInl(*(s32*)(e + 0x124), 1);
             *(s32*)(e + 0x12C) = Trig_SinCosInl(*(s32*)(e + 0x124), 0);
-        } else if ((*(s32*)(e + 0x16C) > 0 && step >= *(s32*)(seg0 + 0x20) - pos) ||
-                   (*(s32*)(e + 0x16C) < 0 && step >= pos)) {
+        } else if ((*(s32*)(e + 0x16C) > 0 && step >= *(s32*)(seg0 + 0x20) - pos)
+                   || (*(s32*)(e + 0x16C) < 0 && step >= pos)) {
             goto drop;
         }
         if (func_8009FE90((Racer*)e) == 0) {
@@ -23134,7 +23132,10 @@ void Traffic_Step(s32 dt) {
         Obj_SetRouteEnt((Unk3AF9C*)(e + 0xAC), 1, 0);
         *(s32*)(e + 0x144) = Racer_TrackDist(e + 0xAC);
         Vec3_AddScaledS((s32*)(seg + 0x14), (s16*)(seg + 0xE), *(s32*)(e + 0x15C), v);
-        want = ABS(func_8009E768(e)); // the macro calls the function three times, as the original does / макрос викликає функцію тричі, як і оригінал
+        // The macro calls the function three times, as the original does
+        // Макрос викликає функцію тричі, як і оригінал
+        want = ABS(func_8009E768(e)); // the macro calls the function three times, as the original does / макрос
+                                      // викликає функцію тричі, як і оригінал
         if (*(s8*)(e + 0x1FC) < 0) {
             want = -want;
         }
@@ -23145,20 +23146,20 @@ void Traffic_Step(s32 dt) {
             } else {
                 rate = FIX_DIV_SIGNED(*(s32*)(e + 0x1E0), 0xA0000);
             }
-            maxd = Fix_Mul64(dt, rate);
-            t = want - ABS_BR(cur);
-            t = ABS(t);
-            if (t > maxd) {
-                t = maxd;
+            d = Fix_Mul64(dt, rate);
+            t = ABS(want - ABS(cur));
+            if (d < t) {
+                t = d;
             }
+            d = t;
             if (cur < want) {
-                cur += t;
+                cur += d;
             } else {
-                cur -= t;
+                cur -= d;
             }
             fl |= 2;
             *(s32*)(e + 0x158) = cur;
-            fl |= ((e[0x1FE] & 2) && ABS(t) > 0x1000) << 2;
+            fl |= ((e[0x1FE] & 2) && ABS(d) > 0x1000) << 2;
         }
         f = e[0x1FE];
         if (!(fl & 4)) {
@@ -23183,24 +23184,19 @@ void Traffic_Step(s32 dt) {
                 func_8009F9EC(e, (u16*)hit);
             }
             if (func_8009F6F8((Racer*)e, (RacerSub*)hit) != 0) {
-            drop:
+drop:
                 *(s16*)(e + 0x140) = 0;
                 func_8008C000(e + 0xAC, 3);
                 continue;
             }
         }
-        if (*(s32*)(e + 0x1E0) < (0x141DDD << boost) >> 1 && !(e[0x1FD] & 0x11)) {
-            *(s32*)(e + 0x1E4) = 0x26666;
-        }
+        TRAFFIC_ACCELERATE(e, boost);
         func_8009B4C0(e, dt, seg0 != seg);
         e[0x1FD] &= 0x7F;
         func_8008BA18((Racer*)e);
         Traffic_TryLaneChange(e, dt);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Traffic_Step);
-#endif
 
 void func_8009F3D0(u8* p, s32 side);
 
