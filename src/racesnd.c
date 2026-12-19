@@ -1623,45 +1623,16 @@ s32 SfxBank_Load(s32* src, s32 kind, u32 flags) {
 
 extern u32 D_800D6C40[];
 
-#ifdef NON_MATCHING
-// Sfx_PickVoiceSlot (racesnd): 5 mismatches (2026-10-28) — with `(u8)kind == *p` (not `*p == kind`: then CSE takes the
-// shift from *p) the invariants are hoisted correctly, but the D_800D6AA0 base comes before kind & 0xFF, and bne has
-// swapped operands. A u8 parameter and a separate variable for kind >> 4 — worse
-// Permuter (600 s, 130 → 10): only a copy `new_var = (u8)kind >> 4` before the comparison inside the loop — a hack, not
-// taken
-// Also did not help (2026-10-30): `*p == (kind & 0xFF)` (55), reversed comparison of the shifts (6), three separate ifs
-// and a do/while loop per Ghidra (32)
+extern u32 D_800D6C40[];
+
 // Picks one of the 9 sound slots (D_800D6C40/D_800D6AA0), starting from a random one: writes a priority (1 if player 1
 // is in a place < 6, otherwise 2) into free slots (low nibble < 2); returns the first slot whose entry equals kind and
 // whose bank has a different group (high nibble of kind), is not the current one (unk8 >= 3) or is empty (unk8 == 0);
 // -1 — no such slot
-// 2026-12-13: loop/sched dump: loop.c hoists andi, srl and the D_800D6AA0 base in the right order, but sched1 puts the
-// base lui/addiu before andi (andi depends on the GetRCnt call); D_800D6AA0[i] without e, a separate k = (u8)kind — no
-// change; 5
-// Sfx_PickVoiceSlot (racesnd): 5 розбіжностей (2026-10-28) — з `(u8)kind == *p` (не `*p == kind`: тоді CSE бере зсув
-// від *p) інваріанти виносяться правильно, але база D_800D6AA0 іде до kind & 0xFF, а bne має операнди навпаки.
-// u8-параметр і окрема змінна для kind >> 4 — гірше
-// Permuter (600 с, 130 → 10): лише копія `new_var = (u8)kind >> 4` перед порівнянням усередині циклу — хак, не беремо
-// Також не допомогли (2026-10-30): `*p == (kind & 0xFF)` (55), обернене порівняння зсувів (6), три окремі if і цикл
-// do/while за Ghidra (32)
 // Вибирає один із 9 слотів звуку (D_800D6C40/D_800D6AA0), починаючи з випадкового: у вільні слоти (молодша тетрада
 // < 2) записує пріоритет (1, якщо гравець 1 на місці < 6, інакше 2); повертає перший слот, запис якого дорівнює kind, а
 // банк має іншу групу (старша тетрада kind), не є поточним (unk8 >= 3) або порожній (unk8 == 0); -1 — такого слота
 // немає
-// 2026-12-13: дамп loop/sched: loop.c виносить andi, srl і базу D_800D6AA0 у правильному порядку, але sched1 ставить
-// lui/addiu бази перед andi (andi залежить від виклику GetRCnt); D_800D6AA0[i] без e, окрема k = (u8)kind — без змін; 5
-extern u32 D_800D6C40[];
-
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: (u8)kind >> 4 in a variable before e (permuter hint) — 5 → 1: only the operand order of the bne for
-// (u8)kind == *p differs (with *p == (u8)kind GCC substitutes *p for kind further on — 29).
-// 2026-12-16: *p == (u8)kind with hi computed before the compare gives the right bne order, but then hi costs an
-// extra andi (2, any type or place of hi); `!(*p ^ k)`, `*p - k == 0`, (u32) casts: 1–29
-// 2026-12-15: (u8)kind >> 4 у змінній до e (підказка permuter) — 5 → 1: різниться лише порядок операндів bne для
-// (u8)kind == *p (з *p == (u8)kind GCC далі підставляє *p замість kind — 29).
-// 2026-12-16: *p == (u8)kind з hi, обчисленою до порівняння, дає правильний порядок bne, але hi тоді коштує зайвий
-// andi (2, за будь-якого типу й місця hi); `!(*p ^ k)`, `*p - k == 0`, приведення (u32) — 1–29
 s32 Sfx_PickVoiceSlot(s32 kind) {
     s32 pri = 2;
     s32 i;
@@ -1669,18 +1640,20 @@ s32 Sfx_PickVoiceSlot(s32 kind) {
     u32* p;
     Unk6AA0* e;
     u32 hi;
+    u32 key;
 
     if (D_8005B42C != NULL && D_8005B42C->racer != NULL && (u32)Race_GetPlace(D_8005B42C->racer, 0) < 6) {
         pri = 1;
     }
     i = ((GetRCnt(0xF2000002) & 0xFF) * 9) >> 8;
+    key = (u8)kind;
     for (n = 0; n < 9; n++) {
         p = &D_800D6C40[i];
         if ((*p & 0xF) < 2) {
             *p = (*p & 3) | (pri << 4);
         }
-        if ((u8)kind == *p) {
-            hi = (u8)kind >> 4;
+        if (*p == key) {
+            hi = key >> 4;
             e = &D_800D6AA0[i];
             if (hi != (u8)e->kind >> 4) {
                 return i;
@@ -1695,9 +1668,6 @@ s32 Sfx_PickVoiceSlot(s32 kind) {
     }
     return -1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/racesnd", Sfx_PickVoiceSlot);
-#endif
 
 s32 D_8005B440;
 extern s32 D_8005B424;
