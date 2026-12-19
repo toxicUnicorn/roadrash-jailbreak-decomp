@@ -5371,68 +5371,69 @@ done:
 INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_Spawn);
 #endif
 
-#ifdef NON_MATCHING
-// Racer_NameStrId (ovl_i, string number with the name/phrase for racer r by mode gGameState->raceMode): 152/184. The
-// original keeps the result in a1 with a single return, the "+ n" tails are shared (crossjump); ours has a different
-// allocation.
-// 2026-12-13 (wave 5): 62 — a merged with res (like a1 in the original: res = k == 0 ? 0x22 : 0x2A; res = res - 1 + n):
-// the result is now in v1 with move v0 at the end (a1 in the original), n and s have swapped registers (a2/a3); res +=
-// 0xF; res += n, n + (res + 0xF), s and n via assignments — the same 62–63
-// 2026-12-16: alias loaded once before the gang test (like the original), the unkB4 < 9 comparison first: vt 63 -> 61
-// Checked against asm 2026-12-14: logic matches.
-// Racer_NameStrId (ovl_i, номер рядка з іменем/фразою для гонщика r за режимом gGameState->raceMode): 152/184. Оригінал
-// тримає результат в a1 з одним return, хвости «+ n» спільні (crossjump); у нас інший розподіл.
-// 2026-12-13 (хвиля 5): 62 — a злито з res (як a1 в оригіналі: res = k == 0 ? 0x22 : 0x2A; res = res - 1 + n):
-// результат тепер у v1 з move v0 наприкінці (в оригіналі a1), n і s помінялися регістрами (a2/a3); res += 0xF; res +=
-// n, n + (res + 0xF), s і n присвоєннями — ті самі 62–63
-// 2026-12-16: alias читається один раз до перевірки gang (як в оригіналі), порівняння unkB4 < 9 першим: vt 63 -> 61
-// Звірено з asm 2026-12-14: логіка збігається.
 extern u8 D_8006B8A0[];
 
+// FESTRING line with the name or the phrase for racer r: players by alias and gang (mode 0x20) or number, police by
+// difficulty with a random choice of 8, the others by the number n (unk26) and by the gang k of the first player in the mode
+// raceMode.
+// Рядок FESTRING з іменем чи фразою для гонщика r: гравці за псевдонімом і бандою (режим 0x20) або номером, поліція за
+// складністю з випадковим вибором із 8, решта за номером n (unk26) і бандою k першого гравця в режимі raceMode.
 s32 Racer_NameStrId(Racer* r) {
     ObjSlotInfo* s = r->unk43C;
-    s32 n = *((u8*)s + 0x26);
+    s32 n = s->unk26;
     s32 res;
-    u16 id;
+    s32 i;
     s32 v;
     s32 a;
     s32 k;
-    s32 j;
     u8 m;
 
     if (n >= 9) {
         n -= 8;
     }
-    id = r->unkAC;
-    if (id < gGameState->numPlayers) {
+    i = r->unkAC;
+    if (i < gGameState->numPlayers) {
         if (gGameState->raceMode & 0x20) {
-            res = gPlayerRecs[id].alias;
-            if (gPlayerRecs[id].gang == 0) {
+            res = gPlayerRecs[i].alias;
+            if (gPlayerRecs[i].gang == 0) {
                 res += 0x6E;
             } else {
                 res += 0x71;
             }
         } else if (gGameState->raceMode & 0x10) {
             if (gGameState->raceMode & 8) {
-                res = id + 0x6C;
+                res = i + 0x6C;
             } else {
-                res = id + 0x1E;
+                res = i + 0x1E;
             }
         } else {
             res = 0x5C;
         }
     } else if ((s->unk1 & 0xF) == 2) {
+        // res = the difficulty clamped to 0..2, then 0x42 + 8 lines per level + a random line
+        // res = складність у межах 0..2, далі 0x42 + по 8 рядків на рівень + випадковий рядок
         a = Rand_Next() & 7;
-        v = CLAMP0(gGameState->difficulty, 2);
-        res = (u8)(v * 8 + 0x42 + a);
+        v = gGameState->difficulty;
+        res = v >> 31;
+        res = ~res;
+        res &= v;
+        v = 2 - v;
+        i = (v >> 31) & v;
+        res += i;
+        res *= 8;
+        res += 0x42;
+        res += a;
+        res = (u8)res;
     } else {
         m = gGameState->raceMode;
         if (m == 0x2C) {
             k = gPlayer1Racer->unk43C->unk1 & 0xF;
-            res = ((k == D_8006B8A0[id] ? -1 : 0) & (k == 0 ? -0x30 : -0x28)) + 0x52;
-            res = res - 1 + n;
+            res = k == D_8006B8A0[i] ? -1 : 0;
+            res = (res & (k == 0 ? -0x30 : -0x28)) + 0x52;
+            res += n - 1;
         } else if (m == 0x21) {
-            if ((*(u32*)((u8*)gPlayer1Racer + 0xB4) < 9) != D_8006B8A0[id]) {
+            k = *(u32*)((u8*)gPlayer1Racer + 0xB4) < 9;
+            if (D_8006B8A0[i] != k) {
                 res = n + 0x51;
             } else {
                 res = n + 0x49;
@@ -5440,21 +5441,21 @@ s32 Racer_NameStrId(Racer* r) {
         } else if (m == 0x24 || (m & 4)) {
             k = gPlayer1Racer->unk43C->unk1 & 0xF;
             res = k == 0 ? 0x22 : 0x2A;
-            if (D_8006B8A0[id] != k) {
-                res = res + 0xF + n;
+            if (D_8006B8A0[i] != k) {
+                res += n + 0xF;
             } else {
-                res = res - 1 + n;
+                res += n - 1;
             }
         } else if (m & 1) {
-            j = (gPlayer1Racer->unk43C->unk1 & 0xF) == 2 ? 1 : gGameState->numPlayers < 2;
-            k = gRacerTbl[j].unk43C->unk1 & 0xF;
+            k = (gPlayer1Racer->unk43C->unk1 & 0xF) == 2 ? 1 : gGameState->numPlayers < 2;
+            k = gRacerTbl[k].unk43C->unk1 & 0xF;
             res = k == 0 ? 0x22 : 0x2A;
-            if (D_8006B8A0[id] != k) {
-                res = res + 0xF + n;
+            if (D_8006B8A0[i] != k) {
+                res += n + 0xF;
             } else {
-                res = res - 1 + n;
+                res += n - 1;
             }
-        } else if (D_8006B8A0[id] != 0) {
+        } else if (D_8006B8A0[i] != 0) {
             res = n + 0x29;
         } else {
             res = n + 0x21;
@@ -5462,9 +5463,6 @@ s32 Racer_NameStrId(Racer* r) {
     }
     return res;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Racer_NameStrId);
-#endif
 
 extern u8 D_800D38B0[];
 extern u8 D_800D38C8[];
