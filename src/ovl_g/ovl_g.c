@@ -5318,7 +5318,7 @@ void Faces_DrawTexturedClip(Racer* o, s32 i);
 void Faces_DrawTextured(Racer* o, s32 i);
 void Road_DrawFacesClip(u8* ob, s32 g);
 void Road_DrawFaces(u8* ob, s32 g);
-void Faces_DrawGouraudClip(u8* ob, s32 i);
+void Faces_DrawGouraudClip(Racer* o, s32 i);
 void Faces_DrawGouraud(Racer* o, s32 i);
 void Model_HighlightFace(u8* o);
 
@@ -5367,7 +5367,7 @@ void Model_DrawPartsMasked(u8* o) {
             if (m & 2) {
                 if (m & 4) {
                     Road_DrawFacesClip(o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
-                    Faces_DrawGouraudClip(o, i + *(u16*)(*(u8* P32*)o + 6));
+                    Faces_DrawGouraudClip((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6));
                 } else {
                     Road_DrawFaces(o, i + *(u16*)(*(u8* P32*)o + 6) * 2);
                     Faces_DrawGouraud((Racer*)o, i + *(u16*)(*(u8* P32*)o + 6));
@@ -5938,6 +5938,22 @@ typedef struct {
     /* 0x8 */ s32 numQuads;
 } FaceGroup;
 
+// The same face in scratchpad as a quad / Та сама грань у scratchpad як чотирикутник
+typedef struct {
+    /* 0x00 */ u32 hdr;
+    /* 0x04 */ u32 uv0;
+    /* 0x08 */ u32 uv1;
+    /* 0x0C */ u16 uv2;
+    /* 0x0E */ u16 uv3;
+    /* 0x10 */ u16 v[4];
+} SpFace4;
+
+// Face header by halves / Заголовок грані по половинах
+typedef struct {
+    /* 0x0 */ u16 flags;
+    /* 0x2 */ u16 color; // low byte — color number in D_800D4CA8, low 4 bits — subdivision limit / молодший байт — номер кольору в D_800D4CA8, молодші 4 біти — обмеження поділу
+} FaceHdr;
+
 #define FACE_GROUP(def, i) (((FaceGroup*)(def)->unk28)[i])
 
 extern u32* P32 D_800CCE2C;
@@ -5949,7 +5965,7 @@ extern u8* P32 D_800CCE34;
 #define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
 #define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
 #define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
-#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
+#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012\n\tnop")
 #endif // PC_PORT
 
 #define SP_FACE ((SpFace*)0x1F80003C)
@@ -5959,9 +5975,8 @@ extern u8* P32 D_800CCE34;
 #define SP_PRIM (*(u32* P32*)0x1F800020)
 #define SP_LAST (*(u32* P32*)0x1F800028)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+#define VCOL(v) pal[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-#define CLIP(v) gVertClip[v]
 
 // Depth z to the cell number of table ot (parameters in scratchpad, as in Prim_AddFT4)
 // Глибина z у номер комірки таблиці ot (параметри в scratchpad, як у Prim_AddFT4)
@@ -5991,571 +6006,11 @@ static inline s32 Max_I(s32 a, s32 b) {
     return a;
 }
 
-// Lights vertex vi (llv0bk), projects it into p and sets the clip flags by depth
-// Освітлює вершину vi (llv0bk), проєктує її в p і ставить прапорці відсікання за глибиною
-static inline void Sub_Light(SubVtx* p, u16 vi, s32 one) {
-    u32 c = *(u8*)(D_800CCE34 + vi * 8 + 6);
-    s32 z;
-
-    p->shade = c;
-    p->c.rgb = (p->c.rgb & 0xFF000000) | (D_800D4CA8[c] & 0xFFFFFF);
-    gte_ldv0(D_800CCE28 + vi * 8);
-    gte_llv0bk();
-    gte_stlvnl(&p->x);
-    p->z <<= 8;
-    p->x <<= 8;
-    p->y <<= 8;
-    gte_ldtr(p->x >> 5, p->y >> 5, p->z >> 5);
-    gte_rtps_b();
-    gte_stsxy(&p->sxy);
-    z = p->z;
-    SUB_FLAGS(p) = CLIP(vi) | (one << ((z < 0xC800) + (z < 0x32000 ? 6 : 5)));
-}
-
-// Wraps a subdivided face in two DR_TPAGEs (tpage 0x1F8000B4 before and from table 0x1F800078 after) in cell otz
-// Обгортає поділену грань двома DR_TPAGE (tpage 0x1F8000B4 перед і з таблиці 0x1F800078 після) у комірці otz
-#define SUB_BEGIN(otz)                                                                         \
-    {                                                                                          \
-        *SP_PRIM = (*SP_PRIM & 0xFF000000) | (D_800CCE2C[otz] & 0xFFFFFF);                     \
-        ((u8*)SP_PRIM)[3] = 2;                                                                 \
-        SP_LAST = SP_PRIM;                                                                     \
-        SP_PRIM[1] = *(u32*)0x1F8000B4;                                                        \
-        SP_LAST[2] = 0;                                                                        \
-        if (SP_LAST + 3 >= (u32*)gPrimEnd) {                                                 \
-            SP_PRIM = PrimBuf_Alloc(SP_LAST, 0xC);                                             \
-        }                                                                                      \
-        SP_PRIM += 3;                                                                          \
-    }
-#define SUB_END(otz)                                                                           \
-    {                                                                                          \
-        *SP_PRIM = (*SP_PRIM & 0xFF000000) | ((u32)SP_LAST & 0xFFFFFF);                        \
-        ((u8*)SP_PRIM)[3] = 2;                                                                 \
-        c = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];                                          \
-        SP_PRIM[2] = 0;                                                                        \
-        SP_LAST = SP_PRIM;                                                                     \
-        SP_LAST[1] = c;                                                                        \
-        if (SP_LAST + 3 >= (u32*)gPrimEnd) {                                                 \
-            SP_PRIM = PrimBuf_Alloc(SP_LAST, 0xC);                                             \
-        }                                                                                      \
-        SP_PRIM += 3;                                                                          \
-        D_800CCE2C[otz] = (u32)SP_LAST;                                                        \
-    }
-
-#ifdef NON_MATCHING
-// Faces_DrawGouraudClip (G): 655 structural differences (2026-10-29) — a rough draft based on the Faces_DrawGouraud
-// draft (the same Gouraud face rendering, plus clipping by gVertClip and subdivision of near faces — bit 0x20 of the
-// flags — via TriGT_Subdivide/Quad_SubdivideGT4, wrapped in two DR_TPAGEs). Quads are traversed from the end. Frame
-// 0x48: opz 0x10, two separate pointers to 0x1F800100 (0x14 for triangles, 0x18 for quads).
-// Gouraud faces of group i of model o with clipping at the screen edges (gVertClip) and subdivision of near (bit 0x20)
-// faces: triangles via TriGT_Subdivide, quads (in reverse order) via Quad_SubdivideGT4, the rest — POLY_GT3/GT4
-// Checked against asm 2026-12-14: the logic matches.
-// Faces_DrawGouraudClip (G): 655 структурних розбіжностей (2026-10-29) — грубий нарис на основі чернетки
-// Faces_DrawGouraud (той самий гуро-рендер граней, плюс відсікання за gVertClip і поділ близьких граней — біт 0x20
-// прапорців — через TriGT_Subdivide/Quad_SubdivideGT4, обгорнутий двома DR_TPAGE). Чотирикутники обходяться з кінця.
-// Кадр 0x48: opz 0x10, два окремі вказівники на 0x1F800100 (0x14 — для трикутників, 0x18 — для чотирикутників).
-// Гуро-грані групи i моделі o з відсіканням за краями екрана (gVertClip) і поділом близьких (біт 0x20) граней:
-// трикутники через TriGT_Subdivide, чотирикутники (у зворотному порядку) через Quad_SubdivideGT4, решта — POLY_GT3/GT4
-// Звірено з asm 2026-12-14: логіка збігається.
-void Faces_DrawGouraudClip(u8* ob, s32 i) {
-    s32 opz;
-    SubVtx* sub;
-    SubVtx* sub4;
-    u8* m;
-    u32* w;
-    s32 n;
-    u32* p;
-    s32 z;
-    s32 a;
-    s32 b;
-    s32 cz;
-    s32 d;
-    s32 k;
-    s32 j;
-    u32 clip;
-    u32 c;
-    u8 fa;
-    u8 fb;
-    u8 fc;
-    u8 fd;
-    u8 fo;
-
-    m = *(u8* P32*)ob;
-    w = (u32*)(*(u8* P32*)(m + 0x3C) + *(s32*)(*(u8* P32*)(m + 0x28) + i * 12));
-    n = *(s32*)(*(u8* P32*)(m + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    SP_PRIM = (u32*)gDisp->primNext;
-    D_800CCE28 = *(u8* P32*)(m + 0x34) + 4;
-    D_800CCE34 = *(u8* P32*)(m + 0x34) + 4;
-    sub = SUB_VTX;
-    for (; n != 0; n--, w += 5) {
-        SP_W48 = w[3];
-        SP_W4C = w[4];
-        SP_FACE->hdr = w[0];
-        fa = CLIP(SP_FACE->v[0]);
-        fb = CLIP(SP_FACE->v[1]);
-        fc = CLIP(SP_FACE->v[2]);
-        if ((fc & fa & fb & 0x1F) != 0) {
-            continue;
-        }
-        if (!(*(u8*)0x1F80003C & 4)) {
-            gte_ldsxy3(SXY(SP_FACE->v[0]), SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]));
-            clip = (u8)(fc | fa | fb) & 0x20;
-            gte_nclip();
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            gte_stopz(&opz);
-            if (opz < 0) {
-                continue;
-            }
-        } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            clip = (u8)(fc | fa | fb) & 0x20;
-        }
-        z = Max_I(Max_I(VTX_Z(SP_FACE->v[0]), VTX_Z(SP_FACE->v[1])), VTX_Z(SP_FACE->v[2]));
-        k = Otz_FromZ(z);
-        if (clip != 0) {
-            for (j = 0; j < 3; j++) {
-                Sub_Light(&sub[j], SP_FACE->v[j], 1);
-                sub[j].uv = (u16)((u32*)0x1F800040)[j];
-            }
-            *(u32*)0x1F800034 = *(u32*)0x1F800040 & 0xFFFF0000;
-            *(u32*)0x1F800038 = *(u32*)0x1F800044 & 0xFFFF0000;
-            SUB_BEGIN(k);
-            TriGT_Subdivide(3, 0x20100, 5 - (((u16*)0x1F80003C)[1] & 0xF));
-            SUB_END(k);
-        } else {
-            if (SP_PRIM + 12 >= (u32*)gPrimEnd) {
-                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x30);
-            }
-            *SP_PRIM = D_800CCE2C[k] | 0x0B000000;
-            p = SP_PRIM;
-            p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-            p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
-            p[4] = *(u32*)0x1F800040;
-            p[3] = SXY(SP_W48 >> 16);
-            PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
-            p[5] = VCOL(SP_W4C & 0xFFFF);
-            p[7] = *(u32*)0x1F800044;
-            p[6] = SXY(SP_W4C & 0xFFFF);
-            PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
-            p[8] = VCOL(SP_W4C >> 16);
-            p[9] = SXY(SP_W4C >> 16);
-            PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
-            p[11] = 0xE2000000;
-            SP_PRIM = p + 12;
-            p[10] = SP_W48 & 0xFFFF;
-            D_800CCE2C[k] = (u32)p;
-        }
-    }
-    n = *(s32*)(*(u8* P32*)(*(u8* P32*)ob + 0x28) + i * 12 + 8);
-    w += (n - 1) * 6;
-    sub4 = SUB_VTX;
-    for (; n != 0; n--, w -= 6) {
-        SP_W4C = w[4];
-        SP_FACE->hdr = w[0];
-        SP_W50 = w[5];
-        fa = CLIP(SP_FACE->v[1]);
-        fb = CLIP(SP_FACE->v[2]);
-        fc = CLIP(SP_FACE->v[3]);
-        fd = CLIP(SP_FACE->v[4]);
-        if ((fd & fc & fa & fb & 0x1F) != 0) {
-            continue;
-        }
-        fo = fc | fa | fb;
-        if (!(SP_FACE->hdr & 4) && !(((fd | fo) >> 4) & 1)) {
-            gte_ldsxy3(SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]), SXY(SP_FACE->v[3]));
-            gte_nclip();
-            clip = (fd | fo) & 0x20;
-            *(u32*)0x1F800040 = w[1];
-            gte_stopz(&opz);
-            gte_ldsxy1(SXY(SP_FACE->v[4]));
-            if (opz < 0) {
-                gte_nclip();
-                *(u32*)0x1F800044 = w[2];
-                SP_W48 = w[3];
-                gte_stopz(&opz);
-                if (opz > 0) {
-                    continue;
-                }
-            } else {
-                *(u32*)0x1F800044 = w[2];
-                SP_W48 = w[3];
-            }
-        } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            SP_W48 = w[3];
-            clip = (u8)(fd | fc | fa | fb) & 0x20;
-        }
-        a = VTX_Z(SP_FACE->v[1]);
-        cz = VTX_Z(SP_FACE->v[3]);
-        b = VTX_Z(SP_FACE->v[2]);
-        d = VTX_Z(SP_FACE->v[4]);
-        z = Max_I(Max_I(a, b), Max_I(cz, d));
-        k = Otz_FromZ(z);
-        if (clip != 0) {
-            for (j = 0; j < 4; j++) {
-                Sub_Light(&sub4[j], SP_FACE->v[j + 1], 1);
-                sub4[j].uv = (u16)((u32*)0x1F800040)[j];
-            }
-            *(u32*)0x1F800034 = *(u32*)0x1F800040 & 0xFFFF0000;
-            *(u32*)0x1F800038 = *(u32*)0x1F800044 & 0xFFFF0000;
-            *(u32*)0x1F800170 = SP_W48 >> 16;
-            SUB_BEGIN(k);
-            Quad_SubdivideGT4(4, 0x3020100, 5 - (((u16*)0x1F80003C)[1] & 0xF));
-            SUB_END(k);
-        } else {
-            if (SP_PRIM + 15 >= (u32*)gPrimEnd) {
-                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x3C);
-            }
-            *SP_PRIM = D_800CCE2C[k] | 0x0E000000;
-            p = SP_PRIM;
-            p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-            p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
-            p[4] = *(u32*)0x1F800040;
-            p[3] = SXY(SP_W4C & 0xFFFF);
-            PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
-            p[5] = VCOL(SP_W4C >> 16);
-            p[7] = *(u32*)0x1F800044;
-            p[6] = SXY(SP_W4C >> 16);
-            PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
-            p[8] = VCOL(SP_W50 >> 16);
-            p[9] = SXY(SP_W50 >> 16);
-            PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
-            p[10] = SP_W48 >> 16;
-            p[11] = VCOL(SP_W50 & 0xFFFF);
-            p[13] = SP_W48;
-            SP_PRIM = p + 15;
-            p[14] = 0xE2000000;
-            p[12] = SXY(SP_W50 & 0xFFFF);
-            PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
-            D_800CCE2C[k] = (u32)p;
-        }
-    }
-    gDisp->primNext = (u8*)SP_PRIM;
-}
-#ifndef PC_PORT
-#undef gte_ldsxy3
-#undef gte_ldsxy1
-#undef gte_nclip
-#undef gte_stopz
-#undef gte_llv0bk
-#endif // PC_PORT
-#undef SP_FACE
-#undef SP_W48
-#undef SP_W4C
-#undef SP_W50
-#undef SP_PRIM
-#undef SP_LAST
-#undef SXY
-#undef VCOL
-#undef VTX_Z
-#undef CLIP
-#undef SUB_BEGIN
-#undef SUB_END
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Faces_DrawGouraudClip);
-#endif
-
-#ifdef NON_MATCHING
-// Faces_DrawGouraudClip38 (G): 661 structural differences (2026-10-29) — a rough draft made from the
-// Faces_DrawGouraudClip draft: faces from m+0x38, bytes 2–3 of the face header are zeroed before computing the ot cell,
-// the quads have no check of flag bit 4. Remaining is the same as in Faces_DrawGouraudClip.
-// Faces_DrawGouraudClip38 (G): 661 структурна розбіжність (2026-10-29) — грубий нарис, зроблений з чернетки
-// Faces_DrawGouraudClip: грані з m+0x38, байти 2–3 заголовка грані обнуляються перед розрахунком комірки ot, у
-// чотирикутниках немає перевірки біта 4 прапорців. Лишилося те саме, що й у Faces_DrawGouraudClip.
-extern u32* P32 D_800CCE2C;
-extern u8* P32 D_800CCE28;
-extern u8* P32 D_800CCE34;
-
-#ifndef PC_PORT
-#define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
-#define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
-#define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
-#define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
-#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
-#endif // PC_PORT
-
-#define SP_FACE ((SpFace*)0x1F80003C)
-#define SP_W48 (*(u32*)0x1F800048)
-#define SP_W4C (*(u32*)0x1F80004C)
-#define SP_W50 (*(u32*)0x1F800050)
-#define SP_PRIM (*(u32* P32*)0x1F800020)
-#define SP_LAST (*(u32* P32*)0x1F800028)
-#define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
-#define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-#define CLIP(v) gVertClip[v]
-
-// Wraps a subdivided face in two DR_TPAGEs (tpage 0x1F8000B4 before and from table 0x1F800078 after) in cell otz
-// Обгортає поділену грань двома DR_TPAGE (tpage 0x1F8000B4 перед і з таблиці 0x1F800078 після) у комірці otz
-#define SUB_BEGIN(otz)                                                                         \
-    {                                                                                          \
-        *SP_PRIM = (*SP_PRIM & 0xFF000000) | (D_800CCE2C[otz] & 0xFFFFFF);                     \
-        ((u8*)SP_PRIM)[3] = 2;                                                                 \
-        SP_LAST = SP_PRIM;                                                                     \
-        SP_PRIM[1] = *(u32*)0x1F8000B4;                                                        \
-        SP_LAST[2] = 0;                                                                        \
-        if (SP_LAST + 3 >= (u32*)gPrimEnd) {                                                 \
-            SP_PRIM = PrimBuf_Alloc(SP_LAST, 0xC);                                             \
-        }                                                                                      \
-        SP_PRIM += 3;                                                                          \
-    }
-#define SUB_END(otz)                                                                           \
-    {                                                                                          \
-        *SP_PRIM = (*SP_PRIM & 0xFF000000) | ((u32)SP_LAST & 0xFFFFFF);                        \
-        ((u8*)SP_PRIM)[3] = 2;                                                                 \
-        c = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];                                          \
-        SP_PRIM[2] = 0;                                                                        \
-        SP_LAST = SP_PRIM;                                                                     \
-        SP_LAST[1] = c;                                                                        \
-        if (SP_LAST + 3 >= (u32*)gPrimEnd) {                                                 \
-            SP_PRIM = PrimBuf_Alloc(SP_LAST, 0xC);                                             \
-        }                                                                                      \
-        SP_PRIM += 3;                                                                          \
-        D_800CCE2C[otz] = (u32)SP_LAST;                                                        \
-    }
-
-// No callers (neither in code nor in data). A variant of Faces_DrawGouraudClip for faces from m+0x38 (without bit 4 in
-// the check, with zeroing of bytes 2–3 of the face header). Gouraud faces of group i of model o with clipping at the
-// screen edges (gVertClip) and subdivision of near (bit 0x20) faces: triangles via TriGT_Subdivide, quads (in reverse
-// order) via Quad_SubdivideGT4, the rest — POLY_GT3/GT4
-// Checked against asm 2026-12-14: the logic matches.
-// Викликів немає (ні в коді, ні в даних). Варіант Faces_DrawGouraudClip для граней із m+0x38 (без біта 4 у перевірці, з
-// обнуленням байтів 2–3 заголовка грані). Гуро-грані групи i моделі o з відсіканням за краями екрана (gVertClip) і
-// поділом близьких (біт 0x20) граней: трикутники через TriGT_Subdivide, чотирикутники (у зворотному порядку) через
-// Quad_SubdivideGT4, решта — POLY_GT3/GT4
-// Звірено з asm 2026-12-14: логіка збігається.
-void Faces_DrawGouraudClip38(u8* ob, s32 i) {
-    s32 opz;
-    SubVtx* sub;
-    SubVtx* sub4;
-    u8* m;
-    u32* w;
-    s32 n;
-    u32* p;
-    s32 z;
-    s32 a;
-    s32 b;
-    s32 cz;
-    s32 d;
-    s32 k;
-    s32 j;
-    u32 clip;
-    u32 c;
-    u8 fa;
-    u8 fb;
-    u8 fc;
-    u8 fd;
-    u8 fo;
-
-    m = *(u8* P32*)ob;
-    n = *(s32*)(*(u8* P32*)(m + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    SP_PRIM = (u32*)gDisp->primNext;
-    D_800CCE28 = *(u8* P32*)(m + 0x34) + 4;
-    D_800CCE34 = *(u8* P32*)(m + 0x34) + 4;
-    w = (u32*)(*(u8* P32*)(m + 0x38) + *(s32*)(*(u8* P32*)(m + 0x28) + i * 12));
-    sub = SUB_VTX;
-    for (; n != 0; n--, w += 5) {
-        SP_W48 = w[3];
-        SP_W4C = w[4];
-        SP_FACE->hdr = w[0];
-        fa = CLIP(SP_FACE->v[0]);
-        fb = CLIP(SP_FACE->v[1]);
-        fc = CLIP(SP_FACE->v[2]);
-        if ((fc & fa & fb & 0x1F) != 0) {
-            continue;
-        }
-        if (!(*(u8*)0x1F80003C & 4)) {
-            gte_ldsxy3(SXY(SP_FACE->v[0]), SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]));
-            clip = (u8)(fc | fa | fb) & 0x20;
-            gte_nclip();
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            gte_stopz(&opz);
-            if (opz < 0) {
-                continue;
-            }
-        } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            clip = (u8)(fc | fa | fb) & 0x20;
-        }
-        z = Max_I(Max_I(VTX_Z(SP_FACE->v[0]), VTX_Z(SP_FACE->v[1])), VTX_Z(SP_FACE->v[2]));
-        ((u8*)0x1F80003E)[0] = 0;
-        ((u8*)0x1F80003E)[1] = 0;
-        k = Otz_FromZ(z);
-        if (clip != 0) {
-            for (j = 0; j < 3; j++) {
-                Sub_Light(&sub[j], SP_FACE->v[j], 1);
-                sub[j].uv = (u16)((u32*)0x1F800040)[j];
-            }
-            *(u32*)0x1F800034 = *(u32*)0x1F800040 & 0xFFFF0000;
-            *(u32*)0x1F800038 = *(u32*)0x1F800044 & 0xFFFF0000;
-            SUB_BEGIN(k);
-            TriGT_Subdivide(3, 0x20100, 5 - (((u16*)0x1F80003C)[1] & 0xF));
-            SUB_END(k);
-        } else {
-            if (SP_PRIM + 12 >= (u32*)gPrimEnd) {
-                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x30);
-            }
-            *SP_PRIM = D_800CCE2C[k] | 0x0B000000;
-            p = SP_PRIM;
-            p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-            p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
-            p[4] = *(u32*)0x1F800040;
-            p[3] = SXY(SP_W48 >> 16);
-            PREC_COPY(&p[3], &SXY(SP_W48 >> 16));
-            p[5] = VCOL(SP_W4C & 0xFFFF);
-            p[7] = *(u32*)0x1F800044;
-            p[6] = SXY(SP_W4C & 0xFFFF);
-            PREC_COPY(&p[6], &SXY(SP_W4C & 0xFFFF));
-            p[8] = VCOL(SP_W4C >> 16);
-            p[9] = SXY(SP_W4C >> 16);
-            PREC_COPY(&p[9], &SXY(SP_W4C >> 16));
-            p[11] = 0xE2000000;
-            SP_PRIM = p + 12;
-            D_800CCE2C[k] = (u32)p;
-            p[10] = SP_W48 & 0xFFFF;
-        }
-    }
-    n = *(s32*)(*(u8* P32*)(*(u8* P32*)ob + 0x28) + i * 12 + 8);
-    w += (n - 1) * 6;
-    sub4 = SUB_VTX;
-    for (; n != 0; n--, w -= 6) {
-        SP_W4C = w[4];
-        SP_W50 = w[5];
-        SP_FACE->hdr = w[0];
-        fa = CLIP(SP_FACE->v[1]);
-        fb = CLIP(SP_FACE->v[2]);
-        fc = CLIP(SP_FACE->v[3]);
-        fd = CLIP(SP_FACE->v[4]);
-        if ((fd & fc & fa & fb & 0x1F) != 0) {
-            continue;
-        }
-        if (!(SP_FACE->hdr & 4)) {
-            gte_ldsxy3(SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]), SXY(SP_FACE->v[3]));
-            gte_nclip();
-            clip = (u8)(fd | fc | fa | fb) & 0x20;
-            *(u32*)0x1F800040 = w[1];
-            gte_stopz(&opz);
-            gte_ldsxy1(SXY(SP_FACE->v[4]));
-            if (opz < 0) {
-                gte_nclip();
-                *(u32*)0x1F800044 = w[2];
-                SP_W48 = w[3];
-                gte_stopz(&opz);
-                if (opz > 0) {
-                    continue;
-                }
-            } else {
-                *(u32*)0x1F800044 = w[2];
-                SP_W48 = w[3];
-            }
-        } else {
-            *(u32*)0x1F800040 = w[1];
-            *(u32*)0x1F800044 = w[2];
-            SP_W48 = w[3];
-            clip = (u8)(fd | fc | fa | fb) & 0x20;
-        }
-        a = VTX_Z(SP_FACE->v[1]);
-        cz = VTX_Z(SP_FACE->v[3]);
-        b = VTX_Z(SP_FACE->v[2]);
-        d = VTX_Z(SP_FACE->v[4]);
-        z = Max_I(Max_I(a, b), Max_I(cz, d));
-        ((u8*)0x1F80003E)[0] = 0;
-        ((u8*)0x1F80003E)[1] = 0;
-        k = Otz_FromZ(z);
-        if (clip != 0) {
-            for (j = 0; j < 4; j++) {
-                Sub_Light(&sub4[j], SP_FACE->v[j + 1], 1);
-                sub4[j].uv = (u16)((u32*)0x1F800040)[j];
-            }
-            *(u32*)0x1F800034 = *(u32*)0x1F800040 & 0xFFFF0000;
-            *(u32*)0x1F800038 = *(u32*)0x1F800044 & 0xFFFF0000;
-            *(u32*)0x1F800170 = SP_W48 >> 16;
-            SUB_BEGIN(k);
-            Quad_SubdivideGT4(4, 0x3020100, 5 - (((u16*)0x1F80003C)[1] & 0xF));
-            SUB_END(k);
-        } else {
-            if (SP_PRIM + 15 >= (u32*)gPrimEnd) {
-                SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x3C);
-            }
-            *SP_PRIM = D_800CCE2C[k] | 0x0E000000;
-            p = SP_PRIM;
-            p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
-            p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
-            p[4] = *(u32*)0x1F800040;
-            p[3] = SXY(SP_W4C & 0xFFFF);
-            PREC_COPY(&p[3], &SXY(SP_W4C & 0xFFFF));
-            p[5] = VCOL(SP_W4C >> 16);
-            p[7] = *(u32*)0x1F800044;
-            p[6] = SXY(SP_W4C >> 16);
-            PREC_COPY(&p[6], &SXY(SP_W4C >> 16));
-            p[8] = VCOL(SP_W50 >> 16);
-            p[9] = SXY(SP_W50 >> 16);
-            PREC_COPY(&p[9], &SXY(SP_W50 >> 16));
-            p[10] = SP_W48 >> 16;
-            p[11] = VCOL(SP_W50 & 0xFFFF);
-            p[13] = SP_W48;
-            SP_PRIM = p + 15;
-            p[14] = 0xE2000000;
-            p[12] = SXY(SP_W50 & 0xFFFF);
-            PREC_COPY(&p[12], &SXY(SP_W50 & 0xFFFF));
-            D_800CCE2C[k] = (u32)p;
-        }
-    }
-    gDisp->primNext = (u8*)SP_PRIM;
-}
-#ifndef PC_PORT
-#undef gte_ldsxy3
-#undef gte_ldsxy1
-#undef gte_nclip
-#undef gte_stopz
-#undef gte_llv0bk
-#endif // PC_PORT
-#undef SP_FACE
-#undef SP_W48
-#undef SP_W4C
-#undef SP_W50
-#undef SP_PRIM
-#undef SP_LAST
-#undef SXY
-#undef VCOL
-#undef VTX_Z
-#undef CLIP
-#undef SUB_BEGIN
-#undef SUB_END
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Faces_DrawGouraudClip38);
-#endif
-
-extern u32* P32 D_800CCE2C;
-extern u8* P32 D_800CCE28;
-extern u8* P32 D_800CCE34;
-
-#ifndef PC_PORT
-#define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
-#define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
-#define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
-#define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
-#endif // PC_PORT
-
-#define SP_FACE ((SpFace*)0x1F80003C)
-#define SP_W48 (*(u32*)0x1F800048)
-#define SP_W4C (*(u32*)0x1F80004C)
-#define SP_W50 (*(u32*)0x1F800050)
-#define SP_PRIM (*(u32* P32*)0x1F800020)
-#define SXY(v) (((u32*)gVertSxy)[v])
-#define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
-
+#define SP_FACE4 ((SpFace4*)0x1F80003C)
 #define SP_UV0 (*(u32*)0x1F800040)
 #define SP_UV1 (*(u32*)0x1F800044)
 #define SP_UV2 (*(u16*)0x1F800048)
 #define SP_PRIM_PTR ((u32* P32*)0x1F800020)
-#define VCOL(v) pal[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 
 // Adds the current face as a Gouraud textured triangle (POLY_GT3 + DR_TPAGE) to ordering table cell k. The vertex
 // colors come from palette pal by the color number of the vertex
@@ -6587,9 +6042,392 @@ static inline void Face_AddGT3(u32* P32* prim, SpFace* face, s32* pal, s32 k) {
     D_800CCE2C[k] = (u32)p;
 }
 
-// The same for a quad (POLY_GT4 + DR_TPAGE); z is the depth the cell is computed from
-// Те саме для чотирикутника (POLY_GT4 + DR_TPAGE); z — глибина, за якою рахують комірку
-static inline void Face_AddGT4(u32* P32* prim, SpFace* face, s32* pal, s32 z, s32 k) {
+// The same for a quad (POLY_GT4 + DR_TPAGE)
+// Те саме для чотирикутника (POLY_GT4 + DR_TPAGE)
+static inline void Face_AddGT4(u32* P32* prim, SpFace* face, s32* pal, s32 k) {
+    u32* p;
+
+    if (*prim + 15 >= (u32*)gPrimEnd) {
+        *prim = PrimBuf_Alloc(*prim, 0x3C);
+    }
+    **prim = D_800CCE2C[k] | 0x0E000000;
+    p = *prim;
+    p[1] = ((u32*)0x1F800078)[(u8)face->hdr >> 4];
+    p[2] = VCOL(face->v[1]) | 0x3C000000;
+    p[3] = SXY(face->v[1]);
+    PREC_COPY(&p[3], &SXY(face->v[1]));
+    p[4] = SP_UV0;
+    p[5] = VCOL(face->v[2]);
+    p[6] = SXY(face->v[2]);
+    PREC_COPY(&p[6], &SXY(face->v[2]));
+    p[7] = SP_UV1;
+    p[8] = VCOL(face->v[4]);
+    p[9] = SXY(face->v[4]);
+    PREC_COPY(&p[9], &SXY(face->v[4]));
+    p[10] = SP_W48 >> 16;
+    p[11] = VCOL(face->v[3]);
+    p[12] = SXY(face->v[3]);
+    PREC_COPY(&p[12], &SXY(face->v[3]));
+    p[13] = SP_W48;
+    p[14] = 0xE2000000;
+    *prim = p + 15;
+    D_800CCE2C[k] = (u32)p;
+}
+
+// Prepares the vertices of a near face for subdivision: color from palette pal, lighting (llv0bk), projection and clip
+// flags with a depth bit
+// Готує вершини близької грані до поділу: колір із палітри pal, освітлення (llv0bk), проєкція і прапорці відсікання з
+// бітом глибини
+#define FACE_LIGHT_VERTS(count, verts)                                                         \
+    {                                                                                          \
+        for (j = 0; j < (count); j++) {                                                        \
+            u32 c;                                                                             \
+            s32 z;                                                                             \
+            s32 bit;                                                                           \
+                                                                                               \
+            c = *(u8*)(D_800CCE34 + (verts)[j] * 8 + 6);                                       \
+            SUB_VTX[j].shade = c;                                                              \
+            SUB_VTX[j].c.rgb = (SUB_VTX[j].c.rgb & 0xFF000000) | (pal[c] & 0xFFFFFF);          \
+            gte_ldv0(D_800CCE28 + (verts)[j] * 8);                                             \
+            gte_llv0bk();                                                                      \
+            gte_stlvnl(&SUB_VTX[j].x);                                                         \
+            SUB_VTX[j].x <<= 8;                                                                \
+            SUB_VTX[j].y <<= 8;                                                                \
+            SUB_VTX[j].z <<= 8;                                                                \
+            gte_ldtr(SUB_VTX[j].x >> 5, SUB_VTX[j].y >> 5, SUB_VTX[j].z >> 5);                 \
+            gte_rtps_b();                                                                      \
+            gte_stsxy(&SUB_VTX[j].sxy);                                                        \
+            z = SUB_VTX[j].z;                                                                  \
+            bit = 1 << ((z < 0xC800) + (z < 0x32000 ? 6 : 5));                                 \
+            SUB_VTX[j].c.b.clip = gVertClip[(verts)[j]] | bit;                                 \
+            SUB_VTX[j].uv = (u16)((u32*)0x1F800040)[j];                                        \
+        }                                                                                      \
+    }
+
+// Links a DR_TPAGE primitive in front of SP_LAST and makes it the new SP_LAST
+// Ставить примітив DR_TPAGE перед SP_LAST і робить його новим SP_LAST
+#define FACE_ADD_TPAGE(tpage)                                                                  \
+    {                                                                                          \
+        ((PTag*)*prim)->addr = (u32)SP_LAST;                                                   \
+        ((PTag*)*prim)->len = 2;                                                               \
+        (*prim)[1] = (tpage);                                                                  \
+        (*prim)[2] = 0;                                                                        \
+        SP_LAST = *prim;                                                                       \
+        if (*prim + 3 >= (u32*)gPrimEnd) {                                                     \
+            *prim = PrimBuf_Alloc(*prim, 0xC);                                                 \
+        }                                                                                      \
+        *prim += 3;                                                                            \
+    }
+
+// Subdivides the current near triangle: its pieces go to ordering table cell k between two DR_TPAGE primitives
+// Ділить поточний близький трикутник: його частини стають у комірку k таблиці впорядкування між двома DR_TPAGE
+static inline void Face_SubdivideGT3(u32* P32* prim, SpFace* face, s32* pal, s32 k) {
+    s32 j;
+
+    FACE_LIGHT_VERTS(3, SP_FACE->v);
+    *(u32*)0x1F800034 = *(u16*)0x1F800042 << 16;
+    *(u32*)0x1F800038 = *(u16*)0x1F800046 << 16;
+    SP_LAST = (u32*)D_800CCE2C[k];
+    FACE_ADD_TPAGE(*(u32*)0x1F8000B4);
+    TriGT_Subdivide(3, 0x20100, 5 - (((u16*)face)[1] & 0xF));
+    FACE_ADD_TPAGE(((u32*)0x1F800078)[(u8)face->hdr >> 4]);
+    D_800CCE2C[k] = (u32)SP_LAST;
+}
+
+// The same for a quad
+// Те саме для чотирикутника
+static inline void Face_SubdivideGT4(u32* P32* prim, SpFace* face, s32* pal, s32 k) {
+    s32 j;
+
+    FACE_LIGHT_VERTS(4, SP_FACE4->v);
+    *(u32*)0x1F800034 = *(u16*)0x1F800042 << 16;
+    *(u32*)0x1F800038 = *(u16*)0x1F800046 << 16;
+    *(u32*)0x1F800170 = *(u16*)0x1F80004A;
+    SP_LAST = (u32*)D_800CCE2C[k];
+    FACE_ADD_TPAGE(*(u32*)0x1F8000B4);
+    Quad_SubdivideGT4(4, 0x3020100, 5 - (((u16*)face)[1] & 0xF));
+    FACE_ADD_TPAGE(((u32*)0x1F800078)[(u8)face->hdr >> 4]);
+    D_800CCE2C[k] = (u32)SP_LAST;
+}
+
+#undef FACE_LIGHT_VERTS
+#undef FACE_ADD_TPAGE
+
+// Like Faces_DrawGouraud, but skips faces outside the screen (a common bit in gVertClip & 0x1F) and subdivides the near
+// ones (bit 0x20). The quads are drawn from the last to the first
+// Як Faces_DrawGouraud, але пропускає грані за краєм екрана (спільний біт у gVertClip & 0x1F) і ділить близькі (біт
+// 0x20). Чотирикутники малює від останнього до першого
+void Faces_DrawGouraudClip(Racer* o, s32 i) {
+    s32 opz;
+    u32* w;
+    s32 n;
+    ModelDef* m;
+    s32 nclipOk;
+    s32 z;
+    u8 clip0;
+    u8 clip1;
+    u8 clip2;
+    u8 clip3;
+    s32 isNear;
+    s32 clipOr;
+
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
+    SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE28 = o->def->data + 4;
+    D_800CCE34 = m->data + 4;
+    n = FACE_GROUP(o->def, i).numTris;
+    w = (u32*)(o->def->facesG + FACE_GROUP(o->def, i).first);
+    for (; n != 0; n--, w += 5) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 k;
+        s32* pal;
+
+        *(u32*)SP_FACE = w[0];
+        SP_W48 = w[3];
+        SP_W4C = w[4];
+        clip0 = gVertClip[SP_FACE->v[0]];
+        clip1 = gVertClip[SP_FACE->v[1]];
+        clip2 = gVertClip[SP_FACE->v[2]];
+        if (clip0 & clip1 & clip2 & 0x1F) {
+            continue;
+        }
+        if (!((u8)SP_FACE->hdr & 4)) {
+            gte_ldsxy3(SXY(SP_FACE->v[0]), SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]));
+            isNear = (clip0 | clip1 | clip2) & 0x20;
+            gte_nclip();
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+            gte_stopz(&opz);
+            if (opz < 0) {
+                continue;
+            }
+        } else {
+            isNear = (clip0 | clip1 | clip2) & 0x20;
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+        }
+        a = VTX_Z(SP_FACE->v[0]);
+        b = VTX_Z(SP_FACE->v[1]);
+        c = VTX_Z(SP_FACE->v[2]);
+        a = Max_I(a, b);
+        a = Max_I(a, c);
+        z = a;
+        pal = D_800D4CA8;
+        k = Otz_FromZ(z);
+        if (isNear != 0) {
+            Face_SubdivideGT3(SP_PRIM_PTR, SP_FACE, pal, k);
+        } else {
+            Face_AddGT3(SP_PRIM_PTR, SP_FACE, pal, k);
+        }
+    }
+    n = FACE_GROUP(o->def, i).numQuads;
+    w += (n - 1) * 6;
+    for (; n != 0; n--, w -= 6) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 d;
+        s32 k;
+        s32* pal;
+
+        *(u32*)SP_FACE = w[0];
+        SP_W4C = w[4];
+        SP_W50 = w[5];
+        clip0 = gVertClip[SP_FACE->v[1]];
+        clip1 = gVertClip[SP_FACE->v[2]];
+        clip2 = gVertClip[SP_FACE->v[3]];
+        clip3 = gVertClip[SP_FACE->v[4]];
+        if (clip0 & clip1 & clip2 & clip3 & 0x1F) {
+            continue;
+        }
+        clipOr = clip0 | clip1 | clip2;
+        nclipOk = !(((u8)(clip3 | clipOr) >> 4) & 1);
+        if (!((u8)SP_FACE->hdr & 4) && nclipOk) {
+            gte_ldsxy3(SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]), SXY(SP_FACE->v[3]));
+            gte_nclip();
+            isNear = (clip3 | clipOr) & 0x20;
+            SP_UV0 = w[1];
+            gte_stopz(&opz);
+            gte_ldsxy1(SXY(SP_FACE->v[4]));
+            if (opz < 0) {
+                gte_nclip();
+                SP_UV1 = w[2];
+                SP_W48 = w[3];
+                gte_stopz(&opz);
+                if (opz > 0) {
+                    continue;
+                }
+            } else {
+                SP_UV1 = w[2];
+                SP_W48 = w[3];
+            }
+        } else {
+            isNear = (clip0 | clip1 | clip2 | clip3) & 0x20;
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+            SP_W48 = w[3];
+        }
+        a = VTX_Z(SP_FACE->v[1]);
+        c = VTX_Z(SP_FACE->v[3]);
+        b = VTX_Z(SP_FACE->v[2]);
+        d = VTX_Z(SP_FACE->v[4]);
+        a = Max_I(a, b);
+        c = Max_I(c, d);
+        a = Max_I(a, c);
+        z = a;
+        pal = D_800D4CA8;
+        k = Otz_FromZ(z);
+        if (isNear != 0) {
+            Face_SubdivideGT4(SP_PRIM_PTR, SP_FACE, pal, k);
+        } else {
+            Face_AddGT4(SP_PRIM_PTR, SP_FACE, pal, k);
+        }
+    }
+    gDisp->primNext = (u8*)SP_PRIM;
+}
+
+// No callers (neither in code nor in data). A variant of Faces_DrawGouraudClip for the textured faces ModelDef.faces,
+// with the color number in the face header zeroed
+// Викликів немає (ні в коді, ні в даних). Варіант Faces_DrawGouraudClip для текстурованих граней ModelDef.faces, з
+// обнуленням номера кольору в заголовку грані
+void Faces_DrawGouraudClip38(Racer* o, s32 i) {
+    s32 opz;
+    u32* w;
+    s32 n;
+    ModelDef* m;
+    s32 z;
+    u8 clip0;
+    u8 clip1;
+    u8 clip2;
+    u8 clip3;
+    s32 isNear;
+    s32 clipOr;
+
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
+    SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE28 = o->def->data + 4;
+    D_800CCE34 = m->data + 4;
+    n = FACE_GROUP(o->def, i).numTris;
+    w = (u32*)(o->def->faces + FACE_GROUP(o->def, i).first);
+    for (; n != 0; n--, w += 5) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 k;
+        s32* pal;
+
+        *(u32*)SP_FACE = w[0];
+        SP_W48 = w[3];
+        SP_W4C = w[4];
+        clip0 = gVertClip[SP_FACE->v[0]];
+        clip1 = gVertClip[SP_FACE->v[1]];
+        clip2 = gVertClip[SP_FACE->v[2]];
+        if (clip0 & clip1 & clip2 & 0x1F) {
+            continue;
+        }
+        if (!((u8)SP_FACE->hdr & 4)) {
+            gte_ldsxy3(SXY(SP_FACE->v[0]), SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]));
+            isNear = (clip0 | clip1 | clip2) & 0x20;
+            gte_nclip();
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+            gte_stopz(&opz);
+            if (opz < 0) {
+                continue;
+            }
+        } else {
+            isNear = (clip0 | clip1 | clip2) & 0x20;
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+        }
+        a = VTX_Z(SP_FACE->v[0]);
+        b = VTX_Z(SP_FACE->v[1]);
+        c = VTX_Z(SP_FACE->v[2]);
+        a = Max_I(a, b);
+        a = Max_I(a, c);
+        z = a;
+        ((FaceHdr*)SP_FACE)->color = 0;
+        pal = D_800D4CA8;
+        k = Otz_FromZ(z);
+        if (isNear != 0) {
+            Face_SubdivideGT3(SP_PRIM_PTR, SP_FACE, pal, k);
+        } else {
+            Face_AddGT3(SP_PRIM_PTR, SP_FACE, pal, k);
+        }
+    }
+    n = FACE_GROUP(o->def, i).numQuads;
+    w += (n - 1) * 6;
+    for (; n != 0; n--, w -= 6) {
+        s32 a;
+        s32 b;
+        s32 c;
+        s32 d;
+        s32 k;
+        s32* pal;
+
+        *(u32*)SP_FACE = w[0];
+        SP_W4C = w[4];
+        SP_W50 = w[5];
+        clip0 = gVertClip[SP_FACE->v[1]];
+        clip1 = gVertClip[SP_FACE->v[2]];
+        clip2 = gVertClip[SP_FACE->v[3]];
+        clip3 = gVertClip[SP_FACE->v[4]];
+        if (clip0 & clip1 & clip2 & clip3 & 0x1F) {
+            continue;
+        }
+        if (!((u8)SP_FACE->hdr & 4)) {
+            gte_ldsxy3(SXY(SP_FACE->v[1]), SXY(SP_FACE->v[2]), SXY(SP_FACE->v[3]));
+            clipOr = clip0 | clip1 | clip2;
+            gte_nclip();
+            isNear = (clip3 | clipOr) & 0x20;
+            SP_UV0 = w[1];
+            gte_stopz(&opz);
+            gte_ldsxy1(SXY(SP_FACE->v[4]));
+            if (opz < 0) {
+                gte_nclip();
+                SP_UV1 = w[2];
+                SP_W48 = w[3];
+                gte_stopz(&opz);
+                if (opz > 0) {
+                    continue;
+                }
+            } else {
+                SP_UV1 = w[2];
+                SP_W48 = w[3];
+            }
+        } else {
+            isNear = (clip0 | clip1 | clip2 | clip3) & 0x20;
+            SP_UV0 = w[1];
+            SP_UV1 = w[2];
+            SP_W48 = w[3];
+        }
+        a = VTX_Z(SP_FACE->v[1]);
+        c = VTX_Z(SP_FACE->v[3]);
+        b = VTX_Z(SP_FACE->v[2]);
+        d = VTX_Z(SP_FACE->v[4]);
+        a = Max_I(a, b);
+        c = Max_I(c, d);
+        a = Max_I(a, c);
+        ((FaceHdr*)SP_FACE)->color = 0;
+        z = a;
+        pal = D_800D4CA8;
+        k = Otz_FromZ(z);
+        if (isNear != 0) {
+            Face_SubdivideGT4(SP_PRIM_PTR, SP_FACE, pal, k);
+        } else {
+            Face_AddGT4(SP_PRIM_PTR, SP_FACE, pal, k);
+        }
+    }
+    gDisp->primNext = (u8*)SP_PRIM;
+}
+
+// Face_AddGT4 that computes the cell of depth z once more before linking
+// Face_AddGT4, що перед додаванням у список ще раз рахує комірку для глибини z
+static inline void Face_AddGT4Z(u32* P32* prim, SpFace* face, s32* pal, s32 z, s32 k) {
     u32* p;
 
     if (*prim + 15 >= (u32*)gPrimEnd) {
@@ -6714,7 +6552,7 @@ void Faces_DrawGouraud(Racer* o, s32 i) {
         z = a;
         pal = D_800D4CA8;
         k = Otz_FromZ(z);
-        Face_AddGT4(SP_PRIM_PTR, SP_FACE, pal, z, k);
+        Face_AddGT4Z(SP_PRIM_PTR, SP_FACE, pal, z, k);
     }
     gDisp->primNext = (u8*)SP_PRIM;
 }
@@ -6723,6 +6561,7 @@ void Faces_DrawGouraud(Racer* o, s32 i) {
 #undef gte_ldsxy1
 #undef gte_nclip
 #undef gte_stopz
+#undef gte_llv0bk
 #endif // PC_PORT
 #undef SP_FACE
 #undef SP_W48
@@ -6735,6 +6574,8 @@ void Faces_DrawGouraud(Racer* o, s32 i) {
 #undef SP_UV2
 #undef SXY
 #undef VCOL
+#undef SP_LAST
+#undef SP_FACE4
 #undef VTX_Z
 
 extern u32* P32 D_800CCE2C;
