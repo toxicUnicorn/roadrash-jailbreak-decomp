@@ -28718,36 +28718,6 @@ end:
     return res;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Overlap of rectangles p and q in the frame of segment p+0x154 (func_800AA34C): if they do not overlap, *c = *d = 0,
-// NULL; otherwise e gets the minimal exit vector, *d and *c the hit sides (angle quadrant relative to the segment |
-// 0x200). Returns q.
-// Coll_BoxOverlap (G): 2 instructions: in the first Ang_Quadrant k must be in v1 and t in v0 (now the reverse); needs a
-// prototype with u8* a, b (and a cast in func_800B2D44)
-// 2026-10-30: the “unreachable blocks” 0x800AA2CC and 0x800AA308 in Ghidra are the signed division fix-up for `/ 0x400`
-// (bgez; addiu 0x5FF), so the division in Ang_Quadrant is correct; the literal Ghidra form (one Vec3_ScaleS after the
-// branches, nested if (!out), `>> 10`): 126 of 131
-// 2026-12-13 (g7c): 88 → 2. The sign via inline NegIf (result in temporary v0 and a copy), `lo = NegIf(fx, lo)`: this
-// matched the choice of the smaller overlap and the registers of the first half; t in Ang_Quadrant is a separate
-// variable with `t += 0x100` as a separate step (otherwise cse merges +0x100 and +0x200 into +0x300) and `t = … /
-// 0x400; return t;` (without a copy of sra into the slot); one k for both angles (a global pseudo). Tried: k only for
-// the first one (7), `k += 0x2000` separately (3), +0x2000 inside the inline (3), ang instead of the second k (9), k
-// also for the sign in the else branch (62), lo/lo2 instead of k (89)
-// Звірено з asm 2026-12-14: логіка збігається.
-// Перекриття прямокутників p і q у системі сегмента p+0x154 (func_800AA34C): якщо не перекриваються — *c = *d = 0,
-// NULL; інакше в e — вектор найменшого виходу, у *d і *c — боки удару (квадрант кута відносно сегмента | 0x200).
-// Повертає q.
-// Coll_BoxOverlap (G): 2 інструкції — у першому Ang_Quadrant k має бути у v1, а t у v0 (зараз навпаки); потрібен
-// прототип з u8* a, b (і приведення у func_800B2D44)
-// 2026-10-30: «недосяжні блоки» 0x800AA2CC і 0x800AA308 у Ghidra — поправка знакового ділення `/ 0x400` (bgez; addiu
-// 0x5FF), тож ділення в Ang_Quadrant правильне; дослівна форма Ghidra (один Vec3_ScaleS після гілок, вкладені if
-// (!out), `>> 10`) — 126 з 131
-// 2026-12-13 (g7c): 88 → 2. Знак через inline NegIf (результат у тимчасовому v0 і копія), `lo = NegIf(fx, lo)` — так
-// збіглися вибір меншого перекриття й регістри першої половини; t у Ang_Quadrant — окрема змінна з `t += 0x100` окремим
-// кроком (інакше cse зводить +0x100 і +0x200 у +0x300) і `t = … / 0x400; return t;` (без копії sra у слот); одна k для
-// обох кутів (глобальний pseudo). Пробувано: k лише для першого (7), `k += 0x2000` окремо (3), +0x2000 усередині inline
-// (3), ang замість другої k (9), k також для знака в гілці else (62), lo/lo2 замість k (89)
 void func_800AA34C(u8* a, u8* b, s32* box);
 
 static inline s32 NegIf(s32 c, s32 v) {
@@ -28762,6 +28732,12 @@ static inline s32 Ang_Quadrant(s32 a) {
     return t;
 }
 
+// Overlap of rectangles p and q in the frame of segment p+0x154 (func_800AA34C): if they do not overlap, *c = *d = 0,
+// NULL; otherwise e gets the minimal exit vector, *d and *c the hit sides (quadrant of the racer's angle 0x124 relative
+// to the segment | 0x200). Returns q.
+// Перекриття прямокутників p і q у системі сегмента p+0x154 (func_800AA34C): якщо не перекриваються — *c = *d = 0,
+// NULL; інакше в e — вектор найменшого виходу, у *d і *c — боки удару (квадрант кута гонщика 0x124 відносно сегмента |
+// 0x200). Повертає q.
 void* Coll_BoxOverlap(u8* p, u8* q, s32* c, s32* d, u8* e) {
     u8* seg = *(u8* P32*)(p + 0x154);
     s32 A[4];
@@ -28778,7 +28754,7 @@ void* Coll_BoxOverlap(u8* p, u8* q, s32* c, s32* d, u8* e) {
     s32 s0;
     s32 s1;
     s32 ang;
-    s32 k;
+    s32 t;
 
     func_800AA34C(p + 0xC4, seg, A);
     func_800AA34C(q + 0xC4, seg, B);
@@ -28821,17 +28797,18 @@ void* Coll_BoxOverlap(u8* p, u8* q, s32* c, s32* d, u8* e) {
     }
     s1 = s0 ^ 2;
     ang = Fix_Atan2(*(s16*)(seg + 0xE) << 4, *(s16*)(seg + 0x12) << 4);
-    k = *(s32*)(q + 0x124) - ang + 0x2000;
-    s0 = (s0 + Ang_Quadrant(k)) & 3;
+    t = (*(s32*)(q + 0x124) - ang + 0x2000) & 0xFFF;
+    t += 0x100;
+    t = (t + 0x200) / 0x400;
+    s0 = (s0 + t) & 3;
     *d = s0 | 0x200;
-    k = *(s32*)(p + 0x124) - ang + 0x2000;
-    s1 = (s1 + Ang_Quadrant(k)) & 3;
+    t = (*(s32*)(p + 0x124) - ang + 0x2000) & 0xFFF;
+    t += 0x100;
+    t = (t + 0x200) / 0x400;
+    s1 = (s1 + t) & 3;
     *c = s1 | 0x200;
     return q;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_BoxOverlap);
-#endif
 
 void func_800AA34C(u8* a, u8* b, s32* box) {
     s32 m = 0x7520;
