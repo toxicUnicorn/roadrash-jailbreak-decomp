@@ -1508,10 +1508,15 @@ void func_8005ED4C(s32 a) {
     }
 }
 
+// Dashboard texture entry in D_800D49B0 (8 bytes)
+// Запис текстури панелі приладів у D_800D49B0 (8 байтів)
 typedef struct {
-    u16 a, b;
-    u8 pad4[4];
-} Unk49B0;
+    /* 0x00 */ u16 page;
+    /* 0x02 */ u16 clut;
+    /* 0x04 */ u8 x;
+    /* 0x05 */ u8 y;
+    /* 0x06 */ u16 unk6;
+} TexRef;
 typedef struct {
     u8 pad0[6];
     u16 a;
@@ -1521,7 +1526,7 @@ typedef struct {
 } Unk45D0;
 extern s32 D_8005B288[];
 extern s32 D_8005B388;
-extern u8 D_800D49B0[][8];
+extern TexRef D_800D49B0[];
 extern u8 D_800D45D0[][16];
 extern s32 D_8005AD0C[2];
 extern s32 D_8005ACDC;
@@ -1556,8 +1561,8 @@ void Strips_Alloc(void) {
     }
     D_8005B388 = 0;
     for (j = 0; j < 22; j++) {
-        ((Unk49B0*)D_800D49B0[j])->b = 0xFFFF;
-        ((Unk49B0*)D_800D49B0[j])->a = 0xFFFF;
+        D_800D49B0[j].clut = 0xFFFF;
+        D_800D49B0[j].page = 0xFFFF;
     }
     for (j = 0; j < 62; j++) {
         ((Unk45D0*)D_800D45D0[j])->a = 0xFFFF;
@@ -1694,7 +1699,7 @@ typedef struct {
     /* 0x22 */ s16 flip;
 } HudSpr;
 extern s32 D_8005B388;
-extern u8 D_800D49B0[][8];
+extern TexRef D_800D49B0[];
 extern u8 D_800D45D0[][16];
 extern Point16 D_8005B258[2];
 extern Point16 D_8005B2C8[2];
@@ -1733,23 +1738,16 @@ extern Dash48 D_800D6358[];
 extern u16 D_8005B2B4;
 extern u16 D_8005B2BC;
 
-#ifdef NON_MATCHING
-// Dash_LoadLayout (I): in the loops over D_800D6198 the original keeps one pointer (a0 → s0, +0xE0), ours GCC makes
-// separate givs for &e[4], &e[6] and takes an extra s-register; the rest is not verified
-// Purpose: reads the dashboard layout CSV (name, e.g. DASH*.CSV): palette coordinates D_8005B2B4/BC, rectangles
+// Reads the dashboard layout CSV (name, e.g. DASH*.CSV): palette coordinates D_8005B2B4/BC, rectangles
 // D_800D6198 and entries D_800D6358 for each player, four points per player (D_8005B258/B2C8/B2C0/B238), texture
 // entries D_800D49B0, 62 image rectangles D_800D45D0 (u/v of the corners) and 110 HUD elements each in
 // gPlayerStrips[i]. Returns 1, or 0 if the file failed to load. Render: on-screen HUD coordinates (designed for 320
 // px).
-// Checked against asm 2026-12-14: logic matches.
-// Dash_LoadLayout (I): у циклах по D_800D6198 оригінал тримає один покажчик (a0 → s0, +0xE0), у нас GCC робить окремі
-// giv для &e[4], &e[6] і бере зайвий s-регістр; далі не вивірено
-// Призначення: читає CSV розкладки панелі приладів (name, напр. DASH*.CSV): координати палітр D_8005B2B4/BC,
+// Читає CSV розкладки панелі приладів (name, напр. DASH*.CSV): координати палітр D_8005B2B4/BC,
 // прямокутники D_800D6198 і записи D_800D6358 для кожного гравця, чотири точки на гравця (D_8005B258/B2C8/B2C0/B238),
 // записи текстур D_800D49B0, 62 прямокутники зображень D_800D45D0 (u/v кутів) і по 110 елементів HUD у
 // gPlayerStrips[i]. Повертає 1, або 0, якщо файл не завантажився. Рендер: координати HUD на екрані (розраховані на 320
 // px).
-// Звірено з asm 2026-12-14: логіка збігається.
 s32 Dash_LoadLayout(char* name) {
     u16 out[5];
     u8* P32 buf; // written as a 32-bit pointer / записується як 32-бітний покажчик
@@ -1757,10 +1755,10 @@ s32 Dash_LoadLayout(char* name) {
     u8* p;
     s32 n;
     s32 i;
+    s32 j;
     DashRect* e;
     Dash48* d;
     u8* t;
-    HudSpr* s;
     HudSpr* h;
 
     size = 0;
@@ -1771,11 +1769,13 @@ s32 Dash_LoadLayout(char* name) {
         return 0;
     }
     p = buf;
-    p += Str_ParseCsvInts(p, (s16*)out);
+    n = Str_ParseCsvInts(p, (s16*)out);
+    p += n;
     D_8005B2B4 = out[0];
     D_8005B2BC = out[1];
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        e = D_800D6198[i];
         Mem_Set32(&e[0], 0, 0x20);
         e[0].x = out[0];
         e[0].y = out[1];
@@ -1794,7 +1794,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        e = D_800D6198[i];
         Mem_Set32(&e[1], 0, 0x20);
         e[1].x = out[0];
         e[1].y = out[1];
@@ -1803,7 +1804,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        e = D_800D6198[i];
         Mem_Set32(&e[2], 0, 0x20);
         e[2].x = out[0];
         e[2].y = out[1];
@@ -1812,7 +1814,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        e = D_800D6198[i];
         Mem_Set32(&e[5], 0, 0x20);
         e[5].x = out[0];
         e[5].y = out[1];
@@ -1821,7 +1824,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        e = D_800D6198[i];
         Mem_Set32(&e[3], 0, 0x20);
         e[3].x = out[0];
         e[3].y = out[1];
@@ -1830,7 +1834,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, d = D_800D6358; i < (s32)gGameState->numPlayers; i++, d++) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        d = &D_800D6358[i];
         d->a[0] = out[0];
         d->a[1] = out[1];
         d->a[2] = out[2];
@@ -1839,7 +1844,8 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, d = D_800D6358; i < (s32)gGameState->numPlayers; i++, d++) {
+    for (i = 0; i < (s32)gGameState->numPlayers; i++) {
+        d = &D_800D6358[i];
         d->b[0] = out[0];
         d->b[1] = out[1];
         d->b[2] = out[2];
@@ -1848,29 +1854,36 @@ s32 Dash_LoadLayout(char* name) {
     }
     p += n;
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-        p += Str_ParseCsvInts(p, (s16*)out);
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
         D_8005B258[i].x = out[0];
         D_8005B258[i].y = out[1];
-        p += Str_ParseCsvInts(p, (s16*)out);
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
         D_8005B2C8[i].x = out[0];
         D_8005B2C8[i].y = out[1];
-        p += Str_ParseCsvInts(p, (s16*)out);
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
         D_8005B2C0[i].x = out[0];
         D_8005B2C0[i].y = out[1];
-        p += Str_ParseCsvInts(p, (s16*)out);
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
         D_8005B238[i].x = out[0];
         D_8005B238[i].y = out[1];
     }
-    p += Str_ParseCsvInts(p, (s16*)out);
+    n = Str_ParseCsvInts(p, (s16*)out);
+    p += n;
     D_8005B388 = out[0];
     for (i = 0; i < D_8005B388; i++) {
-        p += Str_ParseCsvInts(p, (s16*)out);
-        D_800D49B0[i][5] = out[1];
-        *(u16*)&D_800D49B0[i][6] = out[2];
-        D_800D49B0[i][4] = out[0];
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
+        D_800D49B0[i].x = out[0];
+        D_800D49B0[i].y = out[1];
+        D_800D49B0[i].unk6 = out[2];
     }
     for (i = 0; i < 0x3E; i++) {
-        p += Str_ParseCsvInts(p, (s16*)out);
+        n = Str_ParseCsvInts(p, (s16*)out);
+        p += n;
         t = D_800D45D0[i];
         t[4] = out[0];
         t[5] = out[1];
@@ -1886,19 +1899,19 @@ s32 Dash_LoadLayout(char* name) {
     }
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         h = (HudSpr*)gPlayerStrips[i];
-        for (s = h; s < h + 110; s++) {
+        for (j = 0; j < 110; j++) {
             n = Str_ParseCsvInts(p, (s16*)out);
-            s->x = out[0];
-            s->y = out[1];
-            s->img = -1;
-            s->flip = 0;
+            h[j].x = out[0];
+            h[j].y = out[1];
+            h[j].img = -1;
+            h[j].flip = 0;
             if (out[4] == 0) {
-                s->img = out[2];
+                h[j].img = out[2];
+                h[j].flip = out[3] & 1;
+            } else if (out[4] != 2) {
+                h[j].flip = out[3] & 1;
             }
-            if (out[4] != 2) {
-                s->flip = out[3] & 1;
-            }
-            s->kind = out[4];
+            h[j].kind = out[4];
             p += n;
         }
     }
@@ -1907,23 +1920,12 @@ s32 Dash_LoadLayout(char* name) {
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Dash_LoadLayout);
-#endif
-
-typedef struct {
-    u16 page;
-    u16 clut;
-    u8 x;
-    u8 y;
-} TexRef;
 
 // For a texture entry (8 bytes), computes the texture page from the u coordinate and the CLUT address from its number k
 // (column (k & 3)·64 from D_8005B2B4, row D_8005B2BC + k/4) and stores page and clut.
 // Для запису текстури (8 байтів) рахує сторінку текстури з u-координати й адресу CLUT за її номером k (стовпець
 // (k & 3)·64 від D_8005B2B4, рядок D_8005B2BC + k/4), пише page і clut.
-void TexRef_SetPageClut(u8* q, s32 k) {
-    TexRef* p = (TexRef*)q; // D_800D49B0 entry (8 bytes) / запис D_800D49B0 (8 байтів)
+void TexRef_SetPageClut(TexRef* p, s32 k) {
     Point16 r;
     u32 t;
 
@@ -1941,7 +1943,7 @@ INCLUDE_RODATA("asm/ovl_i/nonmatchings/ovl_i", D_8005B6F8);
 
 INCLUDE_RODATA("asm/ovl_i/nonmatchings/ovl_i", D_8005B700);
 
-void TexRef_SetPageClut(u8* q, s32 k);
+void TexRef_SetPageClut(TexRef* p, s32 k);
 // If D_8005ACD8 ≠ 0, reads the dashboard description "DATA\DASH*.CSV" (one player or split S/H/V), sets up entries
 // D_800D49B0 and D_800D45D0, assigns images to the 110 HUD elements of each player and shifts element groups 95..99,
 // 84..93, 53..59 and 104 to the positions from D_8005B258, D_8005B2C8, D_8005B2C0, D_8005B238. At the end sets
@@ -1973,10 +1975,10 @@ void Dash_LoadCsv(void) {
     Dash_LoadLayout(path);
     Dash_LoadTex();
     for (n = 0, j = 0; j < D_8005B388; n++, j++) {
-        TexRef_SetPageClut(D_800D49B0[j], n);
+        TexRef_SetPageClut(&D_800D49B0[j], n);
     }
     for (j = 0; j < 0x3E; j++) {
-        func_8005EFFC(D_800D45D0[j], D_800D49B0[*(u16*)D_800D45D0[j]]);
+        func_8005EFFC(D_800D45D0[j], (u8*)&D_800D49B0[*(u16*)D_800D45D0[j]]);
     }
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         s = (HudSpr*)gPlayerStrips[i];
