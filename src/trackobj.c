@@ -52,10 +52,6 @@ void Model_DrawMidSprite(TrackObj* o);
 #define SPAD_COL ((u32*)0x1F800020) // lighting colours / кольори освітлення
 #define SPAD_LIT ((u8*)0x1F800140) // vertex lighting level / рівень освітлення вершини
 
-// Lighting colour of vertex v for Gouraud primitives
-// Колір освітлення вершини v для гуро-примітивів
-#define VTX_COL(lit, v) (SPAD_COL[SPAD_LIT[(lit)[v]] >> *(s32*)0x1F80020C])
-
 // Flags of a model object (Racer.flags0…)
 // Прапорці об'єкта-моделі (Racer.flags0…)
 typedef struct {
