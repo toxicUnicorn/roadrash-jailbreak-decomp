@@ -1104,19 +1104,6 @@ void AnimSfx_PlayDue(InstPool* pool) {
     }
 }
 
-#ifdef NON_MATCHING
-// Sfx_Frame draft (racesnd, 633 instructions): control flow and calls match, 46 blocks
-// of mismatches. Remaining: frame 0x38 vs 0x40 — in the original the second loop also has fp as a copy of s7 =
-// &D_8005B410[i] (induction with step 4), ours computes the address from the index; the Sfx_UpdateEngines call the
-// original places differently (branch k == 0 as a separate block after the numPlayers check); minor v0/v1 mismatches in
-// the rereads of e->time/e->playing and the copy `move a0,s0` for r->unk43C.
-// Needs Ent44, Slot118, BgSnd from racesnd.c (put the function in its place in the TU)
-// Чернетка Sfx_Frame (racesnd, 633 інструкції): потік керування й виклики збігаються, 46 блоків розбіжностей.
-// Лишилося: кадр 0x38 проти 0x40 — в оригіналі в другому циклі ще й fp як копія s7 = &D_8005B410[i] (індукція з кроком
-// 4), у нас адресу обчислено з індексу; виклик Sfx_UpdateEngines оригінал розміщує інакше (гілка k == 0 окремим блоком
-// після перевірки numPlayers); дрібні розбіжності v0/v1 у перечитуваннях e->time/e->playing і копія `move a0,s0` для
-// r->unk43C.
-// Потрібні Ent44, Slot118, BgSnd з racesnd.c (функцію ставити на її місце в TU)
 extern s32 D_8005AD48;
 extern s32 D_8005B430;
 extern s32 D_8005B424;
@@ -1127,18 +1114,19 @@ extern s8 D_80052630[]; // extra's engine sound by state (modulo 6) / звук �
 // unk30/unk38/unk40. Every fourth frame redistributes the engine channels (Sfx_UpdateEngines), then updates the engine
 // sounds of the neighbors D_8005B410: state 1 — engine (pitch from RPM), 6 — extra, 2 — one-shot sound, 3..5 —
 // collision sounds. At the end — background track D_800D6BC0 and deferred sound D_8005B424
-// Checked against asm 2026-12-14: logic matches.
 // Звук за кадр. Для кожного гравця: слухач (func_80016768) — гравець або його гонщик, реверберація
 // (D_8005B40C[i].unk18..unk20, плавно до 0x4FFF або 0), звуки двигуна й додаткові звуки, відкладені звуки
 // unk30/unk38/unk40. Кожен четвертий кадр перерозподіляє канали двигунів (Sfx_UpdateEngines), далі оновлює звуки
 // двигунів сусідів D_8005B410: стан 1 — двигун (висота від обертів), 6 — статист, 2 — разовий звук, 3..5 — звуки
 // зіткнень. Наприкінці — фонова доріжка D_800D6BC0 і відкладений звук D_8005B424
-// Звірено з asm 2026-12-14: логіка збігається.
 void Sfx_Frame(void) {
     s32 rev = 0;
-    u32 i;
+    s32 i;
+    s32 g;
+    s32 addr;
+    s32 tmp;
+    s32 phase;
     s32 k;
-    s32 j;
     s32 want;
     s32 lim;
     s32 d;
@@ -1148,7 +1136,6 @@ void Sfx_Frame(void) {
     s32 spd;
     s16* v;
     Racer* r;
-    Player* pl;
     Ent44* e;
 
     if (D_8005B42C != NULL) {
@@ -1156,14 +1143,19 @@ void Sfx_Frame(void) {
             goto bg;
         }
         for (i = 0; i < gGameState->numPlayers; i++) {
-            pl = &gPlayers[i];
-            r = D_8005B42C[i].racer;
-            if (pl->unk228 == 2 && (gGameState->raceMode & 1)) {
+            // Addresses are added up as integers, tmp serves two purposes: seen from the original registers
+            // Адреси складено як цілі числа, tmp має дві ролі: це видно з регістрів оригіналу
+            addr = i * (sizeof(Unk84) / 4);
+            addr <<= 2;
+            addr += (s32)D_8005B42C;
+            r = ((Unk84*)(u32)addr)->racer;
+            tmp = 2;
+            if (gPlayers[i].unk228 == tmp && (gGameState->raceMode & 1)) {
                 D_800D6C00[1] = 0;
             }
-            if (pl->unk304 != 0 || r->model->u25C.animClass >= 3) {
-                func_80016768(i, ((Racer*)pl)->x, ((Racer*)pl)->z, (((Racer*)pl)->rot[3][0] * (((Racer*)pl)->speed >> 4)) >> 8,
-                              (((Racer*)pl)->rot[3][2] * (((Racer*)pl)->speed >> 4)) >> 8, (s16)gCams[0]->unk7C);
+            if (gPlayers[i].unk304 != 0 || r->model->u25C.animClass >= 3) {
+                func_80016768(i, ((Racer*)&gPlayers[i])->x, ((Racer*)&gPlayers[i])->z, (((Racer*)&gPlayers[i])->rot[3][0] * (((Racer*)&gPlayers[i])->speed >> 4)) >> 8,
+                              (((Racer*)&gPlayers[i])->rot[3][2] * (((Racer*)&gPlayers[i])->speed >> 4)) >> 8, (s16)gCams[0]->unk7C);
             } else {
                 func_80016768(i, r->x, r->z, r->vel[0], r->vel[2], (s16)gCams[0]->unk7C);
             }
@@ -1183,12 +1175,13 @@ void Sfx_Frame(void) {
                 if (!want) {
                     d = -d;
                 }
-                D_8005B40C[i].unk20 += d;
-                D_8005B40C[i].unk1C = r->route.pos >> 16;
-                if ((u32)D_8005B40C[i].unk20 >= 0x5000) {
-                    D_8005B40C[i].unk18 = want;
-                    D_8005B40C[i].unk20 = lim;
-                    D_8005B40C[i].unk1C = -1;
+                tmp = i * sizeof(Unk48b) + (s32)D_8005B40C;
+                ((Unk48b*)(u32)tmp)->unk20 += d;
+                ((Unk48b*)(u32)tmp)->unk1C = r->route.pos >> 16;
+                if ((u32)((Unk48b*)(u32)tmp)->unk20 >= 0x5000) {
+                    ((Unk48b*)(u32)tmp)->unk18 = want;
+                    ((Unk48b*)(u32)tmp)->unk20 = lim;
+                    ((Unk48b*)(u32)tmp)->unk1C = -1;
                 }
             }
             EngineSnd_Update(i);
@@ -1215,14 +1208,18 @@ void Sfx_Frame(void) {
         goto bg;
     }
     if ((D_8005B430++ & 3) == 0) {
-        k = (D_8005B430 & 4) >> 2;
-        if (k == 0 || gGameState->numPlayers == 2) {
-            Sfx_UpdateEngines(k);
+        phase = (D_8005B430 & 4) >> 2;
+        if (phase != 0) {
+            if (gGameState->numPlayers == 2) {
+                Sfx_UpdateEngines(phase);
+            }
+        } else {
+            Sfx_UpdateEngines(0);
         }
     }
-    for (i = 0; i < gGameState->numPlayers; i++) {
-        for (j = 0; j < D_8005B40C[i].first + D_8005B40C[i].count; j++) {
-            e = &D_8005B410[i][j];
+    for (g = 0; g < gGameState->numPlayers; g++) {
+        for (i = 0; i < D_8005B40C[g].first + D_8005B40C[g].count; i++) {
+            e = &D_8005B410[g][i];
             if (e->owner == 0xE0) {
                 continue;
             }
@@ -1250,6 +1247,7 @@ void Sfx_Frame(void) {
             e->dx = (v[0] * spd) >> 8;
             e->dz = (v[2] * spd) >> 8;
             if (e->state == 1) {
+                Racer* q = r;
                 if ((r->unkAC >> 5) == 0) {
                     pitch = (r->u25C.rpm >> 16) + (r->u25C.rpm >> 17);
                 } else {
@@ -1262,9 +1260,9 @@ void Sfx_Frame(void) {
                 if (e->playing == 0) {
                     if ((r->unkAC >> 5) == 0) {
                         if (r->state < 9) {
-                            id = (r->unk43C->unk1 >> 4) & 1;
+                            id = (q->unk43C->unk1 >> 4) & 1;
                         } else if (r->state < 0x12) {
-                            id = ((r->unk43C->unk1 >> 4) & 1) + 2;
+                            id = ((q->unk43C->unk1 >> 4) & 1) + 2;
                         } else {
                             id = 4;
                         }
@@ -1272,38 +1270,38 @@ void Sfx_Frame(void) {
                         id = D_80052630[r->state % 6];
                     }
                     e->pitch = pitch;
-                    NearSnd_Start(j, i, D_8005B420, id);
+                    NearSnd_Start(i, g, D_8005B420, id);
                     e->state = 1;
                 } else {
                     e->pitch = pitch;
                 }
                 if ((r->state >= 0x12 && r->model->u25C.animClass < 3) ||
                     ((gGameState->raceMode & 1) && (r->unkAC >> 5) == 3 && r->state == 0)) {
-                    NearSnd_StartRacerB(e->owner, i);
+                    NearSnd_StartRacerB(e->owner, g);
                 }
             }
             if (e->state == 6 && e->playing == 0 && gHazardSfxId >= 0) {
                 e->pitch = SndBank_GetPitch(D_8005B420, gHazardSfxId, 0);
-                NearSnd_Start(j, i, D_8005B420, gHazardSfxId);
+                NearSnd_Start(i, g, D_8005B420, gHazardSfxId);
             }
-            if (e->state == 2 && e->time < gGameState->unkC) {
+            if (e->state == 2 && gGameState->unkC > e->time) {
                 if (bike) {
                     r->unk23C &= 0xF3;
                 } else {
                     r->model->unk23C &= 0xF3;
                 }
-                NearSnd_Stop(j, i);
+                NearSnd_Stop(i, g);
             }
             if ((u32)(e->state - 3) < 3 && r->state >= 0x12 && r->model->u25C.animClass >= 3) {
-                NearSnd_Stop(j, i);
+                NearSnd_Stop(i, g);
             }
             if (e->owner != 0xE0 && e->playing) {
-                NearSnd_Update(j, i);
+                NearSnd_Update(i, g);
             }
         }
     }
 bg:
-    if (D_800D6BC0.handle != 0 && D_800D6BC0.until < gGameState->frame) {
+    if (D_800D6BC0.handle != 0 && gGameState->frame > D_800D6BC0.until) {
         Sfx_Stop(D_800D6BC0.handle);
         D_800D6BC0.handle = 0;
         if (D_800D6BC0.kind >= 0) {
@@ -1314,7 +1312,7 @@ bg:
     if (D_800D6BC0.pending == 0 && D_8005AD48 == 8) {
         D_800D6BC0.pending = 1;
     }
-    if (D_800D6BC0.locked != 0 && D_800D6BC0.lockUntil < gGameState->frame) {
+    if (D_800D6BC0.locked != 0 && gGameState->frame > D_800D6BC0.lockUntil) {
         D_800D6BC0.locked = 0;
         D_800D6BC0.lockUntil = 0;
     }
@@ -1323,9 +1321,6 @@ bg:
         D_8005B424 = 0;
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/racesnd", Sfx_Frame);
-#endif
 
 extern s32 D_8005B3EC;
 void RaceSfx_SetVolPitch(u32 h, SfxParams* p);
