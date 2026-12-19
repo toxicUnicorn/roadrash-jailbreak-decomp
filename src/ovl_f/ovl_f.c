@@ -797,33 +797,14 @@ void MemCard_ParseDir(void) {
 #undef MC_NAME
 #undef MC_TITLE
 
-#ifdef NON_MATCHING
-// MemCard_StatusOk (ovl_f): 12 differences — in the original r is in a0 (ours in v1), hence -1 in v1 and the beq branch
-// without inversion.
-// Explicit return 1 / return r >= 0 in the -3 branch give the right structure; an inline tail, switch, u32 r — worse.
-// Permuter (2026-10-30): the closest is only via new_var = 1 for all "return 1" (a hack); a result variable res — 21.
-// 2026-12-13: tried (cc1 bench) `return a || b || c`, a switch for -2/-1, a result variable, goto to a shared return 1,
-// an inline tail and an inline check with parameter r — structure or registers worse; the closest is as is — 12
-// 2026-12-13 (3): the parameter as r (`s32 MemCard_StatusOk(s32 r) { s32 x = r; r = f(x);`) gives r in a0 in the second
-// half, but adds move v1/a0 in the first (28); with a shared tail (if -3 {…} if -1 …) all registers are a0, as in the
-// original, but the tail is merged (19); switch, result variable, else-if — 19–33 — 12
-// Purpose: polls the memory card state (func_8005E140 — word gMemCard + 0x900); on -3 polls once more. Returns 1 if the
-// state is -2, -1 or ≥ 0, otherwise 0 (other negative codes).
-// Checked against asm 2026-12-14: the logic matches.
-// MemCard_StatusOk (ovl_f): 12 розбіжностей — r в оригіналі в a0 (у нас v1), через це -1 у v1 і гілка beq без інверсії.
-// Явні return 1 / return r >= 0 у гілці -3 дають правильну структуру; inline-хвіст, switch, u32 r — гірше. Permuter
-// (2026-10-30): найближче — лише через new_var = 1 для всіх «return 1» (хак); змінна-результат res — 21.
-// 2026-12-13: спробувано (cc1-стенд) `return a || b || c`, switch для -2/-1, змінну-результат, goto на спільний return
-// 1, inline-хвіст і inline-перевірку з параметром r — структура або регістри гірші; найближче — як є — 12
-// 2026-12-13 (3): параметр як r (`s32 MemCard_StatusOk(s32 r) { s32 x = r; r = f(x);`) дає r в a0 у другій половині,
-// але додає move v1/a0 у першій (28); зі спільним хвостом (if -3 {…} if -1 …) регістри всі a0, як в оригіналі, але
-// хвіст злитий (19); switch, змінна-результат, else-if — 19–33 — 12
-// Призначення: опитує стан карти пам'яті (func_8005E140 — слово gMemCard + 0x900); на -3 опитує ще раз. Повертає 1,
-// якщо стан -2, -1 або ≥ 0, інакше 0 (інші від'ємні коди).
-// Звірено з asm 2026-12-14: логіка збігається.
+// Polls the memory card state (func_8005E140 — word gMemCard + 0x900); on -3 polls once more. Returns 1 if the state is
+// -2, -1 or ≥ 0, otherwise 0 (other negative codes).
+// Опитує стан карти пам'яті (func_8005E140 — слово gMemCard + 0x900); на -3 опитує ще раз. Повертає 1, якщо стан -2, -1
+// або ≥ 0, інакше 0 (інші від'ємні коди).
 s32 MemCard_StatusOk(s32 x) {
-    s32 r = func_8005E140(x);
+    s32 r;
 
+    r = func_8005E140(x);
     if (r == -2) {
         return 1;
     }
@@ -835,16 +816,19 @@ s32 MemCard_StatusOk(s32 x) {
         if (r == -1) {
             return 1;
         }
-        return r >= 0;
+        if (r >= 0) {
+            return 1;
+        }
+        return 0;
     }
     if (r == -1) {
         return 1;
     }
-    return r >= 0;
+    if (r >= 0) {
+        return 1;
+    }
+    return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", MemCard_StatusOk);
-#endif
 
 // Starts formatting the card: builds an empty directory in the state (frame 0 with header "MC", 15 free frames, each
 // with an XOR sum) and, if the card is not busy, queues operation 5 to write frames 1–15; 1 if the card is busy
