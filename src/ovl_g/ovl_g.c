@@ -29405,30 +29405,13 @@ u8* Coll_BikeBike(u8* o1, u8* o2, s32 fl, s32 x, s32 y, s32 z, s32* out1, s32* o
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_BikeBike);
 #endif
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
-// Draft (solo, 2026-10-29): 24 structural of 668 (was 31) (first version from Ghidra: 174). The returned racer is the
-// same variable p as the current one in the pair loop (p = NULL after ba/bb); steps are `ns = … * 3 / 4; ns =
-// CLAMP_LOHI(ns, 1, 4);`; the dep limit is the mask `(w * 20) & -bike`; MAX in the form `(b) < (a) ? (a) : (b)`
-// (nested); the outer loop is while (go), the inner one do/while (go && ++i < cnt); signed division is inline; the dot
-// >= -0xCCB branch first; the rel/d choice is if/else; Vec3_ScaleS in each face 0/2 branch; the side and face stores go
-// through a pair of pointers sa/fa; negation of sv in order 0, 1, 2. Remaining: scheduling, t (0x134) does not take
-// register rel as in the original; the layout of the signed division d/t (FIX_DIV_SIGNED and inline branch orders give
-// 25–29).
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення).
-// Чернетка (соло, 2026-10-29): 24 структурні з 668 (було 31) (перша версія за Ghidra — 174). Повернений гонщик — та
-// сама змінна p, що й поточний у циклі пар (p = NULL після ba/bb); кроки — `ns = … * 3 / 4; ns = CLAMP_LOHI(ns, 1,
-// 4);`; межа dep — маска `(w * 20) & -bike`; MAX у формі `(b) < (a) ? (a) : (b)` (вкладений); зовнішній цикл — while
-// (go), внутрішній — do/while (go && ++i < cnt); знакове ділення — inline; гілка dot >= -0xCCB перша; вибір rel/d —
-// if/else; Vec3_ScaleS у кожній гілці face 0/2; запис сторони й грані — через пару вказівників sa/fa; заперечення sv у
-// порядку 0, 1, 2. Лишилося: планування, t (0x134) не бере регістр rel, як в оригіналі; розкладка знакового ділення d/t
-// (FIX_DIV_SIGNED і порядки гілок inline дають 25–29).
 s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* face, s32* dist);
 s32 Box_FindDeepestCorner(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32* dist);
 u8* Coll_BikeBike(u8* r, u8* q, s32 fl, s32 ang, s32 lat, s32 lon, s32* a, s32* b, s32* v);
 s32 Racer_ClassifyApproach(Racer* r, u8* o, s32* fl, s32* ang, s32* lat, s32* lon);
 
 #define MAX_OF(a, b) ((b) < (a) ? (a) : (b))
+#define MIN_OF(a, b) ((a) < (b) ? (a) : (b))
 
 // Same as Fix_SDivInl (cddir.h), but the first branch is inverted (b <= 0): this is how the original lays out the
 // blocks in the functions below
@@ -29447,6 +29430,16 @@ static inline s32 Fix_SDivInl3(s32 a, s32 b) {
     return Fix_Div(-a, -b);
 }
 
+// Contact test of two racers r and q over one frame: the frame is split into 1..4 steps by the approach speed, at each
+// step the box of one (and of the passenger object at +0x358) is tested against the other in both directions, with the
+// push-out vector in v. Stores the contact side (| 0x100) and face (| 0x200) in *a / *b, the unused frame time in *c;
+// returns the racer that hit, or NULL. Racers of kind 0 go to Coll_BikeBike. dist serves three roles: the greatest
+// speed, the approach distance of the pair and the shift to the next step.
+// Перевірка зіткнення двох гонщиків r і q за один кадр: кадр ділиться на 1..4 кроки за швидкістю зближення, на кожному
+// кроці коробку одного (і об'єкта за +0x358) перевірено проти іншого в обох напрямках, вектор виштовхування — у v.
+// Пише сторону (| 0x100) і грань (| 0x200) контакту в *a / *b, невикористаний час кадру — у *c; повертає гонщика, що
+// вдарив, або NULL. Для гонщиків виду 0 викликає Coll_BikeBike. dist має три ролі: найбільша швидкість, відстань
+// зближення пари та зсув до наступного кроку.
 u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     s32 sv[3];
     s16 nrm[4];
@@ -29473,18 +29466,16 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     s32 go;
     s32* sa;
     s32* fa;
-    s32 two;
+    s32 dist;
+    s32 pair;
     s32 i;
     u8* p;
     u8* o;
-    s32 rel;
-    s32 d;
     s32 kind;
     s32 mode;
     s32 bike;
     s32 w;
     s32 x;
-    s32 y;
     s32 t;
     s32 dot;
     u32 side;
@@ -29505,18 +29496,18 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     obj[1] = q;
     obj[2] = *(u8* P32*)(r + 0x358);
     obj[3] = q;
-    two = 0;
+    pair = 0;
     if (*(u8* P32*)(r + 0x358) != NULL) {
-        two = *(s32*)(r + 0x440) != 0;
+        pair = *(s32*)(r + 0x440) != 0;
     }
-    cnt = 2 << two;
+    cnt = 2 << pair;
     ra = *(s32*)(r + 0x1E0) - Fix_Mul64(Vec3_DotS((s16*)(r + 0x1C2), (s16*)(q + 0x1C2)), *(s32*)(q + 0x1E0));
-    x = MAX_OF(MAX_OF(*(s32*)(r + 0x1E0), *(s32*)(q + 0x1E0)), ra);
-    ns = (Fix_Mul64(D_800CCE38, x) + 0x8000 >> 16) * 3 / 4;
+    dist = MAX_OF(MAX_OF(*(s32*)(r + 0x1E0), *(s32*)(q + 0x1E0)), ra);
+    ns = (Fix_Mul64(D_800CCE38, dist) + 0x8000 >> 16) * 3 / 4;
     ns = CLAMP_LOHI(ns, 1, 4);
     step = D_800CCE38;
     if (ns > 1) {
-        step = D_800CCE38 / ns;
+        step = step / ns;
         Vec3_ScaleS(Fix_Mul64(*(s32*)(r + 0x1E0), step - D_800CCE38), (s16*)(r + 0x1C2), v);
         Obj_Translate(r, (u8*)v, 0);
         Vec3_ScaleS(Fix_Mul64(*(s32*)(q + 0x1E0), step - D_800CCE38), (s16*)(q + 0x1C2), v);
@@ -29532,11 +29523,11 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
             p = obj[i];
             o = obj[(i + 3) & 3];
             if (i & 1) {
-                d = db;
-                rel = rb;
+                dist = db;
+                x = rb;
             } else {
-                d = da;
-                rel = ra;
+                dist = da;
+                x = ra;
             }
             kind = *(u16*)(o + 0xAC) >> 5;
             mode = 0;
@@ -29546,36 +29537,26 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
                     mode = 0x30;
                 }
             }
-            bike = 0;
-            if (kind == 0 || kind == 3) {
-                bike = 1;
-            }
-            w = *(s32*)(o + 0x134);
-            if (*(s32*)(o + 0x130) < w) {
-                w = *(s32*)(o + 0x130);
-            }
-            dep = (w * 20) & -bike;
-            if (ABS(rel) < dep) {
-                x = Fix_Mul64(*(s32*)(p + 0x12C), *(s32*)(o + 0x1D4) - *(s32*)(p + 0x1D4));
-                y = Fix_Mul64(*(s32*)(p + 0x128), *(s32*)(o + 0x1DC) - *(s32*)(p + 0x1DC));
-                rel = x;
-                rel += y;
-                side = func_800B71AC(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
+            bike = -(kind == 0 || kind == 3);
+            w = MIN_OF(*(s32*)(o + 0x130), *(s32*)(o + 0x134));
+            dep = bike & (w * 20);
+            if (ABS(x) < dep) {
+                t = Fix_Mul64(*(s32*)(p + 0x12C), *(s32*)(o + 0x1D4) - *(s32*)(p + 0x1D4)) + Fix_Mul64(*(s32*)(p + 0x128), *(s32*)(o + 0x1DC) - *(s32*)(p + 0x1DC));
+                side = func_800B71AC(p + 0xC4, p + 0x1C2, t, o + 0xC4, o + 0x1B0, mode, &face, &dep);
             } else {
-                rel = d;
-                side = Box_FindDeepestCorner(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
+                t = dist;
+                side = Box_FindDeepestCorner(p + 0xC4, p + 0x1C2, t, o + 0xC4, o + 0x1B0, mode, &face, &dep);
             }
             if (side < 8) {
                 go = 0;
                 func_800B675C(o + 0xC4, o + 0x1B0, face, nrm, NULL);
                 dot = Vec3_DotS(nrm, (s16*)(p + 0x1C2));
-                if (rel < 0) {
-                    dot = -dot;
-                }
-                t = *(s32*)(p + 0x134);
-                if (d <= t) {
-                    t = Fix_SDivInl3(d, t);
-                }
+                dot = SignBy(dot, t);
+if (dist <= *(s32*)(p + 0x134)) {
+t = Fix_SDivInl3(dist, *(s32*)(p + 0x134));
+} else {
+t = *(s32*)(p + 0x134);
+}
                 if (dot >= -0xCCB) {
                     dep += t;
                     Vec3S_Combine(p + 0x1C2, (u8*)nrm, (u8*)v, -dep, 0x2000);
@@ -29583,15 +29564,14 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
                     dep += 0x2000 + t;
                     Vec3_ScaleS(dep, nrm, v);
                 }
-                kind = *(u16*)(q + 0xAC) >> 5;
-                if ((kind == 0 || kind == 3)
+                if (((*(u16*)(q + 0xAC) >> 5) == 0 || (*(u16*)(q + 0xAC) >> 5) == 3)
                     && (((side & 2) && face == 3) || (side < 8 && !(side & 2) && face == 1))) {
                     if (Vec3_DotS((s16*)(r + 0x1C2), (s16*)(q + 0x1C2)) > 0) {
                         dep = Plane_SignedDist(p + 0x1D4, o + 0x1B0, o + 0x1D4);
                         if (dep < 0) {
                             face = 0;
                             side = (side & 2) ? 2 : 1;
-                            Vec3_ScaleS(-*(s32*)(p + 0x130) - *(s32*)(o + 0x130), (s16*)(o + 0x1B0), v);
+                            Vec3_ScaleS(-*(s32*)(o + 0x130) - *(s32*)(p + 0x130), (s16*)(o + 0x1B0), v);
                         } else {
                             face = 2;
                             side = (side & 2) ? 3 : 0;
@@ -29639,9 +29619,11 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
         }
         p = NULL;
         if (it < ns - 1) {
-            Vec3_ScaleS(Fix_Mul64(*(s32*)(r + 0x1E0), step), (s16*)(r + 0x1C2), v);
+            dist = Fix_Mul64(*(s32*)(r + 0x1E0), step);
+            Vec3_ScaleS(dist, (s16*)(r + 0x1C2), v);
             Obj_Translate(r, (u8*)v, 0);
-            Vec3_ScaleS(Fix_Mul64(*(s32*)(q + 0x1E0), step), (s16*)(q + 0x1C2), v);
+            dist = Fix_Mul64(*(s32*)(q + 0x1E0), step);
+            Vec3_ScaleS(dist, (s16*)(q + 0x1C2), v);
             Obj_Translate(q, (u8*)v, 0);
             it++;
             if ((*(u16*)(q + 0xAC) >> 5) == 0 && bside == 8) {
@@ -29686,9 +29668,6 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     }
     return p;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800AAD30);
-#endif
 
 void Coll_SharedDir(Racer* a, Racer* b, s16* out);
 
