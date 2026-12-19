@@ -12178,20 +12178,6 @@ void MenuRes_Reset(void) {
 
 INCLUDE_RODATA("asm/ovl_f/nonmatchings/ovl_f", D_8005C618);
 
-#ifdef NON_MATCHING
-// MenuTex_Register (F): 459 structural differences (2026-10-29, via Ghidra). Part of them is only a shift of the
-// overlay data addresses (our function is shorter, and the D_800892xx tables «drift»). Real ones: flags 0xD0x00000 are
-// reloaded in the original for each image (ours loop.c hoists into a register), x/y are written after w (ours earlier,
-// as constants), u/v in Tex_RegVram. The field order matches: blk, file (read from p+4 after writing blk), flags, id,
-// w, x, y, h.
-// Checked against asm 2026-12-14: the logic matches (the extra andi 0xFF in the original are byte masks in SWAP16, the
-// result is the same).
-// MenuTex_Register (F): 459 структурних розбіжностей (2026-10-29, з Ghidra). Частина — лише зсув адрес даних оверлея
-// (наша функція коротша, і таблиці D_800892xx «їдуть»). Реальні: прапорці 0xD0x00000 в оригіналі завантажуються заново
-// на кожну картинку (у нас loop.c виносить у регістр), x/y записуються після w (у нас — раніше як сталі), u/v у
-// Tex_RegVram. Порядок полів збігається: blk, file (читається з p+4 після запису blk), flags, id, w, x, y, h.
-// Звірено з asm 2026-12-14: логіка збігається (зайві andi 0xFF в оригіналі — маски байтів у SWAP16, результат той
-// самий).
 extern s32 D_800892BC[];
 extern s32 D_800892C4[];
 extern s32 D_800892D8[];
@@ -12219,77 +12205,85 @@ extern s32 D_8008969C[];
 
 // Big-endian byte order (menu files)
 // Порядок байтів big-endian (файли меню)
-#define SWAP16(x) ((x) >> 8 | (x) << 8)
+#define SWAP16(x) ((x) >> 8 | ((x) & 0xFF) << 8)
 #define SWAP32(x) ((x) >> 24 | ((x) >> 8 & 0xFF00) | ((x) & 0xFF00) << 8 | (x) << 24)
 
-// Registers image id (block blk of file file; width and height — big-endian u16 at +8/+10) in table D_8009DDE0: x =
-// 0x200, y — VRAM row, flags fl
-// Реєструє картинку id (блок blk файлу file; ширина й висота — big-endian u16 на +8/+10) у таблиці D_8009DDE0: x =
-// 0x200, y — рядок VRAM, прапорці fl
-static inline void Tex_RegBlk(s32* tbl, s32 k, u8* blk, u8* p, u32 fl, u16 y) {
-    s32 i;
-    TexLoad* d;
-
-    for (i = 0; i < 300; i++) {
-        if (D_80088E0C[i] == tbl[k]) {
-            break;
-        }
-    }
-    if (i != 300) {
-        d = (TexLoad*)(D_8009DDE0 + i * 0x24);
-        d->blk = blk;
-        d->file = *(u8* P32*)(p + 4);
-        d->flags = fl;
-        d->id = tbl[k];
-        d->w = SWAP16(*(u16*)(blk + 8));
-        d->x = 0x200;
-        d->y = y;
-        d->h = SWAP16(*(u16*)(blk + 10));
-    }
+// Texture page (tpage) of VRAM point q; mode — color depth bits
+// Сторінка текстури (tpage) для точки q у VRAM; mode — біти глибини кольору
+static inline u16 VramPos_Page(u16* q, s32 mode) {
+    return (s16)(q[1] & 0x100) >> 4 | ((q[0] & 0x3FF) >> 6 | mode) | (q[1] & 0x200) << 2;
 }
 
-// Registers image id that is already in VRAM (rectangle from MenuPic_VramPos), with texture page and u/v
-// Реєструє картинку id, що вже лежить у VRAM (прямокутник із MenuPic_VramPos), зі сторінкою текстури й u/v
-static inline void Tex_RegVram(s32 id) {
-    s32 i;
-    TexLoad* d;
-    u16* q;
+// The macros below work on the variables of MenuTex_Register: i, d, k, p, blk, q
+// Макроси нижче працюють зі змінними MenuTex_Register: i, d, k, p, blk, q
 
-    for (i = 0; i < 300; i++) {
-        if (D_80088E0C[i] == id) {
-            break;
-        }
+// Finds image name in table D_80088E0C from entry i on; i == 300 — none
+// Шукає картинку name у таблиці D_80088E0C від запису i; i == 300 — немає
+#define TEX_FIND(name)                  \
+    for (; i < 300; i++) {              \
+        if (D_80088E0C[i] == (name)) {  \
+            break;                      \
+        }                               \
     }
-    if (i != 300) {
-        d = (TexLoad*)(D_8009DDE0 + i * 0x24);
-        d->blk = NULL;
-        d->file = NULL;
-        d->flags = 0xC0200002;
-        d->id = id;
-        q = (u16*)MenuPic_VramPos(id, 0);
-        d->tpage = (s16)(q[1] & 0x100) >> 4 | (q[0] & 0x3FF) >> 6 | 0x100 | (q[1] & 0x200) << 2;
-        d->u = (s16)q[0] % 64;
-        d->v = (s16)q[1] % 256;
-        d->clut = 0;
-        d->x = q[0];
-        d->y = q[1];
-        d->w = q[2];
-        d->h = q[3];
-    }
-}
 
-// n images of file p+4 (blocks follow each other, length — big-endian word +4) with names tbl[0..n)
-// n картинок файлу p+4 (блоки йдуть підряд, довжина — big-endian слово +4) з іменами tbl[0..n)
-#define TEX_FILE(tbl, n, fl, y)                                     \
-    {                                                               \
-        blk = *(u8* P32*)(p + 4);                                       \
-        for (k = 0; k < (n); k++) {                                 \
-            if (k != 0) {                                           \
-                x = *(u32*)(blk + 4);                               \
-                blk += SWAP32(x);                                   \
-            }                                                       \
-            Tex_RegBlk(tbl, k, blk, p, fl, y);         \
-        }                                                           \
+// Fills entry i of table D_8009DDE0 for image name in block blk of file p (width and height are big-endian u16 at
+// +8/+10): x = 0x200, y — VRAM row, flags fl
+// Заповнює запис i таблиці D_8009DDE0 для картинки name у блоці blk файлу p (ширина й висота — big-endian u16 на
+// +8/+10): x = 0x200, y — рядок VRAM, прапорці fl
+#define TEX_SET_BLK(name, fl, row)                  \
+    if (i != 300) {                                 \
+        d = (TexLoad*)(D_8009DDE0 + i * 0x24);      \
+        d->blk = blk;                               \
+        d->file = *(u8* P32*)(p + 4);               \
+        d->id = name;                               \
+        d->flags = fl;                              \
+        d->w = SWAP16(*(u16*)(blk + 8));            \
+        d->h = SWAP16(*(u16*)(blk + 10));           \
+        d->x = 0x200;                               \
+        d->y = row;                                 \
+    }
+
+// Position, size, texture page and u/v of entry d for image name that is already in VRAM (rectangle from MenuPic_VramPos)
+// Положення, розмір, сторінка текстури й u/v запису d для картинки name, що вже лежить у VRAM (прямокутник від
+// MenuPic_VramPos)
+#define TEX_SET_POS(name)                           \
+    q = (u16*)MenuPic_VramPos(name, 0);             \
+    d->tpage = VramPos_Page(q, 0x100);              \
+    d->u = (s16)q[0] % 64;                          \
+    d->v = (s16)q[1] % 256;                         \
+    d->clut = 0;                                    \
+    d->x = q[0];                                    \
+    d->y = q[1];                                    \
+    d->w = q[2];                                    \
+    d->h = q[3];
+
+// Registers n images tbl[0..n) that are already in VRAM
+// Реєструє n картинок tbl[0..n), що вже лежать у VRAM
+#define TEX_VRAM(tbl, n)                            \
+    for (k = 0; k < (n); k++) {                     \
+        i = 0;                                      \
+        TEX_FIND(tbl[k])                            \
+        if (i != 300) {                             \
+            d = (TexLoad*)(D_8009DDE0 + i * 0x24);  \
+            d->blk = NULL;                          \
+            d->file = NULL;                         \
+            d->id = tbl[k];                         \
+            d->flags = 0xC0200002;                  \
+            TEX_SET_POS(tbl[k])                     \
+        }                                           \
+    }
+
+// n images of file p (blocks follow each other, length — big-endian word +4) with names tbl[0..n)
+// n картинок файлу p (блоки йдуть підряд, довжина — big-endian слово +4) з іменами tbl[0..n)
+#define TEX_FILE(tbl, n, fl, row)                   \
+    blk = *(u8* P32*)(p + 4);                       \
+    for (k = 0; k < (n); k++) {                     \
+        i = 0;                                      \
+        if (k != 0) {                               \
+            blk += SWAP32(*(u32*)(blk + 4));        \
+        }                                           \
+        TEX_FIND(tbl[k])                            \
+        TEX_SET_BLK(tbl[k], fl, row)                \
     }
 
 // Registers the images of menu file p (kind p[3]: 0..0x17) in texture table D_8009DDE0 using the name lists D_800892xx;
@@ -12299,117 +12293,106 @@ static inline void Tex_RegVram(s32 id) {
 void MenuTex_Register(u8* p) {
     s32 k;
     u8* blk;
-    u32 x;
+    s32 i;
+    s32 id;
+    TexLoad* d;
+    u16* q;
 
     switch (p[3]) {
     case 0:
-        TEX_FILE(D_800892D8, 4, 0xD0200000, 0);
-        Tex_RegVram(0x484C5053);
+        TEX_FILE(D_800892D8, 4, 0xD0200000, 0)
+        i = 0;
+        id = 0x484C5053; // 'SPLH'
+        TEX_FIND(id)
+        if (i != 300) {
+            d = (TexLoad*)(D_8009DDE0 + i * 0x24);
+            d->id = id;
+            d->blk = NULL;
+            d->file = NULL;
+            d->flags = 0xC0200002;
+            TEX_SET_POS(id)
+        }
         break;
     case 1:
-        TEX_FILE(D_800892BC, 2, 0xD0200000, 0);
+        TEX_FILE(D_800892BC, 2, 0xD0200000, 0)
         break;
     case 2:
-        TEX_FILE(D_800892E8, 4, 0xD0200000, 0);
-        for (k = 0; k < 2; k++) {
-            Tex_RegVram(D_800892BC[k]);
-        }
+        TEX_FILE(D_800892E8, 4, 0xD0200000, 0)
+        TEX_VRAM(D_800892BC, 2)
         break;
     case 3:
-        TEX_FILE(D_800892F8, 1, 0xD0200000, 0);
+        TEX_FILE(D_800892F8, 1, 0xD0200000, 0)
         break;
     case 4:
-        TEX_FILE(D_800892FC, 12, 0xD0200000, 0);
-        for (k = 0; k < 5; k++) {
-            Tex_RegVram(D_800892C4[k]);
-        }
+        TEX_FILE(D_800892FC, 12, 0xD0200000, 0)
+        TEX_VRAM(D_800892C4, 5)
         break;
     case 5:
-        TEX_FILE(D_8008932C, 0x17, 0xD0800000, 0x1E0);
+        TEX_FILE(D_8008932C, 0x17, 0xD0800000, 0x1E0)
         break;
     case 6:
         blk = *(u8* P32*)(p + 4);
-        {
-            s32 i;
-            TexLoad* d;
-
-            for (i = 0; i < 300; i++) {
-                if (D_80088E0C[i] == 0x524C5443) {
-                    break;
-                }
-            }
-            if (i != 300) {
-                d = (TexLoad*)(D_8009DDE0 + i * 0x24);
-                d->blk = blk;
-                d->id = 0x524C5443;
-                d->flags = 0xD0800000;
-                d->file = *(u8* P32*)(p + 4);
-                d->w = SWAP16(*(u16*)(blk + 8));
-                d->x = 0x200;
-                d->y = 0x1E0;
-                d->h = SWAP16(*(u16*)(blk + 10));
-            }
-        }
+        i = 0;
+        id = 0x524C5443; // 'CTLR'
+        TEX_FIND(id)
+        TEX_SET_BLK(id, 0xD0800000, 0x1E0)
         break;
     case 7:
-        TEX_FILE(D_80089388, 0xD, 0xD0400000, 0x100);
+        TEX_FILE(D_80089388, 0xD, 0xD0400000, 0x100)
         break;
     case 8:
-        TEX_FILE(D_800893BC, 8, 0xD0400000, 0x100);
+        TEX_FILE(D_800893BC, 8, 0xD0400000, 0x100)
         break;
     case 9:
-        TEX_FILE(D_800893DC, 10, 0xD0400000, 0x100);
+        TEX_FILE(D_800893DC, 10, 0xD0400000, 0x100)
         break;
     case 10:
-        TEX_FILE(D_80089404, 10, 0xD0400000, 0x100);
+        TEX_FILE(D_80089404, 10, 0xD0400000, 0x100)
         break;
     case 11:
-        TEX_FILE(D_8008942C, 10, 0xD0400000, 0x100);
+        TEX_FILE(D_8008942C, 10, 0xD0400000, 0x100)
         break;
     case 12:
-        TEX_FILE(D_80089454, 10, 0xD0400000, 0x100);
+        TEX_FILE(D_80089454, 10, 0xD0400000, 0x100)
         break;
     case 13:
-        TEX_FILE(D_8008947C, 0x15, 0xD0400000, 0x100);
+        TEX_FILE(D_8008947C, 0x15, 0xD0400000, 0x100)
         break;
     case 14:
-        TEX_FILE(D_800894D0, 6, 0xD0400000, 0x100);
+        TEX_FILE(D_800894D0, 6, 0xD0400000, 0x100)
         break;
     case 15:
-        TEX_FILE(D_80089520, 0xB, 0xD0400000, 0x100);
+        TEX_FILE(D_80089520, 0xB, 0xD0400000, 0x100)
         break;
     case 16:
-        TEX_FILE(D_8008954C, 5, 0xD0400000, 0x100);
+        TEX_FILE(D_8008954C, 5, 0xD0400000, 0x100)
         break;
     case 17:
-        TEX_FILE(D_80089560, 5, 0xD0400000, 0x100);
+        TEX_FILE(D_80089560, 5, 0xD0400000, 0x100)
         break;
     case 18:
-        TEX_FILE(D_80089574, 5, 0xD0400000, 0x100);
+        TEX_FILE(D_80089574, 5, 0xD0400000, 0x100)
         break;
     case 19:
-        TEX_FILE(D_800894E8, 8, 0xD0400000, 0x100);
+        TEX_FILE(D_800894E8, 8, 0xD0400000, 0x100)
         break;
     case 20:
-        TEX_FILE(D_80089508, 6, 0xD0400000, 0x100);
+        TEX_FILE(D_80089508, 6, 0xD0400000, 0x100)
         break;
     case 21:
-        TEX_FILE(D_80089588, 0xC, 0xD0400000, 0x100);
+        TEX_FILE(D_80089588, 0xC, 0xD0400000, 0x100)
         break;
     case 22:
-        TEX_FILE(D_800895B8, 0x39, 0xD0400000, 0x100);
+        TEX_FILE(D_800895B8, 0x39, 0xD0400000, 0x100)
         break;
     case 23:
-        TEX_FILE(D_8008969C, 0x24, 0xD0400000, 0x100);
+        TEX_FILE(D_8008969C, 0x24, 0xD0400000, 0x100)
         break;
     }
 }
 #undef SWAP16
 #undef SWAP32
 #undef TEX_FILE
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", MenuTex_Register);
-#endif
 
 void func_800781A8(s32 a, s32 b, u8* p) {
     if (*(u16*)p & 8) {
