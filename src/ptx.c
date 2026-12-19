@@ -174,27 +174,10 @@ s32 TexCache_FindFreeOfKind(s32 kind, s32 g);
 // up to 6 entries in table 1, then fills the empty slots of both tables
 // Оновлює слоти групи g: до 4 записів зі списку з прапорцями 0x22222222 розміщує в таблиці 0,
 // до 6 записів — у таблиці 1, далі заповнює порожні слоти обох таблиць
-#ifdef NON_MATCHING
-// PtxGrp_UpdateSlots (ptx, 2026-10-29): 7 structural (was 12; the second loop per Ghidra — id is read inside cnt < 6).
-// Remaining: the first loop entry check in the original goes through a register (zero in s1, counter = copy), ours
-// `blez` with a constant; did not help: declaration order, cnt = i = 0, i = cnt = 0, separate assignments
-// 2026-12-13: for (i = cnt; …), s32 i = 0 in the declaration, while with i++, cnt = i = 0 in the for — slt does not
-// come back (cse folds it to blez); 13
-// Updates the slots of group g: places up to 4 entries from the list with flags 0x22222222 in table 0, up to 6 entries
-// in table 1, then fills the empty slots of both tables
-// Checked against asm 2026-12-14: logic matches.
-// PtxGrp_UpdateSlots (ptx, 2026-10-29): 7 структурних (було 12; другий цикл за Ghidra — id читається всередині cnt <
-// 6). Лишилося: перевірка входу в перший цикл в оригіналі через регістр (нуль у s1, лічильник = копія), у нас `blez` з
-// константою; не допомогли порядок оголошень, cnt = i = 0, i = cnt = 0, окремі присвоєння
-// 2026-12-13: for (i = cnt; …), s32 i = 0 в оголошенні, while з i++, cnt = i = 0 в for — slt не повертається (cse
-// згортає до blez); 13
-// Оновлює слоти групи g: до 4 записів зі списку з прапорцями 0x22222222 розміщує в таблиці 0, до 6 записів — у таблиці
-// 1, далі заповнює порожні слоти обох таблиць
-// Звірено з asm 2026-12-14: логіка збігається.
 s32 PtxGrp_UpdateSlots(s32 g) {
     extern s32 D_8005B568[2];
     s32 i;
-    s32 cnt = 0;
+    s32 cnt;
     s32 id;
     Unk36614* v;
     s32 k;
@@ -209,6 +192,7 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     u32 roadBits[12];
     s32 nRoad = 0;
 
+    cnt = 0;
     // the far sections of the draw distance (Ptx_PortAddFarSections) leave the list while the game places its own
     // sections' textures, so they neither load nor hold VRAM the game needs; then those whose textures are in VRAM, or
     // fit into what is left of it, come back
@@ -240,9 +224,15 @@ s32 PtxGrp_UpdateSlots(s32 g) {
             gPtxSlots[id].unk38 &= 0xDDDDDDDD;
         }
     }
-    cnt = 0;
 #endif
-    for (i = 0; i < D_8005B568[g]; i++) {
+    i = 0;
+    cnt = 0;
+    // A check for an empty list whose result is not used: in the original only the first loop entry shows it
+    // Перевірка на порожній список, результату якої не використано: в оригіналі її видно лише з входу в перший цикл
+    if (D_8005B568[g] == 0) {
+        k = 0;
+    }
+    for (; i < D_8005B568[g]; i++) {
         id = D_800D9B80[g].ids[i];
         v = (Unk36614*)&gPtxSlots[id].unk4;
         if (id == -1) {
@@ -263,9 +253,8 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     cnt = 0;
     for (i = 0; i < D_8005B568[g]; i++) {
         if (cnt < 6) {
-            id = D_800D9B80[g].ids[i];
-            if (id != -1) {
-                if (Ptx_EnsureInVram(&gPtxSlots[id], 1, g) == -1) {
+            if (D_800D9B80[g].ids[i] != -1) {
+                if (Ptx_EnsureInVram(&gPtxSlots[D_800D9B80[g].ids[i]], 1, g) == -1) {
                     D_800D9B80[g].ids[i] = -1;
                 }
                 cnt++;
@@ -309,9 +298,6 @@ s32 PtxGrp_UpdateSlots(s32 g) {
 #endif
     return 1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", PtxGrp_UpdateSlots);
-#endif
 
 s32 VramSlot_FindReusable(s32 kind, s32 g);
 s32 TexCache_Evict(s32 k, s32 type, s32 slot, s32 g);
