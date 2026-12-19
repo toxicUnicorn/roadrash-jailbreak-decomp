@@ -3682,14 +3682,6 @@ s32 Pano_RingBandShift(s16 a, s16 b, s16 c, s16 d) {
     return -x;
 }
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 115 structural out of 707 (the first version from Ghidra — 154). Loading panorama strips
-// (gPanoState) forward and backward via LoadImage into rectangle D_800CCD70. In the «backward» branch for i >= 0x6D the
-// original has a loop without effect (skipping fields 2 in bits) — that is how it is in the binary. Remaining: n on the
-// stack, lim in s8 (ours the other way round).
-// Чернетка (соло, 2026-10-29): 115 структурних з 707 (перша версія за Ghidra — 154). Підвантаження смуг панорами
-// (gPanoState) уперед і назад через LoadImage у прямокутник D_800CCD70. У гілці «назад» за i >= 0x6D оригінал має цикл
-// без наслідків (пропуск полів 2 у bits) — так у бінарнику. Лишилося: n на стеку, lim у s8 (у нас навпаки).
 extern Rect16 D_800CCD70;
 extern s32 D_8005B390;
 extern s32 D_8005B394;
@@ -3702,8 +3694,16 @@ void func_800102A4(u8* out, u8* hdr);
 #define PANO_COL(x) (gPanoState->colEnd[((x) - D_8005B390) / 64])
 
 void func_800662B4(void);
-// Checked against asm 2026-12-14: the logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+
+// Loads new panorama columns (count[i] tiles of 16×16) into the VRAM ring via LoadImage, at most two per call: forward
+// from ringHi (unk1C == 1) or backward from ringLo. The place of columns on the other end of the ring is released when
+// the tiles catch up with it. bits holds a two-bit code for each tile: 0 — skipped, 2 — first unpacked with palette hdr
+// (func_800102A4). Returns 1 when everything requested (unk1E) is loaded, otherwise waits for the GPU and unpacks the
+// next block
+// Завантажує нові стовпці панорами (count[i] плиток 16×16) у кільце у VRAM через LoadImage, щонайбільше два за виклик:
+// уперед від ringHi (unk1C == 1) або назад від ringLo. Місце стовпців з іншого кінця кільця звільняється, коли плитки
+// до нього доходять. bits містить двобітовий код кожної плитки: 0 — пропущена, 2 — спершу розпаковується з палітрою hdr
+// (func_800102A4). Повертає 1, коли завантажено все замовлене (unk1E), інакше чекає на GPU й розпаковує наступний блок
 s32 Pano_UploadStrips(void) {
     u8* bits;
     u8* out;
@@ -3714,10 +3714,9 @@ s32 Pano_UploadStrips(void) {
     s32 k;
     s32 sh;
     s32 s;
-    s32 b;
-    s32 sum;
-    s16 lim;
-    s16 top;
+    s32 code; // tile code from bits, or the bottom of a column / код плитки з bits або нижня межа стовпця
+    s32 cnt; // number of evicted tiles, or the next column / кількість витіснених плиток або наступний стовпець
+    s32 lim;
 
     D_800CCD70.w = 16;
     D_800CCD70.h = 16;
@@ -3739,9 +3738,8 @@ s32 Pano_UploadStrips(void) {
                 lim = PANO_COL(gPanoState->hiX);
                 bits = gPanoState->bits + 8;
                 bits += i * 2;
-                out = (u8*)gPanoState->out;
-                out += gPanoState->acc[i];
-                while (((*bits >> sh) & 3) == 0) {
+                out = (u8*)gPanoState->out + gPanoState->acc[i];
+                while ((code = (*bits >> sh) & 3) == 0) {
                     sh -= 2;
                     if (sh < 0) {
                         sh = 6;
@@ -3755,51 +3753,46 @@ s32 Pano_UploadStrips(void) {
                         gPanoState->unk2E = 0;
                     }
                     if (gPanoState->unk20 == 0 && gPanoState->unk2E == gPanoState->unk2C) {
-                        sum = 0;
-                        if (k > 0) {
-                            do {
-                                sum += gPanoState->count[gPanoState->ringLo];
-                                if (++gPanoState->ringLo == 110) {
-                                    gPanoState->ringLo = 0;
-                                }
-                            } while (sum < k);
+                        cnt = 0;
+                        while (cnt < k) {
+                            cnt += gPanoState->count[gPanoState->ringLo];
+                            if (++gPanoState->ringLo == 110) {
+                                gPanoState->ringLo = 0;
+                            }
                         }
-                        top = PANO_COL(gPanoState->loX);
-                        gPanoState->loY += sum * D_800CCD70.h;
-                        if (gPanoState->loY >= top) {
-                            do {
-                                gPanoState->loY = D_8005B394 + (gPanoState->loY - top);
-                                gPanoState->loX += D_800CCD70.w;
-                                if (gPanoState->loX >= (s16)(D_8005B390 + 0xC0)) {
-                                    gPanoState->loX = D_8005B390;
-                                }
-                            } while (gPanoState->loY >= top);
+                        gPanoState->loY += cnt * D_800CCD70.h;
+                        code = PANO_COL(gPanoState->loX);
+                        while (gPanoState->loY >= code) {
+                            gPanoState->loY = D_8005B394 + (gPanoState->loY - code);
+                            gPanoState->loX += D_800CCD70.w;
+                            if (gPanoState->loX >= (s16)(D_8005B390 + 0xC0)) {
+                                gPanoState->loX = D_8005B390;
+                            }
                         }
-                        gPanoState->unk24 += sum;
+                        gPanoState->unk24 += cnt;
                         if (gPanoState->unk24 >= gPanoState->unk26) {
                             gPanoState->unk24 -= gPanoState->unk26;
                         }
-                        gPanoState->unk2C += sum;
+                        gPanoState->unk2C += cnt;
                         if (gPanoState->unk2C >= gPanoState->unk26) {
                             gPanoState->unk2C -= gPanoState->unk26;
                         }
                     }
-                    b = *bits;
-                    s = sh;
+                    code = (*bits >> sh) & 3;
                     sh -= 2;
                     if (sh < 0) {
                         sh = 6;
                         bits++;
                     }
-                    if (((b >> s) & 3) == 2) {
+                    if (code == 2) {
                         func_800102A4(out, hdr);
                         hdr += 8;
                     }
                     LoadImage(&D_800CCD70, (u32*)out);
+                    out += 0x200;
                     if (++gPanoState->unk26 > gPanoState->nTiles) {
                         gPanoState->unk26 = gPanoState->nTiles;
                     }
-                    out += 0x200;
                     D_800CCD70.y += D_800CCD70.h;
                     if (D_800CCD70.y >= lim) {
                         D_800CCD70.y = D_8005B394;
@@ -3830,20 +3823,22 @@ s32 Pano_UploadStrips(void) {
         if (i < 0) {
             i = 0x6D;
         }
-        n = i % 2;
-        if (gPanoState->unk1E < n + 1) {
-            n = gPanoState->unk1E - 1;
+        n = i % 2 + 1;
+        if (gPanoState->unk1E < n) {
+            n = gPanoState->unk1E;
         }
-        for (; n != -1; n--) {
+        for (n--; n != -1; n--) {
             k = gPanoState->count[i];
             if (k != 0) {
                 D_800CCD70.x = gPanoState->loX;
                 D_800CCD70.y = gPanoState->loY;
                 sh = 0;
+                lim = PANO_COL(gPanoState->loX);
+                out = (u8*)gPanoState->out + gPanoState->acc[i];
                 bits = gPanoState->bits + i * 2;
                 bits += 9;
-                out = (u8*)gPanoState->out + gPanoState->acc[i] + (k - 1) * 0x200;
-                while (((*bits >> sh) & 3) == 0) {
+                out += (k - 1) * 0x200;
+                while ((code = (*bits >> sh) & 3) == 0) {
                     sh += 2;
                     if (sh > 6) {
                         sh = 0;
@@ -3853,13 +3848,15 @@ s32 Pano_UploadStrips(void) {
                 hdr = gPanoState->unk3E4 + 0x48;
                 if (i >= 0x6D) {
                     hdr += gPanoState->total[i] * 8;
-                    s = sh + 2;
+                    // the result of this search is not used, as in the original
+                    // результат цього пошуку не використовується, як і в оригіналі
                     p = bits;
+                    s = sh + 2;
                     if (s > 6) {
                         s = 0;
                         p--;
                     }
-                    while (((*p >> s) & 3) == 2) {
+                    while ((code = (*p >> s) & 3) == 2) {
                         s += 2;
                         if (s > 6) {
                             s = 0;
@@ -3867,45 +3864,42 @@ s32 Pano_UploadStrips(void) {
                         }
                     }
                 } else {
-                    hdr += (gPanoState->total[i + 1] - 1) * 8;
+                    cnt = i + 1;
+                    hdr += (gPanoState->total[cnt] - 1) * 8;
                 }
                 for (; k != 0; k--) {
                     if (--gPanoState->unk2C < 0) {
                         gPanoState->unk2C = gPanoState->nTiles - 1;
                     }
                     if (gPanoState->unk20 == 0 && gPanoState->unk2E == gPanoState->unk2C) {
-                        sum = 0;
-                        if (k > 0) {
-                            do {
-                                sum += gPanoState->count[gPanoState->ringHi];
-                                if (--gPanoState->ringHi < 0) {
-                                    gPanoState->ringHi = 0x6D;
-                                }
-                            } while (sum < k);
+                        cnt = 0;
+                        while (cnt < k) {
+                            cnt += gPanoState->count[gPanoState->ringHi];
+                            if (--gPanoState->ringHi < 0) {
+                                gPanoState->ringHi = 0x6D;
+                            }
                         }
-                        gPanoState->hiY -= sum * D_800CCD70.h;
-                        if (gPanoState->hiY < D_8005B394) {
-                            do {
-                                gPanoState->hiX -= D_800CCD70.w;
-                                if (gPanoState->hiX < (s16)D_8005B390) {
-                                    gPanoState->hiX = D_8005B390 - (D_800CCD70.w - 0xC0);
-                                }
-                                gPanoState->hiY = gPanoState->hiY + PANO_COL(gPanoState->hiX) - D_8005B394;
-                            } while (gPanoState->hiY < D_8005B394);
+                        gPanoState->hiY -= cnt * D_800CCD70.h;
+                        while (gPanoState->hiY < D_8005B394) {
+                            gPanoState->hiX -= D_800CCD70.w;
+                            if (gPanoState->hiX < (s16)D_8005B390) {
+                                gPanoState->hiX = D_8005B390 - (s16)(D_800CCD70.w - 0xC0);
+                            }
+                            code = PANO_COL(gPanoState->hiX);
+                            gPanoState->hiY = gPanoState->hiY + code - D_8005B394;
                         }
-                        gPanoState->unk2E -= sum;
+                        gPanoState->unk2E -= cnt;
                         if (gPanoState->unk2E < 0) {
                             gPanoState->unk2E += gPanoState->unk26;
                         }
                     }
-                    b = *bits;
-                    s = sh;
+                    code = (*bits >> sh) & 3;
                     sh += 2;
                     if (sh > 6) {
                         sh = 0;
                         bits--;
                     }
-                    if (((b >> s) & 3) == 2) {
+                    if (code == 2) {
                         func_800102A4(out, hdr);
                         hdr -= 8;
                     }
@@ -3915,10 +3909,11 @@ s32 Pano_UploadStrips(void) {
                     if (D_800CCD70.y < D_8005B394) {
                         D_800CCD70.x -= D_800CCD70.w;
                         if (D_800CCD70.x < (s16)D_8005B390) {
-                            D_800CCD70.x = D_8005B390 - (D_800CCD70.w - 0xC0);
+                            D_800CCD70.x = D_8005B390 - (s16)(D_800CCD70.w - 0xC0);
                             gPanoState->unk26 = gPanoState->nTiles;
                         }
-                        D_800CCD70.y = PANO_COL(D_800CCD70.x) - D_800CCD70.h;
+                        lim = PANO_COL(D_800CCD70.x);
+                        D_800CCD70.y = lim - D_800CCD70.h;
                     }
                     if (--gPanoState->unk24 < 0) {
                         gPanoState->unk24 = gPanoState->nTiles - 1;
@@ -3949,9 +3944,6 @@ s32 Pano_UploadStrips(void) {
     Pano_DecodeNextBlock();
     return 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pano_UploadStrips);
-#endif
 
 void func_800662B4(void) {
 }

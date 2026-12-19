@@ -426,7 +426,7 @@ void Player_InitFromRacer(Racer* src, Player* p, s32 id, s32 a3, s32 a4, s32 a5)
     p->unk13C = 0;
     p->unk228 = 0;
     p->unk294 = 0;
-    p->unk248 = 0;
+    p->followBlend = 0;
     p->unk26C = 0;
     p->unk268 = 0;
     p->unk45C = 0x10000;

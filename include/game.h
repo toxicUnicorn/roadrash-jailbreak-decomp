@@ -520,7 +520,9 @@ typedef struct {
 // Player; the gPlayers array, one per player on screen
 // Гравець; масив gPlayers, по одному на кожного гравця на екрані
 typedef struct {
-    /* 0x000 */ u8 pad0[0x2C];
+    /* 0x000 */ u8 pad0[0x24];
+    /* 0x024 */ u32 unk24;
+    /* 0x028 */ u8 pad28[4];
     /* 0x02C */ s32 unk2C;
     /* 0x030 */ s32 unk30;
     /* 0x034 */ u8 pad34[0xAC - 0x34];
@@ -543,9 +545,13 @@ typedef struct {
     /* 0x174 */ s32 unk174[14];
     /* 0x1AC */ u8 pad1AC[0x1B0 - 0x1AC];
     /* 0x1B0 */ s16 rot[3][3]; // orientation 4.12, the camera matrix is built from it; rot[2] — forward / орієнтація 4.12, з неї будують матрицю камери; rot[2] — уперед
-    /* 0x1C2 */ u8 pad1C2[0x1D4 - 0x1C2];
+    /* 0x1C2 */ u8 pad1C2[0x1C8 - 0x1C2];
+    /* 0x1C8 */ s32 yawRate; // speed of followYaw over the last second (Camera_FollowRacer) / швидкість followYaw за останню секунду (Camera_FollowRacer)
+    /* 0x1CC */ u8 pad1CC[0x1D4 - 0x1CC];
     /* 0x1D4 */ s32 prevPos[3]; // pos at the previous step (16.16) / pos на попередньому кроці (16.16)
-    /* 0x1E0 */ u8 pad1E0[0x1EC - 0x1E0];
+    /* 0x1E0 */ u8 pad1E0[0x1E4 - 0x1E0];
+    /* 0x1E4 */ s32 yawTurn; // turn of followYaw accumulated over unk13C / поворот followYaw, накопичений за час unk13C
+    /* 0x1E8 */ u8 pad1E8[0x1EC - 0x1E8];
     /* 0x1EC */ s32 unk1EC;
     /* 0x1F0 */ s32 unk1F0;
     /* 0x1F4 */ u8 pad1F4[0x21C - 0x1F4];
@@ -555,9 +561,12 @@ typedef struct {
     /* 0x228 */ u32 unk228;
     /* 0x22C */ s32 aim[3]; // point the camera looks at (Cam_UpdateAim) / точка, на яку дивиться камера (Cam_UpdateAim)
     /* 0x238 */ Racer* P32 src; // racer it was created from / гонщик, з якого створено
-    /* 0x23C */ u8 pad23C[0x248 - 0x23C];
-    /* 0x248 */ s32 unk248;
-    /* 0x24C */ u8 pad24C[0x268 - 0x24C];
+    /* 0x23C */ s32 followPos[3]; // point between the racer and its model (Camera_FollowRacer) / точка між гонщиком і його моделлю (Camera_FollowRacer)
+    /* 0x248 */ s32 followBlend; // 0 — followPos at the racer, 0x10000 — at the model / 0 — followPos біля гонщика, 0x10000 — біля моделі
+    /* 0x24C */ s16 followRot[3][3]; // matrix of followYaw and followPitch / матриця followYaw і followPitch
+    /* 0x25E */ u8 pad25E[2];
+    /* 0x260 */ s32 followYaw; // direction of travel (4096 per circle) / напрямок руху (4096 на коло)
+    /* 0x264 */ s32 followPitch;
     /* 0x268 */ s32 unk268;
     /* 0x26C */ s32 unk26C;
     /* 0x270 */ u8 pad270[0x294 - 0x270];
@@ -582,9 +591,13 @@ typedef struct {
     /* 0x30C */ u8 pad30C[0x314 - 0x30C];
     /* 0x314 */ s32 unk314;
     /* 0x318 */ s32 unk318;
-    /* 0x31C */ u8 pad31C[0x45C - 0x31C];
+    /* 0x31C */ u8 pad31C[0x324 - 0x31C];
+    /* 0x324 */ s32 unk324[3]; // target point instead of the racer (flag 0x400000) / точка-ціль замість гонщика (прапорець 0x400000)
+    /* 0x330 */ u8 pad330[0x45C - 0x330];
     /* 0x45C */ s32 unk45C;
-    /* 0x460 */ u8 pad460[0x46C - 0x460];
+    /* 0x460 */ s32 unk460; // strength of the shift in func_800871A8 (0 — none) / сила зсуву в func_800871A8 (0 — немає)
+    /* 0x464 */ s32 unk464; // smoothed shift distance / згладжена відстань зсуву
+    /* 0x468 */ s32 unk468; // smoothed limit of unk464 / згладжена межа unk464
 } Player;
 
 
