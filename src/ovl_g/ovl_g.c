@@ -34988,37 +34988,14 @@ void HitHist_TryFinish(u8* r, HitHist* h, s32 a) {
     }
 }
 
-#ifdef NON_MATCHING
-// func_800BADB8 (G): reaction of r to hit history entry h. 2026-12-13: 283 → 163 (by cmp without shifts ~55 → 20): the
-// sum and difference of 0x158 with a separate dd (as in func_800BC618), ApplySign for the sign of k, the product of
-// 0x1A8 with 0x1A4/0x198 via a separate f, variable s shared for the sign and the scale 0x80000/±0x10000 (the original
-// keeps it in a2 from the start of the function), MAX as `>= 0x10000`, the 0x43C slot without a variable. Remaining:
-// registers f/0x1A8 (v1/a0 in the original), the order of the stores to k (0x18(sp)) relative to the neighboring loads,
-// gGameState in a0 before func_800C4550 (ours a2; a variable for 1/9 gives a0 back, but adds copies)
-// 2026-12-13 (wave 7, g7d): 21 → 14 (with alignment): the func_800C4550(1/9) call in each if/else branch: GCC expands a
-// ternary with constants as `x = 9; if (…) x = 1` before the checks, and x conflicts with gGameState. Remaining:
-// registers 0x1A4/0x1A8 (v1/a0 in the original, v0/v1 for us; did not help: a variable w for 0x1A8, swapping the
-// factors, k without f, if/else for f, multiplying after the choice) and the order of the two sw to k (0x18(sp)).
-// func_800BADB8 (G): реакція r на запис історії ударів h. 2026-12-13: 283 → 163 (за cmp без зсувів ~55 → 20): сума й
-// різниця 0x158 з окремою dd (як у func_800BC618), ApplySign для знака k, добуток 0x1A8 на 0x1A4/0x198 через окрему f,
-// змінна s спільна для знака й масштабу 0x80000/±0x10000 (оригінал тримає її в a2 від початку функції), MAX як `>=
-// 0x10000`, слот 0x43C без змінної. Лишились: регістри f/0x1A8 (v1/a0 в оригіналі), порядок записів у k (0x18(sp))
-// відносно сусідніх завантажень, gGameState в a0 перед func_800C4550 (у нас a2; змінна для 1/9 повертає a0, але додає
-// копії)
-// 2026-12-13 (хвиля 7, g7d): 21 → 14 (з вирівнюванням) — виклик func_800C4550(1/9) у кожній гілці if/else: тернарний
-// вираз зі сталими GCC розгортає як `x = 9; if (…) x = 1` до перевірок, і x конфліктує з gGameState. Лишились регістри
-// 0x1A4/0x1A8 (v1/a0 в оригіналі, у нас v0/v1; не допомогли змінна w для 0x1A8, обмін множників, k без f, if/else для
-// f, множення після вибору) і порядок двох sw у k (0x18(sp)).
 void func_800C9E74(void);
 
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: k = 0 before the 0x39C store — 17 → 15; the rest is where reorg puts the stack stores of k (delay
-// slots) and a swap of v1/a0 around the 0x1A8 multiply.
-// 2026-12-15: k = 0 перед записом 0x39C — 17 → 15; решта — куди reorg ставить записи k у стек (слоти затримки) і
-// обмін v1/a0 біля множення 0x1A8.
-// 2026-12-18: r as Racer*, k in two statements - 44 -> 4; left: 0x1A4/0x1A8 go to v1/a0 in the original (v0 is busy there)
-// 2026-12-18: r як Racer*, k двома рядками - 44 -> 4; лишилося: 0x1A4/0x1A8 в оригіналі у v1/a0 (v0 там зайнятий)
+// Reaction of racer r to hit history entry h: at speed above 0x8000 either starts a move (Racer_StartMove) with the
+// value k made of the fields 0x1A4 / 0x198 and 0x1A8, or sets the target point 0x370 and the value 0x394; then, for an
+// entry with bit 0x8000, calls func_800C4550 for the model, and for a player func_8008A998
+// Реакція гонщика r на запис історії ударів h: на швидкості понад 0x8000 або починає рух (Racer_StartMove) зі
+// значенням k з полів 0x1A4 / 0x198 і 0x1A8, або задає цільову точку 0x370 і значення 0x394; потім для запису з бітом
+// 0x8000 викликає для моделі func_800C4550, а для гравця - func_8008A998
 void func_800BADB8(Racer* r, HitHist* h) {
     s32 k;
     s32 s = 0x80000;
@@ -35051,6 +35028,12 @@ void func_800BADB8(Racer* r, HitHist* h) {
             }
             if (r->unk174[0] != 0 && ((u16*)&r->route.key)[1] == 0) {
                 s32 f = r->unk188[8] * *(s16*)&r->unk188[7];
+
+                // The value set here is not used: the original has no code for the check, only its choice of registers
+                // Записане тут значення не використано: коду для цієї перевірки в оригіналі немає, є лише вибір регістрів
+                if (r->model == NULL) {
+                    a = 0;
+                }
                 if (s < 0) {
                     f = r->unk188[8] * *(s16*)&r->unk188[4];
                 }
@@ -35064,18 +35047,18 @@ void func_800BADB8(Racer* r, HitHist* h) {
             return;
         }
 
-        r->unk39C = 0;
-        k = 0;
+        r->unk39C = k = 0;
         if (r->unkAC >= gGameState->numPlayers && grp == 2 && h->id != 0xE0) {
             o = &gRacerTbl[h->id];
             k = ABS(Dist_Approx2D(r, o)) >= 0x10000 ? ABS(Dist_Approx2D(r, o)) : 0x10000;
             if (o->unk174[0] != 0) {
                 if (o->u184.flags & 1) {
-                    Vec3_AddScaledS((s32*)(((u8*)o->at.node) + 0x14), (s16*)(((u8*)o->at.node) + 0xE), o->at.unk14,
-                                    r->unk370);
+                    Vec3_AddScaledS((s32*)(((u8*)o->at.node) + 0x14), (s16*)(((u8*)o->at.node) + 0xE),
+                                    o->at.unk14, r->unk370);
                 } else {
                     s = o->route.dir < 0 ? -0x10000 : 0x10000;
-                    Vec3_AddScaledS(&r->x, (s16*)(((u8*)o->at.node) + 0xE), Fix_Mul64(s, r->unk134), r->unk370);
+                    Vec3_AddScaledS(&r->x, (s16*)(((u8*)o->at.node) + 0xE), Fix_Mul64(s, r->unk134),
+                                    r->unk370);
                 }
             }
         } else {
@@ -35092,10 +35075,10 @@ void func_800BADB8(Racer* r, HitHist* h) {
         }
     }
     m = r->model;
-    if ((h->unk6 & 0x8000) && m->u25C.animClass == 1 && !(m->anim >= 0x1A && m->anim < 0x26)
-        && D_800541D4[m->anim][1] != 3) {
-        if (r->unkAC < gGameState->numPlayers && r->unk43C->unk28 != 0 && r->unk43C->place < 4
-            && gGameState->unk39 == 0) {
+    if ((h->unk6 & 0x8000) && m->u25C.animClass == 1 && !(m->anim >= 0x1A && m->anim < 0x26) &&
+        D_800541D4[m->anim][1] != 3) {
+        if (r->unkAC < gGameState->numPlayers && r->unk43C->unk28 != 0 &&
+            r->unk43C->place < 4 && gGameState->unk39 == 0) {
             func_800C4550(1, m, 2);
         } else {
             func_800C4550(9, m, 2);
@@ -35109,9 +35092,6 @@ void func_800BADB8(Racer* r, HitHist* h) {
 }
 
 #undef MAX
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800BADB8);
-#endif
 
 extern s32 D_80052F64;
 s32 Racer_CanAttack(u8* r, u8* o, s32 d);

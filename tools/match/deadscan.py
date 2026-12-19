@@ -3,7 +3,7 @@
 
 The compiler drops the dead store only after the first scheduling pass, so the empty branch still splits a block: it
 moves loads, changes register priorities and hides constants. DRAFT.c holds the function (FUNC.c), X and V are locals
-and parameters. Prints the best variants; a winner must still be given a meaning by hand.
+and parameters (environment: X=expr,expr V=var,var K=shape). Prints the best variants; a winner must still be given a meaning by hand.
 
 Пробує перевірку з невикористаним результатом на початку кожної інструкції. Компілятор викидає мертвий запис лише після
 першого планування, тож порожній перехід ділить блок: пересуває читання, змінює пріоритети регістрів, ховає сталі.
@@ -37,6 +37,12 @@ sig, st = i.group(0), i.end()
 body = B[st:]
 V = names(sig, body)
 ints = [n for n, p in V if not p][:5]
+if os.environ.get('V'):
+    ints = os.environ['V'].split(',')
+if os.environ.get('X'):
+    V = [(x, 1) for x in os.environ['X'].split(',')]
+# K: shape of the check, {x} is the condition operand, {v} the dead variable
+K = os.environ.get('K', 'if ({x} == 0) {{ {v} = 0; }}')
 # statement starts: after ; { } followed by a newline, outside declarations
 pos = [st + x.end() for x in re.finditer(r'[;{}]\s*\n(?=\s*(?!else|case|default|s32|u32|s16|u16|u8|s8|[A-Z]\w+\*? |#|\}|//)\S)', body)]
 out = []
@@ -45,7 +51,7 @@ for p in pos:
         for v in ints:
             if v != x:
                 out.append(('%d %s %s :: %s' % (B.count('\n', 0, p) + 1, x, v, B[p:B.index('\n', p)].strip()[:50]),
-                            B[:p] + 'if (%s == 0) { %s = 0; }\n' % (x, v) + B[p:]))
+                            B[:p] + K.format(x=x, v=v) + '\n' + B[p:]))
 if len(out) > MAX:
     out = out[::len(out) // MAX + 1]
 
