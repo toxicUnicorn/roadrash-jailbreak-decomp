@@ -20059,25 +20059,6 @@ void Racer_Finish(Racer* r, s32 k) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; the original rereads 0x210/0x214 after the store,
-// the values are the same).
-// Draft (solo, 2026-10-29): 33 structural of 887 (first version from Ghidra: 78). Mounting racer r on bike b = r+0x354
-// (or a passenger via b+0x254): in mode unk39 == 2, a delay in the hit history and proximity to gPlayer1Racer; then hit
-// (mounts: copies position, basis and route from b, sets the attached 0x358, for a player without 0x43C+0x25/0xE puts b
-// on the section) or escort Rider_WalkToBike / 80098F2C / 80099710 / 8009989C. Found: branches t <= 0, 0x258 <= 0 and
-// 0x43C+0x27 < 0xF7 come first; a separate wt for bit 0x100000; 0x238 |= !fl ? 0x900 : 0x100; 1B8 before 1BA; s+0x144
-// at the start of the group. Remaining: in the “b on the section” block the target rereads memory after each store
-// (looks like inline vector functions), the ABS order in the proximity check and the tail stores.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; оригінал перечитує 0x210/0x214 після запису, значення
-// ті самі).
-// Чернетка (соло, 2026-10-29): 33 структурні з 887 (перша версія за Ghidra — 78). Посадка гонщика r на мотоцикл b =
-// r+0x354 (або пасажира через b+0x254): у режимі unk39 == 2 — затримка в історії ударів і близькість до gPlayer1Racer;
-// далі hit (сідає: копіює позицію, базис і маршрут з b, ставить прив'язаного 0x358, для гравця без 0x43C+0x25/0xE — b
-// на ділянку) або супровід Rider_WalkToBike / 80098F2C / 80099710 / 8009989C. Знайдено: гілки t <= 0, 0x258 <= 0 і
-// 0x43C+0x27 < 0xF7 перші; окремий wt для біта 0x100000; 0x238 |= !fl ? 0x900 : 0x100; 1B8 перед 1BA; s+0x144 на
-// початку групи. Лишилося: у блоці «b на ділянку» ціль перечитує пам'ять після кожного запису (схоже на inline-функції
-// векторів), порядок ABS у близькості та записи хвоста.
 s32 Rider_WalkToBike(Racer* r, Racer* o, s16* n, s16* dir);
 void func_80098F2C(u8* r, s16* n, s16* dir, s32 len, s32 flag);
 void func_80099710(u8* r, s16* a, s16* b, s32 s);
@@ -20091,14 +20072,24 @@ void Racer_RouteDir(Racer* r);
 extern s32 D_8005B220;
 extern s32 D_8005B228;
 
+// Mounting racer r on its bike b = r->model (a passenger — via b->rider->unk358). In mode unk39 == 2 bots first wait out
+// the delay in the last hits entry. hit — the racer mounts: position, basis and route are copied from b, the attached
+// unk358 is placed next to it; a player whose unk43C->unk25 or unkC[2] is 0 finishes (Racer_Finish) and only b returns to
+// the track. Otherwise the racer walks to the bike (Rider_WalkToBike, then func_80098F2C / func_80099710 /
+// func_8009989C).
+// Посадка гонщика r на свій мотоцикл b = r->model (пасажира — через b->rider->unk358). У режимі unk39 == 2 боти спершу
+// чекають затримку з останнього запису hits. hit — гонщик сідає: позиція, базис і маршрут копіюються з b, прив'язаний
+// unk358 стає поруч; гравець, у якого unk43C->unk25 або unkC[2] дорівнює 0, завершує гонку (Racer_Finish), і на трасу
+// повертається лише b. Інакше гонщик іде до мотоцикла (Rider_WalkToBike, далі func_80098F2C / func_80099710 /
+// func_8009989C).
 void Rider_MountStep(Racer* r, s32 dt) {
     s16 nv[4];
     s16 dir[4];
     s32 d[3];
-    u8* b;
-    u8* o;
-    u8* n;
-    u8* s;
+    Racer* b;
+    HitHist* h;
+    RouteNode* n;
+    Racer* s;
     Player* pl;
     s32 human;
     s32 ride;
@@ -20116,112 +20107,111 @@ void Rider_MountStep(Racer* r, s32 dt) {
     s32 side;
     u32 st;
 
-    b = ((u8*)r->model);
+    b = r->model;
     human = r->unkAC < gGameState->numPlayers;
-    ride = (b[0x23C] >> 5) & 1;
+    ride = (b->unk23C >> 5) & 1;
     if (ride) {
-        r = *(u8* P32*)(*(u8* P32*)(b + 0x254) + 0x358);
+        r = b->rider->unk358;
     }
     if (gGameState->unk39 == 2) {
         if (human) {
-            o = ((u8*)r->unk43C);
-            if (*(s32*)(o + 0x28) == 0 && o[0x27] < 0xF8) {
+            if (r->unk43C->unk28 == 0 && r->unk43C->place < 0xF8) {
                 Player_OnCrashEvent(1);
             }
             return;
         }
-        o = (u8*)r + (s8)((u8*)r)[0x3B2] * 8 + 0x3B4;
-        if (*(u16*)(o + 4) != 0) {
-            t = *(u16*)(o + 4) - (dt * 300 >> 16);
+        h = r->hits + r->numHits - 1;
+        if (h->unk4 != 0) {
+            t = h->unk4 - (dt * 300 >> 16);
             if (t <= 0) {
-                *(u16*)(o + 4) = 0;
+                h->unk4 = 0;
             } else {
-                *(u16*)(o + 4) = t;
+                h->unk4 = t;
                 return;
             }
         } else {
-            o = *(u8* P32*)((u8*)gPlayer1Racer + 0x43C);
-            if (*(s32*)(o + 0x28) != 0 || o[0x27] >= 0xF8) {
-                s = *(u8* P32*)((u8*)gPlayer1Racer + 0x354);
-                hi = ABS((*(s32*)(b + 0xB8) - *(s32*)(s + 0xB8)) >> 16);
-                lo = ABS_BR((*(s32*)(b + 0xC0) - *(s32*)(s + 0xC0)) >> 16);
+            if (gPlayer1Racer->unk43C->unk28 != 0 || gPlayer1Racer->unk43C->place >= 0xF8) {
+                hi = (b->x - gPlayer1Racer->model->x) >> 16;
+                lo = (b->z - gPlayer1Racer->model->z) >> 16;
+                hi = ABS(hi);
+                lo = ABS(lo);
                 if (hi < lo) {
                     t = hi;
                     hi = lo;
                     lo = t;
                 }
-                lo += lo >> 1;
-                len = hi - (hi >> 5) - (hi >> 7) + (lo >> 2) + (lo >> 6);
+                t = lo + (lo >> 1);
+                len = hi - (hi >> 5) - (hi >> 7) + (t >> 2) + (t >> 6);
                 if (len < 0x19) {
                     D_8005B228 = 0x20000;
                 }
             }
         }
     }
-    if (*(s16*)(b + 0x140) == 0) {
+    if (b->unk140 == 0) {
         return;
     }
     hit = 0;
-    if ((*(u32*)(b + 0x228) & 0x1000) || (*(s32*)((u8*)r + 0x358) != 0 && r->listNext != 0 && !ride)
+    if ((b->unk228 & 0x1000) || (r->unk358 != NULL && r->listNext != 0 && !ride)
         || (human && D_8005B220 != 0)) {
         hit = 1;
     }
     if (!hit && human && r->unk140 != 0 && (r->u184.flags & 1) && (r->u238.flags & 0x100)) {
-        d[0] = r->x - *(s32*)(((u8*)r->at.node) + 0x14);
-        d[1] = r->y - *(s32*)(((u8*)r->at.node) + 0x18);
-        d[2] = r->z - *(s32*)(((u8*)r->at.node) + 0x1C);
-        n = ((u8*)r->at.node);
-        t = Fix_MulInl(d[0], *(s16*)(n + 8) << 4) + Fix_MulInl(d[1], *(s16*)(n + 0xA) << 4)
-            + Fix_MulInl(d[2], *(s16*)(n + 0xC) << 4);
-        hit = ABS(t) > 0x10000;
+        d[0] = r->x - r->at.node->org[0];
+        d[1] = r->y - r->at.node->org[1];
+        d[2] = r->z - r->at.node->org[2];
+        n = r->at.node;
+        hit = Fix_MulInl(d[0], n->dir[0] << 4) + Fix_MulInl(d[1], n->dir[1] << 4)
+            + Fix_MulInl(d[2], n->dir[2] << 4);
+        hit = ABS(hit) > 0x10000;
     }
     far = 0;
-    len = Vec_ApproxLen((*(s32*)(b + 0xB8) - r->x) >> 16, (*(s32*)(b + 0xBC) - r->y) >> 16,
-                        (*(s32*)(b + 0xC0) - r->z) >> 16);
+    len = Vec_ApproxLen((b->x - r->x) >> 16, (b->y - r->y) >> 16,
+        (b->z - r->z) >> 16);
     if (human) {
         far = len > 200;
     }
     hit = hit || (far && (r->unk230 & 0x8000000));
-    st = *(u16*)(b + 0x220);
+    st = b->anim;
     if (D_800541D4[st][1] != 8) {
         if (st - 0x45 >= 2) {
             return;
         }
-        if (ModelEv_IsDone(*(u8* P32*)(b + 0x21C)) == 0) {
+        if (ModelEv_IsDone((u8*)b->inst) == 0) {
             return;
         }
         if (!hit) {
             return;
         }
     }
-    *(u32*)(b + 0x228) &= ~0x1000;
+    b->unk228 &= ~0x1000;
     if (hit) {
         r->unk140 = 1;
-        *(s32*)(b + 0x15C) = 0;
-        *(s32*)(b + 0x158) = 0;
+        b->at.unk14 = 0;
+        b->at.unk10 = 0;
         r->at.unk14 = 0;
         r->at.unk10 = 0;
-        r->unk1F8[0] = *(s32*)(*(u8* P32*)(b + 0x154) + 0x14);
-        r->unk1F8[1] = *(s32*)(*(u8* P32*)(b + 0x154) + 0x18);
-        r->unk1F8[2] = *(s32*)(*(u8* P32*)(b + 0x154) + 0x1C);
+        r->unk1F8[0] = b->at.node->org[0];
+        r->unk1F8[1] = b->at.node->org[1];
+        r->unk1F8[2] = b->at.node->org[2];
         r->x = r->unk1F8[0];
         r->y = r->unk1F8[1];
         r->z = r->unk1F8[2];
-        r->unk204[2][0] = *(s16*)(*(u8* P32*)(b + 0x154) + 0xE);
-        r->unk204[2][1] = *(s16*)(*(u8* P32*)(b + 0x154) + 0x10);
-        r->unk204[2][2] = *(s16*)(*(u8* P32*)(b + 0x154) + 0x12);
-        r->unk204[1][0] = *(s16*)(*(u8* P32*)(b + 0x154) + 8);
-        r->unk204[1][1] = *(s16*)(*(u8* P32*)(b + 0x154) + 0xA);
-        r->unk204[1][2] = *(s16*)(*(u8* P32*)(b + 0x154) + 0xC);
+        r->unk204[2][0] = b->at.node->r1[0];
+        r->unk204[2][1] = b->at.node->r1[1];
+        r->unk204[2][2] = b->at.node->r1[2];
+        r->unk204[1][0] = b->at.node->dir[0];
+        r->unk204[1][1] = b->at.node->dir[1];
+        r->unk204[1][2] = b->at.node->dir[2];
         r->unk204[1][0] = -r->unk204[1][0];
         r->unk204[1][1] = -r->unk204[1][1];
         r->unk204[1][2] = -r->unk204[1][2];
-        r->unk204[0][0] = *(s16*)(*(u8* P32*)(b + 0x154) + 2);
-        r->unk204[0][1] = *(s16*)(*(u8* P32*)(b + 0x154) + 4);
-        r->unk204[0][2] = *(s16*)(*(u8* P32*)(b + 0x154) + 6);
-        Mem_Copy32((u8*)r + 0x148, b + 0x148, 0x20);
-        *(s32*)((u8*)r + 0x1AC) = *(s32*)(b + 0x1AC);
-        Obj_SetRouteEnt((Unk3AF9C*)((u8*)r + 0xAC), 1, 0);
+        r->unk204[0][0] = b->at.node->r0[0];
+        r->unk204[0][1] = b->at.node->r0[1];
+        r->unk204[0][2] = b->at.node->r0[2];
+        Mem_Copy32(&r->at, &b->at, 0x20);
+        r->unk1AC = b->unk1AC;
+        Obj_SetRouteEnt((Unk3AF9C*)&r->unkAC, 1, 0);
         Racer_RouteDir(r);
         neg = r->rot[0][1] < 0;
         r->rot[2][0] = r->unk204[2][0];
@@ -20245,7 +20235,7 @@ void Rider_MountStep(Racer* r, s32 dt) {
         r->rot[3][0] = r->unk204[2][0];
         r->rot[3][1] = r->unk204[2][1];
         r->rot[3][2] = r->unk204[2][2];
-        RoutePos_FromAt((u8*)r + 0x1C2, (RouteAt*)((u8*)r + 0x148), (RoutePos*)((u8*)r + 0x168));
+        RoutePos_FromAt((u8*)r->rot[3], &r->at, &r->route);
         fl = (r->u238.flags >> 8) & 1;
         r->vel[2] = 0;
         r->vel[1] = 0;
@@ -20256,83 +20246,81 @@ void Rider_MountStep(Racer* r, s32 dt) {
         Racer_ResetPhysics(r);
         r->u238.flags |= !fl ? 0x900 : 0x100;
         r->u260.bike.unk28C = (-neg & 0xFFFCDBC2) + 0x1921F;
-        r->unk1EC = *(s32*)(b + 0x1EC);
-        r->unk1F0 = *(s32*)(b + 0x1F0);
-        Mem_Copy32((u8*)r + 0x174, b + 0x174, 0x38);
-        r->unk144 = *(s32*)(b + 0x144);
+        r->unk1EC = b->unk1EC;
+        r->unk1F0 = b->unk1F0;
+        Mem_Copy32(r->unk174, b->unk174, 0x38);
+        r->unk144 = b->unk144;
         r->at.unk10 = 0;
         r->at.unk14 = 0;
-        *(s16*)((u8*)r + 0x188) = 4;
-        *(s16*)((u8*)r + 0x18A) = 1;
+        ((s16*)r->unk188)[0] = 4;
+        ((s16*)r->unk188)[1] = 1;
         r->u184.flags &= ~1;
         func_8003A9D8(r);
-        s = ((u8*)r->unk358);
+        s = r->unk358;
         if (s != NULL && r->listNext != 0) {
-            Mem_Copy32(s + 0x148, (u8*)r + 0x148, 0x20);
-            *(s32*)(s + 0x1AC) = *(s32*)((u8*)r + 0x1AC);
-            Obj_SetRouteEnt((Unk3AF9C*)(s + 0xAC), 1, 0);
-            *(s32*)(s + 0x168) = (s32)r->route.key;
-            *(s32*)(s + 0x170) = r->route.pos;
-            *(s32*)(s + 0x16C) = r->route.dir;
-            *(s32*)(s + 0x1EC) = r->unk1EC;
-            *(s32*)(s + 0x1F0) = r->unk1F0;
-            Mem_Copy32(s + 0x174, (u8*)r + 0x174, 0x38);
-            *(s32*)(s + 0x144) = *(s32*)(b + 0x144);
-            *(u32*)(s + 0x184) &= ~1;
-            *(s32*)(s + 0x158) = 0;
-            *(s32*)(s + 0x15C) = 0;
-            *(s16*)(s + 0x188) = 4;
-            *(s16*)(s + 0x18A) = 1;
-            *(s16*)(s + 0x140) = 1;
-            Vec3_AddScaledS(&r->x, r->rot[0], r->unk130 + *(s32*)(s + 0x130), (s32*)(s + 0xB8));
+            Mem_Copy32(&s->at, &r->at, 0x20);
+            s->unk1AC = r->unk1AC;
+            Obj_SetRouteEnt((Unk3AF9C*)&s->unkAC, 1, 0);
+            s->route.key = r->route.key;
+            s->route.pos = r->route.pos;
+            s->route.dir = r->route.dir;
+            s->unk1EC = r->unk1EC;
+            s->unk1F0 = r->unk1F0;
+            Mem_Copy32(s->unk174, r->unk174, 0x38);
+            s->unk144 = b->unk144;
+            s->u184.flags &= ~1;
+            s->at.unk10 = 0;
+            s->at.unk14 = 0;
+            ((s16*)s->unk188)[0] = 4;
+            ((s16*)s->unk188)[1] = 1;
+            s->unk140 = 1;
+            Vec3_AddScaledS(&r->x, r->rot[0], r->unk130 + s->unk130, &s->x);
         }
         if (r->unkAC < gGameState->numPlayers) {
-            o = ((u8*)r->unk43C);
-            if (o[0x25] == 0 || o[0xE] == 0) {
+            if (r->unk43C->unk25 == 0 || r->unk43C->unkC[2] == 0) {
                 Racer_Finish(r, 8);
                 r->speed = 0;
-                *(s32*)(b + 0x1E0) = 0;
-                *(s32*)(b + 0x1E8) = 0;
-                *(s32*)(b + 0x15C) = 0;
-                *(s32*)(b + 0x158) = *(s32*)(b + 0x130) + r->unk130 * 2;
-                Vec3_AddScaledS((s32*)(*(u8* P32*)(b + 0x154) + 0x14), (s16*)(*(u8* P32*)(b + 0x154) + 2), *(s32*)(b + 0x158),
-                                (s32*)(b + 0xB8));
-                *(s32*)(b + 0x1FC) = 0;
-                *(s16*)(b + 0x20A) = *(s16*)(*(u8* P32*)(b + 0x154) + 8);
-                *(s16*)(b + 0x20C) = *(s16*)(*(u8* P32*)(b + 0x154) + 0xA);
-                *(s16*)(b + 0x20E) = *(s16*)(*(u8* P32*)(b + 0x154) + 0xC);
-                *(s16*)(b + 0x20A) = -*(s16*)(b + 0x20A);
-                *(s16*)(b + 0x20C) = -*(s16*)(b + 0x20C);
-                *(s16*)(b + 0x20E) = -*(s16*)(b + 0x20E);
-                *(s16*)(b + 0x204) = *(s16*)(*(u8* P32*)(b + 0x154) + 0xE);
-                *(s16*)(b + 0x206) = *(s16*)(*(u8* P32*)(b + 0x154) + 0x10);
-                *(s16*)(b + 0x208) = *(s16*)(*(u8* P32*)(b + 0x154) + 0x12);
-                *(s16*)(b + 0x210) = *(s16*)(*(u8* P32*)(b + 0x154) + 2);
-                *(s16*)(b + 0x212) = *(s16*)(*(u8* P32*)(b + 0x154) + 4);
-                *(s16*)(b + 0x214) = *(s16*)(*(u8* P32*)(b + 0x154) + 6);
-                *(s16*)(b + 0x210) = -*(s16*)(b + 0x210);
-                *(s16*)(b + 0x212) = -*(s16*)(b + 0x212);
-                *(s16*)(b + 0x214) = -*(s16*)(b + 0x214);
-                *(s32*)(b + 0x1D0) = 0;
-                *(s32*)(b + 0x1CC) = 0;
-                *(s32*)(b + 0x1C8) = 0;
-                *(s16*)(b + 0x1B4) = *(s16*)(b + 0x20E);
-                *(s16*)(b + 0x1B6) = *(s16*)(b + 0x204);
-                *(s16*)(b + 0x1B8) = *(s16*)(b + 0x206);
-                *(s16*)(b + 0x1BA) = *(s16*)(b + 0x208);
-                *(s16*)(b + 0x1BC) = *(s16*)(b + 0x210);
-                *(s16*)(b + 0x1BE) = *(s16*)(b + 0x212);
-                *(s16*)(b + 0x1C0) = *(s16*)(b + 0x214);
-                *(s16*)(b + 0x1B0) = *(s16*)(b + 0x20A);
-                *(s16*)(b + 0x1B2) = *(s16*)(b + 0x20C);
-                *(s16*)(b + 0x1C2) = *(s16*)(b + 0x210);
-                *(s16*)(b + 0x1C4) = *(s16*)(b + 0x212);
-                *(s16*)(b + 0x1C6) = *(s16*)(b + 0x214);
-                Obj_SetRouteEnt((Unk3AF9C*)(b + 0xAC), 1, 0);
-                RoutePos_FromAt(b + 0x1C2, (RouteAt*)(b + 0x148), (RoutePos*)(b + 0x168));
-                *(s16*)(b + 0x188) = 4;
-                *(s16*)(b + 0x18A) = 1;
-                *(u32*)(b + 0x184) &= ~1;
+                b->speed = 0;
+                b->unk1E8 = 0;
+                b->at.unk14 = 0;
+                b->at.unk10 = b->unk130 + r->unk130 * 2;
+                Vec3_AddScaledS(b->at.node->org, b->at.node->r0, b->at.unk10, &b->x);
+                b->unk1F8[1] = 0;
+                b->unk204[1][0] = b->at.node->dir[0];
+                b->unk204[1][1] = b->at.node->dir[1];
+                b->unk204[1][2] = b->at.node->dir[2];
+                b->unk204[1][0] = -b->unk204[1][0];
+                b->unk204[1][1] = -b->unk204[1][1];
+                b->unk204[1][2] = -b->unk204[1][2];
+                b->unk204[0][0] = b->at.node->r1[0];
+                b->unk204[0][1] = b->at.node->r1[1];
+                b->unk204[0][2] = b->at.node->r1[2];
+                b->unk204[2][0] = b->at.node->r0[0];
+                b->unk204[2][1] = b->at.node->r0[1];
+                b->unk204[2][2] = b->at.node->r0[2];
+                b->unk204[2][0] = -b->unk204[2][0];
+                b->unk204[2][1] = -b->unk204[2][1];
+                b->unk204[2][2] = -b->unk204[2][2];
+                b->vel[2] = 0;
+                b->vel[1] = 0;
+                b->vel[0] = 0;
+                b->rot[2][0] = b->unk204[2][0];
+                b->rot[2][1] = b->unk204[2][1];
+                b->rot[2][2] = b->unk204[2][2];
+                b->rot[0][0] = b->unk204[1][0];
+                b->rot[0][1] = b->unk204[1][1];
+                b->rot[0][2] = b->unk204[1][2];
+                b->rot[1][0] = b->unk204[0][0];
+                b->rot[1][1] = b->unk204[0][1];
+                b->rot[1][2] = b->unk204[0][2];
+                b->rot[3][0] = b->unk204[2][0];
+                b->rot[3][1] = b->unk204[2][1];
+                b->rot[3][2] = b->unk204[2][2];
+                Obj_SetRouteEnt((Unk3AF9C*)&b->unkAC, 1, 0);
+                RoutePos_FromAt((u8*)b->rot[3], &b->at, &b->route);
+                ((s16*)b->unk188)[0] = 4;
+                ((s16*)b->unk188)[1] = 1;
+                b->u184.flags &= ~1;
                 func_8003A9D8(b);
                 return;
             }
@@ -20343,29 +20331,29 @@ void Rider_MountStep(Racer* r, s32 dt) {
         Racer_MountBike(r);
         return;
     }
-    if (((u8*)((u8*)r->unk43C))[0x27] < 0xF7) {
-        *(s32*)(b + 0x1E4) = 0x7FFF0000;
+    if (r->unk43C->place < 0xF7) {
+        b->unk1E4 = 0x7FFF0000;
         if (far || ((r->unk230 & 0x2000000) && len < 3)) {
-            *(u32*)(b + 0x228) |= 0x1000800;
+            b->unk228 |= 0x1000800;
         } else {
-            wt = *(u32*)(b + 0x228) >> 20;
+            wt = b->unk228 >> 20;
             wt &= 1;
             if (wt) {
-                *(s32*)(b + 0x258) -= dt;
-                if (*(s32*)(b + 0x258) <= 0) {
-                    *(u32*)(b + 0x228) &= ~0x100000;
+                b->unk258 -= dt;
+                if (b->unk258 <= 0) {
+                    b->unk228 &= ~0x100000;
                     wt = 0;
                 } else {
-                    *(u32*)(b + 0x228) |= 0x100;
+                    b->unk228 |= 0x100;
                 }
                 if (wt) {
                     goto end;
                 }
             }
-            if (Rider_WalkToBike((Racer*)b, (Racer*)r, nv, dir) != 0) {
-                d[0] = *(s32*)(b + 0x244) - *(s32*)(b + 0xB8);
-                d[1] = *(s32*)(b + 0x248) - *(s32*)(b + 0xBC);
-                d[2] = *(s32*)(b + 0x24C) - *(s32*)(b + 0xC0);
+            if (Rider_WalkToBike(b, r, nv, dir) != 0) {
+                d[0] = b->unk244 - b->x;
+                d[1] = b->unk248 - b->y;
+                d[2] = b->unk24C - b->z;
                 if (ABS(d[0]) > 0x5A8000 || ABS(d[1]) > 0x5A8000 || ABS(d[2]) > 0x5A8000) {
                     big = 1;
                     sq = 0x7FFF0000;
@@ -20378,49 +20366,45 @@ void Rider_MountStep(Racer* r, s32 dt) {
                         func_800903F4(r, 0);
                     }
                 } else {
-                    side = (*(u32*)(b + 0x228) & 0x18) != 0;
-                    if (!(*(u32*)(b + 0x228) & 0x800) || side || sq < 0x40000) {
-                        *(u32*)(b + 0x228) &= ~0xF80;
+                    side = (b->unk228 & 0x18) != 0;
+                    if (!(b->unk228 & 0x800) || side || sq < 0x40000) {
+                        b->unk228 &= ~0xF80;
                         if (side) {
                             if (r->speed != 0 || r->unk1E8 != 0) {
-                                *(u32*)(b + 0x228) &= ~0x18;
+                                b->unk228 &= ~0x18;
                                 side = 0;
                             }
                         }
                         if (side) {
-                            if (*(u32*)(b + 0x228) & 8) {
+                            if (b->unk228 & 8) {
                                 if (human) {
-                                    o = ((u8*)r->unk43C);
-                                    if (o[0x25] == 0 || o[0xE] == 0) {
+                                    if (r->unk43C->unk25 == 0 || r->unk43C->unkC[2] == 0) {
                                         Racer_Finish(r, 8);
                                     }
                                 }
-                                func_80098F2C(b, nv, dir, sq, big);
+                                func_80098F2C((u8*)b, nv, dir, sq, big);
                             }
-                            if (*(u32*)(b + 0x228) & 0x10) {
-                                func_80099710(b, nv, dir, dt);
+                            if (b->unk228 & 0x10) {
+                                func_80099710((u8*)b, nv, dir, dt);
                             }
                         } else {
-                            func_8009989C(b, r, d, sq, big, dt);
+                            func_8009989C((u8*)b, (u8*)r, d, sq, big, dt);
                         }
                     }
                 }
             }
         }
 end:
-        if (*(u32*)(b + 0x228) & 0x800) {
-            *(u32*)(b + 0x228) &= 0xFFEFFFE7;
-            if ((*(u16*)(b + 0xAC) >> 5 == 1) & ((s32)(*(u16*)(b + 0xAC) & 0x1F) < (s32)gGameState->numPlayers)) {
-                gPlayers[*(u16*)(*(u8* P32*)(b + 0x254) + 0xAC)].flags &= ~0x80;
+        if (b->unk228 & 0x800) {
+            b->unk228 &= 0xFFEFFFE7;
+            if ((b->unkAC >> 5 == 1) & ((s32)(b->unkAC & 0x1F) < (s32)gGameState->numPlayers)) {
+                gPlayers[b->rider->unkAC].flags &= ~0x80;
             }
         }
     } else {
-        *(u32*)(b + 0x228) &= 0xFFEFFFE7;
+        b->unk228 &= 0xFFEFFFE7;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Rider_MountStep);
-#endif
 
 // Angle of vector a in the plane of axes b and c (0x1000 is a full circle): 0x400 minus the table arcsine Fix_ArcSin of
 // the projection smaller in magnitude
