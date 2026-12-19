@@ -8196,17 +8196,6 @@ void Racer_ResetMotion(Racer* r) {
     *(u32*)(((u8*)r->model) + 0x228) &= ~0x2000;
 }
 
-#ifdef NON_MATCHING
-// func_800723FC (ovl_g, racer state reset by flags 0x238: 0x40 — angle 0x290/0x294 and speeds via Fix_Mul64, 0x20 —
-// angle 0x2B0 and rotation 0x2A8/0x27C, 0x80 — copying the direction into the bike, 0x100 — turnaround by Vec3_DotS):
-// 43 structural (2026-10-29; was 60). Branch 0x40 matches (the 0x290 clamp is inline Max_S32, bit 15 is a bit field);
-// branches 0x20, 0x80, 0x100 follow Ghidra: if with separate variables instead of ternaries. Remaining in 0x20: the
-// original's copy chain (move a3,a0 etc.) — looks like inline helpers for clamping to ±0x20000.
-// func_800723FC (ovl_g, скидання стану гонщика за прапорцями 0x238: 0x40 — кут 0x290/0x294 і швидкості через Fix_Mul64,
-// 0x20 — кут 0x2B0 і поворот 0x2A8/0x27C, 0x80 — копія напряму в мотоцикл, 0x100 — розворот за Vec3_DotS): 43
-// структурні (2026-10-29; було 60). Гілка 0x40 збігається (обмеження 0x290 — inline Max_S32, біт 15 — бітове поле);
-// гілки 0x20, 0x80, 0x100 — за Ghidra: if з окремими змінними замість тернарних. Лишилося в 0x20: ланцюг копій
-// оригіналу (move a3,a0 тощо) — схоже на inline-помічники обмеження ±0x20000.
 extern u8 D_800531F1;
 
 #define I32(o) (*(s32*)((u8*)r + (o)))
@@ -8225,25 +8214,40 @@ typedef struct {
     u32 b15 : 1;
 } Bits238b;
 
-// Checked against asm 2026-12-14: the logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// p, z or n by the sign of v
+// p, z або n за знаком v
+#define SGN_SEL(v, p, z, n) (((v) > 0 ? (p) : (z)) + ((v) < 0 ? (n) - (z) : 0))
+
+static inline s32 Min_S32(s32 a, s32 b) {
+    if (a > b) {
+        a = b;
+    }
+    return a;
+}
+
+// Resets the angles of racer r when a fall or turn state starts, by flags 0x238: 0x40 - roll target 0x290/0x294 and the
+// damping of speeds 0x1E8/0x268; 0x20 - target angle 0x2B0 and turn rate 0x2A8 (at least 0x20000 by sign), angle 0x2A4
+// clamped to a quarter turn; 0x80 - levels the bike and copies the direction to the rider; 0x100 - turns the bike
+// around by the side of the road node and stops it
+// Скидає кути гонщика r на початку падіння чи розвороту за прапорцями 0x238: 0x40 — ціль крену 0x290/0x294 і гасіння
+// швидкостей 0x1E8/0x268; 0x20 — цільовий кут 0x2B0 і швидкість повороту 0x2A8 (не менша за 0x20000 за знаком), кут
+// 0x2A4 обмежено чвертю оберту; 0x80 — вирівнює мотоцикл і копіює напрям їздцеві; 0x100 — розвертає мотоцикл за боком
+// вузла дороги й зупиняє його
 void func_800723FC(Racer* r) {
     u8* m;
     u32 f;
     s32 k;
     s32 v;
-    s32 t;
     s32 z;
     s32 x;
     s32 n;
-    s32 a;
+    s32 hit;
     s32 b;
-    s32 e;
     s32 pos;
     s32 flag;
     s32 c;
 
-    m = ((u8*)r->model);
+    m = (u8*)r->model;
     I32(0x3A4) = 0;
     I32(0x2E8) = 0;
     r->unk234 &= 0xC0018200;
@@ -8281,69 +8285,44 @@ void func_800723FC(Racer* r) {
         I32(0x26C) = -Fix_Mul64(I32(0x268), k);
     } else if (f & 0x20) {
         c = 0;
-        if (((u8*)r->unk358) != NULL) {
-            c = 0 < I32(0x2A4);
+        if (r->unk358 != NULL) {
+            c = I32(0x2A4) > 0;
         }
-        t = (-c & (I32(0x2A4) - 0x138C3)) + HALF_PI;
-        I32(0x2B0) = t;
-        z = -t;
+        I32(0x2B0) = SEL01(c, HALF_PI, I32(0x2A4) + 0x595C);
+        x = -I32(0x2B0);
+        z = x;
         if (I32(0x28C) > 0) {
-            z = t;
+            x = I32(0x2B0);
         }
-        x = z;
-        if (I32(0x2A4) > 0) {
-            x = t;
-        }
-        if (I32(0x2A4) < 0) {
-            x += -t - z;
-        }
-        v = I32(0x2A8);
-        I32(0x2B0) = x;
-        n = -v;
-        if ((v ^ x) >= 0) {
-            n = v;
+        I32(0x2B0) = SGN_SEL(I32(0x2A4), I32(0x2B0), x, z);
+        n = -I32(0x2A8);
+        if ((I32(0x2A8) ^ I32(0x2B0)) >= 0) {
+            n = I32(0x2A8);
         }
         I32(0x2A8) = n;
-        pos = 0 < I32(0x2B0);
-        if (n == 0) {
-            n = (pos * 0x40000 - 0x20000) * 4;
+        pos = I32(0x2B0) > 0;
+        if (I32(0x2A8) == 0) {
+            s32 w = pos * 0x40000;
+            s32 lim = 0x20000;
+
+            n = (w - lim) * 4;
         } else {
-            n <<= 2;
+            n = I32(0x2A8) << 2;
         }
         I32(0x2A8) = n;
-        a = n < 0x20000 ? 0x20000 : n;
-        if (n < 0) {
-            b = n;
-            if (n > -0x20000) {
-                b = -0x20000;
-            }
-            if (n < 0x20000) {
-                n = 0x20000;
-            }
-            a += b - n;
-        }
-        v = I32(0x2A4);
-        I32(0x2A8) = a;
-        v = v + (((v + HALF_PI) >> 31) & (-v - HALF_PI)) + (((HALF_PI - v) >> 31) & (HALF_PI - v));
-        I32(0x2A4) = v;
-        e = 0;
-        if (ABS(v) < HALF_PI) {
-            e = a;
-        }
-        c = 0;
-        I32(0x2A8) = e;
+        I32(0x2A8) = Max_S32(I32(0x2A8), 0x20000)
+                     + (I32(0x2A8) < 0 ? Min_S32(I32(0x2A8), -0x20000) - Max_S32(I32(0x2A8), 0x20000) : 0);
+        I32(0x2A4) = CLAMP_LOHI(I32(0x2A4), -HALF_PI, HALF_PI);
+        I32(0x2A8) = ABS(I32(0x2A4)) < HALF_PI ? I32(0x2A8) : 0;
+        hit = 0;
         I32(0x2AC) = 0;
-        if (I32(0x27C) == 0 || (((u8*)r->unk358) != NULL && I32(0x27C) > 0)) {
-            c = 1;
+        if (I32(0x27C) == 0 || (r->unk358 != NULL && I32(0x27C) > 0)) {
+            hit = 1;
         }
-        I32(0x27C) += -c & ((-pos & 0x82) - (I32(0x27C) + 0x41));
+        I32(0x27C) = SEL01(hit, I32(0x27C), SEL01(pos, -0x41, 0x41));
         r->u238.flags &= ~0x20000;
     } else if (f & 0x80) {
-        k = 0;
-        if (ABS(I32(0x27C)) > 0x8000) {
-            k = 0xCCC;
-        }
-        I32(0x2D4) = k;
+        I32(0x2D4) = ABS(I32(0x27C)) > 0x8000 ? 0xCCC : 0;
         I32(0x2AC) = 0;
         I32(0x2B0) = 0;
         I32(0x2A8) = -I32(0x2A4);
@@ -8355,34 +8334,24 @@ void func_800723FC(Racer* r) {
         }
     } else if (f & 0x100) {
         I32(0x2AC) = 0;
-        v = Vec3_DotS(r->unk204[2], (s16*)(((u8*)r->at.node) + 2));
+        b = Vec3_DotS(r->unk204[2], (s16*)(((u8*)r->at.node) + 2));
         if (r->u238.flags & 0x400000) {
-            k = 0x4000;
-            if (-v > 0) {
-                k = -0x4000;
-            }
+            v = -b > 0 ? -0x4000 : 0x4000;
         } else {
-            k = 0x4000;
-            if (v > 0) {
-                k = -0x4000;
-            }
+            v = b > 0 ? -0x4000 : 0x4000;
         }
-        t = -HALF_PI;
-        I32(0x2A8) = k;
+        I32(0x2A8) = v;
         I32(0x268) = 0;
         I32(0x26C) = 0;
         I32(0x270) = 0;
-        if (I32(0x28C) > 0) {
-            t = HALF_PI;
-        }
-        I32(0x28C) = t;
+        I32(0x28C) = I32(0x28C) > 0 ? HALF_PI : -HALF_PI;
         I32(0x290) = 0;
         I32(0x294) = 0;
         I32(0x280) = 0;
         I32(0x1E8) = 0;
         I32(0x248) = 0;
-        if (((u8*)r->unk358) != NULL) {
-            *(s32*)(((u8*)r->unk358) + 0x1E8) = 0;
+        if (r->unk358 != NULL) {
+            *(s32*)((u8*)r->unk358 + 0x1E8) = 0;
         }
         I32(0x2C0) = 0;
         I32(0x25C) = 0;
@@ -8396,9 +8365,6 @@ void func_800723FC(Racer* r) {
 #undef I32
 #undef HALF_PI
 #undef SEL01
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800723FC);
-#endif
 
 // Releases racer o: if bit 0x8000 is set in 0x228, calls Bike_LoseRider; for animations 0x26–0x28, 0x58, 0x59 calls
 // Racer_UpdateKnockdown, first setting 0x10000 if bit 0x8000 was set
