@@ -12048,8 +12048,6 @@ s32 func_80075BD0(u16* p, s32 b, u16* pos) {
     return Img_DrawToOt(p, &s, ot);
 }
 
-extern u8* P32 D_8009C52C;
-
 // Moves a text rectangle h pixels down; a macro because the original has the traces of do { } while (0) here
 // Зсуває прямокутник тексту на h пікселів униз; макрос, бо в оригіналі тут слід do { } while (0)
 #define RECT_MOVE_DOWN(r, h) do { (r).y += (h); } while (0)
