@@ -31544,17 +31544,20 @@ s32 Racer_ContactSide(Racer* r, u8* o, s16* out) {
     return 1;
 }
 
-#ifdef NON_MATCHING
-// Draft of func_800B09C4 (G): control flow, calls, frame 0x260 and registers match; 1 scheduling block remains at the
-// start: the original puts ride = 0 (move s5,zero) in the load slot of 0x340 and the c = 0 store in the bne slot, while
-// ours stores c first and ride = 0 goes into the bne slot. Variants: c = 0 after the first if: the store stays at the
-// merge; a ternary ride: move s4,a1 moves out of the prologue. The func_800AAD30 prototype is already in ovl_g.c (with
-// s32* c).
-// 2026-12-13 (wave 7, g7d): ApplySign and SignBy moved up: previously the draft called ApplySign as a function (jal),
-// and “14” was false; with inline: 19 (with alignment). SignBy(d, s) (the sign is read after the difference, as in the
-// original) gives the same form, the d/k swap (v1/a0) remains: the priority of k (5 references/9) is higher than d
-// (7/15). Did not help: if/else and a ternary for k, `-lim <= d`, ApplySign of an expression, a separate variable t
-//
+// Crash damage to r with side k (0..3) by distance d to the object relative to ±0x130
+// Шкода r від удару з боком k (0..3) за відстанню d до предмета відносно ±0x130
+static inline void Racer_CrashByDist(u8* r, s32 d) {
+    s32 k = 0;
+
+    if (d >= -*(s32*)(r + 0x130)) {
+        k = 3;
+    }
+    if (d > *(s32*)(r + 0x130)) {
+        k--;
+    }
+    Racer_ApplyCrashDamage(r, 0, 0, 0x10000, k);
+}
+
 // Hit of r on object o. If r “rides” on o (0x340, bit 7 in 0x235), ride; if o is 0x33C without ride, nothing. q is o if
 // o is a racer (group id < 5, from gRacerList), otherwise a temporary copy of o as a racer (0x118 bytes from 0xAC,
 // direction 0x1C2 from o+0x110, zero speeds). Nearby (Obj_InFrontOfPlayers), collision func_800AAD30 (if the result is
@@ -31563,19 +31566,6 @@ s32 Racer_ContactSide(Racer* r, u8* o, s16* out) {
 // Then, on a result or ride, Racer_HitObjectSide (the normal is flipped if the hitter is not r), and on a hit,
 // Racer_ApplyCrashDamage with side k (0..3) by the distance of o from r along the route or plane 0x1B0 relative to
 // ±0x130
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-16: c = 0 after the ride check: vt 20 -> 17. A temporary for the difference before SignBy held in k gives 16,
-// but that reuses a variable, so it was not taken
-// 2026-12-16: the same 16 without reuse: the difference passed straight into SignBy (d = SignBy(diff, sign))
-// Чернетка func_800B09C4 (G): керування, виклики, кадр 0x260 і регістри збігаються; лишився 1 блок планування на
-// початку: оригінал ставить ride = 0 (move s5,zero) у слот завантаження 0x340, а запис c = 0 — у слот bne, а в нас
-// запис c іде першим, а ride = 0 — у слот bne. Варіанти: c = 0 після першого if — запис лишається на злитті; тернарний
-// ride — move s4,a1 переїжджає з прологу. Прототип func_800AAD30 уже є в ovl_g.c (з s32* c).
-// 2026-12-13 (хвиля 7, g7d): ApplySign і SignBy перенесено вище — раніше чернетка викликала ApplySign як функцію (jal),
-// і «14» було хибним; з inline — 19 (з вирівнюванням). SignBy(d, s) (знак читається після різниці, як в оригіналі) дає
-// ту саму форму, лишився обмін d/k (v1/a0): пріоритет k (5 звертань/9) вищий за d (7/15). Не допомогли if/else і
-// тернарний вираз для k, `-lim <= d`, ApplySign від виразу, окрема змінна t
-//
 // Удар r об об'єкт o. Якщо r «сидить» на o (0x340, біт 7 у 0x235) — ride; якщо o — це 0x33C без ride, нічого. q — o,
 // якщо o — гонщик (група id < 5, з gRacerList), інакше тимчасова копія o у вигляді гонщика (0x118 байтів із 0xAC,
 // напрямок 0x1C2 з o+0x110, нульові швидкості). Поблизу (Obj_InFrontOfPlayers) — зіткнення func_800AAD30 (якщо
@@ -31583,10 +31573,6 @@ s32 Racer_ContactSide(Racer* r, u8* o, s16* out) {
 // 0x228 — не менше c. Інакше (за руху Racer_HeadingFromMove — кут 0x124 і його cos/sin у 0x128/0x12C) —
 // Coll_BoxOverlap. Далі за результату або ride — Racer_HitObjectSide (нормаль міняє знак, якщо вдарив не r), і за удару
 // — Racer_ApplyCrashDamage з боком k (0..3) за відстанню o від r уздовж маршруту чи площини 0x1B0 відносно ±0x130
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: c = 0 після перевірки ride: vt 20 -> 17. Тимчасова для різниці перед SignBy у змінній k дає 16, але
-// це повторне використання змінної, тому не взято
-// 2026-12-16: ті самі 16 без повторного використання: різницю передано одразу в SignBy (d = SignBy(різниця, знак))
 void func_800B09C4(u8* r, u8* o) {
     u8 tmp[0x1F8];
     s32 v[4];
@@ -31601,14 +31587,14 @@ void func_800B09C4(u8* r, u8* o) {
     s32 moving;
     u16 id;
     s32 d;
-    s32 k;
+    u8* cur;
 
+    cur = *(u8* P32*)(r + 0x340);
     ride = 0;
-    if (*(u8* P32*)(r + 0x340) == o) {
+    c = 0;
+    if (cur == o) {
         ride = *(u8*)(r + 0x235) >> 7;
     }
-    c = 0;
-
     if (*(u8* P32*)(r + 0x33C) == o && !ride) {
         return;
     }
@@ -31629,7 +31615,7 @@ void func_800B09C4(u8* r, u8* o) {
         *(s32*)(tmp + 0x1F0) = 0;
     } else {
         l = gRacerList;
-        q = (u8*)l[id >> 5].first + l[id >> 5].stride * (id & 0x1F);
+        q = (u8*)l[id >> 5].first + l[id >> 5].stride * ((*(u16*)o) & 0x1F);
     }
     moving = Racer_HeadingFromMove(r);
     if (Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000)) {
@@ -31662,25 +31648,17 @@ void func_800B09C4(u8* r, u8* o) {
         a = Racer_HitObjectSide(r, o, a, b, v);
     }
     if (a != 0) {
-        if (*(u32*)(o + 0xBC) == *(u32*)(r + 0x168) &&
-            (!(*(u32*)(o + 0xBC) >> 16) || *(s32*)(o + 0xA4) == *(s32*)(r + 0x150))) {
-            d = SignBy(*(s32*)(o + 0xAC) - *(s32*)(r + 0x158), *(s32*)(r + 0x16C));
+        if (*(u32*)(o + 0xBC) == *(u32*)(r + 0x168)
+            && (!(*(u32*)(o + 0xBC) >> 16) || *(s32*)(o + 0xA4) == *(s32*)(r + 0x150))) {
+            d = *(s32*)(o + 0xAC) - *(s32*)(r + 0x158);
+            d = SignBy(d, *(s32*)(r + 0x16C));
+            Racer_CrashByDist(r, d);
         } else {
             d = Plane_SignedDist(o + 0xC, r + 0x1B0, r + 0xB8);
+            Racer_CrashByDist(r, d);
         }
-        k = 0;
-        if (d >= -*(s32*)(r + 0x130)) {
-            k = 3;
-        }
-        if (d > *(s32*)(r + 0x130)) {
-            k--;
-        }
-        Racer_ApplyCrashDamage(r, 0, 0, 0x10000, k);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B09C4);
-#endif
 
 void func_800B2C98(s32 a, u8* k);
 s32 Coll_AddPair(HitRec* e);
