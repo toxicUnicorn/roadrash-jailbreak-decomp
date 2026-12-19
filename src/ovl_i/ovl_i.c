@@ -7091,16 +7091,6 @@ s32 Hazard_PickPair(void) {
     return v + (((v - 1) >> 31) & (1 - v)) + (((5 - v) >> 31) & (5 - v));
 }
 
-#ifdef NON_MATCHING
-// Hazard_SetupStarts (I): ~260 instructions — the structure matches, but the original keeps more values on the stack
-// (frame 0x70 vs 0x68: n, &nvar[k], k*16, &ids, t1) and allocates s-registers differently; permuter (900 s) — 3320 →
-// 1775
-// MapPoint (struct below): given point D_8006EB10 (0x10 bytes)
-// Checked against asm 2026-12-14: logic matches.
-// Hazard_SetupStarts (I): ~260 інструкцій — структура збігається, але оригінал тримає на стеку більше значень (кадр
-// 0x70 проти 0x68: n, &nvar[k], k*16, &ids, t1) і інакше розподіляє s-регістри; permuter (900 с) — 3320 → 1775
-// MapPoint (структура нижче): задана точка D_8006EB10 (0x10 байтів)
-// Звірено з asm 2026-12-14: логіка збігається.
 typedef struct {
     /* 0x0 */ s32 key;
     /* 0x4 */ s32 lo;
@@ -7110,11 +7100,21 @@ typedef struct {
 } MapPoint;
 extern s32 D_8005B260;
 extern s32 D_8005B2AC;
+
+// Sets up the hazards of the level: finds (or, if none was given, adds with variant -100) the picks gHazardPicks, for the
+// two kinds of the current pair gEnvFile.pair collects the numbers of the needed paths in ids and, unless the pick gives
+// a path itself, creates the start records gHazardStarts from the given points D_8006EB10 (MapPoint) or player 1's
+// position; then copies the paths into gHazardPathBuf and allocates the objects gHazardObjs.
+// Готує небезпеки рівня: знаходить (або, якщо не задано, додає з варіантом -100) вибір gHazardPicks, для двох видів
+// поточної пари gEnvFile.pair збирає в ids номери потрібних шляхів і, якщо вибір не задає шлях сам, створює записи
+// старту gHazardStarts із заданих точок D_8006EB10 (MapPoint) або позиції першого гравця; далі копіює шляхи в
+// gHazardPathBuf і виділяє об'єкти gHazardObjs.
 void Hazard_SetupStarts(void) {
     s32 ids[6];
     MapPick* e;
     MapStart* s;
     MapPoint* t;
+    s32 pos;
     s32 i;
     s32 j;
     s32 k;
@@ -7123,7 +7123,6 @@ void Hazard_SetupStarts(void) {
     s32 neg;
     s32 p;
     s32 m;
-    s32 pos;
 
     for (i = 0; i < 2; i++) {
         if (gHazardPicks[i].kind < 0) {
@@ -7143,24 +7142,26 @@ void Hazard_SetupStarts(void) {
         if ((u32)k >= 6) {
             break;
         }
-        neg = 0;
         pos = 0;
+        i = neg = 0;
         v = -1;
-        for (i = 0, e = gHazardPicks; i < 2; i++, e++) {
-            if (e->kind < 0) {
+        for (; i < 2; i++) {
+            if (gHazardPicks[i].kind < 0) {
                 break;
             }
-            if (e->kind == k) {
-                neg = e->var < 0;
-                v = ABS(e->var);
-                pos = e->pos;
+            e = gHazardPicks;
+            if (e[i].kind == k) {
+                neg = e[i].var < 0;
+                v = ABS(e[i].var);
+                pos = e[i].pos;
                 break;
             }
         }
         if (neg) {
             if (v < 6) {
+                e = gHazardPicks;
                 ids[D_8005B260] = v;
-                gHazardPicks[i].var = D_8005B260;
+                e[i].var = D_8005B260;
                 D_8005B260++;
             }
             continue;
@@ -7200,7 +7201,8 @@ void Hazard_SetupStarts(void) {
                     break;
                 }
                 s->slot[j] = D_8005B260;
-                ids[D_8005B260++] = gEnvFile.var[k][v][j];
+                ids[D_8005B260] = gEnvFile.var[k][v][j];
+                D_8005B260++;
             }
             D_8005B2AC++;
         }
@@ -7219,13 +7221,10 @@ void Hazard_SetupStarts(void) {
     gHazardsActive = 0;
     gHazardObjs = Mem_Alloc(0x348, 0);
     D_8005B250 = Mem_Alloc(0x48, 0);
-    for (i = 2; i >= 0; i--) {
-        gHazardObjs[i].id = 0;
+    for (p = 2; p >= 0; p--) {
+        gHazardObjs[p].id = 0;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Hazard_SetupStarts);
-#endif
 
 void func_8006B3FC(void) {
     if (gHazardStarts != NULL) {
