@@ -7,7 +7,7 @@ import multiprocessing as mp
 DECL=re.compile(r'(?m)^([ \t]*)((?:s32|u32|s16|u16|s8|u8))\s+(\w+)( = [^;]*)?;[ \t]*$')
 ID=lambda v:re.compile(r'(?<![\w.])(?<!->)%s\b'%re.escape(v))
 def head(x):
-    i=x.rindex('\n}') if x.rstrip().endswith('}') else len(x); j=[m for m in re.finditer(r'(?m)^\w[^\n;]*\([^;]*?\)\s*\{',x)][-1]; return j.start(),j.end()
+    i=x.rindex('\n}') if x.rstrip().endswith('}') else len(x); j=[m for m in re.finditer(r'(?m)^(?!if\b|while\b|for\b|switch\b|else\b|return\b)\w[^\n;]*\([^;]*?\)\s*\{',x)][-1]; return j.start(),j.end()
 def block_end(x,p):
     d=0
     for i in range(p,len(x)):

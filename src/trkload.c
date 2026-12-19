@@ -1902,19 +1902,16 @@ s32 func_8003A98C(s32 v, Unk3A98C* o) {
     return v;
 }
 
-#ifdef NON_MATCHING
-// func_8003A9D8 (trkload): the code matches almost completely (240 of 275 due to a register shift). In the original the
-// constants -97 and -31 are hoisted out of the loop: -97 into a2 (preserved around calls), -31 into fp; in the build
-// -97 is in s8, and -31 is not hoisted. Permuter 15 min without improvement.
-// func_8003A9D8 (trkload): код збігається майже повністю (240 з 275 через зсув регістрів). В оригіналі константи -97 і
-// -31 винесено з циклу: -97 в a2 (зберігається навколо викликів), -31 у fp; у збірці -97 в s8, а -31 не винесено.
-// Permuter 15 хв без покращень.
 s32 Obj_SegmentSidesDiffer(u8* o, u8* e);
 
-// Checked against asm 2026-12-14: the logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Updates the road-zone state of object p: goes through the line segments (Bsdt28) of its current ZoneRef or of the list
+// 0x1EC and, for each one the object has crossed, sets bits b8/b9 by the segment kind and st (1 - always, 2 - flickers:
+// the higher the speed, the fewer frames it stays on, cnt counts them). Then copies st along both attachment chains
+// Оновлює стан дорожньої зони для об'єкта p: проходить відрізки (Bsdt28) поточного ZoneRef або списку 0x1EC і для
+// кожного, який об'єкт перетнув, ставить біти b8/b9 за видом відрізка та st (1 — завжди, 2 — блимає: що більша
+// швидкість, то менше кадрів він увімкнений, їх рахує cnt). Потім копіює st уздовж обох ланцюгів причеплених об'єктів
 void func_8003A9D8(Obj3A9D8* p) {
-    s32 tbl[6] = { 15, 15, 15, 7, 1, 1 };
+    s32 tbl[6] = {15, 15, 15, 7, 1, 1};
     s32 st;
     u8* e;
     ZoneRef* z;
@@ -1949,9 +1946,9 @@ void func_8003A9D8(Obj3A9D8* p) {
         if (z == NULL && e != NULL) {
             z = (ZoneRef*)&p->unk148->unk64[e[0] * 4];
         }
-        for (i = 0; i < n; i++, z++) {
+        for (i = 0; i < n; i++) {
             b = &p->unk148->unk60[z->idx];
-            for (j = 0; j < z->count; j++, b++) {
+            for (j = 0; j < z->count; j++) {
                 if (Obj_SegmentSidesDiffer(p, b) != 0) {
                     switch (b->kind & 0xF) {
                     case 1:
@@ -1970,9 +1967,9 @@ void func_8003A9D8(Obj3A9D8* p) {
                         if (((p->unkAC >> 5) != 4) | ((p->unkAC & 0x1F) < 0x1E)) {
                             if ((p->speed >> 16) != 0) {
                                 k = p->speed >> 20;
-                                lim = tbl[(k & ~(k >> 31)) + ((5 - k) & ((5 - k) >> 31))];
+                                lim = tbl[(~(k >> 31) & k) + (((5 - k) >> 31) & (5 - k))];
                                 if (p->cnt < lim) {
-                                    p->st = (st != 0) << 1;
+                                    p->st = st != 0 ? 2 : 0;
                                 } else if (st != 0) {
                                     p->cnt = 0;
                                     if (Rand_Next() & lim) {
@@ -1980,6 +1977,7 @@ void func_8003A9D8(Obj3A9D8* p) {
                                         p->cnt = Rand_Next() % lim;
                                     }
                                 } else {
+                                    p->cnt = 0;
                                     p->st = 2;
                                 }
                                 p->cnt++;
@@ -1994,24 +1992,23 @@ void func_8003A9D8(Obj3A9D8* p) {
                         break;
                     }
                 }
+                b++;
                 if (p->st != 0) {
                     break;
                 }
             }
+            z++;
             if (p->st != 0) {
                 break;
             }
         }
     }
     for (i = 0; i < 2; i++) {
-        for (o = p->link[i].next; o != NULL; o = o->link[i].next) {
+        for (o = p; (o = o->link[i].next) != NULL;) {
             o->st = p->st;
         }
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", func_8003A9D8);
-#endif
 
 // For all objects in the scratchpad: updates the position on the track and sets bit 7 in unk43C->unk0
 // if the object moves against the direction of its section
