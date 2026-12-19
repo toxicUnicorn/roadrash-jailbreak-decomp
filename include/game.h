@@ -179,7 +179,8 @@ typedef struct Unk1C0 {
     /* 0x0CC */ s32 unkCC;
     /* 0x0D0 */ u8 padD0[0xE0 - 0xD0];
     /* 0x0E0 */ s32 unkE0; // speed / швидкість
-    /* 0x0E4 */ u8 padE4[0xEC - 0xE4];
+    /* 0x0E4 */ s32 unkE4; // limit of the steering angle 0x27C / межа кута керма 0x27C
+    /* 0x0E8 */ u8 padE8[0xEC - 0xE8];
     /* 0x0EC */ s32 unkEC; // extra steering angle at the unk12C limit (Steer_UpdateList) / додатковий кут керма на межі unk12C (Steer_UpdateList)
     /* 0x0F0 */ u8 padF0[0x128 - 0xF0];
     /* 0x128 */ s32 unk128; // steering angle limits for the coefficient u260.bike.unk2A0 (Steer_UpdateList) / межі кута керма для коефіцієнта u260.bike.unk2A0 (Steer_UpdateList)

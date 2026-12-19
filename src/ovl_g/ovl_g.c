@@ -13033,38 +13033,25 @@ s32 Obj_Push(Racer* r, s16* v, s32* out, s16* src, s32 k) {
     return res;
 }
 
-#ifdef NON_MATCHING
-// Racer_BounceObstacle (G): 126 structural mismatches (2026-10-29, from Ghidra). Remaining: computing x (bit 0x8000000
-// from !busy and bit 4: in the original sltiu/and/or without branches), angles 0x26C/0x270/0x2D8 (order of memory
-// stores), computing same for a hit on a gRacerTbl racer, some of the clamps `if (v < C) v = C` (original `slt v, C;
-// beqz`, ours `slt C-1, v; bnez`; the ternary `v > C ? v : C` gives the original form).
-// Racer_BounceObstacle (G): 126 структурних розбіжностей (2026-10-29, з Ghidra). Лишилось: обчислення x (біт 0x8000000
-// з !busy і біта 4 — в оригіналі sltiu/and/or без переходів), кути 0x26C/0x270/0x2D8 (порядок збереження в пам'ять),
-// розрахунок same для удару в гонщика gRacerTbl, частина обмежень `if (v < C) v = C` (в оригіналі `slt v, C; beqz`, у
-// нас `slt C-1, v; bnez` — тернарний вираз `v > C ? v : C` дає форму оригіналу).
 void Vec3S_AddScaled(s16* a, s16* b, s32 k, s32* out);
 
-// GTE cross product: c = a × b
-// Векторний добуток GTE: c = a × b
-#define Op_Cross(a, b, c)    \
-    {                        \
-        gte_ldopv1SV(a);     \
-        gte_ldopv2SV(b);     \
-        gte_op12();          \
-        gte_stsv(c);         \
+#define HALF_PI 0x1921F
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+
+// Passes speed s and direction v to bike model p (animClass < 2: not yet thrown off): speed, vel as s16[3], bit 0x200000
+// Передає моделі мотоцикла p (animClass < 2: ще не злетів) швидкість s і напрямок v: speed, vel як s16[3], біт 0x200000
+#define BIKE_SET_VEL(bike, p, s, v)               \
+    if ((p)->u25C.animClass < 2) {                \
+        bike = (p);                               \
+        bike->speed = s;                          \
+        ((s16*)bike->vel)[0] = (v)[0];            \
+        ((s16*)bike->vel)[1] = (v)[1];            \
+        ((s16*)bike->vel)[2] = (v)[2];            \
+        bike->unk228 |= 0x200000;                 \
     }
 
-// Passes speed s and direction v to bike p (animClass (0x25C) < 2: not yet thrown off): 0x1E0, 0x1C8..0x1CC and bit
-// 0x200000
-// Передає швидкість s і напрям v мотоциклу p (animClass (0x25C) < 2 — ще не злетів): 0x1E0, 0x1C8..0x1CC і біт 0x200000
-static inline void Bike_SetVel(u8* p, s32 s, s16* v) {
-    if (*(u32*)(p + 0x25C) < 2) {
-        *(s32*)(p + 0x1E0) = s;
-        *(s16*)(p + 0x1C8) = v[0];
-        *(s16*)(p + 0x1CA) = v[1];
-        *(u32*)(p + 0x228) |= 0x200000;
-        *(s16*)(p + 0x1CC) = v[2];
-    }
+static inline s32 Int_IsNeg(s32 a) {
+    return a < 0;
 }
 
 // Bounce of racer r off obstacle o (normal n, motion direction v, speed *spd; a is the force along the normal, b the
@@ -13072,38 +13059,31 @@ static inline void Bike_SetVel(u8* p, s32 s, s16* v) {
 // 0x100) reflects v off n and halves 0x240; otherwise either “sticks” to the wall (0x1000 in 0x234, returns 0) or turns
 // v along the wall (or back: turnaround 0x200), computes the speed, angles 0x26C/0x270/0x2D8 and turn 0x1E8,
 // 0x27C..0x284 for a sliding hit, and from bit 0x4000 the knockback 0x270/0x26C. At the end 0x334 = n
-// Checked against asm 2026-12-14: logic matches.
 // Відскок гонщика r від перешкоди o (нормаль n, напрям руху v, швидкість *spd; a — сила вздовж нормалі, b — кут удару,
 // c — межа кута, d — швидкість після удару, e — додаток до кута, f — удар об гонщика): у польоті (біт 0x100) відбиває v
 // від n і зменшує 0x240 удвічі; інакше або «прилипає» до стіни (0x1000 у 0x234, повертає 0), або розвертає v уздовж
 // стіни (або назад — розворот 0x200), рахує швидкість, кути 0x26C/0x270/0x2D8 і поворот 0x1E8, 0x27C..0x284 для удару з
 // ковзанням, а з біта 0x4000 — відкидання 0x270/0x26C. Наприкінці 0x334 = n
-// Звірено з asm 2026-12-14: логіка збігається.
 s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b, s32 c, s32 d, s32 e, s32 f) {
     s32 w[3];
     s32 hit;
-    u32 fl;
     s32 kind;
-    u32 busy;
-    u32 x;
+    s32 busy;
     s32 s;
+    s32 res;
+    s32 ab;
+    u32 fl;
+    Racer* bike;
     s32 k;
     s32 t;
-    s32 q;
-    u32 ab;
-    s32 res;
-    s32 same;
-    u8* p;
 
     if (r->route.dir < 0) {
-        fl = r->u238.flags | 0x400000;
+        r->u238.flags |= 0x400000;
     } else {
-        fl = r->u238.flags & ~0x400000;
+        r->u238.flags &= ~0x400000;
     }
-    r->u238.flags = fl;
-    fl = r->u238.flags;
     kind = *(u16*)o >> 5;
-    if (fl & 0x100) {
+    if (r->u238.flags & 0x100) {
         if (r->unk240 < 0x4786C) {
             r->unk240 = 0;
         } else {
@@ -13111,260 +13091,277 @@ s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b
             v[0] = r->vel[0] >> 4;
             v[1] = r->vel[1] >> 4;
             v[2] = r->vel[2] >> 4;
-            Op_Cross((u8*)r + 0x20A, v, (u8*)r + 0x32E);
+            gte_ldopv1SV(r->unk204[1]);
+            gte_ldopv2SV(v);
+            gte_op12();
+            gte_stsv(r->unk32E);
             if (Vec3S_Normalize(r->unk32E) == 0) {
                 r->unk32E[0] = r->rot[0][0];
                 r->unk32E[1] = r->rot[0][1];
                 r->unk32E[2] = r->rot[0][2];
             }
-            Op_Cross((u8*)r + 0x32E, (u8*)r + 0x20A, v);
-            *spd = Fix_Mul64(0x8000, r->unk240);
-            r->unk240 = *spd;
+            gte_ldopv1SV(r->unk32E);
+            gte_ldopv2SV(r->unk204[1]);
+            gte_op12();
+            gte_stsv(v);
+            r->unk240 = *spd = Fix_Mul64(0x8000, r->unk240);
             Vec3_ScaleS(*spd, v, r->vel);
-            r->u260.bike.unk2A4 = Fix_Atan2(Vec3_DotS(r->unk204[2], r->unk32E),
-                                           Vec3_DotS(r->unk204[2], r->rot[3])) * 0x6488 >> 8;
+            r->u260.bike.unk2A4 =
+                Fix_Atan2(Vec3_DotS(r->unk204[2], r->unk32E), Vec3_DotS(r->unk204[2], r->rot[3])) * 0x6488 >> 8;
         }
         r->u238.flags &= ~0xF;
-        k = 0;
-        if (kind == 3 || kind == 5 || kind == 6) {
-            k = 1;
+        {
+            s32 k = 0;
+
+            if (kind == 3 || kind == 5 || kind == 6) {
+                k = 1;
+            }
+            r->u238.flags |= k << 13;
         }
         res = 1;
-        r->u238.flags |= k << 13;
-        goto end;
-    }
-    busy = (fl & 0x600) != 0;
-    x = ((busy == 0) & (fl >> 4) & 1) << 27;
-    s = *spd;
-    r->u238.flags = (fl & ~0x1010) | x;
-    s = r->unk240 + (-busy & (s - r->unk240));
-    if (!busy && s < 0x4786C && ((fl & 2) || ((r->unk234 & 0x4000) && *spd > d))) {
-        r->u238.flags &= ~3;
-        r->unk2D8 = 0;
-        if (!(r->unk230 & 0x300)) {
-            s = 0;
-        }
-        k = 0;
-        r->unk234 = (r->unk234 & ~0x4000) | 0x1000;
-        if ((kind != 0 || !(*(u32*)((u8*)gRacerTbl + *(u16*)o * 0x448 + 0x230) & 0x2000)) &&
-            (r->unk230 & 0x8002000) == 0x8000000) {
-            k = 1;
-        }
-        res = 0;
-        r->unk230 |= -k & 0x6000;
     } else {
-        if (r->unk234 & 0x4000) {
-            s = d;
-            if (d < 0x10000) {
-                s = 0x10000;
+        fl = r->u238.flags;
+        busy = (fl & 0x600) != 0;
+        fl |= -(!busy & ((fl >> 4) & 1)) & 0x8000000;
+        s = SEL01(busy, r->unk240, *spd);
+        r->u238.flags = fl & ~0x1010;
+        if (!busy && s < 0x4786C && ((r->u238.flags & 2) || ((r->unk234 & 0x4000) && *spd > d))) {
+            r->u238.flags &= ~3;
+            r->unk2D8 = 0;
+            if (!(r->unk230 & 0x300)) {
+                s = 0;
             }
-            if (busy || r->u260.bike.unk268 == 0) {
-                if (s > 0xA0000) {
-                    t = 0x38000;
-                } else {
-                    t = Fix_Mul64(-0x28000, s > 0 ? Fix_Div(s, 0xA0000) : -Fix_Div(-s, 0xA0000)) + 0x60000;
-                }
-                r->u260.bike.unk270 = Fix_Mul64(0x40000, t);
-                r->u260.bike.unk278 = 0;
-                r->u260.bike.unk26C = -0x20000;
-                r->u260.bike.unk274 = r->u260.bike.unk268;
-                if (*spd < d) {
-                    r->u260.bike.unk270 = -r->u260.bike.unk270;
-                    r->u260.bike.unk26C = -r->u260.bike.unk26C;
-                }
-            }
+            r->unk234 = (r->unk234 & ~0x4000) | 0x1000;
+            r->unk230 |= -((kind != 0 || !(gRacerTbl[*(u16*)o].unk230 & 0x2000)) &&
+                             (r->unk230 & 0x8002000) == 0x8000000) & 0x6000;
+            res = 0;
         } else {
-            ab = ABS(b);
-            Bike_SetVel(((u8*)r->model), s, v);
-            if (*(u8*)(((u8*)r->model) + 0x23C) & 0x10) {
-                Bike_SetVel(*(u8* P32*)(((u8*)r->unk358) + 0x354), s, v);
-            }
-            r->unk328[0] = v[0];
-            r->unk328[1] = v[1];
-            hit = r->u238.flags & 1;
-            r->unk328[2] = v[2];
-            if (!busy) {
-                if (f == 0 && (r->u238.flags & 0xC) == 4 &&
-                    (r->u260.bike.unk268 >= 0x4306 || (b >= 0xDF66 && r->u260.bike.unk2A4 < -0x860A) ||
+            if (r->unk234 & 0x4000) {
+                s = d >= 0x10000 ? d : 0x10000;
+                if (busy || r->u260.bike.unk268 == 0) {
+                    if (s > 0xA0000) {
+                        t = 0x38000;
+                    } else {
+                        t = Fix_Mul64(-0x28000, s > 0 ? Fix_Div(s, 0xA0000) : -Fix_Div(-s, 0xA0000)) + 0x60000;
+                    }
+                    r->u260.bike.unk270 = Fix_Mul64(0x40000, t);
+                    r->u260.bike.unk278 = 0;
+                    r->u260.bike.unk26C = -0x20000;
+                    r->u260.bike.unk274 = r->u260.bike.unk268;
+                    if (*spd < d) {
+                        r->u260.bike.unk270 = -r->u260.bike.unk270;
+                        r->u260.bike.unk26C = -r->u260.bike.unk26C;
+                    }
+                }
+            } else {
+                ab = ABS(b);
+                BIKE_SET_VEL(bike, r->model, s, v);
+                if (r->model->unk23C & 0x10) {
+                    BIKE_SET_VEL(bike, r->unk358->model, s, v);
+                }
+                r->unk328[0] = v[0];
+                r->unk328[1] = v[1];
+                r->unk328[2] = v[2];
+                hit = r->u238.flags & 1;
+                if (!busy && f == 0 && (r->u238.flags & 0xC) == 4 &&
+                    (r->u260.bike.unk268 > 0x4305 || (b > 0xDF65 && r->u260.bike.unk2A4 < -0x860A) ||
                      (b <= -0xDF66 && r->u260.bike.unk2A4 > 0x860A))) {
-                    r->unk1E8 = -0x80000;
-                    s = 0x50000;
-                    r->unk31C[1] = 0;
-                    r->unk2D8 = 0;
                     r->u238.flags = (r->u238.flags & 0xFFF00600) | 0x200;
                     r->unk31C[0] = r->rot[3][2];
+                    r->unk31C[1] = 0;
                     r->unk31C[2] = -r->rot[3][0];
+                    r->unk1E8 = -0x80000;
+                    r->unk2D8 = 0;
                     Vec3S_AddScaled(v, n, Vec3_DotS(v, n) * -2, w);
-                    *spd = 0x50000;
-                    goto setv;
-                }
-            } else if (r->u238.flags & 4) {
-                w[0] = v[0] * -16;
-                w[1] = v[1] * -16;
-                w[2] = v[2] * -16;
-                goto side;
-            }
-            if (n[2] * v[0] - n[0] * v[2] > 0) {
-                w[0] = n[2] * 16;
-                w[2] = n[0] * -16;
-            } else {
-                w[0] = n[2] * -16;
-                w[2] = n[0] << 4;
-            }
-            k = 0;
-            if (busy) {
-                k = v[1] > 0;
-            }
-            w[1] = -k & (v[1] << 4);
-        side:
-            if (b < 0) {
-                r->u238.flags |= 0x100000;
-            } else {
-                r->u238.flags &= ~0x100000;
-            }
-        setv:
-            v[0] = w[0] >> 4;
-            v[1] = w[1] >> 4;
-            v[2] = w[2] >> 4;
-            if (!busy) {
-                Op_Cross((u8*)r + 0x20A, v, (u8*)r + 0x32E);
-                if (Vec3S_Normalize(r->unk32E) == 0) {
-                    r->unk32E[0] = r->rot[0][0];
-                    r->unk32E[1] = r->rot[0][1];
-                    r->unk32E[2] = r->rot[0][2];
-                }
-                Op_Cross((u8*)r + 0x32E, (u8*)r + 0x20A, v);
-            }
-            *(u8* P32*)((u8*)r + 0x33C) = o;
-            if (!(r->u238.flags & 0x200)) {
-                if (hit) {
-                    t = Fix_Mul64(-0x51F, FIX_DIV_SIGNED((s32)ab, c));
-                    s = Fix_Mul64(t + 0xFEB8, s);
-                    t = CLAMP_LOHI(s, 0x20000, 0xA0000);
-                    r->unk2D8 = RECIP_SIGNED(t);
-                    r->unk1E8 = Fix_Mul64(b > 0 ? b + e : b - e, t);
-                    if (kind == 8 || (kind == 6 && *(s32*)(o + 0x84) > 0x10000 && *(s32*)(o + 0x88) > 0x10000 &&
-                                      *(s32*)(o + 0x8C) > 0x10000)) {
-                        if ((r->unk1E8 ^ r->u260.bike.unk27C) >= 0) {
-                            r->u260.bike.unk280 = 0;
-                        } else {
-                            r->u260.bike.unk284 = 0;
-                            q = Fix_Mul64(ABS(r->u260.bike.unk27C), t);
-                            r->u260.bike.unk280 = q;
-                            q = q > 0x10000 ? q : 0x10000;
-                            r->u260.bike.unk280 = q;
-                            r->u260.bike.unk280 = r->u260.bike.unk27C < 0 ? q : -q;
-                        }
-                    } else {
-                        same = 0;
-                        if (kind == 0 && (*(u32*)((u8*)gRacerTbl + *(u16*)o * 0x448 + 0x238) & 1) &&
-                            (r->u260.bike.unk27C ^ r->unk1E8) < 0) {
-                            same = (r->u260.bike.unk27C ^ *(s32*)((u8*)gRacerTbl + *(u16*)o * 0x448 + 0x27C)) < 0;
-                        }
-                        q = 0x2CAE;
-                        if ((s32)ab < 0x4305) {
-                            q = 0x1657;
-                        }
-                        if ((s32)ab > 0x860A) {
-                            q += 0x1657;
-                        }
-                        if (r->unk1E8 < 0) {
-                            q = -q;
-                        }
-                        r->u260.bike.unk284 = r->u260.bike.unk27C + q;
-                        k = 0;
-                        if (!same || (r->u260.bike.unk284 ^ r->u260.bike.unk27C) < 0) {
-                            k = 1;
-                        }
-                        r->u260.bike.unk284 &= -k;
-                        q = *(s32*)(((u8*)r->unk22C) + 0xE4);
-                        r->u260.bike.unk284 = CLAMP_LOHI(r->u260.bike.unk284, -q, q);
-                        q = Fix_Mul64(ABS(r->u260.bike.unk284) - ABS_BR(r->u260.bike.unk27C), t);
-                        r->u260.bike.unk280 = q;
-                        q = ABS_BR(q);
-                        q = q > 0x10000 ? q : 0x10000;
-                        r->u260.bike.unk280 = q;
-                        r->u260.bike.unk280 = r->u260.bike.unk27C < r->u260.bike.unk284 ? q : -q;
-                    }
+                    s = *spd = 0x50000;
                 } else {
-                    t = FIX_DIV_SIGNED(0x1921F - (s32)ab, 0x1921F - c);
-                    s = Fix_Mul64(Fix_Mul64(0x1999, t), s);
-                    if (busy) {
-                        s = s > 0x30000 ? s : 0x30000;
-                    }
-                    k = r->u260.bike.unk268;
-                    if (k > 0) {
-                        k = 0;
-                    }
-                    r->u260.bike.unk268 = k;
-                    k = -*spd / 2;
-                    r->u260.bike.unk26C = k;
-                    if (r->u238.flags & 8) {
-                        r->unk2D8 = -FIX_DIV_SIGNED(ABS(r->u260.bike.unk268) + 0xDF66, k);
-                        r->u260.bike.unk270 = 0;
+                    if (busy && (r->u238.flags & 4)) {
+                        w[0] = v[0] << 4;
+                        w[1] = v[1] << 4;
+                        w[2] = v[2] << 4;
+                        w[0] = -w[0];
+                        w[1] = -w[1];
+                        w[2] = -w[2];
                     } else {
-                        r->u260.bike.unk26C = CLAMP_LOHI(k, -0x140000, -0x40000);
-                        r->u260.bike.unk270 = ABS(r->u260.bike.unk268) + 0xB2B8;
-                        if (!(r->u238.flags & 4)) {
-                            r->u260.bike.unk270 = -Fix_Mul64(CLAMP_LOHI(a, -0x10000, 0), r->u260.bike.unk270);
+                        if (n[2] * v[0] - n[0] * v[2] > 0) {
+                            w[0] = n[2] << 4;
+                            w[2] = -(n[0] << 4);
+                        } else {
+                            w[0] = -(n[2] << 4);
+                            w[2] = n[0] << 4;
                         }
-                        k = r->u260.bike.unk270;
-                        k = k > 0x2CAE ? k : 0x2CAE;
-                        r->u260.bike.unk270 = k;
-                        r->unk2D8 = -FIX_DIV_SIGNED(k * 2, r->u260.bike.unk26C);
-                        r->u260.bike.unk270 = -FIX_DIV_SIGNED(r->u260.bike.unk26C, r->unk2D8);
-                        r->u260.bike.unk278 = 0;
-                        r->u260.bike.unk274 = r->u260.bike.unk268;
-                        r->unk2D8 <<= 1;
-                        if (r->u238.flags & 2) {
-                            if (kind == 3) {
-                                x = *(u32*)(o + 0x1E0);
-                            } else if (kind < 3 || kind > 6) {
-                                goto turn;
-                            } else {
-                                x = kind < 5;
-                            }
-                            if (x == 0) {
-                                s = 0;
-                            }
-                        }
+                        w[1] = -(busy && v[1] > 0) & (v[1] << 4);
                     }
-                turn:
-                    if (r->unk2D8 > 0) {
-                        k = Fix_Div(0x477, r->unk2D8);
-                    } else {
-                        k = -Fix_Div(0x477, -r->unk2D8);
-                    }
-                    r->unk1E8 = k;
                     if (b < 0) {
-                        k = -k;
+                        r->u238.flags |= 0x100000;
+                    } else {
+                        r->u238.flags &= ~0x100000;
                     }
-                    r->unk1E8 = k;
-                    if (r->u238.flags & 0xC) {
-                        k <<= 2;
+                }
+                v[0] = w[0] >> 4;
+                v[1] = w[1] >> 4;
+                v[2] = w[2] >> 4;
+                if (!busy) {
+                    gte_ldopv1SV(r->unk204[1]);
+                    gte_ldopv2SV(v);
+                    gte_op12();
+                    gte_stsv(r->unk32E);
+                    if (Vec3S_Normalize(r->unk32E) == 0) {
+                        r->unk32E[0] = r->rot[0][0];
+                        r->unk32E[1] = r->rot[0][1];
+                        r->unk32E[2] = r->rot[0][2];
                     }
-                    r->unk1E8 = k;
+                    gte_ldopv1SV(r->unk32E);
+                    gte_ldopv2SV(r->unk204[1]);
+                    gte_op12();
+                    gte_stsv(v);
+                }
+                r->markNode = (struct RouteNode*)o;
+                if (!(r->u238.flags & 0x200)) {
+                    if (hit) {
+                        s32 hitSpd;
+                        s32 neg;
+
+                        s = Fix_Mul64(Fix_Mul64(-0x51F, FIX_DIV_SIGNED(ab, c)) + 0xFEB8, s);
+                        hitSpd = CLAMP_LOHI(s, 0x20000, 0xA0000);
+                        r->unk2D8 = RECIP_SIGNED(hitSpd);
+                        neg = -e;
+                        k = Fix_Mul64(b > 0 ? b + e : b + neg, hitSpd);
+                        r->unk1E8 = k;
+                        if (kind == 8 || (kind == 6 && *(s32*)(o + 0x84) > 0x10000 && *(s32*)(o + 0x88) > 0x10000 &&
+                                          *(s32*)(o + 0x8C) > 0x10000)) {
+                            if ((r->unk1E8 ^ r->u260.bike.unk27C) >= 0) {
+                                r->u260.bike.unk280 = 0;
+                            } else {
+                                r->u260.bike.unk284 = 0;
+                                k = r->u260.bike.unk27C;
+                                k = Fix_Mul64(ABS(k), hitSpd);
+                                r->u260.bike.unk280 = k;
+                                k = k >= 0x10000 ? k : 0x10000;
+                                r->u260.bike.unk280 = k;
+                                {
+                                    s32 j = -k;
+
+                                    if (r->u260.bike.unk27C < 0) {
+                                        j = k;
+                                    }
+                                    r->u260.bike.unk280 = j;
+                                }
+                            }
+                        } else {
+                            f = 0;
+                            if (kind == 0) {
+                                Racer* hitRacer = &gRacerTbl[*(u16*)o];
+
+                                if ((hitRacer->u238.flags & 1) && (r->u260.bike.unk27C ^ r->unk1E8) < 0 &&
+                                    Int_IsNeg(r->u260.bike.unk27C ^ hitRacer->u260.bike.unk27C)) {
+                                    f = 1;
+                                }
+                            }
+                            t = ab < 0x4305 ? 0x1657 : 0x2CAE;
+                            if (ab > 0x860A) {
+                                t += 0x1657;
+                            }
+                            {
+                                s32 ang = r->u260.bike.unk27C;
+                                s32 add = t;
+
+                                if (r->unk1E8 < 0) {
+                                    t = ang - add;
+                                } else {
+                                    t = ang + add;
+                                }
+                                r->u260.bike.unk284 = t;
+                            }
+                            k = 0;
+                            if (!f || (r->u260.bike.unk284 ^ r->u260.bike.unk27C) < 0) {
+                                k = 1;
+                            }
+                            r->u260.bike.unk284 = -k & r->u260.bike.unk284;
+                            r->u260.bike.unk284 = CLAMP_LOHI(r->u260.bike.unk284, -r->unk22C->unkE4, r->unk22C->unkE4);
+                            r->u260.bike.unk280 = Fix_Mul64(ABS(r->u260.bike.unk284) - ABS(r->u260.bike.unk27C),
+                                                           hitSpd);
+                            t = ABS(r->u260.bike.unk280);
+                            t = t >= 0x10000 ? t : 0x10000;
+                            r->u260.bike.unk280 = t;
+                            {
+                                s32 j = -t;
+
+                                if (r->u260.bike.unk27C < r->u260.bike.unk284) {
+                                    j = t;
+                                }
+                                r->u260.bike.unk280 = j;
+                            }
+                        }
+                    } else {
+                        t = FIX_DIV_SIGNED(HALF_PI - ab, HALF_PI - c);
+                        s = Fix_Mul64(Fix_Mul64(0x1999, t), s);
+                        if (busy) {
+                            s = s >= 0x30000 ? s : 0x30000;
+                        }
+                        r->u260.bike.unk268 = r->u260.bike.unk268 > 0 ? 0 : r->u260.bike.unk268;
+                        r->u260.bike.unk26C = -*spd / 2;
+                        if (r->u238.flags & 8) {
+                            r->unk2D8 = -FIX_DIV_SIGNED(ABS(r->u260.bike.unk268) + 0xDF66, r->u260.bike.unk26C);
+                            r->u260.bike.unk270 = 0;
+                        } else {
+                            r->u260.bike.unk26C = CLAMP_LOHI(r->u260.bike.unk26C, -0x140000, -0x40000);
+                            r->u260.bike.unk270 = ABS(r->u260.bike.unk268) + 0xB2B8;
+                            if (!(r->u238.flags & 4)) {
+                                r->u260.bike.unk270 = -Fix_Mul64(CLAMP_LOHI(a, -0x10000, 0), r->u260.bike.unk270);
+                            }
+                            r->u260.bike.unk270 = r->u260.bike.unk270 >= 0x2CAE ? r->u260.bike.unk270 : 0x2CAE;
+                            r->unk2D8 = -FIX_DIV_SIGNED(r->u260.bike.unk270 * 2, r->u260.bike.unk26C);
+                            r->u260.bike.unk270 = -FIX_DIV_SIGNED(r->u260.bike.unk26C, r->unk2D8);
+                            r->u260.bike.unk278 = 0;
+                            r->u260.bike.unk274 = r->u260.bike.unk268;
+                            r->unk2D8 <<= 1;
+                            if (r->u238.flags & 2) {
+                                switch (kind) {
+                                case 3:
+                                    if (*(s32*)(o + 0x1E0) != 0) {
+                                        break;
+                                    }
+                                    // fall through / далі в наступну гілку
+                                case 5:
+                                case 6:
+                                    s = 0;
+                                }
+                            }
+                        }
+                        r->unk1E8 = FIX_DIV_SIGNED(0x477, r->unk2D8);
+                        {
+                            s32 k = r->unk1E8;
+
+                            if (b < 0) {
+                                k = -k;
+                            }
+                            r->unk1E8 = k;
+                            if (r->u238.flags & 0xC) {
+                                k <<= 2;
+                            }
+                            r->unk1E8 = k;
+                        }
+                    }
                 }
             }
+            res = 1;
         }
-        res = 1;
+        if (busy) {
+            *spd = s;
+            Vec3_ScaleS(s, v, r->vel);
+        } else {
+            r->unk240 = s;
+        }
     }
-    if (busy) {
-        *spd = s;
-        Vec3_ScaleS(s, v, r->vel);
-    } else {
-        r->unk240 = s;
-    }
-end:
     r->unk334[0] = n[0];
     r->unk334[1] = n[1];
     r->unk334[2] = n[2];
     return res;
 }
-#undef Op_Cross
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_BounceObstacle);
-#endif
+#undef BIKE_SET_VEL
+#undef HALF_PI
+#undef SEL01
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches (block by block).
