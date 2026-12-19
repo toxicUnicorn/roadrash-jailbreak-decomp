@@ -835,7 +835,6 @@ s32 Pad_AnalogCurve(s32 x, u16* tbl) {
     return 0;
 }
 
-#ifdef NON_MATCHING
 typedef struct {
     /* 0x0 */ s32 x;
     /* 0x4 */ s32 y;
@@ -856,27 +855,30 @@ void func_8008A998(u8* r, u32 k);
 // Whether button k (mapped through p->layout) is held; in layout 2, while it is held, Down forces 0 and Up forces 1
 // Чи утримується кнопка k (за розкладкою p->layout); у розкладці 2, поки її утримують, Down дає 0, а Up — 1
 static inline s32 Pad_Held(PadCtl* p, s32 k) {
-    if (p->layoutId == 2 && p->ent[p->layout[k]].timer > 0) {
-        if (p->ent[PADK_DOWN].timer > 0) {
-            return 0;
+    if (p->layoutId == 2) {
+        if (p->ent[p->layout[k]].timer > 0) {
+            if (p->ent[PADK_DOWN].timer > 0) {
+                return 0;
+            }
+            if (p->ent[PADK_UP].timer > 0) {
+                return 1;
+            }
         }
-        if (p->ent[PADK_UP].timer > 0) {
-            return 1;
-        }
+        return p->ent[p->layout[k]].timer > 0;
     }
     return p->ent[p->layout[k]].timer > 0;
 }
 
 // Once per frame: takes the controller state, switches the game mode (pause, quit) and converts
 // each player's buttons into the racer flags (unk230), the model flags (unk228) and vibration
-// Checked against asm 2026-12-14: the logic matches.
 // Раз на кадр: забирає стан контролерів, перемикає режим гри (пауза, вихід) і переводить
 // кнопки кожного гравця в прапорці гонщика (unk230), моделі (unk228) і вібрацію
-// Звірено з asm 2026-12-14: логіка збігається.
 #ifdef PC_PORT
 u8 gPortAnalogSteer[4]; // port.h
 static u8 sPortNitro[4]; // MODERN: a nitro asked for, bit 4 not yet taken / MODERN: нітро запитано, біт 4 ще не забрано
 #endif
+
+
 void Pad_Frame(void) {
     PadCtl* p;
     Racer* r;
@@ -891,7 +893,6 @@ void Pad_Frame(void) {
     u32 on;
     u32 set;
     u32 clr;
-    u32 b;
     u32 hb;
     u32 bits;
     s32 a;
@@ -899,9 +900,8 @@ void Pad_Frame(void) {
     s32 w;
     s32 spd; // |unk2A4| / unk22C->unkCC (16.16)
     s32 lvl; // vibration strength / сила вібрації
-    s32 slow;
-    s32 k;
-    u16 id;
+    s32 run; // vibration from the speed / вібрація від швидкості
+    u32 id;
 
     EnterCriticalSection();
 #ifdef PC_PORT
@@ -912,14 +912,9 @@ void Pad_Frame(void) {
     Mem_Copy32(gPads, gPadsLive, sizeof(gPads));
     n = gGameState->numPads;
     for (i = 0; i < n; i++) {
-        for (j = 0; j < 19; j++) {
-            e = &gPadsLive[i].ent[j];
-            t = e->timer;
+        for (j = 0, e = gPadsLive[i].ent; j < 19; j++, e++) {
             e->pressed = 0;
-            if (t < 0) {
-                t = 0;
-            }
-            e->timer = t;
+            e->timer = e->timer < 0 ? 0 : e->timer;
         }
     }
 #ifdef PC_PORT
@@ -945,8 +940,9 @@ void Pad_Frame(void) {
     } else {
         changed = 0;
         for (i = 0; i < gGameState->numPads; i++) {
-            p = &gPads[i];
-            if (p->ent[p->layout[1]].pressed != 0) {
+            PadCtl* q = &gPads[i];
+
+            if (q->ent[q->layout[1]].pressed != 0) {
                 // mode == 1 && unk3 == 0 as one word (the original reads a word; for the port — via the fields)
                 // mode == 1 && unk3 == 0 одним словом (оригінал читає word; для порту — через поля)
                 if ((*(u32*)gGameState & 0xFF0000FF) == 1) {
@@ -1035,9 +1031,11 @@ void Pad_Frame(void) {
         gPortAnalogSteer[i] = 0;
 #endif
         if ((gGameState->mode == 1) & on) {
-            if (p->analog) {
-                D_800CE540[i].x = Pad_AnalogCurve(p->axis[1], gEnvTuning.curveX);
-                D_800CE540[i].y = Pad_AnalogCurve(p->axis[2], gEnvTuning.curveY);
+            PadCtl* pad = p;
+
+            if (pad->analog) {
+                D_800CE540[i].x = Pad_AnalogCurve(pad->axis[1], gEnvTuning.curveX);
+                D_800CE540[i].y = Pad_AnalogCurve(pad->axis[2], gEnvTuning.curveY);
             }
 #ifdef PC_PORT
             // MODERN (port/src/input_pc.c): the left stick steers and the triggers drive as an analog pad's do (y — the
@@ -1058,16 +1056,16 @@ void Pad_Frame(void) {
                 if (m->u25C.animClass < 2) {
                     clr = 0;
                     set = 0;
-                    if (p->analog) {
-                        set = p->ent[PADK_AX1_MIN].pressed > 0;
-                        if (p->ent[PADK_AX1_MAX].pressed > 0) {
+                    if (pad->analog) {
+                        set = pad->ent[PADK_AX1_MIN].pressed > 0;
+                        if (pad->ent[PADK_AX1_MAX].pressed > 0) {
                             set |= 0x20;
                         }
-                        if (p->ent[PADK_AX0_MAX].pressed > 1) {
+                        if (pad->ent[PADK_AX0_MAX].pressed > 1) {
                             set |= 4;
                         }
                         c = 0;
-                        if (p->ent[PADK_AX1_MIN].pressed > 1) {
+                        if (pad->ent[PADK_AX1_MIN].pressed > 1) {
                             c = 1;
                             if (r->nitros > 0) {
                                 set |= 0xC;
@@ -1075,53 +1073,57 @@ void Pad_Frame(void) {
                                 c = 0;
                             }
                         }
-                        if (p->ent[PADK_AX1_MAX].pressed > 1 && p->ent[PADK_AX0_MAX].timer > 0) {
+                        if (pad->ent[PADK_AX1_MAX].pressed > 1 && pad->ent[PADK_AX0_MAX].timer > 0) {
                             set |= 0x400;
                         }
                     } else {
-                        k = p->ent[p->layout[3]].timer > 0;
-                        hb = (r->unk230 >> 1) & 1;
-                        if (hb == 0) {
-                            set = -k & 3;
+                        c = pad->ent[pad->layout[3]].timer > 0;
+                        hb = r->unk230 >> 1;
+                        hb &= 1;
+                        if (!hb) {
+                            set = -c & 3;
                         }
-                        clr = ~-k & 2;
-                        k = p->ent[p->layout[4]].timer > 0;
-                        hb = (r->unk230 >> 6) & 1;
-                        if (hb == 0) {
-                            set |= -k & 0x60;
+                        clr = ~-c & 2;
+                        c = pad->ent[pad->layout[4]].timer > 0;
+                        hb = r->unk230 >> 6;
+                        hb &= 1;
+                        if (!hb) {
+                            set |= -c & 0x60;
                         }
-                        if (!k) {
+                        if (!c) {
                             clr |= 0x40;
                         }
-                        a = Pad_Held(p, 5);
-                        hb = (r->unk230 >> 8) & 1;
+                        c = Pad_Held(pad, 5);
+                        hb = r->unk230 >> 8;
+                        hb &= 1;
                         bits = 0;
-                        if (hb == 0) {
-                            bits = -a & 0x180;
+                        if (!hb) {
+                            bits = -c & 0x180;
                         }
-                        if (!a) {
-                            set |= bits + hb * 0x80;
+                        if (!c) {
+                            set |= bits + ((hb & 1) << 7);
                         } else {
                             set |= bits;
                         }
-                        b = Pad_Held(p, 6);
-                        hb = (r->unk230 >> 9) & 1;
+                        clr |= ~-c & 0x100;
+                        c = Pad_Held(pad, 6);
+                        hb = r->unk230 >> 9;
+                        hb &= 1;
                         bits = 0;
-                        clr |= ~-a & 0x100;
-                        if (hb == 0) {
-                            bits = -b & 0x280;
+                        if (!hb) {
+                            bits = -c & 0x280;
                         }
-                        if (!b) {
-                            set |= bits + hb * 0x80;
+                        if (!c) {
+                            set |= bits + ((hb & 1) << 7);
                         } else {
                             set |= bits;
                         }
-                        clr |= ~-b & 0x200;
-                        if (p->ent[p->layout[3]].pressed > 1) {
+                        clr |= ~-c & 0x200;
+                        if (pad->ent[pad->layout[3]].pressed > 1) {
                             set |= 4;
                         }
-                        c = p->ent[p->layout[7]].timer > 0;
-                        if (c && p->ent[p->layout[4]].pressed > 1) {
+                        c = pad->ent[pad->layout[7]].timer > 0;
+                        if (c && pad->ent[pad->layout[4]].pressed > 1) {
                             set |= 0x400;
                         }
 #ifdef PC_PORT
@@ -1135,11 +1137,11 @@ void Pad_Frame(void) {
                             if (!(r->unk230 & 4)) {
                                 sPortNitro[i] = 0;
                             }
-                            if (p->ent[PADK_L3].pressed > 0 && r->nitros > 0 && p->ent[p->layout[3]].timer > 0) {
+                            if (pad->ent[PADK_L3].pressed > 0 && r->nitros > 0 && pad->ent[pad->layout[3]].timer > 0) {
                                 set |= 4;
                                 sPortNitro[i] = 1;
                             }
-                            if (sPortNitro[i] || p->ent[PADK_L3].timer > 0) {
+                            if (sPortNitro[i] || pad->ent[PADK_L3].timer > 0) {
                                 c = 1;
                             }
                         }
@@ -1152,23 +1154,24 @@ void Pad_Frame(void) {
                         if (gPortAnalogSteer[i]) {
                             set &= ~0x3E3;
                             clr &= ~0x342;
-                            if (p->ent[p->layout[3]].pressed > 0) {
+                            if (pad->ent[pad->layout[3]].pressed > 0) {
                                 set |= 1;
                             }
-                            if (p->ent[p->layout[4]].pressed > 0) {
+                            if (pad->ent[pad->layout[4]].pressed > 0) {
                                 set |= 0x20;
                             }
                         }
 #endif
                     }
+                    set |= c << 3;
                     if (!c) {
                         clr |= 8;
                     }
-                    r->unk230 = (c << 3) | (r->unk230 & ~clr) | set;
+                    r->unk230 = (r->unk230 & ~clr) | set;
                     if ((r->hits + r->numHits - 1)->type != 0x10) {
-                        func_800C2348(p, r);
+                        func_800C2348(pad, r);
                     } else {
-                        Anim_StepEvents(p, r);
+                        Anim_StepEvents(pad, r);
                     }
                     if (r->model->anim != 0 && !(r->unk43C->unk0 & 0x40)) {
                         if (r->listNext == 0) {
@@ -1176,14 +1179,14 @@ void Pad_Frame(void) {
                         } else {
                             id = r->unkAC;
                         }
-                        D_8005AD18[id] |= func_800C2218(p, r, -1);
+                        D_8005AD18[id] |= func_800C2218(pad, r, -1);
                     }
                     j = 0;
                     if (gGameState->numPlayers > 1) {
                         j = i != 0;
                     }
-                    if ((gGameState->raceMode & 1) && gGameState->unk48[j] > 0x11 && p->ent[PADK_DOWN].timer > 0 &&
-                        p->ent[PADK_TRIANGLE].pressed != 0) {
+                    if ((gGameState->raceMode & 1) && gGameState->unk48[j] > 0x11 && pad->ent[PADK_DOWN].timer > 0 &&
+                        pad->ent[PADK_TRIANGLE].pressed != 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
                         func_80018260();
                         if (r->model->anim != 0 && !(r->unk43C->unk0 & 0x40)) {
@@ -1192,30 +1195,36 @@ void Pad_Frame(void) {
                             } else {
                                 id = r->unkAC;
                             }
-                            D_8005AD18[id] |= func_800C2218(p, r, 1);
+                            D_8005AD18[id] |= func_800C2218(pad, r, 1);
                         }
                     }
-                    if (p->ent[p->layout[8]].pressed > 0) {
+                    if (pad->ent[pad->layout[8]].pressed > 0) {
                         Sfx_PlayVoice(r->unkAC, 0);
                     }
-                    if (p->ent[p->layout[8]].timer > 0) {
+                    if (pad->ent[pad->layout[8]].timer > 0) {
                         r->model->unk228 |= 0x800000;
                     } else {
                         r->model->unk228 &= ~0x800000;
                     }
                 } else if (r->unk43C->unk28 == 0) {
-                    if (D_800541D4[m->anim][1] == 8) {
-                        clr = ((p->ent[PADK_UP].timer > 0) | (p->ent[PADK_CROSS].timer > 0)) << 8;
-                        if (p->ent[PADK_LEFT].timer > 0) {
-                            clr |= 0x200;
+                    u32 f1;
+                    u32 f2;
+                    u32 flags;
+                    Racer* rider = m;
+                    s32 analog = pad->analog;
+
+                    if (D_800541D4[rider->anim][1] == 8) {
+                        f1 = ((pad->ent[PADK_UP].timer > 0) | (pad->ent[PADK_CROSS].timer > 0)) << 8;
+                        if (pad->ent[PADK_LEFT].timer > 0) {
+                            f1 |= 0x200;
                         }
-                        set = ((p->ent[PADK_DOWN].timer > 0) | (p->ent[PADK_SQUARE].timer > 0)) << 7;
-                        if (p->ent[PADK_RIGHT].timer > 0) {
-                            set |= 0x400;
+                        f2 = ((pad->ent[PADK_DOWN].timer > 0) | (pad->ent[PADK_SQUARE].timer > 0)) << 7;
+                        if (pad->ent[PADK_RIGHT].timer > 0) {
+                            f2 |= 0x400;
                         }
-                        clr |= set;
+                        flags = f1 | f2;
                         w = 0;
-                        if (clr != 0 || (p->analog && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0))) {
+                        if (flags != 0 || (analog && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0))) {
                             w = 1;
                         }
 #ifdef PC_PORT
@@ -1223,26 +1232,25 @@ void Pad_Frame(void) {
                             w = 1;
                         }
 #endif
-                        if (p->ent[PADK_TRIANGLE].timer <= 0) {
-                            m->unk228 &= ~0x1000;
+                        if (pad->ent[PADK_TRIANGLE].timer <= 0) {
+                            rider->unk228 &= ~0x1000;
                         }
                     } else {
-                        clr = 0;
-                        w = 0;
+                        w = flags = 0;
                     }
-                    if (p->ent[PADK_TRIANGLE].pressed > 0) {
-                        clr |= 0x1000;
+                    if (pad->ent[PADK_TRIANGLE].pressed > 0) {
+                        flags |= 0x1000;
                         gPadsLive[i].ent[PADK_TRIANGLE].firstRep = -1;
                         gPadsLive[i].ent[PADK_TRIANGLE].pressed = 1;
                     }
-                    m->unk228 = (m->unk228 & ~0xF80) | clr | (-w & 0x1000800);
+                    rider->unk228 = (rider->unk228 & ~0xF80) | (flags | (-w & 0x1000800));
                 }
                 if (pl != NULL) {
-                    if (p->ent[p->layout[0]].pressed != 0 && pl->unk304 == 0) {
+                    if (pad->ent[pad->layout[0]].pressed != 0 && pl->unk304 == 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
                         func_8008A998((u8*)pl, (pl->unk21C + 1) & 3);
                     }
-                    if (p->ent[p->layout[2]].timer > 0) {
+                    if (pad->ent[pad->layout[2]].timer > 0) {
                         if ((u32)pl->unk21C < 4 && !(pl->flags & 1)) {
                             pl->flags |= 7;
                         }
@@ -1255,40 +1263,43 @@ void Pad_Frame(void) {
                 if (D_800D7428[i].until[1] != 0) {
                     goto idle;
                 }
-                slow = r->speed <= 0x23C35;
+                a = r->speed <= 0x23C35;
                 spd = 0;
                 if (r->u260.bike.unk2A4 != 0) {
                     t = ABS(r->u260.bike.unk2A4);
                     spd = FIX_DIV_SIGNED(t, r->unk22C->unkCC);
                 }
                 if (r->u260.bike.unk2BC > 0x11FFF) {
-                    if (spd < 0x8000) {
-                        spd = 0x8000;
+                    s32 lo = 0x8000;
+
+                    if (spd < lo) {
+                        spd = lo;
                     }
                 }
                 if (r->unk140 != 0 && r->model->u25C.animClass < 2) {
-                    if (spd == 0 && (!(r->u184.flags & 1) || slow) && (r->state > 8 || !slow)) {
+                    if (spd == 0 && (!(r->u184.flags & 1) || a) && (r->state > 8 || !a)) {
                         goto off;
                     }
                     if (spd != 0) {
                         lvl = spd * 0x91 / 0x10000 + 0x6E;
                         D_800D6DD0[i] = 0;
                     } else {
-                        lvl = 0;
-                        if (slow) {
+                        if (a) {
                             lvl = 50;
                             if (++D_800D6DD0[i] > 600) {
                                 lvl = 0;
                             }
+                        } else {
+                            lvl = 0;
                         }
                     }
                     if (r->u184.flags & 1) {
-                        t = Fix_Mul64(r->speed, 0x78000) >> 16;
-                        if (t > 0x96) {
-                            t = 0x96;
+                        run = Fix_Mul64(r->speed, 0x78000) >> 16;
+                        if (run > 0x96) {
+                            run = 0x96;
                         }
                         D_800D6DD0[i] = 0;
-                        lvl = t < lvl ? lvl : t;
+                        lvl = run < lvl ? lvl : run;
                     }
                     Pad_SetVibrationB(i, -1, lvl);
                 } else {
@@ -1305,9 +1316,6 @@ void Pad_Frame(void) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/views", Pad_Frame);
-#endif
 
 
 s32 D_8005AD90; // current input device / поточний пристрій вводу
