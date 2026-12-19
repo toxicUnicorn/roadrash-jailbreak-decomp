@@ -300,7 +300,7 @@ typedef struct RouteNode {
     /* 0x27 */ s8 unk27; // the same for the backward direction / те саме для напрямку назад
     /* 0x28 */ s32 start; // distance from the route start / відстань від початку маршруту
     /* 0x2C */ u8 zoneRefs[2][2]; // {first ZoneRef, count}: [0] — for lateral offset < 0, [1] — for >= 0 / {перший ZoneRef, кількість}: [0] — для бічного зсуву < 0, [1] — для >= 0
-    /* 0x30 */ u8 pad30[2];
+    /* 0x30 */ u8 width[2]; // half-widths of the road to the right and to the left, units of 0.5 / пів ширини дороги праворуч і ліворуч, одиниця 0,5
     /* 0x32 */ s16 mark; // mark (Route_AdvanceTo writes the node to Racer.markNode) / позначка (Route_AdvanceTo записує вузол у Racer.markNode)
 } RouteNode;
 

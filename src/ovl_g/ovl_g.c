@@ -21544,55 +21544,34 @@ void Route_Advance(u8* r, s32 d) {
     } while (d > 0);
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Step of racer r in flight (without 0x80000 in 0x228, wall check): for a player, edge D_800D43C0 near the bike (closer
-// than 0x32); on a section with boundaries 0x30/0x31, going past the edge, otherwise Route_FindEdge; on a hit
-// Obj_AlignToNormal and animation 0x2B. Then drag 0x244·dt, gravity 0x9D087·dt, speed 0x1E0 and direction 0x1C2, basis;
-// for a player on the ground, normal 0x20A.
-// Звірено з asm 2026-12-14: логіка збігається.
-// Крок гонщика r у польоті (без 0x80000 у 0x228 — перевірка стін): для гравця — ребро D_800D43C0 біля мотоцикла (ближче
-// ніж 0x32), на ділянці з межами 0x30/0x31 — вихід за край, інакше Route_FindEdge; у разі удару — Obj_AlignToNormal і
-// анімація 0x2B. Далі опір 0x244·dt, гравітація 0x9D087·dt, швидкість 0x1E0 і напрямок 0x1C2, базис; для гравця на
-// землі — нормаль 0x20A.
-
-// Route edge e (normal at 0x10, point at 4/0xC): 1 if r moves against the normal and lies on its positive side.
-// In the original an inline function: both copies of the test compute e + 0x10 anew.
-// Ребро маршруту e (нормаль на 0x10, точка на 4/0xC): 1, якщо r рухається проти нормалі й лежить з її додатного боку.
-// В оригіналі inline-функція: обидві копії перевірки обчислюють e + 0x10 заново.
-static inline s32 RouteEdge_Facing(Racer* r, u8* e) {
-    if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
-        return 0;
-    }
-    return *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16) + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16) > 0;
-}
-// 2026-12-15: the edge test as inline RouteEdge_Facing, the speed in its own variable len — 24 → 8: the edge sum
-// goes to v0 instead of the result register, and s/lo of the node test take a0/v0 instead of v0/v1.
-// 2026-12-15: перевірка ребра як inline RouteEdge_Facing, швидкість в окремій змінній len — 24 → 8: сума ребра йде
-// у v0 замість регістра результату, а s/lo перевірки вузла беруть a0/v0 замість v0/v1.
-// 2026-12-19: 2 left, the same as in Racer_HitWall: the flag of node byte 0x31 must be in v1
-// 2026-12-19: лишилося 2, як і в Racer_HitWall: ознака з байта вузла 0x31 має бути у v1
+// Step of racer r in flight (without 0x80000 in unk228, wall check): for a player, edge D_800D43C0 near the bike (closer
+// than 0x32); on a section with road half-widths, going past the edge, otherwise Route_FindEdge; on a hit
+// Obj_AlignToNormal and animation 0x2B. Then drag unk244·dt, gravity 0x9D087·dt, speed and direction, basis; for a player
+// on the ground, the road normal unk204[1]. The wall check is the same as in Racer_HitWall
+// Крок гонщика r у польоті (без 0x80000 в unk228 — перевірка стін): для гравця — ребро D_800D43C0 біля мотоцикла (ближче
+// ніж 0x32), на ділянці з шириною дороги — вихід за край, інакше Route_FindEdge; у разі удару — Obj_AlignToNormal і
+// анімація 0x2B. Далі опір unk244·dt, гравітація 0x9D087·dt, швидкість і напрямок, базис; для гравця на землі — нормаль
+// дороги unk204[1]. Перевірка стін така сама, як у Racer_HitWall
 void Racer_StepAirborne(Racer* r, s32 dt) {
     s32 face;
     s32 hit;
     s16* nrm;
     u8* e;
-    u8* s;
     s32 dx;
     s32 dz;
     s32 t;
     s32 v;
+    s32 edge; // byte of the half-width, then “beyond the left one” / байт пів ширини, далі «за лівим краєм»
     s32 d;
     s32 len;
     s16 neg[3];
-    u8 lo;
 
     if (!(r->unk228 & 0x80000)) {
         face = 0;
         hit = 0;
         nrm = NULL;
         if (RACER_IS_HUMAN(r->unkAC)) {
-            e = D_800D43C0 + *(u16*)(((u8*)r->rider) + 0xAC) * 28;
+            e = D_800D43C0 + *(u16*)((u8*)r->rider + 0xAC) * 28;
             if (*(s16*)(e + 0x16) != 0 && *(s32*)e == (s32)r->route.key) {
                 dx = (*(s32*)(e + 4) - r->x) >> 16;
                 dz = (*(s32*)(e + 0xC) - r->z) >> 16;
@@ -21618,16 +21597,16 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
         }
         if ((r->u184.flags & 1) && r->unk174[0] != 0 && !((*(u32*)((u8*)r + 0x24) >> 9) & 1)) {
             v = r->at.unk10;
-            d = ((u8*)r->at.node)[0x31];
-            if ((v > 0 ? ((u8*)r->at.node)[0x30] : d) != 0) {
-                d = Vec3_DotS(r->rot[3], (s16*)(((u8*)r->at.node) + 2));
+            edge = r->at.node->width[1];
+            if ((v > 0 ? r->at.node->width[0] : edge) != 0) {
+                d = Vec3_DotS(r->rot[3], r->at.node->r0);
                 hit = 0;
-                s = ((u8*)r->at.node);
-                if ((v > s[0x30] << 15 && d > 0) || (v < -(s[0x31] << 15) && d < 0)) {
+                edge = v > r->at.node->width[0] << 15;
+                if ((edge && d > 0) || (v < -(r->at.node->width[1] << 15) && d < 0)) {
                     hit = 1;
                 }
                 if (hit) {
-                    nrm = (s16*)(((u8*)r->at.node) + 2);
+                    nrm = r->at.node->r0;
                     if (d > 0) {
                         neg[0] = -nrm[0];
                         neg[1] = -nrm[1];
@@ -21676,9 +21655,6 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
     }
     r->unk228 &= ~0x80060000;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_StepAirborne);
-#endif
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
