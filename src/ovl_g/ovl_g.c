@@ -18532,46 +18532,12 @@ void func_800901A8(s32 k) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
 // Counts c, the bots (not players, kind ≠ 2) without 0x140; for the remaining racers (kind ≠ 2 or a player) with 0x140
 // sets the first hit history entry 0x3BC: unk4 = max(0, place − c − 1) / 2 · 4 (or 1) and copies it to the last entry
 // of trailer 0x358 (with bit 0x10 in the bike's 0x23C); without 0x140, unk4 = 1.
-// func_80090270 (G): 23 instructions, registers only: r in a1, gGameState in a2 (the reverse in the original). Compiles
-// (HitHist is already at the top of ovl_g.c). Checked: declaration order, `numPlayers <= unkAC`, v via if, without l,
-// cached gGameState, h at the start of the loop; permuter: only hacks (2026-10-28)
-// Fields r->hits / r->unk358->hits[numHits - 1] instead of offsets 0x3BC/0x3B2 are worse (33–51), 2026-10-30
-// 2026-12-13: a separate variable e for the second loop (with different declaration places): 23
-// 2026-12-13 (2): c++ inside if, c += condition, while instead of for, initializing l/n/r with separate assignments: 23
-// 2026-12-13 (3): GameState* gs (per function, in the loop), one variable for gs and h, h/v as block variables, l/n/r
-// separate for each loop in blocks: 23…89. r takes a1 first by global-alloc priority; in the original a1 holds
-// gGameState (loop 1) and h (loop 2)
-// 2026-12-13 (g6c): h assigned at the start of each unk140 branch rather than before the if: h enters global-alloc
-// earlier than r (23 → 9). Remaining: in the else branch combine folds h into 960(a2) (in the original addiu in the
-// beqz slot and sh 4(a1)), m and the index in v0/v1 are swapped; Racer fields (hits/numHits): 20
-// 2026-12-13 (g7c): h before if (r->unk140) gives addiu in the beqz slot and sh 4(a1) in else, as in the original, but
-// r (28 references / 67 insn) enters global-alloc earlier than h (10 / 24): r in a1, h in a2. For m/index (v0/v1
-// swapped) tried: no m variable, Racer* m with hits/numHits, a separate index i, m at function level, HitHist* p =
-// m->hits: no change
-// Звірено з asm 2026-12-14: логіка збігається.
 // Рахує c — ботів (не гравців, вид ≠ 2) без 0x140; для решти гонщиків (вид ≠ 2 або гравець) з 0x140 ставить перший
 // запис історії ударів 0x3BC: unk4 = max(0, place − c − 1) / 2 · 4 (або 1) і копіює його в останній запис причепа 0x358
 // (з бітом 0x10 у 0x23C мотоцикла); без 0x140 — unk4 = 1.
-// func_80090270 (G): 23 інструкції — лише регістри: r у a1, gGameState у a2 (в оригіналі навпаки). Компілюється
-// (HitHist уже вгорі ovl_g.c). Перевірено: порядок оголошень, `numPlayers <= unkAC`, v через if, без l, кеш gGameState,
-// h на початку циклу; permuter — лише штучні прийоми (2026-10-28)
-// Поля r->hits / r->unk358->hits[numHits - 1] замість зміщень 0x3BC/0x3B2 — гірше (33–51), 2026-10-30
-// 2026-12-13: окрема змінна e для другого циклу (з різними місцями оголошення) — 23
-// 2026-12-13 (2): c++ в if, c += умова, while замість for, ініціалізація l/n/r окремими присвоєннями — 23
-// 2026-12-13 (3): GameState* gs (на функцію, у циклі), одна змінна для gs і h, h/v змінними блоків, l/n/r окремі для
-// кожного циклу в блоках — 23…89. r бере a1 першим за пріоритетом global-alloc; в оригіналі a1 у gGameState (цикл 1) і
-// h (цикл 2)
-// 2026-12-13 (g6c): h присвоєно на початку кожної гілки unk140, а не перед if, — h іде в global-alloc раніше за r (23 →
-// 9). Лишилось: у гілці else combine згортає h у 960(a2) (в оригіналі addiu у слоті beqz і sh 4(a1)), m та індекс у
-// v0/v1 навпаки; поля Racer (hits/numHits) — 20
-// 2026-12-13 (g7c): h перед if (r->unk140) дає addiu у слоті beqz і sh 4(a1) в else, як в оригіналі, але r (28 звертань
-// / 67 insn) іде в global-alloc раніше за h (10 / 24) — r у a1, h у a2. Для m/індексу (v0/v1 навпаки) пробувано: без
-// змінної m, Racer* m з hits/numHits, окремий індекс i, m на рівні функції, HitHist* p = m->hits — без змін
 void func_80090270(void) {
     RacerList* l = gRacerList;
     s32 n = *l->lastIndex;
@@ -18590,8 +18556,8 @@ void func_80090270(void) {
     r = l->first;
     for (; n >= 0; n--) {
         if ((r->unk43C->unk1 & 0xF) != 2 || r->unkAC < gGameState->numPlayers) {
+            h = &r->hits[0];
             if (r->unk140 != 0) {
-                h = (HitHist*)((u8*)r + 0x3BC);
                 v = r->unk43C->place - c - 1;
                 if (v < 0) {
                     v = 0;
@@ -18603,21 +18569,19 @@ void func_80090270(void) {
                     h->unk4 = 1;
                 }
                 if (((u8*)r->model)[0x23C] & 0x10) {
-                    u8* m = (u8*)r->unk358;
+                    Racer* m = (Racer*)r->unk358;
 
-                    ((HitHist*)(m + 0x3BC) + (s8)m[0x3B2] - 1)->unk4 = h->unk4;
+                    v = h->unk4;
+                    h = m->hits + m->numHits - 1;
+                    h->unk4 = v;
                 }
             } else {
-                h = (HitHist*)((u8*)r + 0x3BC);
                 h->unk4 = 1;
             }
         }
         r = (Racer*)((u8*)r + l->stride);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_80090270);
-#endif
 
 // b if c (0 or 1), else a, branch-free (a is evaluated twice)
 // b, якщо c (0 чи 1), інакше a — без розгалужень (a обчислюється двічі)
