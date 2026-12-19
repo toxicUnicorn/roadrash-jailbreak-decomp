@@ -822,32 +822,26 @@ fail:
     return 0;
 }
 
-#ifdef NON_MATCHING
-// Draft of Route_PointAhead (trkload, 603 instructions): control flow, calls and the locals frame match (45 mismatch
-// blocks, 476 lines). Remaining: the original saves parameter o in a separate stack slot 0xFC (ours — in the home slot
-// 0x130) and also spills at2 to the stack, so the frame is 0x138 versus our 0x130, and the s registers are allocated
-// differently (in the original n0 in fp, k0 in s7, pos in s6); in the branch `(d ^ d0) >= 0` the original reads unk26
-// as lbu + sll 24 + sra 11 even before the branch.
-// FIX_DIV_SIGNED(0, len) inside `if (len > 0)` is needed so that the second len > 0 check stays (the original checks it
-// again after len = 0).
-// Чернетка Route_PointAhead (trkload, 603 інструкції): керування, виклики й кадр локальних збігаються (45 блоків
-// розбіжностей, 476 рядків). Лишилося: оригінал зберігає параметр o в окремому слоті стека 0xFC (у нас — у домашньому
-// слоті 0x130) і виносить на стек ще й at2, тож кадр 0x138 проти нашого 0x130, а s-регістри розподілено інакше (в
-// оригіналі n0 у fp, k0 у s7, pos у s6); у гілці `(d ^ d0) >= 0` оригінал читає unk26 як lbu + sll 24 + sra 11 ще до
-// розгалуження.
-// FIX_DIV_SIGNED(0, len) усередині `if (len > 0)` потрібен, щоб друга перевірка len > 0 лишилася (оригінал перевіряє її
-// повторно після len = 0).
+// Quadratic B-spline point: the sum of points p, q, r with weights a, b, c
+// Точка квадратичного B-сплайна: сума точок p, q, r з вагами a, b, c
+#define SPLINE_POINT(out, a, p, b, q, c, r) do { \
+    (out)[0] = Fix_Mul64(a, (p)[0]) + Fix_Mul64(b, (q)[0]) + Fix_Mul64(c, (r)[0]); \
+    (out)[1] = Fix_Mul64(a, (p)[1]) + Fix_Mul64(b, (q)[1]) + Fix_Mul64(c, (r)[1]); \
+    (out)[2] = Fix_Mul64(a, (p)[2]) + Fix_Mul64(b, (q)[2]) + Fix_Mul64(c, (r)[2]); \
+} while (0)
 
 // A point on the route at distance dist from position at (offset ofs within the node, direction dir), smoothed by a
 // quadratic B-spline through the midpoints of neighbouring nodes (shifted sideways by the node's unk26/unk27).
 // Near the end of the route (Route_IsEndInDir) — simply a point on the node axis. The result is in out; the final
 // position is copied into res (if not NULL). Restores the node of at at the end
-// Checked against asm 2026-12-14: the logic matches.
 // Точка на маршруті на відстані dist від положення at (відступ ofs у вузлі, напрям dir), згладжена квадратичним
 // B-сплайном за серединами сусідніх вузлів (зсунутими вбік на unk26/unk27 вузла).
 // Біля кінця маршруту (Route_IsEndInDir) — просто точка на осі вузла. Результат у out; кінцеве положення копіює в res
 // (якщо не NULL). Вузол at наприкінці відновлює
-// Звірено з asm 2026-12-14: логіка збігається.
+// FIX_DIV_SIGNED(0, len) inside `if (len > 0)` is needed so that the second len > 0 check stays (the original checks it
+// again after len = 0).
+// FIX_DIV_SIGNED(0, len) усередині `if (len > 0)` потрібен, щоб друга перевірка len > 0 лишилася (оригінал перевіряє її
+// повторно після len = 0).
 void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out, RouteAt* res) {
     s32 p0[3];
     s32 p1[3];
@@ -857,6 +851,7 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
     RouteNext nx;
     s32 x[4];
     s32 d;
+    Racer* r = o;
     RouteNode* saved;
     RouteAt* at2;
     s32 d0;
@@ -869,14 +864,12 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
     s32 k2;
     s32 t;
     s32 flag;
-    s32 a;
-    s32 b;
     s32 c;
-    s32 idx;
     RouteAt* cur;
     s32 (*cb)(RacerSub*, RouteAt*, RouteNext*, s32*, s32);
 
-    saved = at->node;
+    cur = at;
+    saved = cur->node;
     if (dir > 0) {
         d = 1;
         pos = saved->len - ofs;
@@ -884,7 +877,6 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
         d = -1;
         pos = ofs;
     }
-    cur = at;
     while (pos < dist) {
         if (cur->node->idx != 0 && cur->node->idx != cur->seg->count - 1) {
             cur->node += d;
@@ -902,14 +894,14 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
                 return;
             }
             cb = d > 0 ? Route_StepFwd : Route_StepBack;
-            Route_ChooseBranch(RACER_SUB(o), &nx, x, cb(RACER_SUB(o), cur, &nx, x, 3), cur, &d);
+            Route_ChooseBranch(RACER_SUB(r), &nx, x, cb(RACER_SUB(r), cur, &nx, x, 3), cur, &d);
         }
         pos += cur->node->len;
     }
+    at2 = cur;
     if (res != NULL) {
         Mem_Copy32(res, cur, sizeof(tmp));
     }
-    at2 = cur;
     d0 = d;
     n0 = cur->node;
     len = n0->len;
@@ -922,27 +914,19 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
     }
     d = 1;
     if (cur->node->idx != 0 && cur->node->idx != cur->seg->count - 1) {
-        cur->node += 1;
+        cur->node++;
     } else {
         x[0] = d;
         cur = &tmp2;
-        cb = d > 0 ? Route_StepFwd : Route_StepBack;
         Mem_Copy32(cur, at2, sizeof(tmp2));
-        Route_ChooseBranch(RACER_SUB(o), &nx, x, cb(RACER_SUB(o), cur, &nx, x, 3), cur, &d);
+        cb = d > 0 ? Route_StepFwd : Route_StepBack;
+        Route_ChooseBranch(RACER_SUB(r), &nx, x, cb(RACER_SUB(r), cur, &nx, x, 3), cur, &d);
     }
     n = cur->node;
     if (d > 0) {
-        if (d0 > 0) {
-            k1 = n->unk26 << 13;
-        } else {
-            k1 = n->unk27 << 13;
-        }
+        k1 = d0 > 0 ? n->unk26 << 13 : n->unk27 << 13;
     } else {
-        if (d0 > 0) {
-            k1 = n->unk27 << 13;
-        } else {
-            k1 = n->unk26 << 13;
-        }
+        k1 = d0 > 0 ? n->unk27 << 13 : n->unk26 << 13;
         len += n->len;
     }
     if (pos < len >> 1) {
@@ -951,8 +935,8 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
         if (pos < 0) {
             flag = 1;
             if (len > 0) {
-                t = FIX_DIV_SIGNED(0, len);
-                Vec3_Combine(p1, p2, p2, 0x10000 - t, t);
+                len = FIX_DIV_SIGNED(0, len);
+                Vec3_Combine(p1, p2, p2, 0x10000 - len, len);
                 len = 0;
             }
             pos = 0x8000 + FIX_DIV_SIGNED(pos, len);
@@ -960,33 +944,38 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
             cur->node = n0;
             d = -1;
             if (cur->node->idx != 0 && cur->node->idx != cur->seg->count - 1) {
-                cur->node -= 1;
+                cur->node--;
             } else {
                 x[0] = d;
                 cur = &tmp2;
                 Mem_Copy32(cur, at2, sizeof(tmp2));
                 cb = d > 0 ? Route_StepFwd : Route_StepBack;
-                Route_ChooseBranch(RACER_SUB(o), &nx, x, cb(RACER_SUB(o), cur, &nx, x, 3), cur, &d);
+                Route_ChooseBranch(RACER_SUB(r), &nx, x, cb(RACER_SUB(r), cur, &nx, x, 3), cur, &d);
             }
             if (d < 0) {
                 n = cur->node;
-                if (d0 > 0) {
-                    k2 = n->unk26 << 13;
-                } else {
-                    k2 = n->unk27 << 13;
-                }
+                k2 = d0 > 0 ? n->unk26 << 13 : n->unk27 << 13;
             } else {
                 if (cur->seg->count >= 2) {
-                    cur->node += 1;
+                    cur->node++;
                 } else {
                     cb = d > 0 ? Route_StepFwd : Route_StepBack;
-                    cb(RACER_SUB(o), cur, &nx, x, 3);
+                    cb(RACER_SUB(r), cur, &nx, x, 3);
                 }
                 n = cur->node;
-                if ((d ^ d0) >= 0) {
-                    k2 = n->unk27 << 13;
-                } else {
-                    k2 = n->unk26 << 13;
+                {
+                    s8 u = n->unk26;
+
+                    if ((d ^ d0) >= 0) {
+                        k2 = n->unk27 << 13;
+                    } else {
+                        k2 = u << 13;
+                    }
+                }
+                // t is not used on this path, but the original has the check
+                // На цьому шляху t не використано, але перевірка в оригіналі є
+                if (d < 0) {
+                    t = 0;
                 }
             }
             Vec3_AddScaledS(n->org, n->r0, k2, p0);
@@ -1002,13 +991,13 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
         if (pos < 0) {
             flag = 1;
             if (len > 0) {
-                t = FIX_DIV_SIGNED(0, len);
-                Vec3_Combine(p1, p0, p0, 0x10000 - t, t);
+                len = FIX_DIV_SIGNED(0, len);
+                Vec3_Combine(p1, p0, p0, 0x10000 - len, len);
                 len = 0;
             }
+            pos = 0x8000 - FIX_DIV_SIGNED(pos, len);
             at2 = cur;
             c = d;
-            pos = 0x8000 - FIX_DIV_SIGNED(pos, len);
             if (cur->node->idx != 0 && cur->node->idx != cur->seg->count - 1) {
                 cur->node += c;
             } else {
@@ -1016,13 +1005,13 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
                 cur = &tmp2;
                 Mem_Copy32(cur, at2, sizeof(tmp2));
                 cb = d > 0 ? Route_StepFwd : Route_StepBack;
-                Route_ChooseBranch(RACER_SUB(o), &nx, x, cb(RACER_SUB(o), cur, &nx, x, 3), cur, &d);
+                Route_ChooseBranch(RACER_SUB(r), &nx, x, cb(RACER_SUB(r), cur, &nx, x, 3), cur, &d);
             }
-            idx = 0;
+            t = 0;
             if (c < 0) {
-                idx = d > 0;
+                t = d > 0;
             }
-            n = cur->node + idx;
+            n = cur->node + t;
             Vec3_AddScaledS(n->org, n->r0, n->unk26 << 13, p2);
         } else {
             flag = 0;
@@ -1031,19 +1020,18 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
         }
     }
     if (flag) {
-        c = Fix_Mul64(pos, pos);
-        b = c >> 1;
-        a = b + (0x8000 - pos);
-        c = pos + 0x8000 - c;
-        out[0] = Fix_Mul64(a, p0[0]) + Fix_Mul64(c, p1[0]) + Fix_Mul64(b, p2[0]);
-        out[1] = Fix_Mul64(a, p0[1]) + Fix_Mul64(c, p1[1]) + Fix_Mul64(b, p2[1]);
-        out[2] = Fix_Mul64(a, p0[2]) + Fix_Mul64(c, p1[2]) + Fix_Mul64(b, p2[2]);
+        k0 = Fix_Mul64(pos, pos);
+        {
+            s32 h = 0x8000;
+
+            k1 = k0 >> 1;
+            k2 = k1 + h - pos;
+            k0 = pos - (k0 - h);
+        }
+        SPLINE_POINT(out, k2, p0, k0, p1, k1, p2);
     }
     at->node = saved;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_PointAhead);
-#endif
 
 extern Obj200 D_800CF660[];
 // The object avoids sections 11, 12, 20 and 26 in the gGameState->raceMode & 0x10 mode
