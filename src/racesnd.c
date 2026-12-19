@@ -1798,22 +1798,6 @@ void RaceSnd_Init(void) {
     D_8005B440 = 0;
 }
 
-#ifdef NON_MATCHING
-// Sfx_PlayVoice draft (racesnd, 697 instructions): control flow, calls and the frame (all stack slots) match, 33 blocks
-// of mismatches, mostly a shift of data addresses (the function is 3 instructions longer). Remaining: cand[0] for 2
-// players — in the original a single insertion rereading p->unk1 in the numPlayers != 2 branch (GCC reduces the ternary
-// operator to a copy of fl); the original reads o->unk43C before q->unkAC; the sign of the route.dir difference — via a
-// temporary copy (move v1,a2 / negu / move a2,v1); the found check before the inner loop is one instruction earlier
-// 2026-12-13 (wave 4): numPlayers != 2 first — 25 (of 26); r->unk43C->unk1, p->unk1 & 3, (u8), grp from p->unk1, fl =
-// r->unk43C->unk1 before p — 25…31 (the original keeps p in a2 and rereads unk1)
-// Чернетка Sfx_PlayVoice (racesnd, 697 інструкцій): потік керування, виклики й кадр (усі слоти стека) збігаються, 33
-// блоки розбіжностей, переважно зсув адрес даних (функція на 3 інструкції довша).
-// Лишилося: cand[0] для 2 гравців — в оригіналі одна вставка з перечитуванням p->unk1 у гілці numPlayers != 2
-// (тернарний оператор GCC зводить до копії fl); o->unk43C оригінал читає до q->unkAC; знак різниці route.dir — через
-// тимчасову копію (move v1,a2 / negu / move a2,v1); перевірка found перед внутрішнім циклом стоїть на одну інструкцію
-// раніше
-// 2026-12-13 (хвиля 4): numPlayers != 2 першим — 25 (з 26); r->unk43C->unk1, p->unk1 & 3, (u8), grp з p->unk1, fl =
-// r->unk43C->unk1 до p — 25…31 (оригінал тримає p в a2 і перечитує unk1)
 extern s32 D_8005B440;
 extern u8 D_800D38B0[];
 s32 Grid_FindNearest(void* p, s32 k);
@@ -1822,24 +1806,19 @@ void func_800B92C0(u8* p);
 void HitHist_Push(s16* q, s32 a, Racer* e);
 s32 Plane_SignedDist(u8* a, u8* b, u8* c);
 
-// Racer hit history entry (from 0x3BC, 8 bytes each)
-// Запис історії ударів гонщика (з 0x3BC, по 8 байтів)
-typedef struct {
-    /* 0x0 */ u16 id;
-    /* 0x2 */ u8 pad2[6];
-} HitHistRec;
+static inline s32 SignOf(s32 s, s32 v) {
+    return s >= 0 ? v : -v;
+}
 
-// Voice line of racer id (bank D_800D6AA0) for each nearby player (force — without distance checks): chooses the line
-// kind (cand: player — 6 or 7, opponent — by profile unk43C->unk1), searches for a bank with that kind starting from a
+// Voice line of racer id (bank D_800D6AA0) for each nearby player (force - without distance checks): chooses the line
+// kind (cand: player - 6 or 7, opponent - by profile unk43C->unk1), searches for a bank with that kind starting from a
 // random one, and plays it as a state-2 sound in a free entry of D_8005B410 (or as a one-shot via Sfx_PlayWorld). For
 // an opponent also wakes a witness (HitHist_Push) and marks on the bike from which side the line sounded (bits 4 and 8
 // in unk23C)
-// Checked against asm 2026-12-14: logic matches.
-// Голосова репліка гонщика id (банк D_800D6AA0) для кожного гравця поблизу (force — без перевірок відстані): вибирає
-// вид репліки (cand: гравець — 6 або 7, суперник — за профілем unk43C->unk1), шукає банк із таким видом, починаючи з
+// Голосова репліка гонщика id (банк D_800D6AA0) для кожного гравця поблизу (force - без перевірок відстані): вибирає
+// вид репліки (cand: гравець - 6 або 7, суперник - за профілем unk43C->unk1), шукає банк із таким видом, починаючи з
 // випадкового, і грає її як звук стану 2 у вільному записі D_8005B410 (або разово через Sfx_PlayWorld). Для суперника
 // ще й будить свідка (HitHist_Push) і ставить мотоциклу ознаку, з якого боку прозвучала репліка (біти 4 і 8 у unk23C)
-// Звірено з asm 2026-12-14: логіка збігається.
 void Sfx_PlayVoice(u32 id, s32 force) {
     s32 cand[4];
     s16 msg[4];
@@ -1868,7 +1847,7 @@ void Sfx_PlayVoice(u32 id, s32 force) {
     s32 d;
     u16 oid;
     ObjSlotInfo* p;
-    u32 fl;
+    s16 fl;
     u32 grp;
     s32 last;
 
@@ -1953,22 +1932,20 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                 kind = cand[c];
                 half = (u32)(GetRCnt(0xF2000002) & 0xFF) >> 7;
                 k = ((GetRCnt(0xF2000002) & 0xFF) * 9) >> 8;
-                if (!found) {
-                    for (n = 0; n < 9; n++) {
+                for (n = 0; n < 9 && !found; n++) {
+                    if (D_800D6AA0[k].kinds[half] == kind) {
+                        found = 1;
+                    } else {
+                        half ^= 1;
                         if (D_800D6AA0[k].kinds[half] == kind) {
                             found = 1;
-                        } else {
-                            half ^= 1;
-                            if (D_800D6AA0[k].kinds[half] == kind) {
-                                found = 1;
-                            }
                         }
-                        if (found) {
-                            break;
-                        }
-                        if (++k >= 9) {
-                            k = 0;
-                        }
+                    }
+                    if (found) {
+                        break;
+                    }
+                    if (++k >= 9) {
+                        k = 0;
                     }
                 }
             }
@@ -1979,13 +1956,12 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                 half = D_8005B440 == 0;
                 D_8005B440 = half;
             }
-            if (r->listNext != 0 &&
-                ((u32)(kind - 0x44) < 2 || (kind == 7 && r->unkAC >= gGameState->numPlayers))) {
+            if (r->listNext != 0 && ((u32)(kind - 0x44) < 2 || (kind == 7 && r->unkAC >= gGameState->numPlayers))) {
                 t = gGameState->unkC >> 8;
-                if (ABS((u16)t - *(s16*)((u8*)r + 0x366)) < 0x15) {
+                if (ABS((u16)t - r->voiceTime) < 0x15) {
                     return;
                 }
-                *(s16*)((u8*)r + 0x366) = t;
+                r->voiceTime = t;
             }
             bank = D_800D6AA0[k].bank;
             snd = D_800D6AA0[k].snds[half];
@@ -2013,10 +1989,9 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                     o = &gRacerTbl[oid];
                     d = (o->unk144 - q->unk144) << 4;
                     if (ABS(d) <= 0x13FFFF && (o->unk230 & 0x8000000)) {
-                        ((u8*)o->unk43C)[0x10 + D_800D38B0[q->unkAC]] = 0xF;
+                        o->unk43C->unk10[D_800D38B0[q->unkAC]] = 0xF;
                         last = o->numHits - 1;
-                        if ((u32)(((HitHistRec*)((u8*)o + 0x3BC))[last].id - 4) < 13 &&
-                            Racer_CanInteractRival((u8*)o, (u8*)q, d)) {
+                        if ((u32)(o->hits[last].type - 4) < 13 && Racer_CanInteractRival((u8*)o, (u8*)q, d)) {
                             func_800B92C0((u8*)o->unk43C);
                             msg[0] = 0x10;
                             msg[1] = r->unkAC;
@@ -2028,7 +2003,7 @@ void Sfx_PlayVoice(u32 id, s32 force) {
             if (r->listNext != 0) {
                 if (o->route.key == r->route.key && ((o->route.key >> 16) == 0 || o->at.seg == r->at.seg)) {
                     d = o->at.unk10 - r->at.unk10;
-                    d = r->route.dir >= 0 ? d : -d;
+                    d = SignOf(r->route.dir, d);
                 } else {
                     d = Plane_SignedDist((u8*)&o->x, (u8*)r->rot, (u8*)&r->x);
                 }
@@ -2068,9 +2043,6 @@ void Sfx_PlayVoice(u32 id, s32 force) {
         lastSnd = snd;
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/racesnd", Sfx_PlayVoice);
-#endif
 
 
 // Starts the background sound of kind kind: 4 — from a separate bank if it is ready; 3 — once

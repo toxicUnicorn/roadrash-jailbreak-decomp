@@ -366,7 +366,7 @@ typedef struct Racer {
     /* 0x358 */ struct Racer* P32 unk358;
     /* 0x35C */ s32 unk35C; // speed before bouncing off an obstacle (Racer_CollideObstacle) / швидкість до відскоку від перешкоди (Racer_CollideObstacle)
     /* 0x360 */ s16 unk360[3]; // direction before the bounce (copy of rot[3]) / напрямок до відскоку (копія rot[3])
-    /* 0x366 */ u8 pad366[2];
+    /* 0x366 */ s16 voiceTime; // unkC >> 8 at the last voice line (Sfx_PlayVoice) / unkC >> 8 під час останньої репліки (Sfx_PlayVoice)
     /* 0x368 */ s16 unk368;
     /* 0x36A */ u8 pad36A[2];
     /* 0x36C */ s16 unk36C;
