@@ -321,50 +321,44 @@ void SpuStrm_Stop(void) {
     }
 }
 
-#ifdef NON_MATCHING
-// SpuStrm_NextBlock (spustrm, 2026-10-28, from Ghidra): 10 mismatching instructions out of 93 — the original keeps the
-// gSpuStrm address in two registers (s1 for the first checks and numBufs/bufSize, a copy in s0 via move in the bnez
-// delay slot for the rest); we have one. Tried pointer s in different places and direct accesses; permuter (6 min) gave
-// only hacks with empty ifs
-// 2026-12-13: tried s = &gSpuStrm after the first check, before it, i/s as separate lines after unk58 = 0 — 10
-// SpuStrm_NextBlock (spustrm, 2026-10-28, з Ghidra): 10 розбіжних інструкцій з 93 — в оригіналі адреса gSpuStrm у двох
-// регістрах (s1 для перших перевірок і numBufs/bufSize, копія s0 з move у слоті bnez для решти); у нас одна. Пробував
-// покажчик s у різних місцях і прямі звертання; permuter (6 хв) дав лише хаки з порожніми if
-// 2026-12-13: спробувано s = &gSpuStrm після першої перевірки, перед нею, i/s окремими рядками після unk58 = 0 — 10
 void SpuStrm_XferDone(void);
 
 // Next stream block: on the last buffer disables the IRQ and sets unk3; for channel 0 decrements counter unk40. Sets
 // the ADPCM loop flags (1 — last block, 2 — intermediate, 0 — first) and transfers the channel buffer unkC to the SPU
 // (on block unk48 with stream unk0 — without the first 0x40 bytes) with callback SpuStrm_XferDone
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
-// stores).
 // Наступний блок потоку: на останньому буфері вимикає IRQ і ставить unk3; для каналу 0 зменшує лічильник unk40. Ставить
 // прапорці циклу ADPCM (1 — останній блок, 2 — проміжний, 0 — перший) і пересилає буфер каналу unkC у SPU (на блоці
 // unk48 з потоком unk0 — без перших 0x40 байтів) з колбеком SpuStrm_XferDone
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
 void SpuStrm_NextBlock(void) {
-    s32 i = gSpuStrm.unkC;
-    Unk7548* s = &gSpuStrm;
+    Unk7548* s;
     SpuXfer x;
+    s32 i;
     s32 mode;
 
+    i = gSpuStrm.unkC;
     gSpuStrm.unk58 = 0;
     if (i == 0 && (gSpuStrm.ch[0].unkC == 0 || gSpuStrm.unk40 == 0)) {
         return;
     }
-    if (s->unk40 == s->numBufs) {
+    s = &gSpuStrm;
+    // mode is overwritten below, but the original has the check
+    // Нижче mode перезаписано, але перевірка в оригіналі є
+    if (i == 0) {
+        mode = 0;
+    }
+    if (gSpuStrm.unk40 == gSpuStrm.numBufs) {
         SpuStrm_DisableIRQ();
-        s->unk3 = 1;
+        gSpuStrm.unk3 = 1;
     }
     if (i == 0) {
-        s->unk40--;
+        gSpuStrm.unk40--;
     }
-    mode = 0;
-    if (s->unk44 != 0) {
+    if (s->unk44 == 0) {
+        mode = 0;
+    } else if (s->unk44 == (gSpuStrm.numBufs - 1) * gSpuStrm.bufSize) {
+        mode = 1;
+    } else {
         mode = 2;
-        if (s->unk44 == (gSpuStrm.numBufs - 1) * gSpuStrm.bufSize) {
-            mode = 1;
-        }
     }
     Adpcm_SetLoopFlags((u8*)(u32)gSpuStrm.ch[i].unkC, mode);
     x.spuAddr = gSpuStrm.ch[i].spuAddr + gSpuStrm.unk44;
@@ -380,9 +374,6 @@ void SpuStrm_NextBlock(void) {
     x.dir = 1;
     Spu_QueueTransfer(&x, 0);
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/spustrm", SpuStrm_NextBlock);
-#endif
 
 void SpuStrm_EnableIRQ(void) {
     SpuSetIRQAddr(gSpuStrm.ch[0].spuAddr + gSpuStrm.unk48);
