@@ -877,8 +877,6 @@ static inline s32 Pad_Held(PadCtl* p, s32 k) {
 u8 gPortAnalogSteer[4]; // port.h
 static u8 sPortNitro[4]; // MODERN: a nitro asked for, bit 4 not yet taken / MODERN: нітро запитано, біт 4 ще не забрано
 #endif
-
-
 void Pad_Frame(void) {
     PadCtl* p;
     Racer* r;
