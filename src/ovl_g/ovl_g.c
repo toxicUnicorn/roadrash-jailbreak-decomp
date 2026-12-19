@@ -39528,40 +39528,42 @@ RODATA_PAD();
 #undef RD
 #undef INST
 
-#ifdef NON_MATCHING
-// func_800C3E9C (ovl_g, starts animation id for racer r with flags *c): 44/366 (alt declared before ok). Found:
-// everything after the ok check — in `if (ok) { … return 1; } return 0;` (otherwise the shared `return 0` lands in the
-// middle), id is reassigned to alt (a separate variable use is worse), D_800541D4 entries — as word pairs {w, mask},
-// if/else if over loop (not switch).
-// Remaining: register save order in the prologue (ok in s3, me in s0), in choosing p/b for func_80068D20 the order
-// `move a1,s0` / `li a2,1`, when appending to mdl.path (0x262) the original takes 1 from register t (addu/sllv ...,
-// s2), andi id after lui/addiu of the D_800541D4 base.
-// func_800C3E9C (ovl_g, запуск анімації id для гонщика r з прапорцями *c): 44/366 (alt оголошено перед ok). Знайдено:
-// усе після перевірки ok — у `if (ok) { … return 1; } return 0;` (інакше спільний `return 0` стає посередині), id
-// перепризначається на alt (окрема змінна use гірша), записи D_800541D4 — як пари слів {w, mask}, if/else if за loop
-// (не switch).
-// Лишилось: порядок збереження регістрів у пролозі (ok у s3, me у s0), у виборі p/b для func_80068D20 порядок `move
-// a1,s0` / `li a2,1`, у дописуванні в mdl.path (0x262) оригінал бере 1 з регістра t (addu/sllv ..., s2), andi id після
-// lui/addiu бази D_800541D4.
-typedef struct { u32 w; u32 mask; } AnimDef8;
+// Entry of table D_800541D4 by animation id: word bits 0–3 — set (D_800CE190), 4–15 — event number; type;
+// mask — compatible types
+// Запис таблиці D_800541D4 за номером анімації: біти слова 0–3 — набір (D_800CE190), 4–15 — номер події; type — вид;
+// mask — сумісні види
+typedef struct {
+    /* 0x0 */ union {
+        u32 w;
+        struct {
+            u16 code;
+            u16 type;
+        } h;
+    } u;
+    /* 0x4 */ u32 mask;
+} AnimDef;
+
+static inline AnimDef* Anim_Def(AnimDef* defs, u16 id) {
+    return defs + id;
+}
+
+#define ANIM_DEF(id) Anim_Def((AnimDef*)D_800541D4, id)
+#define ANIM_W(id) (ANIM_DEF(id)->u.w)
 extern u8* P32 D_8005B3E4;
 
-// Animation word of id: bits 0–3 — set (D_800CE190), 4–15 — event number
-// Слово анімації id: біти 0–3 — набір (D_800CE190), 4–15 — номер події
-#define ANIM_W(id) (((AnimDef8*)D_800541D4)[id].w)
-// Mask of compatible types (word from D_800541D4[id][2])
-// 2026-12-13 (wave 4): base AnimDef8* defs in a variable instead of macros — 355 (the base goes into an s-register); do
-// not try
-// Маска сумісних типів (слово з D_800541D4[id][2])
-// 2026-12-13 (хвиля 4): база AnimDef8* defs у змінній замість макросів — 355 (база йде в s-регістр); не пробувати
-#define ANIM_MASK(id) (((AnimDef8*)D_800541D4)[id].mask)
-
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+// Starts animation id for racer r with flags *c: bit 0 — loop, bits 1–2 — how to queue (2 — at once, 4 — after the
+// current one), bits 3–4 — check mode, 0x20 — do not go through an intermediate animation, 0x40 — flag in the model
+// instance, 0x8000 — ModelEv_Set, bits 8–15 — byte for the event, 16–23 — its argument. If the types are not
+// compatible, func_800C37B0 chooses an intermediate animation. Returns 1 if the animation has been started
+// Починає анімацію id для гонщика r з прапорцями *c: біт 0 — цикл, біти 1–2 — як ставити в чергу (2 — одразу, 4 —
+// після поточної), біти 3–4 — режим перевірки, 0x20 — без проміжної анімації, 0x40 — прапорець у примірнику моделі,
+// 0x8000 — ModelEv_Set, біти 8–15 — байт для події, 16–23 — її аргумент. Якщо види несумісні, func_800C37B0 вибирає
+// проміжну анімацію. Повертає 1, якщо анімацію почато
 s32 func_800C3E9C(u16 id, Racer* r, s32* c) {
     u16 alt = 0xE0;
     s32 ok = 0;
     u32 k = *c;
+    u32 sel = k & 0x18;
     Racer* me = NULL;
     u32 mode = k & 6;
     u32 hi = k >> 8;
@@ -39569,9 +39571,6 @@ s32 func_800C3E9C(u16 id, Racer* r, s32* c) {
     u32 arg = (k >> 16) & 0xFF;
     u16 cur = r->anim;
     u8* inst = (u8*)r->inst;
-    u32 sel = k & 0x18;
-    u8* p;
-    s32 b;
     s32 t;
 
     if ((r->unkAC >> 5) == 1) {
@@ -39584,16 +39583,17 @@ s32 func_800C3E9C(u16 id, Racer* r, s32* c) {
         k &= ~1;
         hi |= 0x40;
     }
-    if (D_800541D4[cur][1] == 2 && mode == 4) {
+    if (ANIM_DEF(cur)->u.h.type == 2 && mode == 4) {
         mode = 2;
     }
     if (cur == id && (cur == 0xB || cur == 0x4D || cur == 0xD || cur == 0x4E || cur == 4)) {
         return 0;
     }
-    if (me == NULL || sel == 0x10 || cur == 0xE0 || (sel == 8 && (ANIM_MASK(cur) & (1 << D_800541D4[id][1])))) {
+    if (me == NULL || sel == 0x10 || cur == 0xE0
+        || (sel == 8 && (ANIM_DEF(cur)->mask & (1 << ANIM_DEF(id)->u.h.type)))) {
         ok = 1;
     } else if (sel == 0
-               && ((ANIM_MASK(cur) & (1 << D_800541D4[id][1]))
+               && ((ANIM_DEF(cur)->mask & (1 << ANIM_DEF(id)->u.h.type))
                    || (!(k & 0x20) && (alt = func_800C37B0(me, id)) != 0xE0))) {
         ok = 1;
     }
@@ -39609,43 +39609,42 @@ s32 func_800C3E9C(u16 id, Racer* r, s32* c) {
         *(u32*)(inst + 0x24) = ((k & 0x40) << 7) | (*(u32*)(inst + 0x24) & ~0x80);
         if ((ANIM_W(cur) & 0xF) != (ANIM_W(id) & 0xF)) {
             func_80012858((ModelInst*)inst, D_800CE190[ANIM_W(id) & 0xF]);
-            if (D_800541D4[cur][1] == 5 && D_800541D4[id][1] == 6) {
+            if (ANIM_DEF(cur)->u.h.type == 5 && ANIM_DEF(id)->u.h.type == 6) {
                 if (me->unk23C & 0x20) {
-                    p = (u8*)me->rider->unk358;
-                    b = 1;
+                    func_80068D20((u8*)me->rider->unk358, (u8*)me, 1);
                 } else {
-                    p = (u8*)me->rider;
-                    b = 0;
+                    func_80068D20((u8*)me->rider, (u8*)me, 0);
                 }
-                func_80068D20(p, (u8*)me, b);
                 *((u8*)me + 0x48) = 3;
             }
         }
         r->unk228 &= ~0x10000000;
         if (mode != 0) {
-            t = 1;
             if (mode == 2) {
                 r->unk228 |= 0x10000000;
                 t = 0;
-            } else if (func_8005BEF4(inst) == 0) {
-                if (alt != 0xE0) {
-                    me->u260.mdl.path[me->u260.mdl.unk260++] = id;
+            } else {
+                t = 1;
+                if (func_8005BEF4(inst) == 0) {
+                    if (alt != 0xE0) {
+                        me->u260.mdl.path[me->u260.mdl.unk260++] = id;
+                    }
+                    return 0;
                 }
-                return 0;
             }
             ModelEv_QueueClip(inst, (ANIM_W(id) >> 4) & 0xFFF, t, hi & 0xFF, loop == 0, (k >> 7) & 1, arg,
-                          D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
+                              D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
         } else {
             if (loop == 1) {
                 ModelEv_SetLoop(inst, (ANIM_W(id) >> 4) & 0xFFF, hi & 0xFF, arg,
-                              D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
+                                D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
             } else if (loop == 0) {
                 if (k & 0x8000) {
                     ModelEv_Set(inst, (ANIM_W(id) >> 4) & 0xFFF, hi & 0xFF, 6, 0xB, arg,
                                 D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
                 } else {
                     ModelEv_SetFromTable(inst, (ANIM_W(id) >> 4) & 0xFFF, hi & 0xFF, arg,
-                                  D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
+                                         D_8005B3E4 != NULL ? ((s32*)D_8005B3E4)[id] : 0);
                 }
             }
         }
@@ -39659,10 +39658,7 @@ s32 func_800C3E9C(u16 id, Racer* r, s32* c) {
 }
 
 #undef ANIM_W
-#undef ANIM_MASK
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800C3E9C);
-#endif
+#undef ANIM_DEF
 
 // Event id for r: if D_800541D4[id][1] == 3 — Racer_FireEvent, for id 0 — on the rider's model
 // ModelEv_Set (with bit 0x8000 in k) or ModelEv_SetFromTable with byte k >> 8
