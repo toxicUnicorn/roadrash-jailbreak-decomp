@@ -387,7 +387,8 @@ typedef struct Racer {
     /* 0x344 */ s16 unk344[6];
     /* 0x350 */ s8 nitros; // nitro charges («Nitros:»; bit 0x200 in unk234 — nitro on) / заряди нітро («Nitros:»; біт 0x200 у unk234 — нітро ввімкнено)
     /* 0x351 */ s8 unk351; // gear / передача
-    /* 0x352 */ u8 pad352[2];
+    /* 0x352 */ u8 unk352;
+    /* 0x353 */ u8 unk353; // number of racers on screen with a smaller unk352 (func_800B8018) / кількість гонщиків на екрані з меншим unk352 (func_800B8018)
     /* 0x354 */ struct Racer* P32 model;
     /* 0x358 */ struct Racer* P32 unk358;
     /* 0x35C */ s32 unk35C; // speed before bouncing off an obstacle (Racer_CollideObstacle) / швидкість до відскоку від перешкоди (Racer_CollideObstacle)

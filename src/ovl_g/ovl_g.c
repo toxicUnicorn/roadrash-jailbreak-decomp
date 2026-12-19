@@ -29139,11 +29139,11 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
                 func_800B675C(o + 0xC4, o + 0x1B0, face, nrm, NULL);
                 dot = Vec3_DotS(nrm, (s16*)(p + 0x1C2));
                 dot = SignBy(dot, t);
-if (dist <= *(s32*)(p + 0x134)) {
-t = Fix_SDivInl3(dist, *(s32*)(p + 0x134));
-} else {
-t = *(s32*)(p + 0x134);
-}
+                if (dist <= *(s32*)(p + 0x134)) {
+                    t = Fix_SDivInl3(dist, *(s32*)(p + 0x134));
+                } else {
+                    t = *(s32*)(p + 0x134);
+                }
                 if (dot >= -0xCCB) {
                     dep += t;
                     Vec3S_Combine(p + 0x1C2, (u8*)nrm, (u8*)v, -dep, 0x2000);
@@ -34122,15 +34122,6 @@ void Box_GetFace(s32 (*c)[3], s16 (*ax)[3], s32 face, s32 (*q)[3], s16 (*n)[3]) 
     }
 }
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 111 structural of 998. Temporaries are block-scoped (one variable = one pseudo-register for
-// the whole function), the sign by 0x16C is ApplySign. Remaining: registers (in the original lvl is in t0, saved around
-// the call, &D_8005ADD4 hoisted out of the j loop), index D_800CD530[i - 2] (our GCC makes a derived loop variable from
-// i - 2), the far check.
-// Чернетка (соло, 2026-10-29): 111 структурних з 998. Тимчасові — блокові (одна змінна = один псевдорегістр на всю
-// функцію), знак за 0x16C — ApplySign. Лишилося: регістри (в оригіналі lvl у t0 зі збереженням навколо виклику,
-// &D_8005ADD4 винесено з циклу j), індекс D_800CD530[i - 2] (у нас GCC робить з i - 2 похідну змінну циклу), перевірка
-// far.
 extern u16 D_800CCAC0[];
 extern u32 D_800CCAC4;
 extern u8 D_800CD530[];
@@ -34146,138 +34137,151 @@ void func_800B92C0(u8* p);
 u32 Racer_RivalRelFlags(Racer* r, u8* o);
 void Nibble_AddClamped(u8* p, s32 d);
 void Nibble_StepToHigh(u8* p, s32 d);
-// Checked against asm 2026-12-14: logic matches.
-// Звірено з asm 2026-12-14: логіка збігається.
+
+// v + d, but not more than to
+// v + d, але не більше за to
+static inline u16 StepUp(u16 v, u16 to, s32 d) {
+    if (v + d < to) {
+        to = v + d;
+    }
+    return to;
+}
+
+// Rivals' mood frame (dt): steps the nibbles unk2 and unk3D of racer states by events (Racer_PlaceFlags,
+// Racer_RivalRelFlags with the tables D_8005ADDC, D_8005ADD4) and the attitude unk10 to other racers (D_8005ADCC).
+// Those near a player choose a target by the highest attitude (func_800B8FB0); D_800CCAC0 — sets of racers that attack
+// each player. A monkey passenger of a player kicks the first attacker ahead. D_800CCAC4: bit 0 — the two players are
+// more than 0x338 apart, bits 4 and 6 — it has just changed
+// Кадр настрою суперників (dt): крокує півбайти unk2 і unk3D станів гонщиків за подіями (Racer_PlaceFlags,
+// Racer_RivalRelFlags з таблицями D_8005ADDC, D_8005ADD4) і ставлення unk10 до інших гонщиків (D_8005ADCC). Ті, хто
+// поруч із гравцем, вибирають ціль за найвищим ставленням (func_800B8FB0); D_800CCAC0 — набори гонщиків, що нападають
+// на кожного гравця. Мавпа-пасажир гравця б'є першого нападника попереду. D_800CCAC4: біт 0 — два гравці далі одне від
+// одного, ніж 0x338, біти 4 і 6 — це щойно змінилося
 void func_800B8018(s32 dt) {
     s16 msg[2];
-    RacerList* l;
-    u8* first;
-    s32 n;
-    s32 mask;
-    u16 side;
     s32 i;
-    u8* r;
+    s32 j;
+    s32 n;
+    Racer* first;
+    Racer* r;
+    Racer* o;
     ObjSlotInfo* p;
     HitHist* h;
+    s32 mask;
+    u16 side;
+    // Work variables: b — bit number, racer number or distance; sum — change of nibble unk2 or the number of a target;
+    // m — place before the update, distance to player 2 or the set of attackers
+    // Робочі змінні: b — номер біта, номер гонщика або відстань; sum — зміна півбайта unk2 або номер цілі; m — місце до
+    // оновлення, відстань до гравця 2 або набір нападників
+    s32 b;
+    s32 sum;
+    s32 k;
+    s32 d;
+    s32 m;
+    s32 pl;
+    Racer* rival;
 
     mask = 0;
     if (gGameState->numPlayers == 2) {
-        s32 d = (gPlayer1Racer->unk144 >> 12) - (gPlayer2Racer->unk144 >> 12);
-        s32 far;
-
-        far = ABS(d) >= 0x339;
-        side = (u32)d >> 31;
-        if (!(D_800CCAC4 & 1) && far) {
+        b = (gPlayer1Racer->unk144 >> 12) - (gPlayer2Racer->unk144 >> 12);
+        side = (u32)b >> 31;
+        k = ABS(b);
+        k = k >= 0x339;
+        if (!(D_800CCAC4 & 1) && (k & 1)) {
             D_800CCAC4 |= 0x11;
         }
-        if (!far & D_800CCAC4 & 1) {
+        if ((k == 0) & (D_800CCAC4 & 1)) {
             D_800CCAC4 = (D_800CCAC4 & ~1) | 0x40;
         }
     }
-    l = gRacerList;
-    first = (u8*)l->first;
-    n = *l->count;
-    for (i = 0, r = first; i < n; i++, r += 0x448) {
-        r[0x353] = 0;
-        if (D_8005ADC0[gGameState->numPlayers - 1] < (u16)gVisibleCount[0] && (*(u16*)(r + 0x140) & 0x30)) {
-            s32 j;
-            u8* o;
+    r = first = gRacerList[0].first;
+    n = *gRacerList[0].count;
+    for (i = 0; i < n; i++, r++) {
+        r->unk353 = 0;
+        if ((u16)gVisibleCount[0] > D_8005ADC0[gGameState->numPlayers - 1] && (r->unk140 & 0x30)) {
+            for (j = 0, o = first; j < n; j++, o++) {
+                u8 c = 0;
 
-            for (j = 0, o = first; j < n; j++, o += 0x448) {
-                s32 c = 0;
-
-                if (*(u16*)(o + 0x140) & 0x30) {
-                    c = o[0x352] < r[0x352];
+                if (o->unk140 & 0x30) {
+                    c = r->unk352 > o->unk352;
                 }
-                r[0x353] += c;
+                r->unk353 += c;
             }
         }
     }
-    for (i = 0, r = first; i < n; i++, r += 0x448) {
-        s32 place;
-        s32 a;
-        s32 q;
+    for (i = 0, r = first; i < n; i++, r++) {
         u32 fl;
-        s32 sum;
-        s32 b;
-        s32 j;
-        u8* o;
-        s32 d;
-        s32 last;
+        s32 a;
 
         if (r == NULL) {
             continue;
         }
-        if (!((*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2)
-              || ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 == 0 && (*(ObjSlotInfo* P32*)(r + 0x43C))->place < 0xF8))) {
+        if (!((r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2)
+              || (r->unk43C->unk28 == 0 && r->unk43C->place < 0xF8))) {
             continue;
         }
-        if (*(u8* P32*)(r + 0x358) != NULL && *(s32*)(r + 0x440) != 0) {
-            r = *(u8* P32*)(r + 0x358);
+        if (r->unk358 != NULL && r->listNext != 0) {
+            r = r->unk358;
         }
         do {
-            p = *(ObjSlotInfo* P32*)(r + 0x43C);
+            p = r->unk43C;
             if (p->unkC[3] < p->unkC[2]) {
-                u32 kind = (*(Racer* P32*)(r + 0x354))->u25C.animClass;
-
-                if (kind < 3) {
-                    p->unkC[3] = p->unkC[3] + 2 < p->unkC[2] ? p->unkC[3] + 2 : p->unkC[2];
-                } else if (kind == 4) {
-                    p->unkC[3] = p->unkC[3] + 4 < p->unkC[2] ? p->unkC[3] + 4 : p->unkC[2];
+                if (r->model->u25C.animClass < 3) {
+                    p->unkC[3] = StepUp(p->unkC[3], p->unkC[2], 2);
+                } else if (r->model->u25C.animClass == 4) {
+                    p->unkC[3] = StepUp(p->unkC[3], p->unkC[2], 4);
                 }
             }
-            last = *(s32*)(r + 0x440) == 0;
-            if (last) {
-                r = *(u8* P32*)(r + 0x358);
+            b = r->listNext == 0;
+            if (b) {
+                r = r->unk358;
             }
-        } while (last > 0);
-        place = (*(ObjSlotInfo* P32*)(r + 0x43C))->place;
+        } while (b-- > 0);
+        m = r->unk43C->place;
         if (!(D_8005B2A8 & 1)) {
-            (*(ObjSlotInfo* P32*)(r + 0x43C))->place = Race_GetPlace((Racer*)r, 0);
-            r[0x3A0] |= 8;
+            r->unk43C->place = Race_GetPlace(r, 0);
+            r->unk3A0 |= 8;
         }
         p->unk0 &= ~8;
         if (i >= 2 && (D_800CCAC4 & 0xF0)) {
             if (D_800CCAC4 & 0x10) {
-                s32 t = 0xF - (*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[side ^ 1];
-
-                D_800CD530[i - 2] = t >= 8 ? 8 : t;
-                (*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[side ^ 1] += D_800CD530[i - 2];
+                k = 0xF - r->unk43C->unk10[side ^ 1];
+                D_800CD530[i - 2] = k >= 8 ? 8 : k;
+                r->unk43C->unk10[side ^ 1] += D_800CD530[i - 2];
             }
             if (D_800CCAC4 & 0x40) {
-                (*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[side ^ 1] -= D_800CD530[i - 2];
+                r->unk43C->unk10[side ^ 1] -= D_800CD530[i - 2];
             }
-            (*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[0] = CLAMP_LOHI((*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[0], -15, 15);
-            (*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[1] = CLAMP_LOHI((*(ObjSlotInfo* P32*)(r + 0x43C))->unk10[1], -15, 15);
+            r->unk43C->unk10[0] = CLAMP_LOHI(r->unk43C->unk10[0], -15, 15);
+            r->unk43C->unk10[1] = CLAMP_LOHI(r->unk43C->unk10[1], -15, 15);
         }
-        if (*(s16*)(r + 0x140) == 0) {
+        if (r->unk140 == 0) {
             continue;
         }
-        if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2
-            && !(r[0x3A0] & 0x10)) {
+        if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2 && !(r->unk3A0 & 0x10)) {
             continue;
         }
-        if ((gGameState->raceMode & 1) && *(u16*)(r + 0xAC) < gGameState->numPlayers) {
-            func_80097388(r);
-            if ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 != 0) {
+        if ((gGameState->raceMode & 1) && r->unkAC < gGameState->numPlayers) {
+            func_80097388((u8*)r);
+            if (r->unk43C->unk28 != 0) {
                 continue;
             }
         }
-        if ((*(u32*)(r + 0x230) & 0x18000000) != 0x8000000 || D_8005B2A8 == 0) {
+        if ((r->unk230 & 0x18000000) != 0x8000000 || D_8005B2A8 == 0) {
             continue;
         }
-        a = p->unk4 + dt;
-        q = (a >> 16) / p->unk3;
-        h = (HitHist*)(r + (s8)r[0x3B2] * 8 + 0x3B4);
-        p->unk4 = a;
-        if (q != 0) {
-            Nibble_StepToHigh(&p->unk2, q);
+        d = p->unk4 + dt;
+        sum = (d >> 16) / p->unk3;
+        h = r->hits + r->numHits - 1;
+        p->unk4 = d;
+        if (sum != 0) {
+            Nibble_StepToHigh(&p->unk2, sum);
         }
         if (p->unk3 << 16 < p->unk4) {
             p->unk4 -= p->unk3 << 16;
         }
         sum = 0;
-        fl = Racer_PlaceFlags((Racer*)r, place) | p->unk44;
+        fl = Racer_PlaceFlags(r, m) | p->unk44;
         p->unk44 = 0;
         for (b = 0; b < 7; b++) {
             if (fl & (1 << b)) {
@@ -34290,32 +34294,34 @@ void func_800B8018(s32 dt) {
             }
         }
         if (fl & 0x40) {
-            u8 hi = p->unk3D >> 4;
-
-            if (hi >= 3) {
-                p->unk3D = (p->unk3D & 0xF) | ((hi - 2) << 4);
-            } else if (hi >= 2) {
-                p->unk3D = (p->unk3D & 0xF) | ((hi - 1) << 4);
+            a = p->unk3D >> 4;
+            if ((u8)a >= 3) {
+                p->unk3D = (p->unk3D & 0xF) | ((a - 2) << 4);
+            } else if ((u8)a >= 2) {
+                p->unk3D = (p->unk3D & 0xF) | ((a - 1) << 4);
             }
         }
-        for (j = 0, o = first; j < n; j++, o += 0x448) {
-            if (i != j && o != NULL) {
-                u32 rel = Racer_RivalRelFlags(r, o);
+        for (j = 0; j < n; j++) {
+            if (i != j) {
+                o = &first[j];
+                if (o != NULL) {
+                    u32 rel = Racer_RivalRelFlags(r, (u8*)o);
 
-                if (rel != 0) {
-                    s32 add = 0;
-
-                    for (b = 0; b < 13; b++) {
-                        if (rel & (1 << b)) {
-                            sum += (D_8005ADD4[b / 8] << ((b & 7) * 4)) >> 28;
-                            add += (D_8005ADCC[b / 8] << ((b & 7) * 4)) >> 28;
+                    if (rel != 0) {
+                        k = 0;
+                        for (b = 0; b < 13; b++) {
+                            if (rel & (1 << b)) {
+                                sum += (D_8005ADD4[b / 8] << ((b & 7) * 4)) >> 28;
+                                k += (D_8005ADCC[b / 8] << ((b & 7) * 4)) >> 28;
+                            }
                         }
-                    }
-                    if (add != 0) {
-                        u32 k = D_800D38B0[*(u16*)(o + 0xAC)];
-                        s8 t = p->unk10[k] + add;
+                        if (k != 0) {
+                            s8 t;
 
-                        p->unk10[k] = CLAMP_LOHI(t, -15, 15);
+                            b = D_800D38B0[o->unkAC];
+                            t = p->unk10[b] + k;
+                            p->unk10[b] = CLAMP_LOHI(t, -15, 15);
+                        }
                     }
                 }
             }
@@ -34323,155 +34329,129 @@ void func_800B8018(s32 dt) {
         if (sum != 0) {
             Nibble_AddClamped(&p->unk2, sum);
         }
-        if ((u32)(h->type - 10) < 6 && IdSet_Contains(h->id, *(u32*)(r + 0x390))) {
+        if ((u32)(h->type - 10) < 6 && IdSet_Contains(h->id, r->unk390)) {
             Nibble_AddClamped(&p->unk3D, 1);
         }
-        if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo* P32*)(r + 0x43C))->unk1 & 0xF) == 2) {
-            Racer_ReactToHit((Racer*)r);
+        if (r->unkAC >= gGameState->numPlayers && (r->unk43C->unk1 & 0xF) == 2) {
+            Racer_ReactToHit(r);
             continue;
         }
-        if ((u32)(h->type - 3) >= 14 || (*(ObjSlotInfo* P32*)(r + 0x43C))->unk28 != 0) {
+        if ((u32)(h->type - 3) >= 14 || r->unk43C->unk28 != 0) {
             continue;
         }
-        d = (*(s32*)(r + 0x144) - gPlayer1Racer->unk144) >> 12;
+        b = (r->unk144 - gPlayer1Racer->unk144) >> 12;
         if (gGameState->numPlayers == 2) {
-            s32 d2;
-
-            d = ABS(d);
-            d2 = (*(s32*)(r + 0x144) - gPlayer2Racer->unk144) >> 12;
-            if (ABS(d2) < d) {
-                d = ABS(d2);
-            }
+            m = (r->unk144 - gPlayer2Racer->unk144) >> 12;
+            b = ABS(m) < ABS(b) ? ABS(m) : ABS(b);
         }
-        if ((u32)(d + 0x3F) < 0x4B) {
+        if ((u32)(b + 0x3F) < 0x4B) {
             if (h->type != 4 && h->id < gGameState->numPlayers) {
                 continue;
             }
-            if (r[0x353] < D_8005ADC0[gGameState->numPlayers - 1] || *(u16*)(r + 0xAC) < gGameState->numPlayers) {
+            if (r->unk353 < D_8005ADC0[gGameState->numPlayers - 1] || r->unkAC < gGameState->numPlayers) {
                 mask |= 1 << i;
                 continue;
             }
-        } else if (r[0x353] < D_8005ADC0[gGameState->numPlayers - 1]) {
+        } else if (r->unk353 < D_8005ADC0[gGameState->numPlayers - 1]) {
             continue;
         }
         p->unk0 |= 8;
     }
     if ((gGameState->raceMode & 1) && (D_8005AD48 & 0x1F)) {
-        for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-            if ((gRacers[i]->unk43C->unk1 & 0xF) == 2 && (gRacers[i]->unk230 & 0x8000000)) {
+        for (pl = 0; pl < (s32)gGameState->numPlayers; pl++) {
+            if ((gRacers[pl]->unk43C->unk1 & 0xF) == 2 && (gRacers[pl]->unk230 & 0x8000000)) {
                 mask = 0;
             }
         }
     }
-    for (i = 0, r = first; i < n; i++, r += 0x448) {
-        p = *(ObjSlotInfo* P32*)(r + 0x43C);
-        *(s32*)(r + 0x390) = 0;
+    for (i = 0, r = first; i < n; i++, r++) {
+        p = r->unk43C;
+        r->unk390 = 0;
         p->unk40 = 0;
         *(u16*)&p->pad42 = 0;
         p->unk47 = 0x1F;
         p->unk46 = 0x1F;
-        h = (HitHist*)(r + (s8)r[0x3B2] * 8 + 0x3B4);
+        h = r->hits + r->numHits - 1;
         h->unk6 &= ~0x4000;
     }
-    for (i = 0, r = first; i < n; i++, r += 0x448) {
+    for (i = 0, r = first; i < n; i++, r++) {
         if ((mask >> i) & 1) {
-            s32 best = 0x13;
-            s8 lvl = -15;
-            s32 j;
-            u8* o;
+            s8 lvl;
 
-            p = *(ObjSlotInfo* P32*)(r + 0x43C);
+            p = r->unk43C;
+            lvl = -15;
+            sum = 0x13;
             for (j = 0; j < 20; j++) {
-                if (lvl < p->unk10[j]) {
-                    u32 k = D_800D38C8[j];
-
-                    if (k != *(u16*)(r + 0xAC) && k != 0x1F) {
-                        o = (u8*)gRacerTbl;
-                        o += k * 0x448;
-                        if (Racer_CanReachPoint(o + 0xAC, (Racer*)r)) {
+                if (p->unk10[j] > lvl) {
+                    b = D_800D38C8[j];
+                    if (b != r->unkAC && b != 0x1F) {
+                        o = &gRacerTbl[b];
+                        if (Racer_CanReachPoint((u8*)o + 0xAC, r)) {
                             lvl = p->unk10[j];
-                            best = k;
+                            sum = b;
                         }
                     }
                 }
             }
-            if (best < gNumRacers) {
-                s32 ok;
-
-                o = (u8*)gRacerTbl + best * 0x448;
-                ok = 1;
-                if (*(u16*)(o + 0xAC) < gGameState->numPlayers && gGameState->raceMode != 0x24
-                    && gGameState->raceMode != 0x2C) {
-                    s32 m = D_800CCAC0[best] & (0xFFFF - (1 << (*(u16*)(r + 0xAC) - 1)));
-
-                    if ((m & -m) != m) {
-                        ok = m < 1;
-                    }
-                    D_800CCAC0[*(u16*)(o + 0xAC)] &= ~(1 << (*(u16*)(r + 0xAC) - 1));
+            if (sum < gNumRacers) {
+                o = &gRacerTbl[sum];
+                b = 1;
+                if (o->unkAC < gGameState->numPlayers && gGameState->raceMode != 0x24 && gGameState->raceMode != 0x2C) {
+                    b = D_800CCAC0[sum] & (0xFFFF - (1 << (r->unkAC - 1)));
+                    b = (b & -b) == b ? 1 : b < 1;
+                    D_800CCAC0[o->unkAC] &= ~(1 << (r->unkAC - 1));
                 }
-                if (ok) {
-                    func_800B8FB0(r, lvl, o);
+                if (b) {
+                    func_800B8FB0((u8*)r, lvl, (u8*)o);
                 }
             }
         }
     }
     for (i = 0; i < gGameState->numPlayers; i++) {
-        u8* bike;
-        u8* o;
-        u8* x;
-        s32 m;
-        s32 k;
         s32 a;
 
-        r = (u8*)gRacers[i];
+        r = gRacers[i];
         if (gGameState->monkey[i] != 2) {
             continue;
         }
-        bike = *(u8* P32*)(r + 0x358);
-        if ((*(Racer* P32*)(bike + 0x354))->u25C.animClass >= 2) {
+        if (r->unk358->model->u25C.animClass >= 2) {
             continue;
         }
         if (D_800CCAC0[i] == 0) {
             if (gGameState->numPlayers < 2) {
                 continue;
             }
-            o = (u8*)gRacers[i == 0];
-            x = o + ((s8)o[0x3B2] - 1) * 8;
-            if (*(u16*)(x + 0x3BC) != 0x10) {
-                continue;
-            }
-            if (*(u16*)(x + 0x3BE) != *(u16*)(r + 0xAC)) {
+            rival = gRacers[i == 0];
+            if (rival->hits[rival->numHits - 1].type != 0x10 || rival->hits[rival->numHits - 1].id != r->unkAC) {
                 continue;
             }
         }
-        x = bike + ((s8)bike[0x3B2] - 1) * 8;
-        if (*(u16*)(x + 0x3BC) == 0x10) {
+        if (r->unk358->hits[r->unk358->numHits - 1].type == 0x10) {
             continue;
         }
         m = D_800CCAC0[i];
         if (D_800CCAC0[i] == 0) {
-            k = i == 0;
+            sum = i == 0;
             goto check;
         }
-        for (k = 1; m != 0; k++) {
-            if ((m >> (k - 1)) & 1) {
+        for (sum = 1; m != 0; sum++) {
+            if ((m >> (sum - 1)) & 1) {
             check:
-                o = (u8*)gRacerTbl + k * 0x448;
-                if (*(u32*)(o + 0x168) == *(u32*)(r + 0x168)
-                    && ((*(u32*)(o + 0x168) >> 16) == 0 || *(s32*)(o + 0x150) == *(s32*)(r + 0x150))) {
-                    a = *(s32*)(o + 0x158) - *(s32*)(r + 0x158);
-                    a = ApplySign(*(s32*)(r + 0x16C), a);
+                o = &gRacerTbl[sum];
+                if (o->route.key == r->route.key && ((o->route.key >> 16) == 0 || o->at.seg == r->at.seg)) {
+                    a = o->at.unk10 - r->at.unk10;
+                    a = ApplySign(r->route.dir, a);
                 } else {
-                    a = Plane_SignedDist(o + 0xB8, r + 0x1B0, r + 0xB8);
+                    a = Plane_SignedDist((u8*)&o->x, (u8*)r->rot, (u8*)&r->x);
                 }
                 if (a > 0) {
-                    func_800B92C0((u8*)(*(Racer* P32*)(r + 0x358))->unk43C);
+                    func_800B92C0((u8*)r->unk358->unk43C);
                     msg[0] = 0x10;
-                    msg[1] = k;
-                    HitHist_Push(msg, 2, *(Racer* P32*)(r + 0x358));
+                    msg[1] = sum;
+                    HitHist_Push(msg, 2, r->unk358);
                     break;
                 }
-                m &= 0xFFFF - (1 << (k - 1));
+                m &= 0xFFFF - (1 << (sum - 1));
             }
         }
     }
@@ -34479,9 +34459,6 @@ void func_800B8018(s32 dt) {
     D_800CCAC0[0] = 0;
     D_800CCAC4 &= ~0xF0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B8018);
-#endif
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005B990);
 
