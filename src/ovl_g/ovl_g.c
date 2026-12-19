@@ -28045,6 +28045,18 @@ void Coll_ProcessTable(void) {
     }
 }
 
+extern u32 D_800CCF70[];
+
+// Group of racer id (2 bits from D_800CCF70); Racer_Group leaves the higher bits
+// Група гонщика id (2 біти з D_800CCF70); Racer_Group лишає старші біти
+static inline u32 Racer_Group(u32 id) {
+    return D_800CCF70[id >> 4] >> ((id & 0xF) * 2);
+}
+
+static inline u32 Racer_Group3(u32 id) {
+    return (D_800CCF70[id >> 4] >> ((id & 0xF) * 2)) & 3;
+}
+
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches.
 // Pushes apart the racers that overlap with r: for each i ≠ r->AC and ≠ skip whose group (2 bits of D_800CCF70)
@@ -28076,14 +28088,6 @@ void Coll_ProcessTable(void) {
 // u16/u32/s32 з inline (параметр змінюється) копії не дають; прямі вирази для обох груп — 58–64
 extern u32 D_800CCF70[];
 s32 Coll_RacerPair(u8* r, u8* q, s32 noRec);
-
-static inline u32 Racer_Group(u32 id) {
-    return D_800CCF70[id >> 4] >> ((id & 0xF) * 2);
-}
-
-static inline u32 Racer_Group3(u32 id) {
-    return (D_800CCF70[id >> 4] >> ((id & 0xF) * 2)) & 3;
-}
 
 void Racer_PushOverlapping(Racer* r, u8* v, u16 skip) {
     u16 i;
@@ -29715,22 +29719,18 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
 INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800AAD30);
 #endif
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; only scheduling differs).
-// Coll_RacerPair (G, collision of two racers r and q): 24 instructions, only scheduling in the D_800CCF78 group block
-// (the original loads gPlayer2Racer earlier and the D_800CCF78 address later). Tricks: side = n == 0x1F separately
-// (otherwise fold turns (n == 0x1F) + 1 into a conditional expression with branches), m = k − 1 separately (otherwise
-// id − (k − 1) → (id + 1) − k), the search conditions via ||, one return res at the end.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; відрізняється лише планування).
-// Coll_RacerPair (G, зіткнення двох гонщиків r і q): 24 інструкції, лише планування в блоці групи D_800CCF78 (оригінал
-// раніше вантажить gPlayer2Racer і пізніше — адресу D_800CCF78). Прийоми: side = n == 0x1F окремо (інакше fold робить з
-// (n == 0x1F) + 1 умовний вираз із переходами), m = k − 1 окремо (інакше id − (k − 1) → (id + 1) − k), умови пошуку
-// через ||, один return res наприкінці.
 void Coll_SharedDir(Racer* a, Racer* b, s16* out);
 
-// Group of racer id (2 bits from D_800CCF70)
-// Група гонщика id (2 біти з D_800CCF70)
+extern u32 D_800CCF80; // bit per racer id / біт на id гонщика
 
+// Collision of two racers r and q. Near the players (Obj_InFrontOfPlayers) marks the pair in the groups D_800CCF78 (2
+// bits per racer), skips pairs already recorded in D_800CCE48 and picks the method by Racer_ClassifyApproach: Coll_BikeBike,
+// func_800AAD30 or Coll_BoxOverlap. On a hit moves the racers apart and either adds an entry to D_800CCE48 or calls
+// Coll_RacerRacer directly. Returns 1 when the pair was recorded.
+// Зіткнення двох гонщиків r і q. Поблизу гравців (Obj_InFrontOfPlayers) позначає пару в групах D_800CCF78 (по 2 біти на
+// гонщика), пропускає пари, уже записані в D_800CCE48, і добирає спосіб за Racer_ClassifyApproach: Coll_BikeBike,
+// func_800AAD30 чи Coll_BoxOverlap. У разі удару розводить гонщиків і або додає запис у D_800CCE48, або одразу
+// викликає Coll_RacerRacer. Повертає 1, коли пару записано.
 s32 Coll_RacerPair(u8* r, u8* q, s32 noRec) {
     s32 v[4];
     s32 w[4];
@@ -29750,9 +29750,10 @@ s32 Coll_RacerPair(u8* r, u8* q, s32 noRec) {
     u32 n;
     u32 id;
     u32 k;
-    u32 m;
+    s32 m;
     u32 t;
     u8* hit;
+    u8* p2;
     u8* o;
     s32 x;
     s32 y;
@@ -29766,10 +29767,13 @@ s32 Coll_RacerPair(u8* r, u8* q, s32 noRec) {
         id = *(u16*)(q + 0xAC);
         t = 0;
         if (id < gGameState->numPlayers) {
+            p2 = (u8*)gPlayer2Racer;
             k = (id == 1) & (((u32)D_800CCF78[0] >> 2) & 1);
             m = k - 1;
-            D_800CCF78[*(u16*)(r + 0xAC) >> 4] |= (id - m) << ((*(u16*)(r + 0xAC) & 0xF) * 2);
-            if (q == (u8*)gPlayer2Racer) {
+            i = id - m;
+            id = *(u16*)(r + 0xAC) >> 4;
+            D_800CCF78[id] |= i << ((*(u16*)(r + 0xAC) & 0xF) * 2);
+            if (q == p2) {
                 t = k == 0;
             }
             D_800CCF78[0] |= t << 3;
@@ -29778,8 +29782,8 @@ s32 Coll_RacerPair(u8* r, u8* q, s32 noRec) {
         D_800CCF80 = Racer_Group3(*(u16*)(q + 0xAC)) ? D_800CCF80 | (1 << *(u16*)(q + 0xAC)) : D_800CCF80;
         if (noRec == 0 && D_800CCF68 != 0) {
             for (i = 0; i < D_800CCF68; i++) {
-                if ((D_800CCE48[i].a == *(u16*)(r + 0xAC) && D_800CCE48[i].b == *(u16*)(q + 0xAC)) ||
-                    (D_800CCE48[i].a == *(u16*)(q + 0xAC) && D_800CCE48[i].b == *(u16*)(r + 0xAC))) {
+                if ((D_800CCE48[i].a == *(u16*)(r + 0xAC) && D_800CCE48[i].b == *(u16*)(q + 0xAC))
+                    || (D_800CCE48[i].a == *(u16*)(q + 0xAC) && D_800CCE48[i].b == *(u16*)(r + 0xAC))) {
                     return 0;
                 }
             }
@@ -29871,9 +29875,6 @@ s32 Coll_RacerPair(u8* r, u8* q, s32 noRec) {
     }
     return res;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_RacerPair);
-#endif
 
 // Classifies the approach of r to o, by result bits: 4: the height difference 0xBC is less than r's 0x138; 8: also the
 // angle difference 0x124 (*ang) is less than 0x180; then the distance along r's axis 0x204 (*lon; attached objects
