@@ -35862,6 +35862,17 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
     s8* n;
     HitHist* p;
     s8 i;
+#ifdef PC_PORT
+    // The callers pass two halfwords (s16 q[2]), but the code below reads and writes a whole 8-byte record: on the PS1
+    // the stack has room for it, in the port it overwrote the caller's saved registers
+    // Викликачі передають два півслова (s16 q[2]), а код нижче читає й пише цілий 8-байтовий запис: на PS1 у стеку є
+    // для нього місце, а в порті він затирав збережені регістри викликача
+    HitHist rec = {0};
+
+    rec.type = q[0];
+    rec.id = q[1];
+    q = (s16*)&rec;
+#endif
 
     n = &e->numHits;
     if (e->numHits >= 16) {

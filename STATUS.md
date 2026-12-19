@@ -4,7 +4,7 @@
 executable and the three overlays. Only crt0 and the PsyQ libraries are still built from the original assembly.
 See the table in [README.md](README.md#decompilation-status).
 
-**Ports 0.5.1-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
+**Ports 0.5.2-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
 movies, saves, sound and races at 60 fps work, with a Classic and a Modern (analog) control scheme. A settings menu (Esc,
 Select+Start on a gamepad, − and + on the Switch) chooses:
 - the aspect ratio: 4:3, 16:9 or fit window; wide, races show more of the road at the sides;

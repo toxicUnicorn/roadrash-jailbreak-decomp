@@ -11,8 +11,10 @@ memcpy/memset operands is capped at 4: on x86-64 clang marks every access to an 
 16-aligned by the ABI rule, even for an external one. On AArch64 (the Switch) every load and store through a 32-bit
 pointer (P32, ptr addrspace(270/271)) goes through an addrspacecast to an ordinary pointer: the AArch64 backend
 writes a value truncated to 8 or 16 bits through such a pointer with a full 32-bit store (clang 23: p->s8field =
-int_expr becomes str w), which overwrote the neighbouring bytes. The optimization pipeline then runs on the filtered
-IR.
+int_expr becomes str w), which overwrote the neighbouring bytes. In 64-bit builds a signed 32-bit number turned into a
+pointer (`(u8*)s32_var`) is zero-extended instead of sign-extended: PS1 addresses start at 0x80000000, so as signed
+numbers they are negative and the pointer would become 0xFFFFFFFF80... The optimization pipeline then runs on the
+filtered IR.
 
 Usage: irfilter.py <syms_addr.txt> <in.ll> <out.ll>
 
@@ -28,7 +30,9 @@ memcpy/memset обмежуємо до 4: на x86-64 clang за правилом
 вирівняне на 16, навіть до зовнішнього. На AArch64 (Switch) кожне завантаження й запис через 32-бітний вказівник (P32,
 ptr addrspace(270/271)) іде через addrspacecast у звичайний вказівник: бекенд AArch64 значення, урізане до 8 чи
 16 біт, пише через такий вказівник повним 32-бітним записом (clang 23: p->s8поле = int_вираз стає str w), і це
-затирало сусідні байти. Оптимізація потім іде вже по відфільтрованому IR.
+затирало сусідні байти. У 64-бітних збірках знакове 32-бітне число, перетворене на вказівник (`(u8*)s32_змінна`),
+розширюємо нулями, а не знаком: адреси PS1 починаються з 0x80000000, тож як знакові числа вони від'ємні, і вказівник
+став би 0xFFFFFFFF80... Оптимізація потім іде вже по відфільтрованому IR.
 
 Використання: irfilter.py <syms_addr.txt> <in.ll> <out.ll>
 """
@@ -53,6 +57,11 @@ P32_MEMSRC_RE = re.compile(r"(@llvm\.mem(?:cpy|move)(?:\.inline)?\.p0\.)p27[01](
 # the address operand of a load/store through a 32-bit pointer: the last pointer before ", align" or the end
 # операнд-адреса завантаження/запису через 32-бітний вказівник: останній вказівник перед ", align" або кінцем
 P32_ADDR_RE = re.compile(r"ptr addrspace\((27[01])\) (%[\w.$]+|%\"[^\"]*\")(?=, align|, !|\s*$)")
+
+# a sign extension and its use as an address: %a = sext i32 %x to i64 / %p = inttoptr i64 %a to ptr
+# розширення знаком і його вживання як адреси
+SEXT_RE = re.compile(r"^\s+(%[\w.]+) = sext i32 (\S+) to i64")
+INTTOPTR_RE = re.compile(r"(\binttoptr i64 )(%[\w.]+)( to ptr)")
 
 
 def cap(m):
@@ -83,10 +92,22 @@ def main():
     out = []
     aarch64 = False
     ncast = 0
+    sext = {}  # i64 value -> its signed 32-bit source, in the current function / значення i64 -> його 32-бітне джерело
     need_decl = set()  # intrinsics the rewritten calls use / intrinsic, які вживають переписані виклики
     for line in open(sys.argv[2], encoding="utf-8", errors="replace"):
         if line.startswith("target triple") and '"aarch64' in line:
             aarch64 = True
+        if line.startswith("define "):
+            sext.clear()
+        m = SEXT_RE.match(line)
+        if m:
+            sext[m.group(1)] = m.group(2)
+        m = INTTOPTR_RE.search(line)
+        if m and m.group(2) in sext:
+            tmp = f"%ptrzext.{ncast}"
+            ncast += 1
+            out.append(f"  {tmp} = zext i32 {sext[m.group(2)]} to i64\n")
+            line = line[:m.start()] + m.group(1) + tmp + m.group(3) + line[m.end():]
         m = GLOBAL_RE.match(line)
         if m and m.group(2) in addrs:
             rest = m.group(3)
