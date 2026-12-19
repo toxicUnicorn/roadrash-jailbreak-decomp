@@ -30,20 +30,6 @@ static inline s32 Otz_FromZ(s32 z) {
 #define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
 #define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
 
-#ifdef NON_MATCHING
-// Draft of TrackObj_Draw (trackobj, 832 instructions): control flow and calls are reproduced, length 831, but 132
-// mismatch blocks — mostly register allocation in the polygon loop: the original has a frame of 0x88 (kind and fl on
-// the stack at 0x40/0x44, the polygon cursor at 0x5C, part at 0x50), ours is 0x78. Fields ModelDef 0x2C/0x30, TrackObj
-// 0x34/0x4A/0x228 and the polygon format (0x14 bytes: w0 — uv1 and flags (bit 31 — no culling, bit 29 — quad, bit 23 —
-// second texture set), +4 uv0, +6 palette index, +8/+A uv3/uv2, +C..+12 vertices) are still unnamed. Vertex order in
-// the primitives: 0, 1, 3, 2. The function comes first in the TU, so the prototypes of the functions it calls are
-// declared right below
-// Чернетка TrackObj_Draw (trackobj, 832 інструкції): потік керування й виклики відтворено, довжина 831, але 132 блоки
-// розбіжностей — здебільшого розподіл регістрів у циклі полігонів: оригінал має кадр 0x88 (kind і fl на стеку
-// 0x40/0x44, курсор полігонів на 0x5C, part — на 0x50), у нас 0x78. Поля ModelDef 0x2C/0x30, TrackObj 0x34/0x4A/0x228 і
-// формат полігона (0x14 байт: w0 — uv1 і прапорці (біт 31 — без відсікання, біт 29 — чотирикутник, біт 23 — другий
-// набір текстур), +4 uv0, +6 індекс палітри, +8/+A uv3/uv2, +C..+12 вершини) ще без назв. Порядок вершин у примітивах:
-// 0, 1, 3, 2. Функція стоїть на початку TU, тож прототипи функцій, які вона викликає, оголошено одразу нижче
 extern TexGrid D_80053254[][22];
 void Model_DrawVertSprite(TrackObj* o);
 void ObjNode_UpdatePointAll(TrackObj* o);
@@ -55,7 +41,7 @@ void ObjNode_UpdatePointAll(TrackObj* o);
 #define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
 #define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
 #endif // PC_PORT
-extern u8* P32 D_8005B348;
+extern ModelVar* P32 D_8005B348;
 void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* a, s16* b);
 void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n);
 void Model_DrawMidSprite(TrackObj* o);
@@ -70,269 +56,316 @@ void Model_DrawMidSprite(TrackObj* o);
 // Колір освітлення вершини v для гуро-примітивів
 #define VTX_COL(lit, v) (SPAD_COL[SPAD_LIT[(lit)[v]] >> *(s32*)0x1F80020C])
 
+// Flags of a model object (Racer.flags0…)
+// Прапорці об'єкта-моделі (Racer.flags0…)
+typedef struct {
+    u32 b0 : 5;
+    u32 shadeMode : 2; // not 0 — shade levels are halved / не 0 — рівні затінення діляться навпіл
+    u32 shadow : 1; // draw the shadow / малювати тінь
+    u32 b8 : 2;
+    u32 rowPal : 1; // the palette is taken from the shared VRAM rows / палітру взято зі спільних рядків VRAM
+    u32 flat : 1; // no lighting; the palette is chosen by the rider's animation state / без освітлення; палітру вибирає стан
+    u32 palIdx : 6;
+    u32 midSprite : 1;
+    u32 b19 : 13;
+} TrackObjFlags;
+
+// Mesh polygon (0x14 bytes)
+// Полігон сітки (0x14 байтів)
+typedef struct {
+    /* 0x00 */ u32 w; // low 16 bits — uv1; bit 31 — no culling, bit 29 — quad, bit 23 — second texture set / молодші 16 бітів — uv1; біт 31 — без відсікання, біт 29 — чотирикутник, біт 23 — другий набір текстур
+    /* 0x04 */ u16 uv0;
+    /* 0x06 */ u16 pal; // index into SPAD_CLUT / індекс у SPAD_CLUT
+    /* 0x08 */ u16 uv2;
+    /* 0x0A */ u16 uv3;
+    /* 0x0C */ u16 v[4]; // vertices / вершини
+} MeshPoly;
+
+#define SPAD_SHADE_SHIFT (*(s32*)0x1F80020C) // shift of the shade levels / зсув рівнів затінення
+
+// Lighting colour of polygon vertex i for Gouraud primitives
+// Колір освітлення вершини i полігона для гуро-примітивів
+#define POLY_VTX_COL(i) (SPAD_COL[SPAD_LIT[ext[poly->v[i]]] >> SPAD_SHADE_SHIFT])
+#define POLY_UV0_CLUT ((poly->uv0 + clut) | SPAD_CLUT[poly->pal])
+// Depth of the vertex whose screen coordinates are at address sxy (a gVertSxy entry is 4 bytes, a gVertCam one is 16)
+// Глибина вершини, чиї екранні координати лежать за адресою sxy (запис gVertSxy має 4 байти, gVertCam — 16)
+#define SXY_DEPTH(sxy) (*(s32*)((sxy) * 4 + zBase))
+
+// Puts the CLUT word of shared palette idx (layout 14 of the current player count) into the first scratchpad entry
+// Кладе слово CLUT спільної палітри idx (розміщення 14 для поточної кількості гравців) у перший запис scratchpad
+static inline void Spad_SetSharedClut(s32 idx) {
+    *SPAD_CLUT = ((0x1FF - idx / 3) << 6 |
+                  (D_80053254[gGameState->numPlayers - 1][14].x +
+                   idx % D_80053254[gGameState->numPlayers - 1][14].cols * D_80053254[gGameState->numPlayers - 1][14].w +
+                   0x280) >> 4)
+                 << 16;
+}
+
+// Shadow of object obj (TrackObj or Racer): on the plane of its owner, or at its own position
+// Тінь об'єкта obj (TrackObj або Racer): на площині власника або за власною позицією
+static inline void Obj_DrawShadow(void* obj, s32 k, s32 kind) {
+    TrackObj* o = obj;
+    Racer* owner = o->owner;
+    s32* pos;
+    s16* up;
+
+    if (owner != NULL) {
+        pos = owner->unk1F8;
+        up = owner->unk204[1];
+    } else {
+        up = o->unk204[1];
+        if (kind == 3 || ((kind == 1 || kind == 4) && !(o->unk228 & 0x40000000))) {
+            pos = o->pos;
+        } else {
+            pos = o->unk1F8;
+        }
+    }
+    if (gGameState->numPlayers == 1) {
+        TrackObj_DrawShadow(o, k, pos, up);
+    } else {
+        Obj_DrawShadowQuad(o, k, pos, up);
+    }
+}
+
 // Draws the model of object o for player k: first the auxiliary parts by kind (def->unkE bits 3..6), then prepares
-// palettes in the scratchpad (texture set gModelVars[o->0x4A]) and for each bone outputs the mesh polygons: textured
+// palettes in the scratchpad (texture set gModelVars[o->var]) and for each bone outputs the mesh polygons: textured
 // triangles and quads, with back-face culling (nclip) and culling of vertices behind the screen; with a lighting table
-// (def->0x30) — the Gouraud variants. At the end — the shadow (TrackObj_DrawShadow for one player, otherwise
-// Obj_DrawShadowQuad)
-// Checked against asm 2026-12-14: the logic matches (block by block, including the polygon loop: vertex indices, z and
-// otz, nclip, culling, all four primitive kinds — FT4/GT4/FT3/GT3 — word by word, palettes in the scratchpad).
+// (def->unk30) — the Gouraud variants. At the end — the shadow. Vertex order in the quads: 0, 1, 3, 2
 // Малює модель об'єкта o для гравця k: спершу допоміжні частини за видом (def->unkE біти 3..6), потім готує в
-// scratchpad палітри (набір текстур gModelVars[o->0x4A]) і для кожної кістки виводить полігони сітки: трикутники й
+// scratchpad палітри (набір текстур gModelVars[o->var]) і для кожної кістки виводить полігони сітки: трикутники й
 // чотирикутники з текстурою, з відсіканням задніх граней (nclip) і вершин за екраном; із таблицею освітлення
-// (def->0x30) — гуро-варіанти. Наприкінці — тінь (TrackObj_DrawShadow для одного гравця, інакше Obj_DrawShadowQuad)
-// Звірено з asm 2026-12-14: логіка збігається (поблоково, разом із циклом полігонів: індекси вершин, z і otz, nclip,
-// відсікання, усі чотири види примітивів — FT4/GT4/FT3/GT3 — слово за словом, палітри в scratchpad).
+// (def->unk30) — гуро-варіанти. Наприкінці — тінь. Порядок вершин у чотирикутниках: 0, 1, 3, 2
 void TrackObj_Draw(TrackObj* o, s32 k) {
-    u32 clt[2];
-    u32 tpg[2];
-    s32 depth;
+    // Texture sets of the object (only two of the four are used)
+    // Набори текстур об'єкта (з чотирьох використано лише два)
+    s32 cluts[4];
+    s32 tpages[4];
+    s32 nclip;
     s32 sh;
-    u8* zt;
+    u32 zBase;
     Bone* bone;
     s32 kind;
-    u32 fl;
+    TrackObjFlags fl;
     s32 lit;
     u32 col;
     s32 part;
-    u32* polys;
+    s32 tpage;
+    s32 clut;
     u16* ext;
     Point16* pts;
     u32* p;
     u32* ot;
-    u8* tex;
-    u8* r;
-    u16* poly;
-    u32 tpage;
-    u32 clut;
-    u32 w;
-    u32 a;
-    u32 b;
-    u32* p0;
-    u32* p1;
-    u32* p2;
-    u32* p3;
+    ModelVar* var;
     s32 n;
     s32 i;
-    s32 idx;
-    s32 d;
-    s32 z;
-    s32 otz;
-    u32 base;
-    u32 wd;
-    s32 c;
-    s32 res;
-    s32* posA;
-    s16* posB;
 
     kind = (o->def->unkE & 0x78) >> 3;
-    fl = o->flags;
+    fl = *(TrackObjFlags*)&o->flags;
     ext = NULL;
-    if (FLD(o->def, s32, 0x30) != 0) {
-        ext = (u16*)(u32)(FLD(o->def, s32, 0x30) + 4);
+    if (o->def->unk30 != NULL) {
+        ext = (u16*)(o->def->unk30 + 4);
     }
     if (kind == 5 && o->unk8 >= 6) {
-        r = FLDP(o, u8*, 0x34);
-        if (D_8005AD4C[r[0x239]].recs[r[0x23E + r[0x23A]]].c != 0 &&
-            FLD(FLDP(r, u8*, 0x21C), s32, 0x10) >= 9) {
+        Racer* r = o->owner;
+
+        if (D_8005AD4C[r->u238.anim.grp].recs[r->animQueue[r->u238.anim.step]].c != 0 && (s32)r->inst->time >= 9) {
             Model_DrawVertSprite(o);
         }
     }
-    if (o->unk49 != -1 &&
-        (o->unk8 < 2 || gTrackObjNodes[o->unk49].kind == 5 || gTrackObjNodes[o->unk49].kind == 6)) {
+    if (o->unk49 != -1 && (o->unk8 < 2 || gTrackObjNodes[o->unk49].kind == 5 || gTrackObjNodes[o->unk49].kind == 6)) {
         ObjNode_UpdatePointAll(o);
     }
-    if (kind == 2 && ((fl >> 18) & 1) && o->unk8 == 0) {
+    if (kind == 2 && fl.midSprite && o->unk8 == 0) {
         Model_DrawMidSprite(o);
     }
-    tex = (u8*)&gModelVars[FLD(o, s16, 0x4A)];
-    if ((fl >> 10) & 1) {
-        if (!((fl >> 11) & 1)) {
-            idx = fl >> 12;
-            idx &= 0x3F;
+    var = &gModelVars[o->var];
+    if (fl.rowPal) {
+        if (!fl.flat) {
+            Spad_SetSharedClut(fl.palIdx);
         } else {
-            d = 0;
+            s32 d = 0;
+            s32 first;
+            s32 idx;
+
             if (kind == 2) {
                 d = -1;
             }
+            first = (u32)(o->unkB4 - 9) < 9 ? 0x2D : 0x2C;
             if ((u32)(o->unkB4 - 9) < 9) {
-                idx = d * 2 + 0x2D;
+                idx = d * 2 + first;
             } else {
-                idx = 0x2C + d;
+                idx = first + d;
             }
+            Spad_SetSharedClut(idx);
         }
-        *SPAD_CLUT = ((0x1FF - idx / 3) << 6 |
-                      (D_80053254[gGameState->numPlayers - 1][14].x +
-                       idx % D_80053254[gGameState->numPlayers - 1][14].cols * D_80053254[gGameState->numPlayers - 1][14].w +
-                       0x280) >> 4)
-                     << 16;
-        tpage = *(u16*)(tex + 8) << 16;
-        clut = tex[2] | (tex[3] << 8);
+        tpage = var->tpage << 16;
+        clut = var->unk2 | (var->unk3 << 8);
         if (kind == 2) {
-            tpg[0] = tpage;
-            clt[0] = clut;
-            clt[1] = 0;
-            tpg[1] = *(u16*)(D_8005B348 + 8) << 16;
+            tpages[0] = tpage;
+            cluts[0] = clut;
+            tpages[1] = D_8005B348->tpage << 16;
+            cluts[1] = 0;
         }
     } else {
-        wd = *(u16*)(tex + 4);
-        base = *(u16*)(tex + 6);
+        u16 wd = var->unk4.val;
+        u16 base = var->unk6;
+
         for (i = 0; i < 40; i++) {
-            SPAD_CLUT[i] = (((wd >> 4) & 0x1FF) - (i >> (wd & 3))) << 6 | (base + ((i & ((wd >> 2) & 3)) << 4)) >> 4;
-            SPAD_CLUT[i] <<= 16;
+            s32 x = base + ((i & ((wd >> 2) & 3)) << 4);
+            s32 y = i >> (wd & 3);
+
+            SPAD_CLUT[i] = ((((wd >> 4) & 0x1FF) - y) << 6 | x >> 4) << 16;
         }
-        tpage = *(u16*)(tex + 8) << 16;
-        clut = tex[2] | (tex[3] << 8);
+        tpage = var->tpage << 16;
+        clut = var->unk2 | (var->unk3 << 8);
     }
-    *(s32*)0x1F80020C = ((fl >> 5) & 3) ? !((fl >> 11) & 1) : 0;
-    lit = 0;
-    if (!(gGameState->raceMode & 0x10) && ext != NULL) {
-        lit = !((fl >> 11) & 1);
-    }
-    if (kind == 3) {
-        c = (gSceneLight.shade + 8) >> *(s32*)0x1F80020C;
-    } else {
-        c = gSceneLight.shade >> *(s32*)0x1F80020C;
-    }
-    sh = o->def->unkE >> 12;
-    col = SPAD_COL[c];
+    SPAD_SHADE_SHIFT = fl.shadeMode && !fl.flat;
+    lit = !(gGameState->raceMode & 0x10) && ext != NULL && !fl.flat;
+    i = (gSceneLight.shade + (kind == 3) * 8) >> SPAD_SHADE_SHIFT;
+    col = SPAD_COL[i];
     bone = o->bones;
     pts = gVertSxy;
     p = (u32*)gDisp->primNext;
+    sh = o->def->unkE >> 12;
+    zBase = (u32)gVertCam + (2 - (u32)pts) * 4;
     ot = gDisp->ot;
     for (part = 0; part < o->def->numBones; part++, bone++) {
-        polys = FLDP(bone->part, u32*, 0x14);
-        n = polys[0];
-        if ((u32)p + n * 0x34 >= gPrimEnd) {
+        u8* mesh = bone->part;
+        MeshPoly* poly;
+
+        n = *FLDP(mesh, u32*, 0x14);
+        if ((u8*)(p + n * 13) >= (u8*)gPrimEnd) {
             p = PrimBuf_Alloc(p, n * 0x34);
         }
-        for (poly = (u16*)(polys + 1); n != 0; n--, poly += 10) {
-            w = *(u32*)poly;
+        for (poly = (MeshPoly*)(FLDP(mesh, u32*, 0x14) + 1); n != 0; n--, poly++) {
+            u32 w;
+            s32 z;
+            u8 c0;
+            u8 c1;
+            u8 c2;
+            // First two vertex numbers in one word, then the address of the screen coordinates, then the coordinates
+            // Спершу два номери вершин в одному слові, потім адреса екранних координат, потім самі координати
+            u32 p0;
+            u32 p1;
+            u32 p2;
+            u32 p3;
+
+            w = poly->w;
             if (kind == 2) {
-                clut = clt[(w >> 23) & 1];
-                tpage = tpg[(w >> 23) & 1];
+                tpage = tpages[(w >> 23) & 1];
+                clut = cluts[(w >> 23) & 1];
             }
-            a = *(u32*)(poly + 6);
-            b = *(u32*)(poly + 8);
-            p0 = (u32*)&pts[a & 0xFFFF];
-            p1 = (u32*)&pts[a >> 16];
-            p2 = (u32*)&pts[b & 0xFFFF];
-            p3 = (u32*)&pts[b >> 16];
-            z = (*(s32*)(gVertCam + (a & 0xFFFF) * 16 + 8) + *(s32*)(gVertCam + (a >> 16) * 16 + 8) +
-                 *(s32*)(gVertCam + (b & 0xFFFF) * 16 + 8) * 2) >> (sh + 2);
-            otz = Otz_FromZ(z);
+            p0 = *(u32*)&poly->v[0];
+            p2 = *(u32*)&poly->v[2];
+            p1 = (p0 >> 16) * 4 + (u32)pts;
+            p0 = (p0 & 0xFFFF) * 4 + (u32)pts;
+            p3 = p2 >> 16;
+            p2 = (p2 & 0xFFFF) * 4 + (u32)pts;
+            p3 = p3 * 4 + (u32)pts;
+            z = (SXY_DEPTH(p0) + SXY_DEPTH(p1) + SXY_DEPTH(p2) + SXY_DEPTH(p2)) >> (sh + 2);
+            z = Otz_FromZ(z);
+            p0 = *(u32*)p0;
+            p1 = *(u32*)p1;
+            p2 = *(u32*)p2;
             if ((s32)w >= 0) {
-                gte_ldsxy3(*p0, *p1, *p2);
+                gte_ldsxy3(p0, p1, p2);
                 gte_nclip();
-                gte_stopz(&res);
-                if (res < 0) {
+                gte_stopz(&nclip);
+                if (nclip < 0) {
                     continue;
                 }
             }
+            c0 = gVertClip[poly->v[0]];
+            c1 = gVertClip[poly->v[1]];
+            c2 = gVertClip[poly->v[2]];
             if (w & 0x20000000) {
-                if (gVertClip[poly[6]] & gVertClip[poly[7]] & gVertClip[poly[8]] & gVertClip[poly[9]] & 0xF) {
+                if (c0 & c1 & c2 & gVertClip[poly->v[3]] & 0xF) {
                     continue;
                 }
+                p3 = *(u32*)p3;
                 if (!lit) {
-                    p[0] = ot[otz] | 0x09000000;
-                    ot[otz] = (u32)p;
+                    p[0] = ot[z] | 0x09000000;
+                    ot[z] = (u32)p;
                     p[1] = col | 0x2C000000;
-                    p[2] = *p0;
-                    PREC_COPY(&p[2], p0);
-                    p[4] = *p1;
-                    PREC_COPY(&p[4], p1);
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
+                    p[2] = p0;
+                    PREC_COPY(&p[2], &pts[poly->v[0]]);
+                    p[3] = POLY_UV0_CLUT;
+                    p[4] = p1;
+                    PREC_COPY(&p[4], &pts[poly->v[1]]);
                     p[5] = ((w & 0xFFFF) + clut) | tpage;
-                    p[6] = *p3;
-                    PREC_COPY(&p[6], p3);
-                    ((u16*)p)[0xE] = poly[5] + clut;
-                    p[8] = *p2;
-                    PREC_COPY(&p[8], p2);
-                    ((u16*)p)[0x12] = poly[4] + clut;
+                    p[6] = p3;
+                    PREC_COPY(&p[6], &pts[poly->v[3]]);
+                    w = *(u32*)&poly->uv2;
+                    ((u16*)p)[0xE] = (w >> 16) + clut;
+                    p[8] = p2;
+                    PREC_COPY(&p[8], &pts[poly->v[2]]);
+                    ((u16*)p)[0x12] = w + clut;
                     p += 10;
                 } else {
-                    p[0] = ot[otz] | 0x0C000000;
-                    ot[otz] = (u32)p;
-                    p[1] = VTX_COL(ext, poly[6]) | 0x3C000000;
-                    p[4] = VTX_COL(ext, poly[7]);
-                    p[7] = VTX_COL(ext, poly[9]);
-                    p[10] = VTX_COL(ext, poly[8]);
-                    p[2] = *p0;
-                    PREC_COPY(&p[2], p0);
-                    p[5] = *p1;
-                    PREC_COPY(&p[5], p1);
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
+                    p[0] = ot[z] | 0x0C000000;
+                    ot[z] = (u32)p;
+                    p[1] = POLY_VTX_COL(0) | 0x3C000000;
+                    p[4] = POLY_VTX_COL(1);
+                    p[7] = POLY_VTX_COL(3);
+                    p[10] = POLY_VTX_COL(2);
+                    p[2] = p0;
+                    PREC_COPY(&p[2], &pts[poly->v[0]]);
+                    p[3] = POLY_UV0_CLUT;
+                    p[5] = p1;
+                    PREC_COPY(&p[5], &pts[poly->v[1]]);
                     p[6] = ((w & 0xFFFF) + clut) | tpage;
-                    p[8] = *p3;
-                    PREC_COPY(&p[8], p3);
-                    ((u16*)p)[0x12] = poly[5] + clut;
-                    p[11] = *p2;
-                    PREC_COPY(&p[11], p2);
-                    ((u16*)p)[0x18] = poly[4] + clut;
+                    p[8] = p3;
+                    PREC_COPY(&p[8], &pts[poly->v[3]]);
+                    w = *(u32*)&poly->uv2;
+                    ((u16*)p)[0x12] = (w >> 16) + clut;
+                    p[11] = p2;
+                    PREC_COPY(&p[11], &pts[poly->v[2]]);
+                    ((u16*)p)[0x18] = w + clut;
                     p += 13;
                 }
             } else {
-                if (gVertClip[poly[6]] & gVertClip[poly[7]] & gVertClip[poly[8]] & 0xF) {
+                if (c0 & c1 & c2 & 0xF) {
                     continue;
                 }
                 if (!lit) {
-                    p[0] = ot[otz] | 0x07000000;
-                    ot[otz] = (u32)p;
+                    p[0] = ot[z] | 0x07000000;
+                    ot[z] = (u32)p;
                     p[1] = col | 0x24000000;
-                    p[2] = *p0;
-                    PREC_COPY(&p[2], p0);
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
-                    p[4] = *p1;
-                    PREC_COPY(&p[4], p1);
+                    p[2] = p0;
+                    PREC_COPY(&p[2], &pts[poly->v[0]]);
+                    p[3] = POLY_UV0_CLUT;
+                    p[4] = p1;
+                    PREC_COPY(&p[4], &pts[poly->v[1]]);
                     p[5] = ((w & 0xFFFF) + clut) | tpage;
-                    p[6] = *p2;
-                    PREC_COPY(&p[6], p2);
-                    ((u16*)p)[0xE] = poly[4] + clut;
+                    p[6] = p2;
+                    PREC_COPY(&p[6], &pts[poly->v[2]]);
+                    ((u16*)p)[0xE] = poly->uv2 + clut;
                     p += 8;
                 } else {
-                    p[0] = ot[otz] | 0x09000000;
-                    ot[otz] = (u32)p;
-                    p[1] = VTX_COL(ext, poly[6]) | 0x34000000;
-                    p[4] = VTX_COL(ext, poly[7]);
-                    p[7] = VTX_COL(ext, poly[8]);
-                    p[2] = *p0;
-                    PREC_COPY(&p[2], p0);
-                    p[3] = (poly[2] + clut) | SPAD_CLUT[poly[3]];
-                    p[5] = *p1;
-                    PREC_COPY(&p[5], p1);
+                    p[0] = ot[z] | 0x09000000;
+                    ot[z] = (u32)p;
+                    p[1] = POLY_VTX_COL(0) | 0x34000000;
+                    p[4] = POLY_VTX_COL(1);
+                    p[7] = POLY_VTX_COL(2);
+                    p[2] = p0;
+                    PREC_COPY(&p[2], &pts[poly->v[0]]);
+                    p[3] = POLY_UV0_CLUT;
+                    p[5] = p1;
+                    PREC_COPY(&p[5], &pts[poly->v[1]]);
                     p[6] = ((w & 0xFFFF) + clut) | tpage;
-                    p[8] = *p2;
-                    PREC_COPY(&p[8], p2);
-                    ((u16*)p)[0x12] = poly[4] + clut;
+                    p[8] = p2;
+                    PREC_COPY(&p[8], &pts[poly->v[2]]);
+                    ((u16*)p)[0x12] = poly->uv2 + clut;
                     p += 10;
                 }
             }
         }
     }
     gDisp->primNext = (u8*)p;
-    if ((fl >> 7) & 1) {
-        r = FLDP(o, u8*, 0x34);
-        if (r != NULL) {
-            posA = (s32*)(r + 0x1F8);
-            posB = (s16*)(r + 0x20A);
-        } else {
-            posB = (s16*)((u8*)o + 0x20A);
-            if (kind == 3 || ((kind == 1 || kind == 4) && !(FLD(o, u32, 0x228) & 0x40000000))) {
-                posA = o->pos;
-            } else {
-                posA = (s32*)((u8*)o + 0x1F8);
-            }
-        }
-        if (gGameState->numPlayers == 1) {
-            TrackObj_DrawShadow(o, k, posA, posB);
-        } else {
-            Obj_DrawShadowQuad(o, k, posA, posB);
-        }
+    if (fl.shadow) {
+        Obj_DrawShadow(o, k, kind);
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trackobj", TrackObj_Draw);
-#endif
 
 // Vertex after the transformation (an entry of gVertCam)
 // Вершина після перетворення (запис gVertCam)

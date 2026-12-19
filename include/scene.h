@@ -18,12 +18,14 @@ typedef struct {
     /* 0x0A */ u8 padA[0x24 - 0xA];
     /* 0x24 */ u32 flags;
     /* 0x28 */ u8 pad28[4];
-    /* 0x2C */ s32 unk2C[3]; // bits 6..21 — angle (signed) / біти 6..21 — кут (знаковий)
+    /* 0x2C */ s32 unk2C[2]; // bits 6..21 — angle (signed) / біти 6..21 — кут (знаковий)
+    /* 0x34 */ struct Racer* P32 owner; // object whose position and up vector the shadow takes; NULL — its own / об'єкт, чию позицію й вектор угору бере тінь; NULL — власні
     /* 0x38 */ s16 unk38;
     /* 0x3A */ s16 unk3A;
     /* 0x3C */ u8 pad3C[0x49 - 0x3C];
     /* 0x49 */ s8 unk49; // list head in gTrackObjNodes, -1 — empty / голова списку в gTrackObjNodes, -1 — порожній
-    /* 0x4A */ u8 pad4A[0xAC - 0x4A];
+    /* 0x4A */ s16 var; // texture set (index into gModelVars) / набір текстур (індекс у gModelVars)
+    /* 0x4C */ u8 pad4C[0xAC - 0x4C];
     /* 0xAC */ u16 unkAC; // low 5 bits — player, upper — type / молодші 5 бітів — гравець, старші — тип
     /* 0xAE */ u8 padAE[0xB4 - 0xAE];
     /* 0xB4 */ s32 unkB4;
@@ -41,9 +43,13 @@ typedef struct {
         s32 w; // 16.16
         Fixed f;
     } unk1E0;
-    /* 0x1E4 */ u8 pad1E4[0x216 - 0x1E4];
+    /* 0x1E4 */ u8 pad1E4[0x1F8 - 0x1E4];
+    /* 0x1F8 */ s32 unk1F8[3]; // position (16.16), like Racer.unk1F8 / позиція (16.16), як Racer.unk1F8
+    /* 0x204 */ s16 unk204[3][3]; // orientation there (4.12), [1] — up / орієнтація там (4.12), [1] — угору
     /* 0x216 */ s8 unk216; // index into D_800538B0 / індекс у D_800538B0
-    /* 0x217 */ u8 pad217[0x234 - 0x217];
+    /* 0x217 */ u8 pad217[0x228 - 0x217];
+    /* 0x228 */ u32 unk228;
+    /* 0x22C */ u8 pad22C[0x234 - 0x22C];
     /* 0x234 */ u32 unk234;
     /* 0x238 */ u32 unk238;
     /* 0x23C */ u8 pad23C[0x354 - 0x23C];
