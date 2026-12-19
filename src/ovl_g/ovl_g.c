@@ -27738,7 +27738,6 @@ static inline u32 Racer_Group3(u32 id) {
     return Group_Field(D_800CCF70[id >> 4], id) & 3;
 }
 
-extern u32 D_800CCF70[];
 s32 Coll_RacerPair(u8* r, u8* q, s32 noRec);
 
 // Pushes apart the racers that overlap with r: for each i ≠ r->AC and ≠ skip whose group (2 bits of D_800CCF70)
@@ -29872,20 +29871,19 @@ void Coll_RacerGrp3(Racer* r, u8* b, s32 c, u32 fl, s32* e) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check; the original rereads 0xAC).
-// Coll_RacerVsRacer (G, 2026-10-28, from Ghidra): 20 structural of 604 (was 26) (0x128/0x12C via
-// Trig_CosInl/Trig_SinInl). `res = kb` before `if (res || own)` gave frame 0x88, as in the original (same/res/len in
-// one s3). Remaining: own in s5 instead of s6, the second read of id in choosing k = ka/kb (the original rereads 0xAC
-// only on the equality branch), max for 0x228, lui gSinCosTbl scheduling. The absolute value of dot for 0x138 is a
-// separate variable mag (otherwise dot is overwritten in place and the 0x138 store comes from another register).
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка; оригінал перечитує 0xAC).
-// Coll_RacerVsRacer (G, 2026-10-28, з Ghidra): 20 структурних з 604 (було 26) (0x128/0x12C через
-// Trig_CosInl/Trig_SinInl). `res = kb` перед `if (res || own)` дав кадр 0x88, як в оригіналі (same/res/len в одному
-// s3). Лишилося: own у s5 замість s6, повторне читання id у виборі k = ka/kb (оригінал читає 0xAC знову лише на гілці
-// рівності), max для 0x228, планування lui gSinCosTbl. Модуль dot для 0x138 — окрема змінна mag (інакше dot
-// перезаписується на місці й запис 0x138 іде з іншого регістра).
 void func_800C29F0(Racer* r, Racer* o);
+
+typedef struct {
+    u8 pad0[0xC4];
+    s32 verts[8][3]; // box vertices / вершини рамки
+} BoxObj;
+
+static inline u32 Max_U32(u32 a, u32 b) {
+    if (a < b) {
+        return b;
+    }
+    return a;
+}
 
 // Collision of racer r with another racer o (id in o+0xAC; kind 1 is a passenger, then rider is its gPassengers entry).
 // Skips its own rider (the same 0x354 or trailer 0x358) by state 2 in 0x25C or bits 0xEC in 0x238. The hit node is
@@ -29898,8 +29896,6 @@ void func_800C29F0(Racer* r, Racer* o);
 // func_800AAD30 біля краю (з глибиною — розштовхує обох уздовж 0x1C2) або Coll_BoxOverlap; нормаль dir — від сторони
 // ka/kb рамки (func_800B675C). Якщо кут kb увійшов: зберігає швидкість (0x35C–0x364), за відносним рухом і
 // Racer_HitObjectSide (з тимчасово переставленими 0x134/0x138) або func_800C29F0 вирішує удар, звук і ефекти за силою
-// 2026-12-18: res = 0 together with kb = 0, lo shares len, o through Racer fields - score 96 -> 65; left: own/hit in s5/s6, the original rereads hit's id before choosing k (hit needs more references)
-// 2026-12-18: res = 0 разом із kb = 0, lo спільна з len, o через поля Racer - оцінка 96 -> 65; лишилося: own/hit у s5/s6, оригінал перечитує id у hit перед вибором k (hit бракує звертань)
 void Coll_RacerVsRacer(Racer* r, u8* o) {
     s32 v[3];
     s32 d[3];
@@ -29909,63 +29905,56 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
     s32 kb;
     s32 depth;
     s32 own;
+    s32 kind; // kind of passenger ids (id >> 5) / вид номерів пасажирів (id >> 5)
     Passenger* rider;
     s32 same;
     s32 moved;
     u8* hit;
     u8* side;
-    s32 a;
     s32 res;
     s32 i;
     s32 j;
-    s32 len;
+    s32 lo;
     s32 n;
     s32 dot;
     s32 mag;
     s32 tmp;
+    s32 rel; // speed of o along the heading of r / швидкість o уздовж напрямку r
+    s32 dv;
     s32 k;
-    u32 m;
 
     own = 0;
     depth = 0;
-    if (((u8*)r->unk340) == o + 0xAC) {
-        own = *(u8*)((u8*)r + 0x235) >> 7;
+    kind = 1;
+    if ((u8*)r->unk340 == o + 0xAC) {
+        own = ((u8*)r)[0x235] >> 7;
     }
-    rider = NULL;
-    if (((Racer*)o)->unkAC >> 5 == 1) {
-        rider = &gPassengers[((Racer*)o)->unkAC & 0x1F];
-    }
+    rider = *(u16*)(o + 0xAC) >> 5 == kind ? &gPassengers[*(u16*)(o + 0xAC) & 0x1F] : NULL;
     same = 0;
     if (rider != NULL) {
-        if (*(u16*)(((u8*)r->model) + 0xAC) == rider->id
-            || ((*(u8*)(((u8*)r->model) + 0x23C) & 0x10)
-                && *(u16*)(*(u8* P32*)(((u8*)r->unk358) + 0x354) + 0xAC) == rider->id)) {
+        if (*(u16*)((u8*)r->model + 0xAC) == rider->id
+            || ((*(u8*)((u8*)r->model + 0x23C) & 0x10)
+                && *(u16*)(*(u8* P32*)((u8*)r->unk358 + 0x354) + 0xAC) == rider->id)) {
             same = 1;
         }
-
-        if (rider != NULL && (rider->animClass == 2 || (r->u238.flags & 0xEC)) && same) {
-            return;
-        }
     }
-    if (((u8*)r->markNode) == o + 0xAC && !own) {
+    if (rider != NULL && (rider->animClass == 2 || (r->u238.flags & 0xEC)) && same) {
+        return;
+    }
+    if ((u8*)r->markNode == o + 0xAC && !own) {
         return;
     }
     moved = Racer_HeadingFromMove(r);
     if (Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000) != 0) {
         hit = func_800AAD30(r, o, &ka, &kb, v, &depth);
-        if (hit != NULL && hit == ((u8*)r->unk358)) {
-            hit = r;
+        if (hit != NULL && hit == (u8*)r->unk358) {
+            hit = (u8*)r;
         }
         if (depth > 0) {
             Vec3_ScaleS(Fix_Mul64(r->speed, depth), r->rot[3], w);
             Obj_Translate(r, (u8*)w, 1);
             Obj_Translate(o, (u8*)w, 1);
-            if ((u32)depth < r->unk228) {
-                m = r->unk228;
-            } else {
-                m = depth;
-            }
-            r->unk228 = m;
+            r->unk228 = Max_U32(depth, r->unk228);
         }
     } else {
         if (moved) {
@@ -29978,9 +29967,13 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
     if (hit != NULL) {
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
             side = o;
+            k = kb;
         } else {
-            side = r;
+            side = (u8*)r;
+            k = ka;
         }
+        // The original compares the ids again for the side number
+        // Для номера боку оригінал порівнює номери ще раз
         k = ka;
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
             k = kb;
@@ -29995,10 +29988,8 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
     if (kb && rider != NULL && same
         && ((r->speed == 0 && rider->anim - 0x48 < 2u) || (r->u238.flags & 0xE0)
             || ((rider->unk228 & 0x40000000) && (r->u238.flags & 0x600))
-            || (gGameState->unk39 == 2
-                && (u8*)rider == *(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354)))) {
-        kb = 0;
-        res = 0;
+            || (gGameState->unk39 == 2 && (u8*)rider == *(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354)))) {
+        res = kb = 0;
     } else {
         res = kb;
     }
@@ -30010,34 +30001,34 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
             r->unk35C = r->speed;
             r->u238.flags |= 0x2000000;
         }
-        d[0] = ((Racer*)o)->x - r->x;
-        d[1] = ((Racer*)o)->y - r->y;
-        d[2] = ((Racer*)o)->z - r->z;
-        Vec3_ScaleS(((Racer*)o)->speed, (s16*)(o + 0x1C2), w);
+        d[0] = *(s32*)(o + 0xB8) - r->x;
+        d[1] = *(s32*)(o + 0xBC) - r->y;
+        d[2] = *(s32*)(o + 0xC0) - r->z;
+        Vec3_ScaleS(*(s32*)(o + 0x1E0), (s16*)(o + 0x1C2), w);
         w[0] -= r->vel[0];
         w[1] -= r->vel[1];
         w[2] -= r->vel[2];
         res = 0;
-        if (own || !(((Racer*)o)->unk228 & 0x20000000) || Vec3_Dot(d, w) < 0) {
+        if (own || !(*(u32*)(o + 0x228) & 0x20000000) || Vec3_Dot(d, w) < 0) {
             res = 1;
         }
         if (res) {
-            if (own || !(((Racer*)o)->unk228 & 0x40000000)) {
+            if (own || !(*(u32*)(o + 0x228) & 0x40000000)) {
                 j = 7;
-                len = ((s32*)(o + 0xC4))[7 * 3 + 1];
+                lo = ((s32*)(o + 0xC4))[7 * 3 + 1];
                 for (i = 6; i >= 0; i--) {
-                    if (((s32*)(o + 0xC4))[i * 3 + 1] < len) {
+                    if (((s32*)(o + 0xC4))[i * 3 + 1] < lo) {
                         j = i;
-                        len = ((s32*)(o + 0xC4))[i * 3 + 1];
+                        lo = ((s32*)(o + 0xC4))[i * 3 + 1];
                     }
                 }
-                len = ((Racer*)o)->unk134;
-                ((Racer*)o)->unk134 = ((Racer*)o)->unk138;
-                d[0] = ((s32*)(o + 0xC4))[j * 3] - ((Racer*)o)->x;
-                d[1] = ((s32*)(o + 0xC4))[j * 3 + 1] - ((Racer*)o)->y;
-                d[2] = ((s32*)(o + 0xC4))[j * 3 + 2] - ((Racer*)o)->z;
+                lo = *(s32*)(o + 0x134);
+                *(s32*)(o + 0x134) = ((Racer*)o)->unk138;
+                d[0] = ((BoxObj*)o)->verts[j][0] - *(s32*)(o + 0xB8);
+                d[1] = ((BoxObj*)o)->verts[j][1] - *(s32*)(o + 0xBC);
+                d[2] = ((BoxObj*)o)->verts[j][2] - *(s32*)(o + 0xC0);
                 dot = Fix_MulInl(d[0], r->unk204[1][0] << 4) + Fix_MulInl(d[1], r->unk204[1][1] << 4)
-                      + Fix_MulInl(d[2], r->unk204[1][2] << 4);
+                    + Fix_MulInl(d[2], r->unk204[1][2] << 4);
                 ((Racer*)o)->unk138 = dot;
                 mag = ABS(dot);
                 if (mag < 0x4CCC) {
@@ -30045,32 +30036,35 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
                 }
                 ((Racer*)o)->unk138 = mag;
                 res = Racer_HitObjectSide(r, o + 0xAC, ka, kb, 0);
-                tmp = ((Racer*)o)->unk134;
+                tmp = *(s32*)(o + 0x134);
                 own = 0;
-                ((Racer*)o)->unk134 = len;
+                *(s32*)(o + 0x134) = lo;
                 ((Racer*)o)->unk138 = tmp;
-                if (((u8*)r->unk340) == o + 0xAC) {
-                    own = *(u8*)((u8*)r + 0x235) >> 7;
+                if ((u8*)r->unk340 == o + 0xAC) {
+                    own = ((u8*)r)[0x235] >> 7;
                 }
             } else if (rider != NULL && !(rider->unk228 & 0x20) && !(r->unk230 & 0x20000000)
                        && Fix_MulInl(d[0], r->unk204[1][0] << 4) + Fix_MulInl(d[1], r->unk204[1][1] << 4)
-                                  + Fix_MulInl(d[2], r->unk204[1][2] << 4)
+                                + Fix_MulInl(d[2], r->unk204[1][2] << 4)
                               < -0xC000) {
                 func_800C29F0((Racer*)rider, (Racer*)r);
             }
             if (res) {
-                n = r->speed
-                    - Fix_Mul64(Fix_Mul64(r->unk128, ((Racer*)o)->unk128) + Fix_Mul64(r->unk12C, ((Racer*)o)->unk12C),
-                                ((Racer*)o)->speed);
-                n = ABS(n) / 0x20000;
+                rel = Fix_Mul64(Fix_Mul64(r->unk128, *(s32*)(o + 0x128))
+                                    + Fix_Mul64(r->unk12C, *(s32*)(o + 0x12C)),
+                                *(s32*)(o + 0x1E0));
+                tmp = r->speed;
+                dv = ABS(tmp - rel);
+                n = dv / 0x20000;
                 n = CLAMP0(n, 4);
                 if (Racer_HitObstacle(o, dir, r->unk35C, r->unk360, (u8*)r + 0xAC, own) && n > 0) {
-                    Sfx_PlayWorld(((Racer*)o)->x, ((Racer*)o)->z, 0x13, 0);
-                    if (r->unkAC < gGameState->numPlayers && *(u32*)(((u8*)r->model) + 0x25C) < 2 && D_8005B220 == 0) {
+                    Sfx_PlayWorld(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), 0x13, 0);
+                    if (r->unkAC < gGameState->numPlayers && *(u32*)((u8*)r->model + 0x25C) < 2
+                        && D_8005B220 == 0) {
                         Racer_HitRumble(r, NULL, r->speed, 0x23C361, 2);
                     }
-                    if (((Racer*)o)->unkAC >= 0x40) {
-                        func_8001B44C(((Racer*)o)->x, ((Racer*)o)->z, o, 1);
+                    if (*(u16*)(o + 0xAC) >= 0x40) {
+                        func_8001B44C(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), o, 1);
                     } else {
                         Sfx_PlayVoice(rider->rider->unkAC, 1);
                     }
@@ -30078,7 +30072,7 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
             }
         }
     }
-    if (kb && (!res || !own) && D_800541D4[((Racer*)o)->anim][1] != 5) {
+    if (kb && (!res || !own) && D_800541D4[*(u16*)(o + 0x220)][1] != 5) {
         if (*(u16*)(hit + 0xAC) == r->unkAC) {
             v[0] = -v[0];
             v[1] = -v[1];
@@ -30089,9 +30083,6 @@ void Coll_RacerVsRacer(Racer* r, u8* o) {
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_RacerVsRacer);
-#endif
 
 // Sine of angle a in radians (16.16): 163 / 16384 ≈ 4096 / (2π · 65536) converts to table steps
 // Синус кута a в радіанах (16.16): 163 / 16384 ≈ 4096 / (2π · 65536) переводить у кроки таблиці
