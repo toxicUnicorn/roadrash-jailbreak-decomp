@@ -233,11 +233,12 @@ typedef struct {
 // Запис блоку BSDT (0x28 байтів): дві точки
 typedef struct Bsdt28 {
     /* 0x00 */ u16 unk0;
-    /* 0x02 */ u16 kind; // low 4 bits — kind (func_8003A9D8), bit 9 — flag / молодші 4 біти — вид (func_8003A9D8), біт 9 — прапорець
-    /* 0x04 */ u8 pad4[4];
+    /* 0x02 */ s16 kind; // low 4 bits — kind (func_8003A9D8), bit 9 — flag / молодші 4 біти — вид (func_8003A9D8), біт 9 — прапорець
+    /* 0x04 */ s32 height; // of the wall above p0 / висота стінки над p0
     /* 0x08 */ s32 p0[3];
     /* 0x14 */ s32 p1[3];
-    /* 0x20 */ u8 pad20[8];
+    /* 0x20 */ s16 n[3]; // normal (4.12) / нормаль (4.12)
+    /* 0x26 */ u16 slope; // the height grows along the segment: 1 — from p1, otherwise from p0 / висота зростає вздовж відрізка: 1 — від p1, інакше від p0
 } Bsdt28;
 
 typedef struct Ent20List {

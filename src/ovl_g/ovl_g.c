@@ -32396,24 +32396,6 @@ void Racer_ReorientAfterHit(Racer* r, s16* b, s16* c, s16* d, s32 e) {
     }
 }
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 1246 structural of 1992, mostly due to a different frame size (ours 288, the original 296)
-// and stack slot shifts. Collision of r with track edges: segments trk+0x64 (4 bytes each: edge index, count), edges
-// trk+0x60 of 0x28 bytes (kind +2, parameter +4, ends +8/+0x14, normal +0x20, +0x26). For each edge: traversal
-// direction, flags f (0x10/8: flat or side edge of the segment, 0x400/0x10000/0x20000: joints for the car), approximate
-// distance DIST2D, depth: iterating the 8 corners r+0xC4 by table D_800CCAA0 (Ray_PlaneDist), or Plane_FindDeepestOf8,
-// then push Obj_Translate / handler by kind / HitRec entry in D_800CCE48.
-// Racer_HitObstacleSfx is called here with three arguments (the function does not read the third, pk; the call through
-// a cast reproduces the a2 store).
-// Checked against asm 2026-12-14: fixed the edge array stride: idx * 0x28 (was idx * 0x50).
-// Чернетка (соло, 2026-10-29): 1246 структурних з 1992 — більшість через інший розмір кадру (у нас 288, в оригіналі
-// 296) і зсуви стекових слотів. Зіткнення r з ребрами доріжки: сегменти trk+0x64 (по 4 байти: індекс ребра, кількість),
-// ребра trk+0x60 по 0x28 байтів (вид +2, параметр +4, кінці +8/+0x14, нормаль +0x20, +0x26). Для кожного ребра — напрям
-// обходу, прапорці f (0x10/8 — плаский чи бічний край сегмента, 0x400/0x10000/0x20000 — стики для машини), наближена
-// відстань DIST2D, глибина: перебір 8 кутів r+0xC4 за таблицею D_800CCAA0 (Ray_PlaneDist), або Plane_FindDeepestOf8,
-// далі поштовх Obj_Translate / обробник за видом / запис HitRec у D_800CCE48. Racer_HitObstacleSfx тут викликано з
-// трьома аргументами (третій, pk, функція не читає; виклик через приведення відтворює запис a2).
-// Звірено з asm 2026-12-14: виправлено крок масиву ребер — idx * 0x28 (було idx * 0x50).
 extern u32 D_800CCAA0[];
 s32 Ray_PlaneDist(s32* p, s16* dir, s16* n, s32* q);
 
@@ -32439,73 +32421,139 @@ s32 Ray_PlaneDist(s32* p, s16* dir, s16* n, s32* q);
         (v)[2] = -(v)[2];                                                                                              \
     }
 
-s32 Racer_CollideEdges(Racer* r, s32 a) {
-    s16 nrm[3];
-    s32 pt[3];
-    s32 q[3];
-    s32 hp[3];
-    s32 pa[4];
-    s32 pc[3];
-    s32 tx;
-    s32 tz;
-    s32 dd;
-    s32 cnt8;
-    s32 side;
-    u8* trk;
-    s32 i;
-    s32 j;
-    s32 idx;
-    u32 seg;
-    u32 prev;
-    u32 nEdge;
-    u32 cnt;
-    u32 human;
-    u32 isCar;
-    s32 step;
-    u32 corner;
-    s32 dep;
-    u32 lim2;
-    u8* rider;
-    u8* car;
-    s32 best;
-    u32 imp;
-    u8* near;
-    u32 res;
-    u16 pk;
-    s16* dir;
-    s32* pp;
-    u32* tab;
-    u32 w;
-    u8* cn;
-    u8* cur;
-    u8* nx;
-    s32 stp;
-    u8* e;
-    u32 f;
-    u32 g;
-    u32 m2;
-    u32 hit;
+extern u32 D_800CCAA0[];
+s32 Ray_PlaneDist(s32* p, s16* dir, s16* n, s32* q);
 
-    side = 1;
-    corner = 0;
-    lim2 = 0x800;
-    rider = NULL;
-    car = NULL;
-    best = 0x7FFF0000;
-    imp = 0;
-    near = NULL;
-    res = 0;
-    prev = r->u184.v >> 20;
-    r->u184.flags &= 0xFFFEF;
-    f = 0;
-    isCar = r->unkAC >> 5 == 4 && (r->unkAC & 0x1F) > 0x1D;
-    if (isCar) {
-        r->unk300 = 0;
-        car = r;
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+#define SEL_ADD(c, a, b) ((a) + ((c) ? (b) - (a) : 0)) // c ? b : a
+#define MAX(a, b) ((a) < (b) ? (b) : (a))
+#define NEG3(v)           \
+    {                     \
+        (v)[0] = -(v)[0]; \
+        (v)[1] = -(v)[1]; \
+        (v)[2] = -(v)[2]; \
     }
-    trk = ((u8*)r->at.list);
-    if (*(u8* P32*)((u8*)r + 0x1F0) != NULL) {
-        nEdge = (*(u8* P32*)((u8*)r + 0x1F0))[3];
+#define CORNER(i) ((s32*)((u8*)r + 0xC4) + (i) * 3) // corner i of r's box / кут i коробки r
+#define SPEED_HI (*(s16*)((u8*)r + 0x1E2)) // high half of speed / старша половина speed
+
+// Approximate length (x, z): max − max/32 − max/128 + 3/8·min + 3/128·min
+// Наближена довжина (x, z): max − max/32 − max/128 + 3/8·min + 3/128·min
+#define DIST2D(dx, dz, out)                                                        \
+    {                                                                              \
+        s32 hi_ = dx;                                                              \
+        s32 lo_ = dz;                                                              \
+        s32 t_;                                                                    \
+                                                                                   \
+        hi_ = ABS(hi_);                                                            \
+        lo_ = ABS(lo_);                                                            \
+        if (hi_ < lo_) {                                                           \
+            t_ = hi_;                                                              \
+            hi_ = lo_;                                                             \
+            lo_ = t_;                                                              \
+        }                                                                          \
+        t_ = lo_ + (lo_ >> 1);                                                     \
+        (out) = hi_ - (hi_ >> 5) - (hi_ >> 7) + (t_ >> 2) + (t_ >> 6);             \
+    }
+
+// Height of sloping edge e at the point that divides it in the ratio a : b (a and b become their absolute values and a
+// the fraction)
+// Висота похилого ребра e в точці, що ділить його у відношенні a : b (a і b замінює модулями, a — часткою)
+#define EDGE_HEIGHT_AT(e, a, b, out)         \
+    {                                        \
+        a = ABS(a);                          \
+        b = ABS(b);                          \
+        a = FIX_DIV_SIGNED(a, a + b);        \
+        *(out) = a;                          \
+        if ((e)->slope == 1) {               \
+            *(out) = 0x10000 - a;            \
+        }                                    \
+    }
+
+// Collision of object r with the road edges around it: the ZoneRefs of its node (unk1EC, side by the lateral offset) or
+// the current one (unk1F0); a ≠ 0 — check even if r is not near the road border. Returns 0, 1 (r is a prop and has
+// already been stopped) or 0x100 | corner index (8 corners at 0xC4).
+// 1. The edges of a section are walked along r's heading; for a prop (kind 4, index from 0x1E) joints of neighboring
+//    edges are looked for (f: 0x400 — take the next edge, 0x10000 and 0x20000 — kinds of joints by the angle).
+// 2. For kind 5 the edge is replaced by the section's end wall (f 8) or the plane of its floor (f 0x10).
+// 3. Far edges (DIST2D) are skipped; f 1 — r is behind the edge.
+// 4. The corner and depth: f 4 — the first corner (order D_800CCAA0) whose path over the frame crosses the edge, f 2 — the
+//    closest one along the path of the center, otherwise the deepest (Plane_FindDeepestOf8).
+// 5. The hit must be within the edge's ends (± lim/lim2) and not above it (height, EDGE_HEIGHT_AT).
+// 6. The push pc goes to a collision table entry D_800CCE48 or Racer_HitTrackEdge for a racer, otherwise Obj_Translate
+//    and the handler by kind.
+// Without a hit, the nearest edge r is behind sets bit 0x10 and the distance in bits 8–19 of u184. Racer_HitObstacleSfx
+// is called with three arguments (it does not read the third).
+// Зіткнення об'єкта r з ребрами дороги довкола: ZoneRef-и його вузла (unk1EC, бік за бічним зсувом) або поточний
+// (unk1F0); a ≠ 0 — перевіряти, навіть якщо r не біля краю дороги. Повертає 0, 1 (r — предмет, і його вже зупинено) або
+// 0x100 | номер кута (8 кутів за 0xC4).
+// 1. Ребра ділянки проходить уздовж напрямку r; для предмета (вид 4, індекс від 0x1E) шукає стики сусідніх ребер (f: 0x400 —
+//    узяти наступне ребро, 0x10000 і 0x20000 — види стиків за кутом).
+// 2. Для виду 5 ребро замінює торцева стінка ділянки (f 8) або площина її підлоги (f 0x10).
+// 3. Далекі ребра (DIST2D) пропускає; f 1 — r за ребром.
+// 4. Кут і глибина: f 4 — перший кут (порядок D_800CCAA0), чий шлях за кадр перетинає ребро, f 2 — найближчий уздовж
+//    шляху центру, інакше найглибший (Plane_FindDeepestOf8).
+// 5. Удар має бути в межах кінців ребра (± lim/lim2) і не вище за нього (height, EDGE_HEIGHT_AT).
+// 6. Поштовх pc іде в запис таблиці зіткнень D_800CCE48 або в Racer_HitTrackEdge для гонщика, інакше — Obj_Translate й
+//    обробник за видом.
+// Без удару найближче ребро, за яким опинився r, ставить біт 0x10 і відстань у бітах 8–19 u184. Racer_HitObstacleSfx
+// викликано з трьома аргументами (третього вона не читає).
+s32 Racer_CollideEdges(Racer* r, s32 a) {
+    s16 n[3];
+    s32 p0[3];
+    s32 p1[3];
+    s32 hp[3];
+    s32 pa[3];
+    s32 pc[3];
+    s32 t[2];
+    s32 dep;
+    s32 cnt8;
+    s32 side = 1;
+    u32 f = 0;
+    Bsdt28* cur;
+    Bsdt28* nx;
+    Ent20List* list;
+    s32 j;
+    s32 i;
+    s32 idx;
+    s32 seg;
+    s32 prev;
+    s32 nEdge;
+    s32 cnt;
+    s32 human;
+    s32 isProp = 0;
+    s32 step;
+    u32 corner = 0;
+    s32 v;
+    s32 lim2 = 0x800;
+    Racer* rider = NULL;
+    Racer* prop = NULL;
+    s32 best = 0x7FFF0000;
+    u32 imp = 0;
+    Bsdt28* near = NULL;
+    s32 res = 0;
+    u16 pk;
+    Bsdt28* e;
+    u32 hit;
+    u32 c;
+    s32 lim;
+    s32 k1;
+    s32 k2;
+
+    prev = r->u184.v >> 20;
+    {
+        u32 x = r->u184.flags & ~0x10;
+
+        x &= 0xFFFFF;
+        r->u184.flags = x;
+    }
+    if ((r->unkAC >> 5 == 4) & ((r->unkAC & 0x1F) >= 0x1E)) {
+        isProp = 1;
+        prop = r;
+        r->unk300 = 0;
+    }
+    list = r->at.list;
+    if (r->unk1F0 != 0) {
+        nEdge = ((ZoneRef*)(u32)r->unk1F0)->count;
         if (nEdge == 0) {
             return 0;
         }
@@ -32513,726 +32561,528 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
             if (r->unk174[0] == 0) {
                 return 0;
             }
-            if (*(s16*)((u8*)r + 0x188) == 4) {
+            if (*(s16*)r->unk188 == 4) {
                 return 0;
             }
         }
         cnt = 1;
         seg = 0;
-        idx = **(s16* P32*)((u8*)r + 0x1F0);
-        f = 0x100;
+        f |= 0x100;
+        idx = ((ZoneRef*)(u32)r->unk1F0)->idx;
     } else {
-        u8* p = *(u8* P32*)((u8*)r + 0x1EC);
-        s16* ps;
+        u8* refs = (u8*)(u32)r->unk1EC;
 
-        if (p == NULL) {
+        if (refs == NULL) {
             return 0;
         }
         if (r->unk174[0] == 0) {
             return 0;
         }
         if (r->at.unk10 < 0) {
-            cnt = p[1];
+            cnt = refs[1];
             if (cnt == 0) {
                 return 0;
             }
-            seg = p[0];
-            if (r->unk188[8] * *(s16*)((u8*)r + 0x198) - 0x8000 < -r->at.unk10) {
+            seg = refs[0];
+            if (-r->at.unk10 > r->unk188[8] * *(s16*)&r->unk188[4] - 0x8000) {
                 f = 0x40;
             }
         } else {
-            cnt = p[3];
+            cnt = refs[3];
             if (cnt == 0) {
                 return 0;
             }
-            seg = p[2];
-            if (r->unk188[8] * *(s16*)((u8*)r + 0x1A4) - 0x8000 < r->at.unk10) {
+            seg = refs[2];
+            if (r->unk188[8] * *(s16*)&r->unk188[7] - 0x8000 < r->at.unk10) {
                 f = 0x80;
             }
         }
-        ps = (s16*)(*(u8* P32*)(trk + 0x64) + seg * 4);
-        nEdge = ((u8*)ps)[3];
-        idx = ps[0];
-        if (a == 0 && !isCar && f == 0) {
+        nEdge = ((ZoneRef*)list->unk64)[seg].count;
+        idx = ((ZoneRef*)list->unk64)[seg].idx;
+        if (a == 0 && !isProp && f == 0) {
             return 0;
         }
     }
     human = r->unkAC >> 5 == 0;
     if (human) {
-        human += r->listNext == 0;
         rider = r;
+        human += r->listNext == 0;
         if (r->listNext != 0) {
             Racer_HeadingFromMove(r);
         }
-        if (ABS(r->u260.bike.unk2A4) > 0x851) {
+        if (ABS(r->u260.bike.unk2A4) >= 0x852) {
             side = 2;
         }
-        if (*(s32*)((u8*)r + 0x358) != 0 && r->listNext != 0 && !((u16)r->unk140 & 8)) {
+        if (r->unk358 != NULL && r->listNext != 0 && !(r->unk140 & 8)) {
             Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000);
-            *(u16*)(((u8*)r->unk358) + 0x140) = (u16)r->unk140;
+            r->unk358->unk140 = r->unk140;
         }
-        if (*(s32*)(rider + 0x27C) < 0) {
+        if (rider->u260.bike.unk27C < 0) {
             corner |= 2;
         }
     }
     i = 0;
-    if (cnt == 0) {
-        goto done;
-    }
-    dir = r->rot[3];
-    pp = pt;
-    do {
-        u8* e0;
-        s32 k1;
-        s32 k2;
+    if (cnt != 0) {
+        do {
+            s32 stp;
 
-        if (i > 0) {
-            s16* ps = (s16*)(*(u8* P32*)(trk + 0x64) + seg * 4);
-
-            nEdge = ((u8*)ps)[3];
-            idx = ps[0];
-            if (isCar && *(s32*)(car + 0x300) != 0) {
-                return 1;
+            if (i > 0) {
+                nEdge = ((ZoneRef*)list->unk64)[seg].count;
+                idx = ((ZoneRef*)list->unk64)[seg].idx;
+                if (isProp && prop->unk300 != 0) {
+                    return 1;
+                }
             }
-        }
-        step = 1;
-        e0 = *(u8* P32*)(trk + 0x60);
-        e0 += idx * 0x28;
-        nx = e0 + nEdge * 0x28 - 0x28;
-        cur = e0;
-        k1 = Plane_SignedDist(e0 + 8, ((u8*)r->at.node) + 2, ((u8*)r->at.node) + 0x14);
-        k2 = Plane_SignedDist(e0 + nEdge * 0x28 - 0x14, ((u8*)r->at.node) + 2, ((u8*)r->at.node) + 0x14);
-        Vec3_AddScaledS((s32*)(e0 + nEdge * 0x28 - 0x14), (s16*)(((u8*)r->at.node) + 2), k1 - k2, q);
-        k1 = Plane_SignedDist(e0 + 8, (u8*)dir, (u8*)r + 0xB8);
-        k2 = Plane_SignedDist((u8*)q, (u8*)dir, (u8*)r + 0xB8);
-        if (k2 < k1) {
-            cur = nx;
-            step = -1;
-        }
-        f &= ~0x10C00;
-        pk = 0;
-        nx = NULL;
-        j = 0;
-        if ((s32)nEdge > 0) {
-            cn = cur;
-            cn += 0x20;
-            stp = step * 0x28;
-            do {
-                if ((*(u16*)(cur + 2) & 0xF) == 0 || (*(u16*)(cur + 2) & 0xF) > 8) {
-                    *(u16*)(cur + 2) = 0x402;
+            step = 1;
+            cur = &list->unk60[idx];
+            nx = cur + nEdge - 1;
+            k1 = Plane_SignedDist((u8*)cur->p0, (u8*)r->at.node->r0, (u8*)r->at.node->org);
+            k2 = Plane_SignedDist((u8*)nx->p1, (u8*)r->at.node->r0, (u8*)r->at.node->org);
+            Vec3_AddScaledS(nx->p1, r->at.node->r0, k1 - k2, p1);
+            k1 = Plane_SignedDist((u8*)cur->p0, (u8*)r->rot[3], (u8*)&r->x);
+            if (Plane_SignedDist((u8*)p1, (u8*)r->rot[3], (u8*)&r->x) < k1) {
+                step = -1;
+                cur = nx;
+            }
+            f &= ~0x10C00;
+            pk = 0;
+            nx = NULL;
+            for (j = 0; j < nEdge; j++, (f & 0x18) ? 0 : (cur += step)) {
+                s32 w;
+
+                if ((cur->kind & 0xF) == 0 || (cur->kind & 0xF) > 8) {
+                    cur->kind = 0x402;
                 }
                 e = NULL;
-                if (isCar) {
-                    if (!(*(u16*)(cur + 2) & 0x100)) {
-                        goto next;
+                if (isProp) {
+                    if (!(cur->kind & 0x100)) {
+                        continue;
                     }
-                    g = f;
-                    if (*(s32*)(car + 0x300) != 0) {
+                    if (prop->unk300 != 0) {
                         if ((f & 0x10800) != 0x10000) {
                             return 1;
                         }
-                        func_800A451C(car, 1);
-                        g = f | 0x800;
+                        func_800A451C((u8*)prop, 1);
+                        f |= 0x800;
                     }
-                    f = g & ~0x20000;
-                    if (!(g & 0x18)) {
-                        if (!(g & 0x800)) {
-                            f = g & ~0x30000;
+                    f &= ~0x20000;
+                    if (!(f & 0x18)) {
+                        if (!(f & 0x800)) {
+                            f &= ~0x10000;
                         }
-                        if (g & 0x400) {
-                            e = nx - stp;
+                        if (f & 0x400) {
+                            e = nx - step;
                             f &= ~0x400;
-                        } else if (j < (s32)(nEdge - 1)) {
-                            u8* e2 = cur + stp;
-
-                            if (*(u16*)(e2 + 2) & 0x100) {
-                                s32 k5;
-                                s32 k6;
-
-                                pt[0] = (*(s32*)(e2 + 8) + *(s32*)(e2 + 0x14)) / 2;
-                                pt[1] = (*(s32*)(e2 + 0xC) + *(s32*)(e2 + 0x18)) / 2;
-                                pt[2] = (*(s32*)(e2 + 0x10) + *(s32*)(e2 + 0x1C)) / 2;
-                                nx = e2;
-                                dd = Plane_SignedDist((u8*)pt, cn, cur + 0x14);
-                                k5 = Vec3_DotS((s16*)cn, dir);
-                                k6 = Vec3_DotS((s16*)(nx + 0x20), dir);
-                                if (dd >= 0x8001) {
-                                    if (ABS(k6) <= ABS(k5)) {
+                        } else if (j < nEdge - 1) {
+                            if ((&cur[step])->kind & 0x100) {
+                                nx = (&cur[step]);
+                                p0[0] = (nx->p0[0] + nx->p1[0]) / 2;
+                                p0[1] = (nx->p0[1] + nx->p1[1]) / 2;
+                                p0[2] = (nx->p0[2] + nx->p1[2]) / 2;
+                                dep = Plane_SignedDist((u8*)p0, (u8*)cur->n, (u8*)cur->p1);
+                                k1 = Vec3_DotS(cur->n, r->rot[3]);
+                                k2 = Vec3_DotS(nx->n, r->rot[3]);
+                                if (dep > 0x8000) {
+                                    if (ABS(k2) > ABS(k1)) {
+                                        f |= 0x10400;
+                                    } else {
                                         f |= 0x10000;
-                                        goto prevc;
                                     }
-                                    m2 = 0x10400;
                                 } else {
-                                    m2 = 0;
-                                    if (!(f & 0x10000)) {
-                                        m2 = k5 < -0xB4FD;
-                                    }
-                                    m2 <<= 10;
+                                    f |= (!(f & 0x10000) && k1 < -0xB4FD) << 10;
                                 }
-                                f |= m2;
                             }
                         }
-                    prevc:
                         if (!(f & 0x400)) {
-                            m2 = f & 0x400;
-                            if (j > 0 && (*(u16*)(cur - stp + 2) & 0x100)) {
-                                s32 k5 = Vec3_DotS((s16*)cn, (s16*)(cur - stp + 0x20));
-                                s32 k6 = Vec3_DotS((s16*)cn, r->rot[3]);
-                                u32 b = 0;
-
-                                if (k5 < 0xB4FD) {
-                                    b = k6 > 0xDDB2;
+                            if (j > 0 && ((cur - step)->kind & 0x100)) {
+                                k2 = Vec3_DotS(cur->n, (cur - step)->n);
+                                k1 = Vec3_DotS(cur->n, r->rot[3]);
+                                f |= (k2 < 0xB4FD && k1 > 0xDDB2) << 17;
+                                if (f & 0x20000) {
+                                    f &= ~0x10000;
                                 }
-                                g = f;
-                                if (b) {
-                                    g = f & ~0x10000;
-                                }
-                                f = g | b << 17;
-                                m2 = g & 0x400;
-                            }
-                            if (m2 == 0) {
-                                goto use;
                             }
                         }
-                        e = nx;
+                        if (f & 0x400) {
+                            e = nx;
+                        }
                     }
                 }
-            use:
                 if (e == NULL) {
                     e = cur;
                 }
-                g = f & ~0x200;
-                if (*(s16*)(e + 2) != pk) {
-                    g |= 0x200;
+                f &= ~0x200;
+                if (e->kind != pk) {
+                    f |= 0x200;
                 }
-                pk = *(u16*)(e + 2);
-                nrm[0] = *(s16*)(e + 0x20);
-                nrm[1] = *(s16*)(e + 0x22);
-                nrm[2] = *(s16*)(e + 0x24);
-                pt[0] = *(s32*)(e + 8);
-                pt[1] = *(s32*)(e + 0xC);
-                pt[2] = *(s32*)(e + 0x10);
-                q[0] = *(s32*)(e + 0x14);
-                q[1] = *(s32*)(e + 0x18);
-                q[2] = *(s32*)(e + 0x1C);
-                w = *(u32*)(e + 4);
-                if (ABS(nrm[1]) > 0x40) {
-                    nrm[1] = 0;
-                    Vec3S_Normalize(nrm);
+                COPY3(n, e->n);
+                COPY3(p0, e->p0);
+                COPY3(p1, e->p1);
+                pk = e->kind;
+                w = e->height;
+                if (ABS(n[1]) > 0x40) {
+                    n[1] = 0;
+                    Vec3S_Normalize(n);
                 }
-                f = g & ~0x1F;
-                if (!(g & 0x200) || (pk & 0xF) != 5) {
-                    m2 = f & 0x1D8;
-                } else {
-                    m2 = g & 0x1C0;
-                    if (a != 0 || isCar) {
-                        s32* src;
-                        s32* dst;
-                        s16* sv;
-                        s32 k;
-
-                        if ((prev & 0xF) != 5) {
-                            if (isCar) {
-                                goto flat;
-                            }
-                            if (*(s32*)(((u8*)r->at.node) + 0x18) - w + 0x10000 <= r->y) {
-                                goto fix;
-                            }
-                            nrm[0] = *(s16*)(((u8*)r->at.node) + 0xE);
-                            nrm[1] = *(s16*)(((u8*)r->at.node) + 0x10);
-                            nrm[2] = *(s16*)(((u8*)r->at.node) + 0x12);
-                            f |= 8;
-                            nEdge++;
-                            if (r->route.dir > 0) {
-                                nrm[0] = -nrm[0];
-                                nrm[1] = -nrm[1];
-                                nrm[2] = -nrm[2];
-                            }
-                            if (step < 0) {
-                                pt[0] = *(s32*)(e + 0x14);
-                                pt[1] = *(s32*)(e + 0x18);
-                                pt[2] = *(s32*)(e + 0x1C);
-                            }
-                            src = pt;
-                            if (r->at.unk10 < 0) {
-                                sv = (s16*)(((u8*)r->at.node) + 2);
-                                k = -*(s32*)(*(u8* P32*)((u8*)r + 0x174) + 0x10);
-                                dst = q;
-                            } else {
-                                sv = (s16*)(((u8*)r->at.node) + 2);
-                                k = -*(s32*)(*(u8* P32*)((u8*)r + 0x174) + 0x90);
-                                dst = q;
-                            }
-                        } else {
-                        fix:
-                            m2 = g & 0x1C0;
-                            if (!isCar && r->rot[3][1] >= 0) {
-                                goto chk;
-                            }
-                        flat:
-                            f |= 0x10;
-                            nrm[0] = 0;
-                            nrm[1] = 0x1000;
-                            nrm[2] = 0;
-                            nEdge++;
-                            Vec3_AddScaledS((s32*)(((u8*)r->at.node) + 0x14), (s16*)(((u8*)r->at.node) + 8), w, pp);
-                            Vec3_AddScaledS(pp, (s16*)(((u8*)r->at.node) + 2), *(s32*)(*(u8* P32*)((u8*)r + 0x174) + 0x90), q);
-                            k = *(s32*)(*(u8* P32*)((u8*)r + 0x174) + 0x10);
-                            sv = (s16*)(((u8*)r->at.node) + 2);
-                            src = pp;
-                            dst = pp;
+                f &= ~0x1F;
+                if ((f & 0x200) && (pk & 0xF) == 5 && (a != 0 || isProp)) {
+                    if ((prev & 0xF) != 5 && !isProp && r->y < r->at.node->org[1] - w + 0x10000) {
+                        COPY3(n, r->at.node->r1);
+                        f |= 8;
+                        nEdge++;
+                        if (r->route.dir > 0) {
+                            NEG3(n);
                         }
-                        Vec3_AddScaledS(src, sv, k, dst);
-                        m2 = f & 0x1D8;
+                        if (step < 0) {
+                            COPY3(p0, e->p1);
+                        }
+                        if (r->at.unk10 < 0) {
+                            Vec3_AddScaledS(p0, r->at.node->r0, -((s32*)(u32)r->unk174[0])[4], p1);
+                        } else {
+                            Vec3_AddScaledS(p0, r->at.node->r0, -((s32*)(u32)r->unk174[0])[0x24], p1);
+                        }
+                    } else if (isProp || r->rot[3][1] < 0) {
+                        f |= 0x10;
+                        n[0] = 0;
+                        n[1] = 0x1000;
+                        n[2] = 0;
+                        Vec3_AddScaledS(r->at.node->org, r->at.node->dir, w, p0);
+                        nEdge++;
+                        Vec3_AddScaledS(p0, r->at.node->r0, ((s32*)(u32)r->unk174[0])[0x24], p1);
+                        Vec3_AddScaledS(p0, r->at.node->r0, ((s32*)(u32)r->unk174[0])[4], p0);
                     }
                 }
-            chk:
-                if (m2 == 0) {
+                if (!(f & 0x1D8)) {
                     break;
                 }
-                {
-                    s32 d1;
-                    s32 d2;
-
-                    DIST2D(r->x - pt[0], r->z - pt[2], d1);
-                    DIST2D(r->x - q[0], r->z - q[2], d2);
-                    if (d1 > 0xBF0000 || d2 > 0xBF0000) {
-                        goto next;
-                    }
+                DIST2D(r->x - p0[0], r->z - p0[2], k1);
+                DIST2D(r->x - p1[0], r->z - p1[2], k2);
+                if (k1 > 0xBF0000 || k2 > 0xBF0000) {
+                    continue;
                 }
-                g = f;
                 if (pk & 0x400) {
-                    s32 k;
-
                     if (r->unkAC >> 5 == 1 && !(pk & 0xA00) && r->u25C.rpm == 4) {
-                        goto next;
+                        continue;
                     }
-                    k = Plane_SignedDist((u8*)r + 0x1D4, (u8*)nrm, (u8*)pt);
-                    f |= (u32)k >> 31;
-                    g = f;
-                    if ((pk & 0xF) == 1 && k < 0) {
-                        goto next;
+                    f |= (u32)Plane_SignedDist((u8*)r->unk1D4, (u8*)n, (u8*)p0) >> 31;
+                    if ((pk & 0xF) == 1 && (f & 1)) {
+                        continue;
                     }
                 }
-                dep = Fix_Mul64(D_800CCE38, r->speed);
+                v = Fix_Mul64(D_800CCE38, r->speed);
                 corner &= ~0xD;
-                f = g;
-                if (isCar) {
-                    goto pick;
-                }
-                m2 = 0;
-                if (!(g & 0x18) && !(pk & 0x800)) {
-                    if ((r->unkAC >> 5 < 2 && (r->unkAC & 0x1F) < gGameState->numPlayers) ||
-                        Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000) != 0) {
-                        s32 k = Vec3_DotS(r->rot[3], nrm);
-                        s32 ak = ABS(k);
-
-                        if ((prev & 0xF) == 0 || (dep > 0x83 && ak > 0x1645)) {
-                            f = g | 4;
-                            if (dep < 0x20000) {
-                                dep = 0x20000;
+                if (!isProp && !(f & 0x18) && !(pk & 0x800)) {
+                    if (((r->unkAC >> 5 < 2) & ((r->unkAC & 0x1F) < (s32)gGameState->numPlayers)) ||
+                        Obj_InFrontOfPlayers((s32)r, 0x140000, 0x1C0000)) {
+                        k1 = Vec3_DotS(r->rot[3], n);
+                        k1 = ABS(k1);
+                        lim = 0x1645;
+                        if ((prev & 0xF) == 0 || (v > 0x83 && k1 > lim)) {
+                            f |= 4;
+                            lim = 0x20000;
+                            if (v < lim) {
+                                v = lim;
                             }
-                            m2 = 4;
                             if (human) {
-                                corner |= (((r->rot[3][2] * nrm[0] < r->rot[3][0] * nrm[2]) ^ 1 ^ (g & 1)) << 2) |
-                                          ((ak > 0x926D) ^ 1);
-                                goto pick;
+                                corner |= ((r->rot[3][0] * n[2] > r->rot[3][2] * n[0]) == (f & 1)) << 2;
+                                corner |= (k1 <= 0x926D);
                             }
                         }
-                    } else if ((prev & 0xF) == 0 || ABS(dep) > 0x82) {
-                        s32 k = Vec3_DotS(dir, nrm);
-
-                        m2 = 0;
-                        if (ABS(k) > 0x2CCC) {
-                            f = g | 2;
-                            m2 = 0;
-                            if (!(g & 0x20)) {
-                                Vec3_AddScaledS(&r->x, dir, -dep, pa);
-                                Vec3_AddScaledS(&r->x, dir, Fix_Mul64(0xB4FD, r->unk130 + r->unk134),
-                                                pc);
-                                if (side == 1 && Vec3_DotS(dir, r->rot[2]) < 0) {
+                    } else if ((prev & 0xF) == 0 || ABS(v) > 0x82) {
+                        k1 = Vec3_DotS(r->rot[3], n);
+                        k1 = ABS(k1);
+                        if (k1 > 0x2CCC) {
+                            f |= 2;
+                            if (!(f & 0x20)) {
+                                Vec3_AddScaledS(&r->x, r->rot[3], -v, pa);
+                                Vec3_AddScaledS(&r->x, r->rot[3], Fix_Mul64(0xB4FD, r->unk130 + r->unk134), pc);
+                                if (side == 1 && Vec3_DotS(r->rot[3], r->rot[2]) < 0) {
                                     side = 0;
                                 }
-                                f = g | 0x22;
-                                goto pick;
+                                f |= 0x20;
                             }
                         }
                     }
                 }
-                goto test;
-            pick:
-                m2 = f & 4;
-            test:
-                if (m2 != 0) {
-                    hit = 0;
-                    tab = &D_800CCAA0[corner];
-                    do {
-                        u32 c = 7 - hit;
-                        u8* cp;
-                        s32 k;
-
-                        if (human) {
-                            c = c + ((*tab >> ((hit & 7) << 2)) - 7) + hit;
-                        }
-                        c &= 7;
-                        cp = (u8*)r + c * 12 + 0xC4;
-                        Vec3_AddScaledS((s32*)cp, dir, -dep, pa);
-                        k = Ray_PlaneDist(pa, dir, nrm, pp);
-                        if (k > -0x1001 && k <= dep + 0x1000) {
-                            Vec3_AddScaledS(pa, dir, k, hp);
-                            k = Plane_SignedDist(cp, (u8*)nrm, (u8*)pp);
-                            dd = 0x1000;
-                            if (-k > 0x1000) {
-                                dd = -k;
-                            }
+                if (f & 4) {
+                    lim = 0x1000;
+                    for (hit = 0; hit < 8; hit++) {
+                        c = SEL_ADD(human, 7 - hit, D_800CCAA0[corner] >> (hit * 4)) & 7;
+                        Vec3_AddScaledS(CORNER(c), r->rot[3], -v, pa);
+                        k1 = Ray_PlaneDist(pa, r->rot[3], n, p0);
+                        if (k1 >= -lim && k1 <= v + lim) {
                             hit = c;
-                            m2 = imp;
+                            Vec3_AddScaledS(pa, r->rot[3], k1, hp);
+                            dep = -Plane_SignedDist((u8*)CORNER(c), (u8*)n, (u8*)p0);
+                            dep = dep > lim ? dep : lim;
                             if (human) {
-                                k = Vec3_DotS(nrm, dir);
-                                if (-k > 0x83 && dep > 0x83) {
-                                    imp = SDivInl(Fix_Mul64(D_800CCE38, dd), Fix_Mul64(-k, dep));
+                                k2 = -Vec3_DotS(n, r->rot[3]);
+                                if (k2 > 0x83 && v > 0x83) {
+                                    k1 = Fix_Mul64(D_800CCE38, dep);
+                                    k2 = Fix_Mul64(k2, v);
+                                    imp = FIX_DIV_SIGNED(k1, k2);
                                 }
-                                m2 = D_800CCE38;
-                                if ((s32)imp < D_800CCE38) {
-                                    m2 = imp;
+                                {
+                                    s32 m = D_800CCE38;
+
+                                    if ((s32)imp < m) {
+                                        m = imp;
+                                    }
+                                    imp = m;
                                 }
                             }
                             break;
                         }
-                        hit++;
-                        m2 = imp;
-                    } while (hit < 8);
+                    }
                 } else if (f & 2) {
-                    s32 k1 = Plane_SignedDist((u8*)pa, (u8*)nrm, (u8*)pp);
-                    s32 k2 = Plane_SignedDist((u8*)pc, (u8*)nrm, (u8*)pp);
-
+                    k1 = Plane_SignedDist((u8*)pa, (u8*)n, (u8*)p0);
+                    k2 = Plane_SignedDist((u8*)pc, (u8*)n, (u8*)p0);
                     hit = 8;
-                    m2 = imp;
                     if ((k1 ^ k2) < 0) {
-                        u32 ci;
-
-                        dd = (-(f & 1) & 0x80020000) + 0x3FFF0000;
-                        for (ci = 0; ci < 8; ci++) {
-                            if (side == 2 || ((ci >> 1) & 1) == side) {
-                                s32 k = Ray_PlaneDist((s32*)((u8*)r + ci * 12 + 0xC4), r->rot[3], nrm, pt);
-
-                                if ((f & 1) ? dd < k : k < dd) {
-                                    hit = ci;
-                                    dd = k;
+                        dep = SEL01(f & 1, 0x3FFF0000, -0x3FFF0000);
+                        for (c = 0; c < 8; c++) {
+                            if (side == 2 || ((c >> 1) & 1) == side) {
+                                k2 = Ray_PlaneDist(CORNER(c), r->rot[3], n, p0);
+                                if (((f & 1) && dep < k2) || k2 < dep) {
+                                    hit = c;
+                                    dep = k2;
                                 }
                             }
                         }
-                        m2 = imp;
                         if (hit < 8) {
-                            Vec3_AddScaledS((s32*)((u8*)r + hit * 12 + 0xC4), r->rot[3], dd, hp);
-                            m2 = imp;
+                            Vec3_AddScaledS(CORNER(hit), r->rot[3], dep, hp);
                         }
                     }
                 } else {
-                    s32 lim;
-                    s32 ok;
-
                     if (f & 1) {
-                        NEG3(nrm);
+                        NEG3(n);
                     }
-                    lim = 0x80000;
-                    if (!isCar) {
-                        lim = (r->unk134 + r->unk130 + r->unk138 / 2) * 3 / 4;
+                    k1 = 0x80000;
+                    if (!isProp) {
+                        k1 = (r->unk134 + r->unk130 + r->unk138 / 2) * 3 / 4;
                     }
-                    hit = Plane_FindDeepestOf8((u8*)r + 0xC4, (u8*)nrm, (u8*)pt, &dd, &cnt8);
-                    ok = hit < 8;
-                    if (cnt8 == 8) {
-                        if (pk & 0x800) {
-                            u16 ac = r->unkAC;
-
-                            if (ac < gGameState->numPlayers && (*(u32*)(((u8*)r->model) + 0x228) & 0x80000)) {
-                                goto deep;
-                            }
-                            if (ac >> 5 == 1 && (ac & 0x1F) < gGameState->numPlayers) {
-                                ok = hit < 8;
-                                if (!(r->unk228 & 0x80000)) {
-                                    goto use8;
-                                }
-                                goto deep;
-                            }
-                        } else {
-                        deep:
-                            if (dd <= lim) {
-                                if ((pk & 0xF) != 2) {
-                                    goto chk8;
-                                }
-                                ok = hit < 8;
-                                if ((s32)cnt < 2) {
-                                    goto use8;
-                                }
-                            }
-                            hit = 8;
-                        }
-                    chk8:
-                        ok = hit < 8;
+                    hit = Plane_FindDeepestOf8((u8*)CORNER(0), (u8*)n, (u8*)p0, &dep, &cnt8);
+                    if (cnt8 == 8 &&
+                        (!(pk & 0x800) || (r->unkAC < gGameState->numPlayers && (r->model->unk228 & 0x80000)) ||
+                         (((r->unkAC >> 5 == 1) & ((r->unkAC & 0x1F) < (s32)gGameState->numPlayers)) &&
+                          (r->unk228 & 0x80000))) &&
+                        (dep > k1 || ((pk & 0xF) == 2 && cnt >= 2))) {
+                        hit = 8;
                     }
-                use8:
-                    m2 = imp;
-                    if (ok) {
-                        Vec3_AddScaledS((s32*)((u8*)r + hit * 12 + 0xC4), nrm, dd, hp);
-                        m2 = imp;
+                    if (hit < 8) {
+                        Vec3_AddScaledS(CORNER(hit), n, dep, hp);
                     }
                 }
-                imp = m2;
-                r->u184.flags = (pk << 20) | (r->u184.flags & 0xFFFEF);
+                {
+                    u32 x = r->u184.flags & ~0x10;
+
+                    r->u184.flags = pk << 20 | (x & 0xFFFFF);
+                }
                 if (f & 1) {
-                    s32 dx = pt[0] - r->x;
-                    s32 dz = pt[2] - r->z;
-                    s32 d2 = Fix_Mul64(dx, dx) + Fix_Mul64(dz, dz);
-
-                    if (d2 < best) {
-                        best = d2;
+                    k1 = Fix_Mul64(p0[0] - r->x, p0[0] - r->x) + Fix_Mul64(p0[2] - r->z, p0[2] - r->z);
+                    if (k1 < best) {
                         near = e;
+                        best = k1;
                     }
                 }
-                if (hit != 8) {
-                    s32 lim1;
-                    s32 s1;
-                    s32 s2;
-
-                    if (f & 0x10) {
-                        tx = *(s16*)(e + 0x20) << 4;
-                        tz = *(s16*)(e + 0x24) << 4;
+                if (hit == 8) {
+                    continue;
+                }
+                if (f & 0x10) {
+                    t[0] = e->n[0] << 4;
+                    t[1] = e->n[2] << 4;
+                } else {
+                    t[0] = n[2] << 4;
+                    t[1] = -n[0] << 4;
+                    if (ABS(n[1]) > 0x40) {
+                        k1 = Fix_Mul64(t[0], t[0]) + Fix_Mul64(t[1], t[1]);
+                        k1 = RECIP_SIGNED(SquareRoot12(k1) << 2);
+                        t[0] = Fix_Mul64(t[0], k1);
+                        t[1] = Fix_Mul64(t[1], k1);
+                    }
+                }
+                lim = 0x800;
+                k1 = Fix_Mul64(t[0], hp[0] - p0[0]) + Fix_Mul64(t[1], hp[2] - p0[2]);
+                k2 = Fix_Mul64(t[0], p1[0] - hp[0]) + Fix_Mul64(t[1], p1[2] - hp[2]);
+                if (pk & 0x400) {
+                    lim += SPEED_HI / 16 * r->unk130;
+                } else if (isProp && (f & 0x10000)) {
+                    if (f & 0x400) {
+                        lim2 = Plane_SignedDist((u8*)p1, (u8*)cur->n, (u8*)cur->p0);
                     } else {
-                        tx = nrm[2] << 4;
-                        tz = nrm[0] * -16;
-                        if (ABS(nrm[1]) > 0x40) {
-                            s32 l = Fix_Mul64(tx, tx) + Fix_Mul64(tz, tz);
-                            u32 inv = RECIP_SIGNED(SquareRoot12(l) << 2);
-
-                            tx = Fix_Mul64(tx, inv);
-                            tz = Fix_Mul64(tz, inv);
+                        lim2 = Plane_SignedDist((u8*)p1, (u8*)nx->n, (u8*)nx->p0);
+                    }
+                    if (ABS(lim2) > 0x8000) {
+                        lim2 = lim;
+                        lim += r->unk134 * 3 / 2 + r->unk130 * 2;
+                    } else {
+                        lim2 = lim + r->unk134 * 3 / 2 + r->unk130 * 2;
+                    }
+                }
+                if (!(f & 0x10000)) {
+                    lim2 = lim;
+                }
+                if (ABS(k1) > lim && ABS(k2) > lim2 && (k1 ^ k2) < 0) {
+                    continue;
+                }
+                if ((pk & 0xF) == 1 || (a != 0 && (pk & 0x400))) {
+                    if (r->unkAC >> 5 < 3) {
+                        p0[1] = r->unk1F8[1];
+                    }
+                    if ((pk & 0xF) == 1 && e->slope != 0) {
+                        EDGE_HEIGHT_AT(e, k1, k2, &w);
+                    }
+                    for (c = 0; c < 8; c++) {
+                        if (CORNER(c)[1] > p0[1] - w) {
+                            break;
                         }
                     }
-                    lim1 = 0x800;
-                    s1 = Fix_Mul64(tx, hp[0] - pt[0]) + Fix_Mul64(tz, hp[2] - pt[2]);
-                    s2 = Fix_Mul64(tx, q[0] - hp[0]) + Fix_Mul64(tz, q[2] - hp[2]);
-                    if (pk & 0x400) {
-                        lim1 = (*(s16*)((u8*)r + 0x1E2) / 16) * r->unk130 + 0x800;
-                    } else if (isCar && (f & 0x10000)) {
-                        u8* nn = cn;
-                        u8* ee = cur;
-                        s32 k;
+                    if (c >= 8) {
+                        lim = 1;
+                        if (((r->unkAC >> 5 < 2) & ((r->unkAC & 0x1F) < (s32)gGameState->numPlayers)) && (pk & 0x200)) {
+                            if (Plane_FindDeepestOf8((u8*)CORNER(0), (u8*)n, (u8*)p0, NULL, &cnt8) != 8) {
+                                s32 k = Vec3_DotS(r->rot[3], n);
 
-                        if (!(f & 0x400)) {
-                            nn = nx + 0x20;
-                            ee = nx;
-                        }
-                        k = Plane_SignedDist((u8*)q, nn, ee + 8);
-                        if (ABS(k) >= 0x8001) {
-                            lim2 = 0x800;
-                            lim1 = r->unk134 * 3 / 2 + r->unk130 * 2 + 0x800;
-                        } else {
-                            lim2 = r->unk134 * 3 / 2 + 0x800 + r->unk130 * 2;
-                        }
-                    }
-                    if (!(f & 0x10000)) {
-                        lim2 = lim1;
-                    }
-                    if (ABS(s1) <= lim1 || ABS(s2) <= (s32)lim2 || (s1 ^ s2) >= 0) {
-                        u32 m8;
-
-                        if ((pk & 0xF) == 1 || (a != 0 && (pk & 0x400))) {
-                            u32 ci;
-
-                            if (r->unkAC >> 5 < 3) {
-                                pt[1] = r->unk1F8[1];
-                            }
-                            if ((pk & 0xF) == 1 && *(u16*)(e + 0x26) != 0) {
-                                s32 a1 = ABS(s1);
-                                s32 a2 = ABS(s2);
-
-                                w = FIX_DIV_SIGNED(a1, a1 + a2);
-                                if (*(u16*)(e + 0x26) == 1) {
-                                    w = 0x10000 - w;
-                                }
-                            }
-                            for (ci = 0; ci < 8; ci++) {
-                                if ((s32)(pt[1] - w) < *(s32*)((u8*)r + ci * 12 + 0xC8)) {
-                                    break;
-                                }
-                            }
-                            m8 = f & 2;
-                            if (ci > 7) {
-                                s32 ok = 1;
-
-                                if (r->unkAC >> 5 < 2 && (r->unkAC & 0x1F) < gGameState->numPlayers &&
-                                    (pk & 0x200)) {
-                                    if (Plane_FindDeepestOf8((u8*)r + 0xC4, (u8*)nrm, (u8*)pt, NULL, &cnt8) != 8) {
-                                        s32 k = Vec3_DotS(r->rot[3], nrm);
-
-                                        if (ABS_BR(k) < 0x578D) {
-                                            ok = 0;
-                                            if (k > 0) {
-                                                NEG3(nrm);
-                                            }
-                                            f &= ~1;
-                                        } else if (cnt8 == 8) {
-                                            u8* pl;
-                                            u8* ob;
-
-                                            if (!human) {
-                                                pl = (u8*)&gPlayers[*(u16*)(((u8*)r->rider) + 0xAC)];
-                                                ob = r;
-                                            } else {
-                                                pl = (u8*)&gPlayers[r->unkAC];
-                                                ob = ((u8*)r->model);
-                                            }
-                                            *(s32*)(pl + 0x314) = 0xFFFF0000;
-                                            *(u32*)(pl + 0x224) |= 0x40000;
-                                            *(u32*)(ob + 0x228) |= 0x80000;
-                                        }
+                                if (ABS(k) < 0x578D) {
+                                    lim = 0;
+                                    if (k > 0) {
+                                        NEG3(n);
                                     }
-                                }
-                                m8 = f & 2;
-                                if (ok) {
-                                    goto next;
-                                }
-                            }
-                        } else {
-                            m8 = f & 2;
-                        }
-                        if (m8 == 0) {
-                            if ((f & 5) == 5) {
-                                NEG3(nrm);
-                            }
-                            if (r->unkAC >> 5 != 1 && !(f & 4)) {
-                                dd += 0x2000;
-                            }
-                            if ((pk & 0x400) && !(f & 1)) {
-                                dd += (*(s16*)((u8*)r + 0x1E2) / 16) * 0x2000;
-                            }
-                            Vec3_ScaleS(dd, nrm, pc);
-                        } else {
-                            Vec3S_Combine((u8*)r + 0x1C2, (u8*)nrm, (u8*)pc, dd - dep - 0x1000, (-(f & 1) & 0xFFFFC000) + 0x2000);
-                            if (f & 1) {
-                                NEG3(nrm);
-                            }
-                        }
-                        if (!human) {
-                            if (!isCar) {
-                                u32 ac;
-                                u32 t;
+                                    f &= ~1;
+                                } else if (cnt8 == 8) {
+                                    Player* pl;
+                                    Racer* o;
 
-                                Obj_Translate(r, (u8*)pc, 1);
-                                ac = r->unkAC;
-                                t = r->unkAC >> 5;
-                                if (t == 2) {
-                                    u8* o = (u8*)&gPoolObj23C.items[ac & 0x1F];
-
-                                    Racer_HitObstacle(o, nrm, 0, nrm, o + 0xAC, 0);
-                                } else if (t < 3) {
-                                    if (t == 1) {
-                                        ((void (*)(u8*, s16*, s32))Racer_HitObstacleSfx)((u8*)&gPassengers[ac & 0x1F], nrm, pk);
+                                    if (human) {
+                                        o = r->model;
+                                        pl = &gPlayers[r->unkAC];
+                                    } else {
+                                        o = r;
+                                        pl = &gPlayers[r->rider->unkAC];
                                     }
-                                } else if (t == 4) {
-                                    func_800B3344((u8*)&gPoolObj254.items[ac & 0x1F], NULL, nrm, -1);
-                                }
-                            } else {
-                                if (f & 0x20000) {
-                                    s32 c;
-                                    s32 k;
-
-                                    corner = *(s16*)(cur + 0x20 - stp) * ((tx << 12) >> 16) / 4 +
-                                             *(s16*)(cur + 0x24 - stp) * ((tz << 12) >> 16) / 4;
-                                    lim2 = Fix_Mul64(q[0] - pt[0], tx) + Fix_Mul64(q[2] - pt[2], tz);
-                                    if ((s32)(corner ^ lim2) >= 0) {
-                                        s1 = s2;
-                                    }
-                                    k = ABS(s1) + 0x4000;
-                                    if ((s32)corner < 0) {
-                                        k = -k;
-                                    }
-                                    c = Fix_Mul64(tx, k);
-                                    pc[0] += c;
-                                    pc[2] += Fix_Mul64(tz, k);
-                                }
-                                Obj_Translate(r, (u8*)pc, 0);
-                                if (*(s32*)(car + 0x300) == 0) {
-                                    *(u8* P32*)(car + 0x300) = e;
-                                }
-                            }
-                        } else {
-                            if (*(s32*)(rider + 0x440) == 0) {
-                                rider = *(u8* P32*)(rider + 0x358);
-                            }
-                            if (imp < *(u32*)(rider + 0x228)) {
-                                *(u32*)(rider + 0x228) = *(u32*)(rider + 0x228);
-                            } else {
-                                *(u32*)(rider + 0x228) = imp;
-                            }
-                            if (!((u16)r->unk140 & 4) || D_800CCF68 > 7) {
-                                Racer_HitTrackEdge(rider, nrm, pk, w, e, pc);
-                            } else {
-                                HitRec* h = &D_800CCE48[D_800CCF68];
-
-                                h->a = *(u16*)(rider + 0xAC);
-                                h->unkC = (s32)e;
-                                h->b = *(u16*)e;
-                                h->dir[0] = nrm[0];
-                                h->dir[1] = nrm[1];
-                                h->flags = pk;
-                                h->dir[2] = nrm[2];
-                                h->v[0] = pc[0];
-                                h->v[1] = pc[1];
-                                h->unk1C = w;
-                                h->t = dd;
-                                h->v[2] = pc[2];
-                                if ((s32)human > 1) {
-                                    D_800CCF68 += Coll_AddPair(h);
-                                } else {
-                                    D_800CCF68++;
+                                    pl->unk314 = -0x10000;
+                                    pl->flags |= 0x40000;
+                                    o->unk228 |= 0x80000;
                                 }
                             }
                         }
-                        res = hit | 0x100;
-                        if (!isCar) {
-                            r->u184.flags |= (f & 1) << 4;
-                            return res;
+                        if (lim) {
+                            continue;
                         }
                     }
                 }
-            next:
-                j++;
-                if (!(f & 0x18)) {
-                    cn += stp;
-                    cur += stp;
+                if (f & 2) {
+                    k1 = SEL01(f & 1, 0x2000, -0x2000);
+                    Vec3S_Combine((u8*)r->rot[3], (u8*)n, (u8*)pc, dep - v - 0x1000, k1);
+                    if (f & 1) {
+                        NEG3(n);
+                    }
+                } else {
+                    if ((f & 5) == 5) {
+                        NEG3(n);
+                    }
+                    if (r->unkAC >> 5 != 1 && !(f & 4)) {
+                        dep += 0x2000;
+                    }
+                    if ((pk & 0x400) && !(f & 1)) {
+                        dep += SPEED_HI / 16 * 0x2000;
+                    }
+                    Vec3_ScaleS(dep, n, pc);
                 }
-            } while (j < (s32)nEdge);
-        }
-        seg++;
-        i++;
-    } while (i < (s32)cnt);
-done:
-    if (res != 0) {
-        return res;
+                if (human) {
+                    if (rider->listNext == 0) {
+                        rider = rider->unk358;
+                    }
+                    rider->unk228 = MAX(imp, rider->unk228);
+                    if ((r->unk140 & 4) && D_800CCF68 < 8) {
+                        HitRec* tbl = D_800CCE48;
+                        HitRec* h = &tbl[D_800CCF68];
+
+                        h->a = rider->unkAC;
+                        h->b = e->unk0;
+                        h->unkC = (s32)e;
+                        COPY3(h->dir, n);
+                        h->flags = pk;
+                        COPY3(h->v, pc);
+                        h->unk1C = w;
+                        h->t = dep;
+                        if (human > 1) {
+                            D_800CCF68 += Coll_AddPair(h);
+                        } else {
+                            D_800CCF68++;
+                        }
+                    } else {
+                        Racer_HitTrackEdge(rider, n, pk, w, (u8*)e, pc);
+                    }
+                } else if (isProp) {
+                    if (f & 0x20000) {
+                        corner = (cur - step)->n[0] * (s16)(t[0] >> 4) / 4 + (cur - step)->n[2] * (s16)(t[1] >> 4) / 4;
+                        lim = k1;
+                        lim2 = Fix_Mul64(p1[0] - p0[0], t[0]) + Fix_Mul64(p1[2] - p0[2], t[1]);
+                        if ((s32)(corner ^ lim2) >= 0) {
+                            lim = k2;
+                        }
+                        lim = ABS(lim) + 0x4000;
+                        if ((s32)corner < 0) {
+                            lim = -lim;
+                        }
+                        pc[0] += Fix_Mul64(t[0], lim);
+                        pc[2] += Fix_Mul64(t[1], lim);
+                    }
+                    Obj_Translate(r, pc, 0);
+                    if (prop->unk300 == 0) {
+                        prop->unk300 = (s32)e;
+                    }
+                } else {
+                    Obj_Translate(r, pc, 1);
+                    switch (r->unkAC >> 5) {
+                    case 4:
+                        func_800B3344((u8*)&gPoolObj254.items[r->unkAC & 0x1F], NULL, n, -1);
+                        break;
+                    case 1:
+                        ((void (*)(Passenger*, s16*, s32))Racer_HitObstacleSfx)(&gPassengers[r->unkAC & 0x1F], n, pk);
+                        break;
+                    case 2:
+                        {
+                            Obj23C* o = &gPoolObj23C.items[r->unkAC & 0x1F];
+
+                            Racer_HitObstacle((Racer*)o, n, 0, n, (u8*)o + 0xAC, 0);
+                            break;
+                        }
+                    }
+                }
+                res = hit | 0x100;
+                if (!isProp) {
+                    r->u184.flags |= (f & 1) << 4;
+                    return res;
+                }
+            }
+            i++;
+            seg++;
+        } while (i < (s32)cnt);
     }
-    if (near != NULL) {
-        s32 k1;
-        s32 k2;
-
+    if (res == 0 && near != NULL) {
         r->u184.flags |= 0x10;
-        k1 = Plane_SignedDist(near + 8, ((u8*)r->at.node) + 2, ((u8*)r->at.node) + 0x14);
-        k2 = Plane_SignedDist(near + 0x14, ((u8*)r->at.node) + 2, ((u8*)r->at.node) + 0x14);
-        dd = ABS(k1);
-        if (dd <= ABS(k2)) {
-            dd = ABS(k2);
-        }
-        r->u184.flags = (((dd << 3) >> 16) << 8) | (r->u184.flags & 0xFFF000FF);
-        return res;
+        k1 = Plane_SignedDist((u8*)near->p0, (u8*)r->at.node->r0, (u8*)r->at.node->org);
+        k2 = Plane_SignedDist((u8*)near->p1, (u8*)r->at.node->r0, (u8*)r->at.node->org);
+        k1 = ABS(k1);
+        k2 = ABS(k2);
+        dep = k2 < k1 ? k1 : k2;
+        prev = dep * 8 >> 16;
+        r->u184.flags = prev << 8 | (r->u184.flags & 0xFFF000FF);
     }
-    return 0;
+    return res;
 }
+#undef SEL01
+#undef SEL_ADD
+#undef NEG3
+#undef MAX
+#undef EDGE_HEIGHT_AT
+#undef CORNER
+#undef SPEED_HI
+#undef DIST2D
 #undef DIST2D
 #undef NEG3
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_CollideEdges);
-#endif
 
 // Adds collision entry e to table D_800CCE48: if pair (a, b) already exists, with an almost identical direction (>
 // 0xE000) replaces it with the newer one by t, with a non-opposite one adds velocities v. 1: the pair is not in the
