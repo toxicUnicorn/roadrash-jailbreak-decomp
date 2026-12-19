@@ -308,8 +308,8 @@ void Vlc_Follow(Racer* o) {
     switch ((s32)(v >> 5)) {
         case 4:
             r = &gPoolObj254.items[v & 0x1F];
-            if ((u32)(((r->def->unkE & 0xF80) >> 7) - 3) < 3 && (r->unk250 & 0x200)) {
-                r->unk22C = 0x10000;
+            if ((u32)(((r->def->unkE & 0xF80) >> 7) - 3) < 3 && (r->flags & 0x200)) {
+                r->angle = 0x10000;
             }
             break;
         case 3:

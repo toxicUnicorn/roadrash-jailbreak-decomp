@@ -235,16 +235,51 @@ typedef struct {
     /* 0x10 */ Obj23C* P32 items; // NULL — pool not allocated / NULL — пул не виділено
 } Pool23C;
 
-// Pool object gPoolObj254 (0x254 bytes; kind 4 in RacerSub.unk0)
-// Об'єкт пулу gPoolObj254 (0x254 байти; вид 4 у RacerSub.unk0)
+// Pool object gPoolObj254 (0x254 bytes; kind 4 in RacerSub.unk0): a crate, barrel etc. (Props_Step); begins like Racer
+// Об'єкт пулу gPoolObj254 (0x254 байти; вид 4 у RacerSub.unk0): ящик, бочка тощо (Props_Step); початок як у Racer
 typedef struct {
     /* 0x000 */ ModelDef* P32 def;
     /* 0x004 */ u8 pad4[0xAC - 0x4];
     /* 0x0AC */ u16 id; // 0 — free / 0 — вільний
-    /* 0x0AE */ u8 padAE[0x22C - 0xAE];
-    /* 0x22C */ s32 unk22C;
-    /* 0x230 */ u8 pad230[0x250 - 0x230];
-    /* 0x250 */ u32 unk250;
+    /* 0x0AE */ u8 padAE[0xB4 - 0xAE];
+    /* 0x0B4 */ s32 state; // 2 — the spin is kept when it tips onto a side / 2 — обертання лишається, коли об'єкт лягає на бік
+    /* 0x0B8 */ s32 pos[3];
+    /* 0x0C4 */ u8 padC4[0x124 - 0xC4];
+    /* 0x124 */ s32 heading; // angle of rot[3] (4096 per circle) / кут rot[3] (4096 на коло)
+    /* 0x128 */ s32 headingCos;
+    /* 0x12C */ s32 headingSin;
+    /* 0x130 */ u8 pad130[4];
+    /* 0x134 */ s32 restHeight; // distance from the ground point to pos / відстань від точки ґрунту до pos
+    /* 0x138 */ s32 height;
+    /* 0x13C */ u8 pad13C[0x1B0 - 0x13C];
+    /* 0x1B0 */ s16 rot[4][3]; // orientation 4.12 as in Racer; rot[3] — direction of travel / орієнтація 4.12, як у Racer; rot[3] — напрямок руху
+    /* 0x1C8 */ s32 vel[3];
+    /* 0x1D4 */ u8 pad1D4[0x1E0 - 0x1D4];
+    /* 0x1E0 */ s32 speed;
+    /* 0x1E4 */ s32 time; // sliding: braking timer; turning: the angle to stop at / ковзання: таймер гальмування; поворот: кут зупинки
+    /* 0x1E8 */ s32 spin; // speed of angle / швидкість angle
+    /* 0x1EC */ u8 pad1EC[0x1F8 - 0x1EC];
+    /* 0x1F8 */ s32 ground[3]; // point of the ground under the object (Prop_SnapToGround) / точка ґрунту під об'єктом (Prop_SnapToGround)
+    /* 0x204 */ s16 frame[3][3]; // frame on the ground; [1] — normal (Prop_BasisFromFrame) / базис на ґрунті; [1] — нормаль (Prop_BasisFromFrame)
+    /* 0x216 */ u8 pad216[0x21C - 0x216];
+    /* 0x21C */ s32 pitch; // 16.16 radians / 16.16, радіани
+    /* 0x220 */ s32 pitchVel;
+    /* 0x224 */ s32 roll;
+    /* 0x228 */ s32 rollVel;
+    /* 0x22C */ s32 angle; // angle about the axis / кут навколо осі
+    union {
+        struct {
+            /* 0x230 */ s16 basis[3][3]; // orientation before pitch and roll / орієнтація до нахилів pitch і roll
+            /* 0x242 */ u16 turnTime; // remaining time of pitchVel and rollVel / залишок часу дії pitchVel і rollVel
+        } fall; // flag 2 / прапорець 2
+        struct {
+            /* 0x230 */ s16 from[4];
+            /* 0x238 */ u8 pad238[4];
+            /* 0x23C */ s16 to[4];
+        } turn; // quaternions (flag 0x200) / кватерніони (прапорець 0x200)
+    } ori;
+    /* 0x244 */ s32 center[3]; // pos raised by half the height / pos, піднята на половину висоти
+    /* 0x250 */ u32 flags;
 } Obj254;
 
 // Pool gPoolObj254 (0x800CD6C8): Obj254 entries from items upward (items = D_800D1818)

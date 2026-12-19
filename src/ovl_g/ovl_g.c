@@ -26421,22 +26421,6 @@ void Props_Move(s32 dt) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14 (structurally and block by block for the sign of 0x21C, the quaternion interpolation
-// and mask ~0x21): logic matches; `(s16)(x >> 14)` here and `sra 14` + sh in the original give the same 16 bits. The
-// rest of the function was checked only structurally.
-// Props_Step (G): 115 structural mismatches (2026-10-29, from Ghidra). Prototype `void Props_Step(s32 dt);`. Local
-// arrays in the frame are 8-byte aligned (d 0x18, m 0x28, w 0x40, ang 0x50, q 0x58), so m is `s16[3][3]`, not Mat.
-// Remaining: the sign check of angle 0x21C, the order of the bit 0x20 checks after Vec3_DotS, linear quaternion
-// interpolation (in the original `>> 14` is separate from the truncation to s16), the addresses of bases 0x230/0x1B0
-// for gte_ldclmv.
-// Звірено з asm 2026-12-14 (структурно і поблоково для знака 0x21C, інтерполяції кватерніона й маски ~0x21): логіка
-// збігається; `(s16)(x >> 14)` тут і `sra 14` + sh в оригіналі дають однакові 16 бітів. Решту функції звірено лише
-// структурно.
-// Props_Step (G): 115 структурних розбіжностей (2026-10-29, з Ghidra). Прототип `void Props_Step(s32 dt);`. Локальні
-// масиви в кадрі вирівняні на 8 байтів (d 0x18, m 0x28, w 0x40, ang 0x50, q 0x58), тому m — `s16[3][3]`, а не Mat.
-// Лишилось: перевірка знака кута 0x21C, порядок перевірок біта 0x20 після Vec3_DotS, лінійна інтерполяція кватерніона
-// (в оригіналі `>> 14` окремо від обрізання до s16), адреси базисів 0x230/0x1B0 для gte_ldclmv.
 void Prop_BasisFromFrame(u8* r);
 
 // GTE cross product: c = a × b (OP with the first vector as the “matrix”)
@@ -26456,289 +26440,295 @@ void Prop_BasisFromFrame(u8* r);
     ((s16)((0x4000 - (h)) * *(s16*)((e) + 0x230 + (i) * 2) >> 14) +                         \
      (s16)(((*(u32*)((e) + 0x250) & 0x40) ? -(h) : (h)) * *(s16*)((e) + 0x23C + (i) * 2) >> 14))
 
-// Rotation and motion step for list gRacerList[4] (crates, barrels etc.): after a collision (bit 0x100), point 0x244
-// and Prop_SnapToGround; at the start (bit 1), basis 0x230/0x236/0x23C from direction 0x1BC and normal 0x1B6, angles
-// 0x21C/0x224. Without bit 2: either braking and sliding along the normal (Vec3S_Combine / Vec3_Combine,
-// Prop_BasisFromFrame) or (bit 0x200) quaternion rotation toward 0x23C by 0x1E4. With bit 2, free rotation: angles
-// 0x21C/0x224 with speeds 0x220/0x228, tipping onto normal 0x20A (bit 0x20), angle 0x22C; basis 0x1B0 =
-// RotMatrix(angles) × 0x230, gravity 0x9D087. At the end heading 0x124 and its cosine/sine 0x128/0x12C
-// Крок обертання й руху для списку gRacerList[4] (ящики, бочки тощо): після зіткнення (біт 0x100) — точка 0x244 і
-// Prop_SnapToGround; на старті (біт 1) — базис 0x230/0x236/0x23C з напрямку 0x1BC і нормалі 0x1B6, кути 0x21C/0x224.
-// Без біта 2: або гальмування й ковзання по нормалі (Vec3S_Combine / Vec3_Combine, Prop_BasisFromFrame), або (біт
-// 0x200) поворот кватерніоном до 0x23C за 0x1E4. З бітом 2 — вільне обертання: кути 0x21C/0x224 зі швидкостями
-// 0x220/0x228, перекидання на нормаль 0x20A (біт 0x20), кут 0x22C; базис 0x1B0 = RotMatrix(кутів) × 0x230, гравітація
-// 0x9D087. Наприкінці курс 0x124 і його косинус/синус 0x128/0x12C
+// GTE cross product: c = a × b (OP with the first vector as the “matrix”)
+// Векторний добуток на GTE: c = a × b (OP з першим вектором як «матрицею»)
+#define OP_CROSS(a, b, c) \
+    {                     \
+        gte_ldopv1SV(a);  \
+        gte_ldopv2SV(b);  \
+        gte_op12();       \
+        gte_stsv(c);      \
+    }
+#define VEC3_COPY(d, s) \
+    (d)[0] = (s)[0];    \
+    (d)[1] = (s)[1];    \
+    (d)[2] = (s)[2];
+#define VEC3_NEG(v)    \
+    (v)[0] = -(v)[0];  \
+    (v)[1] = -(v)[1];  \
+    (v)[2] = -(v)[2];
+// out = m × a (3×3); the addresses are computed before the matrix is loaded
+// out = m × a (3×3); адреси обчислюються до завантаження матриці
+#define MUL_MAT3(m, a, out)           \
+    {                                 \
+        s16* src = a;                 \
+        s16* dst = out;               \
+                                      \
+        gte_MulMatrix0(m, src, dst);  \
+    }
+// 4096 units per circle to 16.16 radians and back
+// 4096 одиниць на коло в радіани 16.16 і назад
+#define TURN_TO_RAD(x) ((x) * 0x6488 >> 8)
+#define RAD_TO_TURN(x) ((x) * 0x28C >> 16)
+// Sine (c = 0) or cosine (c = 1) of angle a, 16.16
+// Синус (c = 0) чи косинус (c = 1) кута a, 16.16
+#define SINCOS(a, c) (((s16*)gSinCosTbl)[(((a) & 0xFFF) << 1) | (c)] << 4)
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
+#define BASIS(i) (e->ori.fall.basis[i])
+// Component i of the linear interpolation from quaternion ori.turn.from to ori.turn.to with weight h / 0x4000
+// (flag 0x40: to is taken with the opposite sign)
+// Компонента i лінійної інтерполяції від кватерніона ori.turn.from до ori.turn.to з вагою h / 0x4000
+// (прапорець 0x40: to береться з протилежним знаком)
+#define QUAT_LERP(q, e, h, i)                                                        \
+    {                                                                                \
+        s32 wt = h;                                                                  \
+                                                                                     \
+        (q)[i] = ((0x4000 - wt) * (e)->ori.turn.from[i] >> 14) +                     \
+                 ((s16)((e)->flags & 0x40 ? -wt : wt) * (e)->ori.turn.to[i] >> 14);  \
+    }
+
+// Rotation and motion step for list gRacerList[4] (crates, barrels etc.). Flags: 0x100 — after a collision, put the
+// object on the ground; 1 — start: basis and angles from the orientation; 2 — free flight (8 — touching the ground,
+// 0x20 — tipping onto the normal, 0x10 — came to rest); 0x200 — turning between two quaternions; otherwise sliding
+// along the ground until the speed drops below 0x3334. At the end updates the heading and its sine and cosine
+// Крок обертання й руху для списку gRacerList[4] (ящики, бочки тощо). Прапорці: 0x100 — після зіткнення поставити об'єкт
+// на ґрунт; 1 — старт: базис і кути з орієнтації; 2 — вільний політ (8 — торкається ґрунту, 0x20 — лягає на нормаль,
+// 0x10 — зупинився); 0x200 — поворот між двома кватерніонами; інакше ковзає по ґрунту, доки швидкість не впаде нижче
+// 0x3334. Наприкінці оновлює курс, його синус і косинус
 void Props_Step(s32 dt) {
     s32 d[3];
     s16 m[3][3];
     s32 w[3];
     s16 ang[3];
     s16 q[4];
-    RacerList* l = &gRacerList[4];
-    s32 n = *l->lastIndex;
-    u8* e = (u8*)l->first;
-    s16* tbl = (s16*)gSinCosTbl;
+    RacerList* l;
+    Obj254* e;
+    s32 n;
     s32 k;
     s32 t;
-    s32 a;
-    u32 f;
-    u32 msk;
-    u32 neg;
-    s32 z;
-    s32 u;
+    s32 flat;
+    s32 step;
+    s32 neg;
+    s32 drag;
+    s32 s;
+    s32 steep;
     s16 h;
 
-    for (; n >= 0; n--) {
-        if (*(u16*)(e + 0xAC) != 0) {
-            if (*(u32*)(e + 0x250) & 0x100) {
-                Vec3_AddScaledS((s32*)(e + 0xB8), (s16*)(e + 0x1B6), -(*(s32*)(e + 0x138) >> 1), (s32*)(e + 0x244));
+    l = &gRacerList[4];
+    for (n = *l->lastIndex, e = (Obj254*)l->first; n >= 0; n--, e = (Obj254*)((u8*)e + l->stride)) {
+        if (e->id != 0) {
+            if (e->flags & 0x100) {
+                Vec3_AddScaledS(e->pos, e->rot[1], -(e->height >> 1), e->center);
                 func_80037450((Unk36614*)e);
-                Prop_SnapToGround(e);
-                if (!(*(u32*)(e + 0x250) & 2)) {
-                    if (*(u32*)(e + 0x250) & 4) {
-                        Vec3_AddScaledS((s32*)(e + 0x1F8), (s16*)(e + 0x20A), -*(s32*)(e + 0x134), (s32*)(e + 0xB8));
+                Prop_SnapToGround((u8*)e);
+                if (!(e->flags & 2)) {
+                    if (e->flags & 4) {
+                        Vec3_AddScaledS(e->ground, e->frame[1], -e->restHeight, e->pos);
                     } else {
-                        *(s32*)(e + 0xB8) = *(s32*)(e + 0x1F8);
-                        *(s32*)(e + 0xBC) = *(s32*)(e + 0x1FC);
-                        *(s32*)(e + 0xC0) = *(s32*)(e + 0x200);
+                        VEC3_COPY(e->pos, e->ground);
                     }
                 }
-                *(u32*)(e + 0x250) &= ~0x100;
+                e->flags &= ~0x100;
             }
-            if (*(u32*)(e + 0x250) & 1) {
-                k = Vec3_DotS((s16*)(e + 0x1BC), (s16*)(e + 0x230));
-                if (ABS(k) >= 0xF0A4) {
-                    *(s16*)(e + 0x236) = *(s16*)(e + 0x1B6);
-                    *(s16*)(e + 0x238) = *(s16*)(e + 0x1B8);
-                    *(s16*)(e + 0x23A) = *(s16*)(e + 0x1BA);
+            if (e->flags & 1) {
+                k = Vec3_DotS(e->rot[2], BASIS(0));
+                if (ABS(k) > 0xF0A3) {
+                    VEC3_COPY(BASIS(1), e->rot[1]);
                 } else {
-                    Op_Cross(e + 0x1BC, e + 0x230, e + 0x236);
-                    Vec3S_Normalize((s16*)(e + 0x236));
+                    OP_CROSS(e->rot[2], BASIS(0), BASIS(1));
+                    Vec3S_Normalize(BASIS(1));
                 }
-                Op_Cross(e + 0x230, e + 0x236, e + 0x23C);
-                *(s32*)(e + 0x21C) = Fix_ArcSin(k) * 0x6488 >> 8;
-                *(s32*)(e + 0x22C) = 0;
-                *(s16*)(e + 0x210) = *(s16*)(e + 0x23C);
-                *(s16*)(e + 0x212) = *(s16*)(e + 0x23E);
-                *(s16*)(e + 0x214) = *(s16*)(e + 0x240);
-                *(s16*)(e + 0x204) = *(s16*)(e + 0x236);
-                *(s16*)(e + 0x206) = *(s16*)(e + 0x238);
-                *(s16*)(e + 0x208) = *(s16*)(e + 0x23A);
-                *(s32*)(e + 0x224) = (0x400 - Fix_ArcSin(Vec3_DotS((s16*)(e + 0x1B6), (s16*)(e + 0x236)))) * 0x6488 >> 8;
-                Vec3_ScaleS(*(s32*)(e + 0x1E0), (s16*)(e + 0x1C2), (s32*)(e + 0x1C8));
-                Vec3_AddScaledS((s32*)(e + 0xB8), (s16*)(e + 0x1B6), -(*(s32*)(e + 0x138) >> 1), (s32*)(e + 0x244));
-                *(u32*)(e + 0x250) = (*(u32*)(e + 0x250) & ~0x21) | 4;
+                OP_CROSS(BASIS(0), BASIS(1), BASIS(2));
+                e->pitch = TURN_TO_RAD(Fix_ArcSin(k));
+                e->angle = 0;
+                VEC3_COPY(e->frame[2], BASIS(2));
+                VEC3_COPY(e->frame[0], BASIS(1));
+                e->roll = TURN_TO_RAD(0x400 - Fix_ArcSin(Vec3_DotS(e->rot[1], BASIS(1))));
+                Vec3_ScaleS(e->speed, e->rot[3], e->vel);
+                Vec3_AddScaledS(e->pos, e->rot[1], -(e->height >> 1), e->center);
+                e->flags = (e->flags & ~0x21) | 4;
             }
-            f = *(u32*)(e + 0x250);
-            if (f & 2) {
-                if (f & 8) {
-                    if (*(s32*)(e + 0x220) != 0) {
-                        a = *(s32*)(e + 0x21C);
-                        t = a + Fix_Mul64(*(s32*)(e + 0x220), dt);
-                        if ((t > 0 && a > 0) || (t < 0 && a < 0)) {
-                            *(s32*)(e + 0x21C) = t;
+            if (e->flags & 2) {
+                if (e->flags & 8) {
+                    if (e->pitchVel != 0) {
+                        t = e->pitch + Fix_Mul64(e->pitchVel, dt);
+                        if ((t <= 0 && e->pitch >= 0) || (t >= 0 && e->pitch <= 0)) {
+                            e->pitch = 0;
+                            e->pitchVel = 0;
                         } else {
-                            *(s32*)(e + 0x220) = 0;
-                            *(s32*)(e + 0x21C) = 0;
+                            e->pitch = t;
                         }
                     }
-                    z = 1;
-                    k = Vec3_DotS((s16*)(e + 0x236), (s16*)(e + 0x20A));
-                    if ((*(u32*)(e + 0x250) & 0x40) ? k >= 0 : k <= 0) {
-                        if (!(*(u32*)(e + 0x250) & 0x20)) {
-                            *(u32*)(e + 0x250) |= 0x20;
-                            if (*(s32*)(e + 0xB4) != 2) {
-                                *(s32*)(e + 0x1E8) = 0;
+                    flat = 1;
+                    k = Vec3_DotS(BASIS(1), e->frame[1]);
+                    if ((e->flags & 0x20) || ((e->flags & 0x40) ? k >= 0 : k <= 0)) {
+                        if (!(e->flags & 0x20)) {
+                            e->flags |= 0x20;
+                            if (e->state != 2) {
+                                e->spin = 0;
                             }
-                            *(s32*)(e + 0x22C) = 0;
+                            e->angle = 0;
                         }
-                    }
-                    if (*(u32*)(e + 0x250) & 0x20) {
-                        k = Vec3_DotS((s16*)(e + 0x230), (s16*)(e + 0x20A));
-                        neg = (u32)Vec3_DotS((s16*)(e + 0x23C), (s16*)(e + 0x20A)) >> 31;
+                        k = Vec3_DotS(BASIS(0), e->frame[1]);
+                        neg = Vec3_DotS(BASIS(2), e->frame[1]) < 0;
                         if (ABS(k) >= 0x199A) {
-                            Vec3S_AddScaled((s16*)(e + 0x230), (s16*)(e + 0x20A), -k, w);
-                            *(s16*)(e + 0x230) = w[0] >> 4;
-                            *(s16*)(e + 0x232) = w[1] >> 4;
-                            z = 0;
-                            *(s16*)(e + 0x234) = w[2] >> 4;
+                            Vec3S_AddScaled(BASIS(0), e->frame[1], -k, w);
+                            BASIS(0)[0] = w[0] >> 4;
+                            BASIS(0)[1] = w[1] >> 4;
+                            BASIS(0)[2] = w[2] >> 4;
+                            flat = 0;
                         } else {
-                            Op_Cross(e + 0x236, e + 0x20A, e + 0x230);
+                            OP_CROSS(BASIS(1), e->frame[1], BASIS(0));
                             if (neg) {
-                                *(s16*)(e + 0x230) = -*(s16*)(e + 0x230);
-                                *(s16*)(e + 0x232) = -*(s16*)(e + 0x232);
-                                *(s16*)(e + 0x234) = -*(s16*)(e + 0x234);
+                                VEC3_NEG(BASIS(0));
                             }
                         }
-                        Vec3S_Normalize((s16*)(e + 0x230));
-                        Op_Cross(e + 0x20A, e + 0x230, e + 0x236);
-                        if (z == 0) {
-                            Vec3S_Normalize((s16*)(e + 0x236));
+                        Vec3S_Normalize(BASIS(0));
+                        OP_CROSS(e->frame[1], BASIS(0), BASIS(1));
+                        if (!flat) {
+                            Vec3S_Normalize(BASIS(1));
                         }
-                        Op_Cross(e + 0x230, e + 0x236, e + 0x23C);
+                        OP_CROSS(BASIS(0), BASIS(1), BASIS(2));
                         if (neg) {
-                            *(s16*)(e + 0x23C) = -*(s16*)(e + 0x23C);
-                            *(s16*)(e + 0x23E) = -*(s16*)(e + 0x23E);
-                            *(s16*)(e + 0x240) = -*(s16*)(e + 0x240);
-                            *(s16*)(e + 0x236) = -*(s16*)(e + 0x236);
-                            *(s16*)(e + 0x238) = -*(s16*)(e + 0x238);
-                            *(s16*)(e + 0x23A) = -*(s16*)(e + 0x23A);
+                            VEC3_NEG(BASIS(2));
+                            VEC3_NEG(BASIS(1));
                         }
                     }
-                    k = 0;
-                    if (*(s32*)(e + 0x1E8) == 0 && *(s32*)(e + 0x220) == 0 && z != 0) {
-                        *(u32*)(e + 0x250) |= 0x10;
+                    if (e->spin == 0 && e->pitchVel == 0 && flat) {
+                        e->flags |= 0x10;
                     }
+                    drag = 0;
                 } else {
-                    u = *(u16*)(e + 0x242);
-                    if (u != 0) {
-                        if (dt >= u) {
-                            *(u16*)(e + 0x242) = 0;
+                    if (e->ori.fall.turnTime != 0) {
+                        if (dt < e->ori.fall.turnTime) {
+                            step = dt;
+                            e->ori.fall.turnTime -= dt;
                         } else {
-                            *(u16*)(e + 0x242) -= dt;
-                            u = dt;
+                            step = e->ori.fall.turnTime;
+                            e->ori.fall.turnTime = 0;
                         }
-                        if (*(s32*)(e + 0x220) != 0) {
-                            *(s32*)(e + 0x21C) += Fix_Mul64(*(s32*)(e + 0x220), u);
+                        if (e->pitchVel != 0) {
+                            e->pitch += Fix_Mul64(e->pitchVel, step);
                         }
-                        if (*(s32*)(e + 0x228) != 0) {
-                            *(s32*)(e + 0x224) += Fix_Mul64(*(s32*)(e + 0x228), u);
+                        if (e->rollVel != 0) {
+                            e->roll += Fix_Mul64(e->rollVel, step);
                         }
                     }
-                    *(s32*)(e + 0x1E8) = Fix_Mul64(0xFEB8, *(s32*)(e + 0x1E8));
-                    k = Fix_Mul64(gEnvTuning.brakeDrag, dt);
+                    e->spin = Fix_Mul64(0xFEB8, e->spin);
+                    drag = Fix_Mul64(gEnvTuning.brakeDrag, dt);
                 }
-                if (*(s32*)(e + 0x1E8) != 0) {
-                    t = *(s32*)(e + 0x22C) + Fix_Mul64(*(s32*)(e + 0x1E8), dt);
-                    *(s32*)(e + 0x22C) = t;
-                    if (t >= 0x6487E) {
-                        *(s32*)(e + 0x22C) = t - 0x6487E;
-                    } else if (t <= -0x6487E) {
-                        *(s32*)(e + 0x22C) = t + 0x6487E;
+                if (e->spin != 0) {
+                    e->angle += Fix_Mul64(e->spin, dt);
+                    if (e->angle >= 0x6487E) {
+                        e->angle -= 0x6487E;
+                    } else if (e->angle <= -0x6487E) {
+                        e->angle += 0x6487E;
                     }
-                    if (*(u32*)(e + 0x250) & 0x20) {
-                        if (*(s32*)(e + 0x22C) >= 0x595C) {
-                            *(s32*)(e + 0x22C) = 0x595C;
-                            *(s32*)(e + 0x1E8) = 0;
+                    if (e->flags & 0x20) {
+                        if (e->angle >= 0x595C) {
+                            e->angle = 0x595C;
+                            e->spin = 0;
                         }
                     } else {
-                        u = (u32)(*(s32*)(e + 0x22C) * 0xA3) >> 14 & 0xFFF;
-                        h = tbl[u * 2];
-                        a = tbl[(u << 1) | 1] << 4;
-                        Vec3S_CombineToS((s16*)(e + 0x210), (s16*)(e + 0x204), (s16*)(e + 0x23C), a, h * 16);
-                        Vec3S_CombineToS((s16*)(e + 0x210), (s16*)(e + 0x204), (s16*)(e + 0x236), h * -16, a);
+                        t = (u32)(e->angle * 0xA3) >> 14;
+                        k = SINCOS(t, 1);
+                        s = SINCOS(t, 0);
+                        Vec3S_CombineToS(e->frame[2], e->frame[0], BASIS(2), k, s);
+                        Vec3S_CombineToS(e->frame[2], e->frame[0], BASIS(1), -s, k);
                     }
                 }
-                if ((*(u32*)(e + 0x250) & 0x20) && *(s32*)(e + 0x22C) != 0) {
-                    h = *(s32*)(e + 0x22C) * 0x28C >> 16;
+                if ((e->flags & 0x20) && e->angle != 0) {
+                    t = RAD_TO_TURN(e->angle);
                 } else {
-                    h = 0;
+                    t = 0;
                 }
-                ang[1] = -(s16)(*(s32*)(e + 0x21C) * 0x28C >> 16);
-                ang[0] = -h;
-                ang[2] = -(s16)(*(s32*)(e + 0x224) * 0x28C >> 16);
+                ang[0] = -t;
+                ang[1] = -RAD_TO_TURN(e->pitch);
+                ang[2] = -RAD_TO_TURN(e->roll);
                 RotMatrix(ang, (Mat*)m);
-                gte_SetRotMatrix(m);
-                gte_ldclmv(e + 0x230);
-                gte_rtir();
-                gte_stclmv(e + 0x1B0);
-                gte_ldclmv(e + 0x232);
-                gte_rtir();
-                gte_stclmv(e + 0x1B2);
-                gte_ldclmv(e + 0x234);
-                gte_rtir();
-                gte_stclmv(e + 0x1B4);
-                *(s32*)(e + 0x1C8) -= Fix_Mul64(k, *(s32*)(e + 0x1C8));
-                *(s32*)(e + 0x1CC) -= Fix_Mul64(k, *(s32*)(e + 0x1CC)) - Fix_Mul64(0x9D087, dt);
-                *(s32*)(e + 0x1D0) -= Fix_Mul64(k, *(s32*)(e + 0x1D0));
-                *(s32*)(e + 0x1E0) = Vec3_Len((s32*)(e + 0x1C8));
-                if (*(s32*)(e + 0x1E0) != 0) {
-                    Vec3_ScaleToS(RECIP_SIGNED(*(s32*)(e + 0x1E0)), (s32*)(e + 0x1C8), (s16*)(e + 0x1C2));
+                MUL_MAT3(m, BASIS(0), e->rot[0]);
+                e->vel[0] -= Fix_Mul64(drag, e->vel[0]);
+                e->vel[1] -= Fix_Mul64(drag, e->vel[1]) - Fix_Mul64(0x9D087, dt);
+                e->vel[2] -= Fix_Mul64(drag, e->vel[2]);
+                e->speed = Vec3_Len(e->vel);
+                if (e->speed != 0) {
+                    Vec3_ScaleToS(RECIP_SIGNED(e->speed), e->vel, e->rot[3]);
                 }
-                *(s32*)(e + 0x1E4) += dt;
-            } else {
-                if (f & 0x200) {
-                    if (*(s32*)(e + 0x1E8) != 0) {
-                        t = *(s32*)(e + 0x22C) + Fix_Mul64(*(s32*)(e + 0x1E8), dt);
-                        *(s32*)(e + 0x22C) = t;
-                        if (t < 0x10000) {
-                            h = t >> 2;
-                            q[0] = Q_LERP(e, h, 0);
-                            q[1] = Q_LERP(e, h, 1);
-                            q[2] = Q_LERP(e, h, 2);
-                            q[3] = Q_LERP(e, h, 3);
-                            Quat_Normalize(q);
-                            if (*(s32*)(e + 0x1E4) <= *(s32*)(e + 0x22C)) {
-                                *(s32*)(e + 0x1E8) = 0;
-                                *(u32*)(e + 0x250) |= 0x1000;
-                            }
-                        } else {
-                            q[0] = *(s16*)(e + 0x23C);
-                            q[1] = *(s16*)(e + 0x23E);
-                            q[2] = *(s16*)(e + 0x240);
-                            q[3] = *(s16*)(e + 0x242);
-                            *(s32*)(e + 0x1E8) = 0;
-                            *(u32*)(e + 0x250) |= 0x1800;
+                e->time += dt;
+            } else if (e->flags & 0x200) {
+                if (e->spin != 0) {
+                    e->angle += Fix_Mul64(e->spin, dt);
+                    if (e->angle < 0x10000) {
+                        h = e->angle >> 2;
+                        QUAT_LERP(q, e, h, 0);
+                        QUAT_LERP(q, e, h, 1);
+                        QUAT_LERP(q, e, h, 2);
+                        QUAT_LERP(q, e, h, 3);
+                        Quat_Normalize(q);
+                        if (e->angle >= e->time) {
+                            e->spin = 0;
+                            e->flags |= 0x1000;
                         }
-                        func_8007198C(q, (Mat*)(e + 0x1B0));
-                        func_8008BA18((Racer*)e);
-                    }
-                    if (*(u32*)(e + 0x250) & 0x400) {
-                        *(u32*)(e + 0x250) &= ~0x400;
-                    } else if (*(s32*)(e + 0x1E8) == 0) {
-                        *(u32*)(e + 0x250) &= ~0x200;
-                    }
-                } else {
-                    if (*(s32*)(e + 0x1E0) >= 0x3334) {
-                        t = *(s32*)(e + 0x1E4) - dt;
-                        *(s32*)(e + 0x1E4) = t;
-                        if (t < 0) {
-                            t = 0;
-                        }
-                        msk = -(*(s16*)(e + 0x20C) >= 0xDDC);
-                        *(s32*)(e + 0x1E4) = t;
-                        *(s32*)(e + 0x1E4) = (msk & (t - 0x10000)) + 0x10000;
-                        Vec3S_Combine(e + 0x210, e + 0x204, (u8*)d, Fix_Mul64(*(s16*)(e + 0x212) << 4, 0x9D087),
-                                      Fix_Mul64(*(s16*)(e + 0x206) << 4, 0x9D087));
-                        Vec3_Combine(d, (s32*)(e + 0x1C8), d, Fix_Mul64(*(s32*)(e + 0x1E4), dt), Fix_Mul64(msk & 0xFFFF0000, dt));
-                        *(s32*)(e + 0x1C8) += d[0];
-                        *(s32*)(e + 0x1CC) += d[1];
-                        *(s32*)(e + 0x1D0) += d[2];
-                        *(s32*)(e + 0x1E0) = Vec3_Len((s32*)(e + 0x1C8));
-                        t = 0;
-                        if (*(s32*)(e + 0x1E4) > 0) {
-                            t = *(s32*)(e + 0x1E4) - dt;
-                        }
-                        *(s32*)(e + 0x1E4) = t;
-                        Vec3_ScaleToS(RECIP_SIGNED(*(s32*)(e + 0x1E0)), (s32*)(e + 0x1C8), (s16*)(e + 0x1C2));
-                        if (*(u32*)(e + 0x250) & 0x80) {
-                            Op_Cross(e + 0x204, e + 0x20A, e + 0x210);
-                            Vec3S_Normalize((s16*)(e + 0x210));
-                            Op_Cross(e + 0x20A, e + 0x210, e + 0x204);
-                            *(u32*)(e + 0x250) &= ~0x80;
-                        }
-                        Prop_BasisFromFrame(e);
                     } else {
-                        *(s32*)(e + 0x1E8) = 0;
-                        *(s32*)(e + 0x1E0) = 0;
-                        *(s32*)(e + 0x1D0) = 0;
-                        *(s32*)(e + 0x1CC) = 0;
-                        *(s32*)(e + 0x1C8) = 0;
+                        q[0] = e->ori.turn.to[0];
+                        q[1] = e->ori.turn.to[1];
+                        q[2] = e->ori.turn.to[2];
+                        q[3] = e->ori.turn.to[3];
+                        e->spin = 0;
+                        e->flags |= 0x1800;
                     }
+                    func_8007198C(q, (Mat*)e->rot);
+                    func_8008BA18((Racer*)e);
                 }
+                if (e->flags & 0x400) {
+                    e->flags &= ~0x400;
+                } else if (e->spin == 0) {
+                    e->flags &= ~0x200;
+                }
+            } else if (e->speed >= 0x3334) {
+                t = e->time - dt;
+                e->time = t;
+                if (t < 0) {
+                    t = 0;
+                }
+                e->time = t;
+                steep = e->frame[1][1] >= 0xDDC;
+                e->time = SEL01(steep, 0x10000, t);
+                Vec3S_Combine(e->frame[2], e->frame[0], d, Fix_Mul64(e->frame[2][1] << 4, 0x9D087),
+                              Fix_Mul64(e->frame[0][1] << 4, 0x9D087));
+                Vec3_Combine(d, e->vel, d, Fix_Mul64(e->time, dt), Fix_Mul64(SEL01(steep, 0, -0x10000), dt));
+                e->vel[0] += d[0];
+                e->vel[1] += d[1];
+                e->vel[2] += d[2];
+                e->speed = Vec3_Len(e->vel);
+                e->time = e->time > 0 ? e->time - dt : 0;
+                Vec3_ScaleToS(RECIP_SIGNED(e->speed), e->vel, e->rot[3]);
+                if (e->flags & 0x80) {
+                    OP_CROSS(e->frame[0], e->frame[1], e->frame[2]);
+                    Vec3S_Normalize(e->frame[2]);
+                    OP_CROSS(e->frame[1], e->frame[2], e->frame[0]);
+                    e->flags &= ~0x80;
+                }
+                Prop_BasisFromFrame((u8*)e);
+            } else {
+                e->vel[0] = e->vel[1] = e->vel[2] = e->speed = e->spin = 0;
             }
-            *(s32*)(e + 0x124) = Fix_Atan2(*(s16*)(e + 0x1C2) << 4, *(s16*)(e + 0x1C6) << 4);
-            *(s32*)(e + 0x128) = tbl[((*(s32*)(e + 0x124) & 0xFFF) << 1) | 1] << 4;
-            *(s32*)(e + 0x12C) = tbl[(*(s32*)(e + 0x124) & 0xFFF) << 1] << 4;
+            e->heading = Fix_Atan2(e->rot[3][0] << 4, e->rot[3][2] << 4);
+            e->headingCos = Trig_CosInl(e->heading);
+            e->headingSin = Trig_SinInl(e->heading);
         }
-        e += l->stride;
     }
 }
-#undef Op_Cross
-#undef Q_LERP
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Props_Step);
-#endif
+#undef OP_CROSS
+#undef VEC3_COPY
+#undef VEC3_NEG
+#undef MUL_MAT3
+#undef TURN_TO_RAD
+#undef RAD_TO_TURN
+#undef SINCOS
+#undef SEL01
+#undef BASIS
+#undef QUAT_LERP
 
 // Recovery after a collision: takes the point and normal from Road_FindContact (bit 0 in 0x184, result in 0x218) or
 // from segment 0x154; with a negative result and zero speed sets 0x1E0 = 0x1C9C4. If the result is not negative and the
@@ -32348,18 +32338,18 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
     }
     slide = 1;
     if (mode == 1) {
-        if (*(s32*)(r + 0x1E4) <= 0x7FFF || (((Obj254*)r)->unk250 & 8)) {
+        if (*(s32*)(r + 0x1E4) <= 0x7FFF || (((Obj254*)r)->flags & 8)) {
             d = Vec3_DotS((s16*)(r + 0x1C2), n);
             d = MaxInl(d, -0xE666);
-            fl = ((Obj254*)r)->unk250;
+            fl = ((Obj254*)r)->flags;
             if (fl & 0x10) {
-                ((Obj254*)r)->unk250 = fl & ~0xA;
+                ((Obj254*)r)->flags = fl & ~0xA;
                 Basis_OrthoFromX(r);
                 *(s32*)(r + 0x1E4) = 0x30000;
             } else {
                 if (!(fl & 8)) {
                     if (Vec3_DotS((s16*)(r + 0x236), (s16*)(r + 0x20A)) < 0) {
-                        ((Obj254*)r)->unk250 |= 0x40;
+                        ((Obj254*)r)->flags |= 0x40;
                     }
                     if (*(s32*)(r + 0x21C) == 0) {
                         *(s32*)(r + 0x220) = 0;
@@ -32375,7 +32365,7 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
 
                         *(s32*)(r + 0x1E8) = w > 0 ? MaxInl(w, 0x50000) : MinInl(w, -0x50000);
                     }
-                    ((Obj254*)r)->unk250 |= 8;
+                    ((Obj254*)r)->flags |= 8;
                 }
                 d /= 2;
             }
