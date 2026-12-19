@@ -1680,10 +1680,15 @@ s32 Str_ParseCsvInts(u8* s, s16* out) {
 // HUD element (0x24 bytes) in the gPlayerStrips objects
 // Елемент HUD (0x24 байти) в об'єктах gPlayerStrips
 typedef struct {
-    /* 0x00 */ u8 pad0[0x18];
+    /* 0x00 */ u8 pad0[4];
+    /* 0x04 */ u8 r;
+    /* 0x05 */ u8 g;
+    /* 0x06 */ u8 b;
+    /* 0x07 */ u8 pad7[0x18 - 0x7];
     /* 0x18 */ u16 x;
     /* 0x1A */ u16 y;
-    /* 0x1C */ u8 pad1C[4];
+    /* 0x1C */ u16 w;
+    /* 0x1E */ u16 h;
     /* 0x20 */ u8 kind; // kind from DASH*.CSV (0 — image) / вид із DASH*.CSV (0 — зображення)
     /* 0x21 */ s8 img; // index into D_800D45D0, negative — no image / індекс у D_800D45D0, від'ємний — без зображення
     /* 0x22 */ s16 flip;
@@ -1703,18 +1708,25 @@ typedef struct {
     /* 0x00 */ s32 unk0;
     /* 0x04 */ s32 x;
     /* 0x08 */ s32 y;
-    /* 0x0C */ u8 padC[0xC];
+    /* 0x0C */ s32 unkC;
+    /* 0x10 */ s32 unk10;
+    /* 0x14 */ u8 pad14[4];
     /* 0x18 */ s32 w;
     /* 0x1C */ s32 h;
 } DashRect;
 // Player entry in D_800D6358 (0x48 bytes)
 // Запис гравця в D_800D6358 (0x48 байтів)
 typedef struct {
-    /* 0x00 */ u8 pad0[8];
+    /* 0x00 */ s32 unk0;
+    /* 0x04 */ s32 unk4;
     /* 0x08 */ s32 a[5];
-    /* 0x1C */ u8 pad1C[0x2C - 0x1C];
+    /* 0x1C */ s32 unk1C;
+    /* 0x20 */ s32 unk20;
+    /* 0x24 */ s32 unk24;
+    /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 b[5];
-    /* 0x40 */ u8 pad40[8];
+    /* 0x40 */ s32 unk40;
+    /* 0x44 */ s32 unk44;
 } Dash48;
 extern DashRect D_800D6198[][7];
 extern Dash48 D_800D6358[];
@@ -2150,160 +2162,153 @@ void Prim_MakeTile(TileRect* t, u8* rgb) {
     t->wh = t->w | (t->h << 16);
 }
 
-#ifdef NON_MATCHING
-// Hud_InitPlayers (ovl_i, HUD init for the players: reset of D_800D6198/D_800D6358/D_800D4A60, sprite images
-// Sprite_SetImage, record time Hud_DrawTime (·256/300), digit colors): first draft, 365/385.
-// The original keeps D_800D4620 and D_800D4620 + 0xA0 in fp/s7, and offsets i·0xE0/0x48/0x58 on the stack (frame 0x50).
-// Checked against asm 2026-12-14: logic matches.
-// Hud_InitPlayers (ovl_i, ініціалізація HUD гравців: скидання D_800D6198/D_800D6358/D_800D4A60, зображення спрайтів
-// Sprite_SetImage, час рекорду Hud_DrawTime (·256/300), кольори цифр): перша чернетка, 365/385.
-// Оригінал тримає D_800D4620 і D_800D4620 + 0xA0 у fp/s7, а зсуви i·0xE0/0x48/0x58 — у стеку (кадр 0x50).
-// Звірено з asm 2026-12-14: логіка збігається.
+typedef struct {
+    s32 on;
+} HudFlag;
+
 extern s32 D_8005ACC8;
 extern s32 D_800D4A60[][0x16];
 extern s32 D_8005B380[];
-extern u8 D_800D4620[];
-extern u8 D_800D46E0[];
+extern DigitImg D_800D4620[];
 extern s32 D_80053A88[][0x2C];
-extern s32 D_8005ACE4[];
+extern HudFlag D_8005ACE4[];
 
-#define SPR(o) ((HudSpr*)(h + (o)))
-
+// Prepares the HUD of every player at race start: clears the dashboard rectangles, entry D_800D6358, state D_800D4A60
+// and distance D_8005B380; gives the images from D_800D4620 to the digits of the four timers (elements 53, 60, 67, 74 —
+// five digits and two separators each) and to the frames; after Hud_LinkPrims colors the frame tiles, shows the record
+// and lap times in the time modes and dims the record digits
+// Готує HUD кожного гравця на початку гонки: очищає прямокутники панелі, запис D_800D6358, стан D_800D4A60 і відстань
+// D_8005B380; дає зображення з D_800D4620 цифрам чотирьох таймерів (елементи 53, 60, 67, 74 — по п'ять цифр і два
+// роздільники) та рамкам; після Hud_LinkPrims фарбує плитки рамок, у режимах на час показує рекорд і час кола й
+// приглушує цифри рекорду
 void Hud_InitPlayers(void) {
-    u8 c[4] = { 0x63, 0x84, 0x94, 0x00 };
+    u8 c[4] = {0x63, 0x84, 0x94, 0x00};
     s32 i;
     s32 j;
-    u8* h;
-    u8* img = D_800D4620;
-    u8* mini = img + 0xA0;
-    s32 v;
-    s32* dr;
-    s32* pr;
+    HudFlag* fl;
+    s32* dist;
+    s32* st;
+    Dash48* d;
+    DashRect* dr;
+    HudSpr* h;
 
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-        h = (u8*)gPlayerStrips[i];
-        dr = (s32*)D_800D6198[i]; // 7 DashRect rectangles of 8 words each / 7 прямокутників DashRect по 8 слів
-        pr = (s32*)&D_800D6358[i]; // Dash48 as an array of words / Dash48 як масив слів
-        dr[0] = 0;
-        dr[4] = 0;
-        dr[3] = 0;
-        dr[0x18] = 0;
-        dr[0x1C] = 0;
-        dr[0x1B] = 0;
-        dr[0x20] = 0;
-        dr[0x24] = 0;
-        dr[0x23] = 0;
-        dr[8] = 0;
-        dr[0xC] = 0;
-        dr[0xB] = 0;
-        pr[7] = 0x11;
-        pr[8] = 0x1E;
-        pr[0x10] = 0x1F;
-        pr[0] = 0;
-        pr[1] = 0;
-        pr[9] = 0;
-        pr[0xA] = 0;
-        D_800D4A60[i][0] = 0;
-        pr[0x11] = 0x2C;
-        D_800D4A60[i][1] = 0;
-        D_800D4A60[i][2] = 0;
-        D_800D4A60[i][3] = 0;
-        D_8005B380[i] = 0;
-        D_800D4A60[i][4] = 0;
-        D_800D4A60[i][5] = 0;
-        D_800D4A60[i][0xC] = 0;
-        D_800D4A60[i][8] = 0;
-        D_800D4A60[i][0xD] = 0;
-        D_800D4A60[i][6] = 0;
-        D_800D4A60[i][0xF] = 0;
-        D_800D4A60[i][9] = 0;
-        D_800D4A60[i][0xE] = 0;
-        D_800D4A60[i][7] = 0;
-        D_800D4A60[i][0xA] = 0;
-        D_800D4A60[i][0xB] = 0;
-        D_800D4A60[i][0x15] = -1;
-        D_800D4A60[i][0x10] = 0;
-        D_800D4A60[i][0x11] = -1;
-        D_800D4A60[i][0x12] = -1;
-        D_800D4A60[i][0x13] = -1;
-        D_800D4A60[i][0x14] = -1;
+        dist = &D_8005B380[i];
+        st = D_800D4A60[i];
+        dr = D_800D6198[i];
+        h = (HudSpr*)gPlayerStrips[i];
+        dr[0].unk0 = 0;
+        dr[0].unk10 = 0;
+        dr[0].unkC = 0;
+        dr[3].unk0 = 0;
+        dr[3].unk10 = 0;
+        dr[3].unkC = 0;
+        dr[4].unk0 = 0;
+        dr[4].unk10 = 0;
+        dr[4].unkC = 0;
+        dr[1].unk0 = 0;
+        dr[1].unk10 = 0;
+        dr[1].unkC = 0;
+        d = &D_800D6358[i];
+        d->unk1C = 0x11;
+        d->unk20 = 0x1E;
+        d->unk40 = 0x1F;
+        d->unk0 = 0;
+        d->unk4 = 0;
+        d->unk24 = 0;
+        d->unk28 = 0;
+        d->unk44 = 0x2C;
+        st[0] = 0;
+        st[1] = 0;
+        st[2] = 0;
+        st[3] = 0;
+        *dist = 0;
+        st[4] = 0;
+        st[5] = 0;
+        st[12] = 0;
+        st[8] = 0;
+        st[13] = 0;
+        st[6] = 0;
+        st[15] = 0;
+        st[9] = 0;
+        st[14] = 0;
+        st[7] = 0;
+        st[10] = 0;
+        st[11] = 0;
+        st[21] = -1;
+        st[16] = 0;
+        st[17] = -1;
+        st[18] = -1;
+        st[19] = -1;
+        st[20] = -1;
         for (j = 0; j < 5; j++) {
-            Sprite_SetImage(SPR(0x774 + j * 0x24), img);
-            Sprite_SetImage(SPR(0x870 + j * 0x24), img);
-            Sprite_SetImage(SPR(0x96C + j * 0x24), img);
-            Sprite_SetImage(SPR(0xA68 + j * 0x24), img);
+            Sprite_SetImage((Unk13AF8*)&h[53 + j], (u8*)&D_800D4620[0]);
+            Sprite_SetImage((Unk13AF8*)&h[60 + j], (u8*)&D_800D4620[0]);
+            Sprite_SetImage((Unk13AF8*)&h[67 + j], (u8*)&D_800D4620[0]);
+            Sprite_SetImage((Unk13AF8*)&h[74 + j], (u8*)&D_800D4620[0]);
         }
-        Sprite_SetImage(SPR(0x828), mini);
-        Sprite_SetImage(SPR(0x84C), mini);
-        Sprite_SetImage(SPR(0x924), mini);
-        Sprite_SetImage(SPR(0x948), mini);
-        Sprite_SetImage(SPR(0xA20), mini);
-        Sprite_SetImage(SPR(0xA44), mini);
-        Sprite_SetImage(SPR(0x384), mini + 0x2E0);
-        Sprite_SetImage(SPR(0x438), mini + 0x2E0);
-        Sprite_SetImage(SPR(0x57C), mini + 0x2E0);
-        Sprite_SetImage(SPR(0x630), mini + 0x2E0);
-        Sprite_SetImage(SPR(0xEA0), mini + 0x30);
-        Sprite_SetImage(SPR(0x2AC), D_800D46E0);
-        Sprite_SetImage(SPR(0x318), D_800D46E0);
-        Sprite_SetImage(SPR(0x3CC), D_800D46E0);
-        Sprite_SetImage(SPR(0x4A4), D_800D46E0);
-        Sprite_SetImage(SPR(0x510), D_800D46E0);
-        Sprite_SetImage(SPR(0x5C4), D_800D46E0);
+        Sprite_SetImage((Unk13AF8*)&h[58], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[59], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[65], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[66], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[72], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[73], (u8*)&D_800D4620[10]);
+        Sprite_SetImage((Unk13AF8*)&h[25], (u8*)&D_800D4620[56]);
+        Sprite_SetImage((Unk13AF8*)&h[30], (u8*)&D_800D4620[56]);
+        Sprite_SetImage((Unk13AF8*)&h[39], (u8*)&D_800D4620[56]);
+        Sprite_SetImage((Unk13AF8*)&h[44], (u8*)&D_800D4620[56]);
+        Sprite_SetImage((Unk13AF8*)&h[104], (u8*)&D_800D4620[13]);
+        Sprite_SetImage((Unk13AF8*)&h[19], (u8*)&D_800D4620[12]);
+        Sprite_SetImage((Unk13AF8*)&h[22], (u8*)&D_800D4620[12]);
+        Sprite_SetImage((Unk13AF8*)&h[27], (u8*)&D_800D4620[12]);
+        Sprite_SetImage((Unk13AF8*)&h[33], (u8*)&D_800D4620[12]);
+        Sprite_SetImage((Unk13AF8*)&h[36], (u8*)&D_800D4620[12]);
+        Sprite_SetImage((Unk13AF8*)&h[41], (u8*)&D_800D4620[12]);
     }
     Hud_LinkPrims();
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-        h = (u8*)gPlayerStrips[i];
-        Prim_MakeTile((TileRect*)(h + 0x2AC), c);
-        Prim_MakeTile((TileRect*)(h + 0x318), c);
-        Prim_MakeTile((TileRect*)(h + 0x3CC), c);
-        Prim_MakeTile((TileRect*)(h + 0x4A4), c);
-        Prim_MakeTile((TileRect*)(h + 0x510), c);
-        Prim_MakeTile((TileRect*)(h + 0x5C4), c);
-        v = *(u16*)(h + 0x2CA);
-        *(u16*)(h + 0x40E) = v;
-        *(u16*)(h + 0x35A) = v;
-        *(u16*)(h + 0x2EE) = v;
-        *(u16*)(h + 0x606) = v;
-        *(u16*)(h + 0x552) = v;
-        *(u16*)(h + 0x4E6) = v;
+        h = (HudSpr*)gPlayerStrips[i];
+        Prim_MakeTile((TileRect*)&h[19], c);
+        Prim_MakeTile((TileRect*)&h[22], c);
+        Prim_MakeTile((TileRect*)&h[27], c);
+        Prim_MakeTile((TileRect*)&h[33], c);
+        Prim_MakeTile((TileRect*)&h[36], c);
+        Prim_MakeTile((TileRect*)&h[41], c);
+        h[34].h = h[37].h = h[42].h = h[20].h = h[23].h = h[28].h = h[19].h;
         if ((gGameState->raceMode & 4) && gGameState->raceMode != 0x24) {
-            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][3] << 8) / 300, h + 0x870, D_800D4620);
-            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][0] << 8) / 300, h + 0x96C, D_800D4620);
-            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][0] << 8) / 300, h + 0xA68, D_800D4620);
+            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][3] << 8) / 300, (Unk13AF8*)&h[60], D_800D4620);
+            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][0] << 8) / 300, (Unk13AF8*)&h[67], D_800D4620);
+            Hud_DrawTime((D_80053A88[gGameState->course - 0x38][0] << 8) / 300, (Unk13AF8*)&h[74], D_800D4620);
         }
         if (gGameState->raceMode == 0x2C || gGameState->raceMode == 0x24) {
-            Hud_DrawTime((D_8005ACC8 << 8) / 300, h + 0x774, D_800D4620);
+            Hud_DrawTime((D_8005ACC8 << 8) / 300, (Unk13AF8*)&h[53], D_800D4620);
         }
         for (j = 0; j < 5; j++) {
-            h[0x96C + j * 0x24 + 4] = 0x80;
-            h[0x96C + j * 0x24 + 5] = 0x80;
-            h[0x96C + j * 0x24 + 6] = 0;
-            h[0xA68 + j * 0x24 + 4] = 0x81;
-            h[0xA68 + j * 0x24 + 5] = 0x80;
-            h[0xA68 + j * 0x24 + 6] = 0;
+            h[67 + j].r = 0x80;
+            h[67 + j].g = 0x80;
+            h[67 + j].b = 0;
+            h[74 + j].r = 0x81;
+            h[74 + j].g = 0x80;
+            h[74 + j].b = 0;
         }
-        h[0xA24] = 0x80;
-        h[0xA25] = 0x80;
-        h[0xA26] = 0;
-        h[0xA48] = 0x80;
-        h[0xA49] = 0x80;
-        h[0xA4A] = 0;
-        h[0xB20] = 0x80;
-        h[0xB21] = 0x80;
-        h[0xB22] = 0;
-        h[0xB44] = 0x80;
-        h[0xB45] = 0x80;
-        h[0xB46] = 0;
-        D_8005ACE4[i] = 0;
+        h[72].r = 0x80;
+        h[72].g = 0x80;
+        h[72].b = 0;
+        h[73].r = 0x80;
+        h[73].g = 0x80;
+        h[73].b = 0;
+        h[79].r = 0x80;
+        h[79].g = 0x80;
+        h[79].b = 0;
+        h[80].r = 0x80;
+        h[80].g = 0x80;
+        h[80].b = 0;
+        fl = &D_8005ACE4[i];
+        fl->on = 0;
     }
     func_8005EC20();
 }
 
-#undef SPR
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Hud_InitPlayers);
-#endif
 
 void func_8006068C(void) {
     s32 n = gGameState->numPlayers;
