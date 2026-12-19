@@ -13,8 +13,12 @@
 // платформах макрос порожній.
 #if defined(PSX) && !defined(M2CTX) && !defined(PERMUTER)
 #define RODATA_PAD() __asm__(".section .rodata\n    .word 0\n.section .text")
+// The same, but tied to variable v: not a barrier for the instruction scheduler
+// Те саме, але прив'язане до змінної v: не бар'єр для планувальника інструкцій
+#define RODATA_PAD_VAR(v) __asm__(".section .rodata\n    .word 0\n.section .text" : "=r"(v) : "0"(v))
 #else
 #define RODATA_PAD()
+#define RODATA_PAD_VAR(v)
 #endif
 
 // On PC, string functions come from libc (in the game this is PsyQ libc with the same signatures)
