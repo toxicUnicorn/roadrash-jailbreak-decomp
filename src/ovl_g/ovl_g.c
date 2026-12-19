@@ -28454,62 +28454,37 @@ s32 IdSet_Contains(u16 a, u32 m) {
     return 0;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// Whether object a stands in front of any of the players: for each player the distance to plane rot[2] is in (0x8000,
-// maxd) and |lateral| to rot[0] < lim. Writes the distances (>> 10) to a+0x2C[i], caches the result in 0x140 (bit 8:
-// computed, bit 4: yes). Returns 0/1.
-// Obj_InFrontOfPlayers (G): 34 (was 43). Offset off over the players gives the original pos = off + (base − 0x104) in
-// each iteration; remaining: in the original rot[2] and rot[0] are separate givs, parameters r/lim/maxd are spilled to
-// the stack
-// 2026-12-13 (wave 5): in the original rot[2] and rot[0] are separate givs (s2/s3, step 0x46C), pos = off + (base −
-// 0x104) in the loop; because of this 12 pseudos cross calls, and r/lim/maxd stay on the stack. Index gPlayers[i] for
-// rot (i u32/s32/u16): loop reduces i*0x46C to off, rot is not reduced (92); everything via i: rot[2] = rot[0] + 12 as
-// one giv, pos is a giv too; variables fwd/side at the start of the body: 71, also without reduction
-// 2026-12-16: rot[0] through gPlayers[i].rot[0] (rot[2] and pos through off): vt 39 -> 30; the original still spills a,
-// ours keeps it in s5
-// Звірено з asm 2026-12-14: логіка збігається.
-// Чи стоїть об'єкт a перед кимось із гравців: для кожного гравця відстань до площини rot[2] у (0x8000, maxd) і |бічна|
-// до rot[0] < lim. Відстані (>> 10) пише в a+0x2C[i], результат кешує в 0x140 (біт 8 — пораховано, біт 4 — так).
-// Повертає 0/1.
-// Obj_InFrontOfPlayers (G): 34 (було 43). Зсув off по гравцях дає оригінальне pos = off + (база − 0x104) у кожній
-// ітерації; лишилось: в оригіналі rot[2] і rot[0] — окремі giv, параметри r/lim/maxd вивантажено на стек
-// 2026-12-13 (хвиля 5): в оригіналі rot[2] і rot[0] — окремі giv (s2/s3, крок 0x46C), pos = off + (база − 0x104) у
-// циклі; через це 12 pseudo перетинають виклики, і r/lim/maxd лишаються на стеку. Індекс gPlayers[i] для rot (i
-// u32/s32/u16) — loop зводить i*0x46C до off, rot не редукуються (92); усе через i — rot[2] = rot[0] + 12 одним giv,
-// pos теж giv; змінні fwd/side на початку тіла — 71, теж без редукції
-// 2026-12-16: rot[0] через gPlayers[i].rot[0] (rot[2] і pos через off): vt 39 -> 30; оригінал і далі вивантажує a на
-// стек, у нас він у s5
+// Checks whether object a is in front of at least one player: the depth along rot[2] is between 0x8000 and maxd and the
+// side offset along rot[0] is less than lim. Stores the last distance to each player (>> 10) at 0x2C. The result is kept
+// in 0x140 (bit 8 - already computed, bit 4 - in front), so it is computed once per frame
+// Перевіряє, чи об'єкт a перед хоч одним гравцем: глибина вздовж rot[2] між 0x8000 і maxd, а бічний зсув уздовж rot[0]
+// менший за lim. Останню відстань до кожного гравця (>> 10) пише у 0x2C. Результат лишається в 0x140 (біт 8 — уже
+// обчислено, біт 4 — попереду), тож обчислюється раз на кадр
 s32 Obj_InFrontOfPlayers(s32 a, s32 lim, s32 maxd) {
-    u8* r = (u8*)(u32)a;
-    s32 off;
     u32 i = 0;
-    s32 res = 0;
+    u32 res = 0;
     s32 d;
 
-    if (*(u16*)(r + 0x140) & 8) {
-        return (*(u16*)(r + 0x140) >> 2) & 1;
+    if (*(u16*)((u8*)(u32)a + 0x140) & 8) {
+        return (*(u16*)((u8*)(u32)a + 0x140) >> 2) & 1;
     }
-    *(s32*)(r + 0x30) = 0x7FFFFFFF;
-    off = 0;
+    *(s32*)((u8*)(u32)a + 0x30) = 0x7FFFFFFF;
     do {
-        d = Plane_SignedDist(r + 0xB8, (u8*)&gPlayers->rot[2] + off, (u8*)&gPlayers->pos + off);
+        d = Plane_SignedDist(((u8*)(u32)a + 0xB8), (u8*)(gPlayers[0].rot[2] + i * (sizeof(Player) / sizeof(s16))),
+                             (u8*)&gPlayers[i].pos);
         if (d > 0x8000 && d < maxd) {
-            d = Plane_SignedDist(r + 0xB8, (u8*)gPlayers[i].rot[0], (u8*)&gPlayers->pos + off);
+            d = Plane_SignedDist(((u8*)(u32)a + 0xB8), (u8*)(gPlayers[0].rot[0] + i * (sizeof(Player) / sizeof(s16))),
+                                 (u8*)&gPlayers[i].pos);
             if (ABS(d) < lim) {
                 res = 1;
             }
         }
-        ((s32*)(r + 0x2C))[i] = d >> 10;
+        ((s32*)((u8*)(u32)a + 0x2C))[i] = d >> 10;
         i++;
-        off += sizeof(Player);
     } while (i < gGameState->numPlayers);
-    *(u16*)(r + 0x140) |= 8 | (res << 2);
+    *(u16*)((u8*)(u32)a + 0x140) |= 8 | (res << 2);
     return res;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Obj_InFrontOfPlayers);
-#endif
 
 typedef struct {
     /* 0x00 */ u8 pad0[0xC4];
