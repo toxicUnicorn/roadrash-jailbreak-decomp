@@ -11458,7 +11458,6 @@ s32 Profile_Draw(u16* a, u8* b) {
     s32 i;
     s32 gap;
     s32 dx;
-
     s32 dy; // string number, then the vertical offset of the icon / номер рядка, далі зсув піктограми по вертикалі
     LineRect* q;
 
