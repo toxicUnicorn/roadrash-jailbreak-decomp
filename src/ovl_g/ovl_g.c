@@ -40449,31 +40449,13 @@ void Viewport_SetFullDrArea(s32 i) {
     Prim_AddDrArea(r.x, r.y, 0x180, 0xF0, 0, 0, D_8005B590[i]);
 }
 
-#ifdef NON_MATCHING
-// Map_DrawRacerMarkers (G, 2026-10-29: 22 structural, declarations updated to match src — Racer* and Unk6198): 133
-// mismatches due to register allocation: in the original sz is kept in s0 (as if it lives across the call to
-// Blink_Update), so g & 0xF does not fit in the s-registers and sits on the stack (frame 0x50); ours has frame 0x48, g
-// in fp.
-// 2026-12-13 (wave 7, g7d): `g &= 0xF` at the start (original: andi a1,a1,0xF before the loop) — 138 → 126 with
-// alignment; now ours has sz in a3 (does not cross the call). Did not help: `sz = 0` at declaration, `sz = 0` for the
-// last call.
-// Map_DrawRacerMarkers (G, 2026-10-29: 22 структурні, оголошення оновлено під src — Racer* і Unk6198): 133 розбіжності
-// через розподіл регістрів: в оригіналі sz тримається в s0 (наче воно потрібне й після виклику Blink_Update), тому g &
-// 0xF не вміщається в s-регістри й лежить на стеку (кадр 0x50); у нас кадр 0x48, g у fp.
-// 2026-12-13 (хвиля 7, g7d): `g &= 0xF` на початку (оригінал: andi a1,a1,0xF перед циклом) — 138 → 126 з вирівнюванням;
-// тепер у нас sz в a3 (не перетинає виклик). Не допомогли: `sz = 0` в оголошенні, `sz = 0` для останнього виклику.
-
 // Render: markers of the other racers on the map of viewport k relative to r with angle ang (Map_DrawMarker): marker
-// size/kind by team g, police (2), mode 0x2C; the opponent in a duel or the rival blinks (Blink in D_800D6198[k] +
-// 0x40, kind 5); at the end — the player's own marker in the center.
-// Checked against asm 2026-12-14: logic matches (as in the original, the sz = 0 branch is unreachable due to the
-// condition e+0xAC != k).
-// Малювання: маркери інших гонщиків на мапі в'юпорта k щодо r з кутом ang (Map_DrawMarker): розмір/вид маркера за
-// командою g, поліцією (2), режимом 0x2C; суперник у дуелі чи rival блимає (Blink у D_800D6198[k] + 0x40, вид 5);
-// наприкінці — маркер самого гравця в центрі.
-// Звірено з asm 2026-12-14: логіка збігається (як і оригінал, гілка sz = 0 недосяжна через умову e+0xAC != k).
-void Map_DrawRacerMarkers(Racer* r_, s32 g, s32 ang, s32 k) {
-    u8* r = (u8*)r_;
+// kind by team g, police (2), mode 0x2C; the opponent in a duel or the rival blinks (Blink in D_800D6198[k] + 0x40,
+// kind 5); at the end — the player's own marker in the center. The kind 0 branch is unreachable, as in the original.
+// Малювання: маркери інших гонщиків на мапі в'юпорта k щодо r з кутом ang (Map_DrawMarker): вид маркера за командою g,
+// поліцією (2), режимом 0x2C; суперник у дуелі чи rival блимає (Blink у D_800D6198[k] + 0x40, вид 5); наприкінці —
+// маркер самого гравця в центрі. Гілка виду 0 недосяжна, як і в оригіналі.
+void Map_DrawRacerMarkers(Racer* r, s32 g, s32 ang, s32 k) {
     RacerList* l = gRacerList;
     u8* e = (u8*)l->first;
     s32 n = *l->lastIndex;
@@ -40482,21 +40464,20 @@ void Map_DrawRacerMarkers(Racer* r_, s32 g, s32 ang, s32 k) {
     s32 sz;
     u8 fl;
 
-    g &= 0xF;
     for (; n >= 0; n--) {
         if (*(s16*)(e + 0x140) != 0 && *(u16*)(e + 0xAC) != k) {
             if (*(u32*)(*(u8* P32*)(e + 0x354) + 0x25C) < 3) {
-                v[0] = *(s32*)(e + 0xB8) - *(s32*)(r + 0xB8);
-                v[1] = *(s32*)(e + 0xBC) - *(s32*)(r + 0xBC);
-                v[2] = *(s32*)(e + 0xC0) - *(s32*)(r + 0xC0);
+                v[0] = *(s32*)(e + 0xB8) - r->x;
+                v[1] = *(s32*)(e + 0xBC) - r->y;
+                v[2] = *(s32*)(e + 0xC0) - r->z;
             } else {
-                v[0] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xB8) - *(s32*)(r + 0xB8);
-                v[1] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xBC) - *(s32*)(r + 0xBC);
-                v[2] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xC0) - *(s32*)(r + 0xC0);
+                v[0] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xB8) - r->x;
+                v[1] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xBC) - r->y;
+                v[2] = *(s32*)(*(u8* P32*)(e + 0x354) + 0xC0) - r->z;
             }
             if (*(u16*)(e + 0xAC) < gGameState->numPlayers && k == *(u16*)(e + 0xAC)) {
                 sz = 0;
-            } else if (((*(u8* P32*)(e + 0x43C))[1] & 0xF) == g) {
+            } else if (((*(u8* P32*)(e + 0x43C))[1] & 0xF) == (u8)(g & 0xF)) {
                 sz = 2;
             } else if (((*(u8* P32*)(e + 0x43C))[1] & 0xF) == 2) {
                 sz = 4;
@@ -40508,11 +40489,11 @@ void Map_DrawRacerMarkers(Racer* r_, s32 g, s32 ang, s32 k) {
             fl = gGameState->raceMode;
             if (((fl & 0x10) && *(u16*)(e + 0xAC) == (k ^ 1))
                 || ((fl & 1) && *(u16*)(e + 0xAC) != k && *(u16*)(e + 0xAC) == (u8)gGameState->rival)) {
+                sz = 5;
                 Blink_Update((Blink*)(b + 0x40));
                 if (*(s32*)(b + 0x50) == 0) {
                     goto next;
                 }
-                sz = 5;
             }
             Map_DrawMarker(v, ang, k, sz);
         }
@@ -40524,9 +40505,6 @@ void Map_DrawRacerMarkers(Racer* r_, s32 g, s32 ang, s32 k) {
     v[0] = 0;
     Map_DrawMarker(v, ang, k, 0);
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Map_DrawRacerMarkers);
-#endif
 
 extern u8 D_8005AF4C;
 extern s32 D_8005AF58;
