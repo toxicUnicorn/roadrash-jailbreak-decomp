@@ -1488,32 +1488,50 @@ void func_80019D9C(void) {
     }
 }
 
-#ifdef NON_MATCHING
-// Snd_Calc3D (racesnd, restored 2026-10-29 from the old wip): 22 — ours copies parameter z into t0 on entry (in the
-// original it is modified in a2), then a register shift; permuter (10 min) — only a hack with duplicated branches
-// 2026-12-13 (wave 4): v in a block for the volume clamp — z is no longer copied on entry (ALIGNED 58 → 49); remaining:
-// GCC places the Fix_Atan2 arguments before the clamp, 127 — in a2 instead of a0 (2 extra instructions); t/d in the
-// role of v, z = -z separately, v -= … — 49…64
-// 2026-12-16: the Doppler cosine via Trig_CosInl(…) >> 8 (lh + sra 4, as in the original): vt 49 -> 44
+// Approximate length of vector (x, z): max - max/32 - max/128 + 1.5·min·(1/4 + 1/64)
+// Наближена довжина вектора (x, z): max - max/32 - max/128 + 1.5·min·(1/4 + 1/64)
+static inline s32 DistXZ(s32 x, s32 z) {
+    s32 a = ABS(x);
+    s32 b = ABS(z);
+    s32 t;
+
+    if (a < b) {
+        t = a;
+        a = b;
+        b = t;
+    }
+    t = b + (b >> 1);
+    return a - (a >> 5) - (a >> 7) + (t >> 2) + (t >> 6);
+}
+
+// cos(a - b), 16.16
+static inline s32 Trig_CosDiff(s32 a, s32 b) {
+    s16* t = (s16*)gSinCosTbl;
+
+    return t[(((a - b) & 0xFFF) << 1) | 1] << 4;
+}
+
+// a / b for a > 0 and b of any sign
+// a / b для a > 0 і b будь-якого знака
+static inline s32 Fix_DivSigned(s32 a, s32 b) {
+    if (b > 0) {
+        return Fix_Div(a, b);
+    }
+    b = -b;
+    return -Fix_Div(a, b);
+}
+
 // Volume, pan and pitch (Doppler effect) of a sound from point (x, z) for listener i; (x2, z2) — the same point in the
 // previous frame, compared against the listener's previous position. pitch may be NULL
-// Checked against asm 2026-12-14: logic matches.
-// Snd_Calc3D (racesnd, відновлено 2026-10-29 зі старої wip): 22 — у нас параметр z копіюється в t0 на вході (в
-// оригіналі змінюється в a2), далі зсув регістрів; permuter (10 хв) — лише хак із дублем гілок
-// 2026-12-13 (хвиля 4): v у блоці для обмеження гучності — z більше не копіюється на вході (ALIGNED 58 → 49); лишилось:
-// аргументи Fix_Atan2 GCC ставить до обмеження, 127 — в a2 замість a0 (2 інструкції зайві); t/d у ролі v, z = -z
-// окремо, v -= … — 49…64
-// 2026-12-16: косинус для Доплера через Trig_CosInl(…) >> 8 (lh + sra 4, як в оригіналі): vt 49 -> 44
 // Гучність, панорама й висота (ефект Доплера) звуку з точки (x, z) для слухача i; (x2, z2) — та сама точка в
 // попередньому кадрі, порівнюється з попередньою позицією слухача. pitch може бути NULL
-// Звірено з asm 2026-12-14: логіка збігається.
 void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pitch, s32 shift) {
     Unk48b* l = &D_8005B40C[i];
     s32 ang = 0;
-    s32 t;
-    s32 a;
-    s32 b;
     s32 d;
+    s32 d2;
+    s32 a2;
+    s32 v;
 
     if (D_8005B40C == NULL) {
         *vol = 0x7F;
@@ -1521,17 +1539,10 @@ void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pi
         return;
     }
     *pan = l->unk14;
-    x -= l->unk4;
-    z -= l->unk8;
-    a = ABS(x);
-    b = ABS(z);
-    if (a < b) {
-        t = a;
-        a = b;
-        b = t;
-    }
-    t = b + (b >> 1);
-    d = (a - (a >> 5) - (a >> 7) + (t >> 2) + (t >> 6)) >> shift;
+    x = x - l->unk4;
+    z = z - l->unk8;
+    d = DistXZ(x, z);
+    d >>= shift;
     if (d > 0x400000) {
         *vol = 0;
         if (pitch != NULL) {
@@ -1542,46 +1553,24 @@ void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pi
     if (d <= 0xFFFF) {
         *vol = 0x7F;
     } else {
-        {
-            s32 v = 0x7F - (d >> 15);
-
-            *vol = CLAMP0(v, 0x7F);
-        }
+        v = 0x7F - (d >> 15);
+        v = Clamp0(v, 0x7F);
+        *vol = v;
         ang = Fix_Atan2(x, -z);
         if (gGameState->numPlayers == 1) {
             *pan = ((((l->unk0 - ang) & 0xFFF) >> 4) + 0x40) & 0xFF;
         }
     }
     if (pitch != NULL) {
-        s32 x3 = x2 - l->unkC;
-        s32 z3 = z2 - l->unk10;
-        s32 a2;
-        s32 b2;
-        s32 t2;
-        s32 d2;
-
-        a2 = ABS_BR(x3);
-        b2 = ABS(z3);
-        if (a2 < b2) {
-            t2 = a2;
-            a2 = b2;
-            b2 = t2;
-        }
-        t2 = b2 + (b2 >> 1);
-        d2 = a2 - (a2 >> 5) - (a2 >> 7) + (t2 >> 2) + (t2 >> 6);
-        a2 = Fix_Atan2(x3, -z3);
-        d2 = (d2 >> 8) * (Trig_CosInl(a2 - ang) >> 8);
-        t2 = d2 + 0x2000000;
-        if (t2 > 0) {
-            *pitch = Fix_Div(0x2000000, t2);
-        } else {
-            *pitch = -Fix_Div(0x2000000, -t2);
-        }
+        x = x2 - l->unkC;
+        z = z2 - l->unk10;
+        d2 = DistXZ(x, z);
+        a2 = Fix_Atan2(x, -z);
+        d2 = (d2 >> 8) * (Trig_CosDiff(a2, ang) >> 8);
+        d2 += 0x2000000;
+        *pitch = Fix_DivSigned(0x2000000, d2);
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/racesnd", Snd_Calc3D);
-#endif
 
 s32 Sfx_PickVoiceSlot(s32 kind);
 
