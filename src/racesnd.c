@@ -1327,60 +1327,63 @@ bg:
 INCLUDE_ASM("asm/nonmatchings/racesnd", Sfx_Frame);
 #endif
 
-#ifdef NON_MATCHING
-// EngineSnd_VSyncUpdate (racesnd, restored 2026-10-29 from the old wip): 2 structural — registers of r (unk38 in a0 in
-// the original) and of the pair m/vol (s2/s3 swapped). Found (permuter): `m = e->unk60 = e->unk60 + e->unk68`. Did not
-// help: declaration order, `e->unk30 = r = …`, unk30 + unk38. The r2 form (rpm = clamped unk30, then pitch = rpm +
-// (-turbo & (e->unk30 >> 2))) gives 0 structural and 30 register mismatches, but the mixed read is unnatural
-// 2026-12-13 (wave 4): r = e->unk30 for the pitch (ALIGNED 37 → 29); k/m/r/turbo in the role of k, term order r = unk30
-// + unk38, += — 29…38; remaining r/unk38 (a0/v1) and m/vol (s2/s3) swapped
-// EngineSnd_VSyncUpdate (racesnd, відновлено 2026-10-29 зі старої wip): 2 структурних — регістри r (unk38 у a0 в
-// оригіналі) і пари m/vol (s2/s3 навпаки). Знайдено (permuter): `m = e->unk60 = e->unk60 + e->unk68`. Не допомогли:
-// порядок оголошень, `e->unk30 = r = …`, unk30 + unk38. r2-форма (rpm = обмежене unk30, далі pitch = rpm + (-turbo &
-// (e->unk30 >> 2))) дає 0 структурних і 30 регістрових, але змішане читання неприродне
-// 2026-12-13 (хвиля 4): r = e->unk30 для висоти (ALIGNED 37 → 29); k/m/r/turbo у ролі k, порядок доданків r = unk30 +
-// unk38, += — 29…38; лишились r/unk38 (a0/v1) і m/vol (s2/s3) навпаки
 extern s32 D_8005B3EC;
 void RaceSfx_SetVolPitch(u32 h, SfxParams* p);
 // Per-frame engine sound update of player D_8005B3EC (in two-player mode the players alternate): RPM unk30 and mix
 // unk60 approach their targets, then the pitch and volume of the four voices
-// 2026-12-13 (wave 6): unk30 + unk38 in various forms (+=, chain, if instead of ?:, r in ?:) — 29 or a one-instruction
-// shift (149); k or block variable d for unk38 — 29
-// Checked against asm 2026-12-14: logic matches.
 // Покадрове оновлення звуку двигуна гравця D_8005B3EC (у грі вдвох гравці по черзі): оберти unk30 і суміш unk60
 // наближаються до цілей, далі висота й гучність чотирьох голосів
-// 2026-12-13 (хвиля 6): unk30 + unk38 у різних формах (+=, ланцюг, if замість ?:, r у ?:) — 29 або зсув на інструкцію
-// (149); k чи змінна блоку d для unk38 — 29
-// Звірено з asm 2026-12-14: логіка збігається.
 void EngineSnd_VSyncUpdate(void) {
     Unk84* e;
     SfxParams p;
-    s32 r;
-    s32 m;
-    s32 turbo;
-    s32 vol;
     s32 k;
+    s32 r;
+    s32 mix;
+    s32 turbo;
+    s32 target;
+    s32 step;
+    s32 mask;
+    s32 vol;
+    s32 rpm;
+    s32 next;
 
     if (gLoadedOverlays & 4) {
         if (gGameState->numPlayers == 2 || D_8005B3EC == 0) {
             e = &D_8005B42C[D_8005B3EC];
-            r = e->unk38 + e->unk30;
+            step = e->unk38;
+            r = e->unk30 + step;
             e->unk30 = r;
-            e->unk30 = ((e->unk30 - e->unk34) * e->unk38 >= 0) ? e->unk34 : e->unk30;
-            m = e->unk60 = e->unk60 + e->unk68;
-            e->unk60 = ((r - e->unk64) * e->unk68 >= 0) ? e->unk64 : e->unk60;
+            target = e->unk34;
+            rpm = (r - target) * step >= 0 ? target : r;
+            e->unk30 = rpm;
+            target = e->unk64;
+            step = e->unk68;
+            mix = e->unk60 += step;
+            // The original compares the revs r here, not mix
+            // Оригінал порівнює тут оберти r, а не mix
+            next = (r - target) * step >= 0 ? target : mix;
+            e->unk60 = next;
             if (e->started) {
-                vol = e->unk70;
                 turbo = e->racer->unk234 >> 9;
                 turbo &= 1;
                 p.pan = e->unk74;
-                r = e->unk30;
-                p.pitch = r + (-turbo & (r >> 2));
-                p.pitch = (p.pitch * e->unk78) >> 16;
+                // vol is overwritten below, but the original has the check
+                // Нижче vol перезаписано, але перевірка в оригіналі є
+                if (mix == 0) {
+                    vol = 0;
+                }
+                // With turbo the pitch is a quarter higher
+                // З турбо висота на чверть більша
+                mask = -turbo;
+                k = e->unk30;
+                p.pitch = k + (mask & (k >> 2));
+                k = p.pitch;
+                p.pitch = (k * e->unk78) >> 16;
+                vol = e->unk70;
                 if (turbo) {
                     p.vol = vol;
                 } else {
-                    p.vol = (vol * m) >> 7;
+                    p.vol = (vol * mix) >> 7;
                 }
                 RaceSfx_SetVolPitch(e->unk10, &p);
                 if (e->unk14 != 0) {
@@ -1388,7 +1391,7 @@ void EngineSnd_VSyncUpdate(void) {
                         p.vol = vol;
                         p.pitch = (p.pitch >> 1) + (p.pitch >> 2);
                     } else {
-                        p.vol = (vol * (0x7F - m)) >> 7;
+                        p.vol = (vol * (0x7F - mix)) >> 7;
                     }
                     RaceSfx_SetVolPitch(e->unk14, &p);
                 } else {
@@ -1411,9 +1414,6 @@ void EngineSnd_VSyncUpdate(void) {
     }
     Snd_FlushKeys();
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/racesnd", EngineSnd_VSyncUpdate);
-#endif
 
 // Updates the volume (pan p->pan) and pitch of the channel by handle h if the channel is still playing this sound.
 // The same pan formula as in Sfx_Play: after clamping, pan also holds the shifted product (k >> 6)
