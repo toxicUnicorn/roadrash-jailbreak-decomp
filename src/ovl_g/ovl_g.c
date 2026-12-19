@@ -577,84 +577,120 @@ static inline s32 Obj_Flag18(u8* obj) {
 // Definition of the model of an object pointer field
 // Опис моделі за полем-вказівником на об'єкт
 #define OBJ_MODEL(pp) (*(ModelDef* P32*)*(u8* P32*)(pp))
-#define ANIM_LOAD_QUAT(v, ch)                                                                                          \
-    (v)[0] = (ch)[0].val;                                                                                              \
-    (v)[1] = (ch)[1].val;                                                                                              \
-    (v)[2] = (ch)[2].val;                                                                                              \
-    (v)[3] = (ch)[3].val;
+// Values of the channels ch (three of the root or four of a bone) into v, interpolated to the next keyframe by frac:
+// 16.16 for the root, 2.14 for a bone
+// Значення каналів ch (три кореня чи чотири кістки) у v з інтерполяцією до наступного ключового кадру на frac:
+// 16.16 для кореня, 2.14 для кістки
+#define ANIM_GET_ROOT(v, ch, frac)                                                                                     \
+    if ((frac) == 0) {                                                                                                 \
+        (v)[0] = (ch)[0].val;                                                                                          \
+        (v)[1] = (ch)[1].val;                                                                                          \
+        (v)[2] = (ch)[2].val;                                                                                          \
+    } else {                                                                                                           \
+        s16 a[4];                                                                                                      \
+        s16 b[4];                                                                                                      \
+        s32 rest = 0x10000 - (frac);                                                                                   \
+                                                                                                                       \
+        a[0] = (ch)[0].val;                                                                                            \
+        a[1] = (ch)[1].val;                                                                                            \
+        a[2] = (ch)[2].val;                                                                                            \
+        b[0] = (ch)[0].next;                                                                                           \
+        b[1] = (ch)[1].next;                                                                                           \
+        b[2] = (ch)[2].next;                                                                                           \
+        (v)[0] = Fix_Mul64(rest, a[0]) + Fix_Mul64(frac, b[0]);                                                        \
+        (v)[1] = Fix_Mul64(rest, a[1]) + Fix_Mul64(frac, b[1]);                                                        \
+        (v)[2] = Fix_Mul64(rest, a[2]) + Fix_Mul64(frac, b[2]);                                                        \
+    }
+#define ANIM_GET_QUAT(v, ch, frac)                                                                                     \
+    if ((frac) == 0) {                                                                                                 \
+        (v)[0] = (ch)[0].val;                                                                                          \
+        (v)[1] = (ch)[1].val;                                                                                          \
+        (v)[2] = (ch)[2].val;                                                                                          \
+        (v)[3] = (ch)[3].val;                                                                                          \
+    } else {                                                                                                           \
+        s16 a[4];                                                                                                      \
+        s16 b[4];                                                                                                      \
+        s32 rest = 0x4000 - (frac);                                                                                    \
+                                                                                                                       \
+        a[0] = (ch)[0].val;                                                                                            \
+        a[1] = (ch)[1].val;                                                                                            \
+        a[2] = (ch)[2].val;                                                                                            \
+        a[3] = (ch)[3].val;                                                                                            \
+        b[0] = (ch)[0].next;                                                                                           \
+        b[1] = (ch)[1].next;                                                                                           \
+        b[2] = (ch)[2].next;                                                                                           \
+        b[3] = (ch)[3].next;                                                                                           \
+        (v)[0] = (rest * a[0] >> 14) + ((frac) * b[0] >> 14);                                                          \
+        (v)[1] = (rest * a[1] >> 14) + ((frac) * b[1] >> 14);                                                          \
+        (v)[2] = (rest * a[2] >> 14) + ((frac) * b[2] >> 14);                                                          \
+        (v)[3] = (rest * a[3] >> 14) + ((frac) * b[3] >> 14);                                                          \
+    }
 #define QUAT_SET(q, x, y, z, w)                                                                                        \
     (q)[0] = (x);                                                                                                      \
     (q)[1] = (y);                                                                                                      \
     (q)[2] = (z);                                                                                                      \
     (q)[3] = (w);
 
-// Root position of a clip: v from three channels, corrected for variant 1, mirrored and shifted by (dx, dy)
-// Місце кореня кліпу: v із трьох каналів, з поправкою для різновиду 1, віддзеркалене й зсунуте на (dx, dy)
-#define POSE_ROOT(root, ch, mir)                                                                                       \
-    v[0] = (ch)[0].val;                                                                                                \
-    v[1] = (ch)[1].val;                                                                                                \
-    v[2] = (ch)[2].val;                                                                                                \
-    if (kind == 1) {                                                                                                   \
-        v[0] += D_800CC1C4.off[0];                                                                                     \
-        v[1] += D_800CC1C4.off[1];                                                                                     \
-        v[2] += D_800CC1C4.off[2];                                                                                     \
-    }                                                                                                                  \
-    (root)[0] = (mir) ? dx - v[0] : v[0];                                                                              \
-    (root)[1] = v[1] + dy;                                                                                             \
-    (root)[2] = v[2];
-
-// Bone quaternions of a clip into field f of the pairs; bones — the bones that were set
-// Кватерніони кісток кліпу в поле f пар; bones — кістки, які задано
-#define POSE_BONES(f, clip, ch, mir, bones)                                                                            \
-    for (i = 0; i < (clip)[0xF]; i++) {                                                                                \
-        if (mir) {                                                                                                     \
-            j = D_800CC1B0[i];                                                                                         \
-        } else {                                                                                                       \
-            j = i;                                                                                                     \
+// Root position of a pose: v from three channels, corrected for variant 1, mirrored and shifted by (dx, dy)
+// Місце кореня пози: v із трьох каналів, з поправкою для різновиду 1, віддзеркалене й зсунуте на (dx, dy)
+#define POSE_ROOT(root, ch, mir, frac)                                                                                 \
+    {                                                                                                                  \
+        s16 v[4];                                                                                                      \
+                                                                                                                       \
+        ANIM_GET_ROOT(v, ch, frac);                                                                                    \
+        if (kind == 1) {                                                                                               \
+            v[0] += D_800CC1C4.off[0];                                                                                 \
+            v[1] += D_800CC1C4.off[1];                                                                                 \
+            v[2] += D_800CC1C4.off[2];                                                                                 \
         }                                                                                                              \
-        (bones) |= 1 << j;                                                                                             \
+        (root)[0] = (mir) ? dx - v[0] : v[0];                                                                          \
+        (root)[1] = v[1] + dy;                                                                                         \
+        (root)[2] = v[2];                                                                                              \
+    }
+
+// Quaternion q of bone k of a pose: how it is mirrored depends on the variety of the model
+// Кватерніон q кістки k пози: спосіб віддзеркалення залежить від різновиду моделі
+#define POSE_BONE(q, k, ch, mir, frac)                                                                                 \
+    {                                                                                                                  \
+        s16 v[4];                                                                                                      \
+                                                                                                                       \
         t = (OBJ_MODEL(p)->unkE & 0x78) >> 3;                                                                          \
         if (t == 1 || t == 4) {                                                                                        \
-            ANIM_LOAD_QUAT(v, ch);                                                                                     \
-            if (kind == 1 && ((D_800CC1C4.mask >> j) & 1)) {                                                           \
-                Quat_Mul(D_800CC1C4.quat[j], v, v);                                                                    \
+            ANIM_GET_QUAT(v, ch, frac);                                                                                \
+            if (kind == 1 && ((D_800CC1C4.mask >> (k)) & 1)) {                                                         \
+                Quat_Mul(D_800CC1C4.quat[k], v, v);                                                                    \
             }                                                                                                          \
             if (mir) {                                                                                                 \
-                if (j != 0) {                                                                                          \
-                    QUAT_SET(out->q[j].f, -v[0], -v[1], v[2], v[3]);                                                   \
+                if ((k) != 0) {                                                                                        \
+                    QUAT_SET(q, -v[0], -v[1], v[2], v[3]);                                                             \
                 } else {                                                                                               \
-                    QUAT_SET(out->q[0].f, -v[2], -v[3], -v[0], -v[1]);                                                 \
+                    QUAT_SET(q, -v[2], -v[3], -v[0], -v[1]);                                                           \
                 }                                                                                                      \
             } else {                                                                                                   \
-                QUAT_SET(out->q[j].f, v[0], v[1], v[2], v[3]);                                                         \
+                QUAT_SET(q, v[0], v[1], v[2], v[3]);                                                                   \
             }                                                                                                          \
         } else if (t == 5) {                                                                                           \
-            ANIM_LOAD_QUAT(v, ch);                                                                                     \
+            ANIM_GET_QUAT(v, ch, frac);                                                                                \
             if (mir) {                                                                                                 \
-                QUAT_SET(out->q[j].f, -v[0], -v[1], v[2], v[3]);                                                       \
+                QUAT_SET(q, -v[0], -v[1], v[2], v[3]);                                                                 \
             } else {                                                                                                   \
-                QUAT_SET(out->q[j].f, v[0], v[1], v[2], v[3]);                                                         \
+                QUAT_SET(q, v[0], v[1], v[2], v[3]);                                                                   \
             }                                                                                                          \
         } else {                                                                                                       \
-            ANIM_LOAD_QUAT(v, ch);                                                                                     \
+            ANIM_GET_QUAT(v, ch, frac);                                                                                \
             if (mir) {                                                                                                 \
-                QUAT_SET(out->q[j].f, v[0], -v[1], -v[2], v[3]);                                                       \
+                QUAT_SET(q, v[0], -v[1], -v[2], v[3]);                                                                 \
             } else {                                                                                                   \
-                QUAT_SET(out->q[j].f, v[0], v[1], v[2], v[3]);                                                         \
+                QUAT_SET(q, v[0], v[1], v[2], v[3]);                                                                   \
             }                                                                                                          \
         }                                                                                                              \
-        (ch) += 4;                                                                                                     \
     }
 
 // Builds a pose pair for blending — root rootA/rootB and bone quaternions a/b from channels p+0x34 for the current clip
 // (e[1]) and the next one (e[2]); bit 1 of the flags mirrors the pose (D_800CC1B0), mask — shared bones.
-// unused: the original frame keeps 16 unreferenced bytes after v
 // Будує пару поз для змішування — корінь rootA/rootB і кватерніони кісток a/b з каналів p+0x34 для поточного кліпу (e[1])
 // і наступного (e[2]); біт 1 прапорців віддзеркалює позу (D_800CC1B0), mask — спільні кістки.
-// unused: у кадрі оригіналу після v є 16 байтів, до яких ніхто не звертається
 void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
-    s16 v[4];
-    s16 unused[8];
     u8 id;
     u32 ma;
     u32 mb;
@@ -695,17 +731,35 @@ void Model_BuildPosePair(u8* p, Ev12* e, PoseOut* out) {
     mirA = e[1].flags & 1;
     ch = (AnimChan*)(p + 0x34);
     rootA = out->rootA;
-    POSE_ROOT(rootA, ch, mirA);
+    POSE_ROOT(rootA, ch, mirA, 0);
     ch += 3;
-    POSE_BONES(a, clipA, ch, mirA, ma);
+    for (i = 0; i < clipA[0xF]; i++) {
+        if (mirA) {
+            j = D_800CC1B0[i];
+        } else {
+            j = i;
+        }
+        ma |= 1 << j;
+        POSE_BONE(out->q[j].a, j, ch, mirA, 0);
+        ch += 4;
+    }
     clipB = func_8005C39C(p, id);
     mirB = e[2].flags & 1;
     ch = (AnimChan*)(p + 0x34);
     rootB = out->rootB;
-    POSE_ROOT(rootB, ch, mirB);
+    POSE_ROOT(rootB, ch, mirB, 0);
     ch += 3;
     out->n = 0x14;
-    POSE_BONES(b, clipB, ch, mirB, mb);
+    for (i = 0; i < clipB[0xF]; i++) {
+        if (mirB) {
+            j = D_800CC1B0[i];
+        } else {
+            j = i;
+        }
+        mb |= 1 << j;
+        POSE_BONE(out->q[j].b, j, ch, mirB, 0);
+        ch += 4;
+    }
     out->mask = ma & mb & *(u32*)(p + 0x6E0);
 }
 
