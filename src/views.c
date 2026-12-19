@@ -645,10 +645,6 @@ extern s32 D_8005B478;
 extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
 void Pad_UpdateVibration(s32 i, s32 b);
 
-extern s32 D_8005B478;
-extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
-void Pad_UpdateVibration(s32 i, s32 b);
-
 // Polls the controllers: moves the responses from D_800D70E0 (via multitap — 8 bytes each from offset 2)
 // into gPadsLive, switches the layout when the type changes, counts presses and repeats of 15 buttons
 // (for analog — also 4 extreme axis positions). gGameState->monkey[i - 2] — the flag of controllers 2 and 3
