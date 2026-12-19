@@ -1137,23 +1137,15 @@ s32 TexCache_StoreBuf(u32 key, s32 buf, s32 kind, s32 half, s32 x, void* src, s3
     return 1;
 }
 
-#if defined(NON_MATCHING) && !defined(NM_KEEP_HANDASM) // see vecmath.c / див. vecmath.c
-// Draft written 2026-12-14 from asm (not checked for a match; GTE macros as in PtxPart_Transform).
-// Twin of PtxPart_Transform for a gPtxSlots entry (e = &gPtxSlots[i].unk4, see PtxItem in Ptx_PrepareDraw): transforms
-// n vertices of the part (indices data) by matrix e+0xC, but stores them nowhere; e+0x2C gets the largest depth (depth,
-// initially -0x281), e+0x30 the smallest (initially 0xFFFF). Visibility: 0 — all vertices off-screen, 2 — all on
-// screen, 1 — partially (the same z and x clip codes as in PtxPart_Transform). pl is not read
-// 2026-12-16: the vertex offset as (*data * 8 + 4), the original adds it before reading: vt 44 -> 39 (vt shows GTE
-// macros as noise); remaining: o is copied to t2 here, the clip-code temporaries use other registers
-// Чернетку написано 2026-12-14 за asm (не перевірялася на збіг; GTE-макроси, як у PtxPart_Transform).
-// Двійник PtxPart_Transform для запису gPtxSlots (e = &gPtxSlots[i].unk4, див. PtxItem у Ptx_PrepareDraw): переводить n
-// вершин частини (індекси data) матрицею e+0xC, але нікуди не зберігає; у e+0x2C — найбільша глибина (depth, спершу
-// -0x281), у e+0x30 — найменша (спершу 0xFFFF). Видимість: 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
-// (ті самі коди відсікання по z і x, що й у PtxPart_Transform). pl не читається
-// 2026-12-16: зсув вершини як (*data * 8 + 4), оригінал додає його до читання: vt 44 -> 39 (GTE-макроси vt показує
-// як шум); лишилось: o у нас копіюється в t2, тимчасові для кодів відсікання в інших регістрах
+// Twin of PtxPart_Transform for a gPtxSlots entry (o = &gPtxSlots[i].unk4, see PtxItem in Ptx_PrepareDraw): transforms
+// n vertices of the part (indices data) by matrix o+0xC, but stores them nowhere; o+0x2C gets the largest depth
+// (initially -0x281), o+0x30 the smallest (initially 0xFFFF). Visibility: 0 - all vertices off-screen, 2 - all on
+// screen, 1 - partially (the same z and x clip codes as in PtxPart_Transform). pl is not read
+// Двійник PtxPart_Transform для запису gPtxSlots (o = &gPtxSlots[i].unk4, див. PtxItem у Ptx_PrepareDraw): переводить n
+// вершин частини (індекси data) матрицею o+0xC, але нікуди не зберігає; у o+0x2C — найбільша глибина (спершу -0x281), у
+// o+0x30 — найменша (спершу 0xFFFF). Видимість: 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково (ті самі
+// коди відсікання по z і x, що й у PtxPart_Transform). pl не читається
 s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
-    u8* e = (u8*)o;
     s32 flag;
     s32 cand = 0xFF;
     s32 cor = 0;
@@ -1161,17 +1153,19 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
     s32 out[3];
     s16 v[4];
 
-    gte_SetRotMatrix(e + 0xC);
-    gte_SetTransMatrix(e + 0xC);
-    *(s32*)(e + 0x2C) = -0x281;
-    *(s32*)(e + 0x30) = 0xFFFF;
+    gte_SetRotMatrix((u8*)o + 0xC);
+    gte_SetTransMatrix((u8*)o + 0xC);
+    *(s32*)((u8*)o + 0x2C) = -0x281;
+    *(s32*)((u8*)o + 0x30) = 0xFFFF;
     for (i = 0; i < n; i++, data++) {
-        s16* src = (s16*)(*(u8* P32*)(*(u8* P32*)e + 0x34) + (*data * 8 + 4));
+        s16* src = (s16*)(*(u8* P32*)(*(u8* P32*)o + 0x34) + (*data * 8 + 4));
         s32 z;
         s32 x;
         s32 near;
         s32 nz;
         s32 c;
+        s32 d;
+        s32 t;
 
         v[0] = src[0];
         v[1] = src[1];
@@ -1182,31 +1176,31 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
         gte_stflg(&flag);
         z = out[2];
         x = out[0];
-        if (z < *(s32*)(e + 0x30)) {
-            *(s32*)(e + 0x30) = z;
+        if (z < *(s32*)((u8*)o + 0x30)) {
+            *(s32*)((u8*)o + 0x30) = z;
         }
-        if (*(s32*)(e + 0x2C) < z) {
-            *(s32*)(e + 0x2C) = z;
+        if (*(s32*)((u8*)o + 0x2C) < z) {
+            *(s32*)((u8*)o + 0x2C) = z;
         }
         z <<= 4;
-        x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
+        x = PORT_WIDE_X(x);
         x *= 21;
-        near = (z < -0x280) << 2;
+        c = (z < -0x280) << 2;
+        near = c;
         z = ABS(z);
-        c = near;
-        if (z < x) {
-            c = near | 2;
-        }
-        nz = -z;
-        c |= x < nz;
-        cand &= c;
-        x = PORT_WIDE_X(out[0]) << 4;
-        c = near;
         if (z < x) {
             c |= 2;
         }
-        c |= x < nz;
-        cor |= c;
+        nz = -z;
+        t = x < nz;
+        cand &= c | t;
+        x = PORT_WIDE_X(out[0]) << 4;
+        d = near;
+        if (z < x) {
+            d |= 2;
+        }
+        t = x < nz;
+        cor |= d | t;
     }
     if (cand != 0) {
         return 0;
@@ -1216,9 +1210,6 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", PtxItem_Cull);
-#endif
 
 // Rotates n vertices of the part (indices data into the vertex list of header o->off[5]) by matrix o+0xC into gVertCam
 // (16 bytes each); *zmin/*zmax get the smallest and largest depth, *zsum the average depth of the first four. Clip
