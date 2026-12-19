@@ -19206,20 +19206,6 @@ done:
 
 #undef SLOT
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block, including jump table 0x26…0x5B and both quaternion
-// rotations).
-// Racer_UpdateKnockdown (G): 118 structural mismatches (2026-10-29, from Ghidra). Case order in the code: 0x26, 0x2A,
-// 0x27, 0x28, 0x29 (per the asm layout); clamps are `v > C ? v : C`; the store of 0x41 to 0x244 is in each case with
-// break. Remaining: the bone quaternion rotation (in the original q is read via a pointer, lhu + sign extension,
-// sine/cosine are `lh` and `<< 18 >> 16`), `-rev & 0x100` (ours is sll 8), the order of the initial assignments, the
-// D_800541D4 address.
-// Звірено з asm 2026-12-14: логіка збігається (поблоково, зокрема таблиця переходів 0x26…0x5B і обидва повороти
-// кватерніона).
-// Racer_UpdateKnockdown (G): 118 структурних розбіжностей (2026-10-29, з Ghidra). Порядок випадків у коді — 0x26, 0x2A,
-// 0x27, 0x28, 0x29 (за розкладкою asm); обмеження — `v > C ? v : C`; запис 0x41 у 0x244 — у кожному випадку з break.
-// Лишилось: поворот кватерніона кістки (в оригіналі q читається через вказівник lhu + розширення знака, синус/косинус —
-// `lh` і `<< 18 >> 16`), `-rev & 0x100` (у нас sll 8), порядок початкових присвоєнь, адреса D_800541D4.
 void func_8008EE60(u8* r, s32* out);
 void func_8008E818(Racer* r, s32* out);
 void func_8008EB88(Racer* r, s32* out);
@@ -19247,6 +19233,45 @@ static inline void Fall_Turn(u8* r) {
     *(s16*)(r + 0x1C6) -= *(s16*)(r + 0x1C2) * 0x165 >> 12;
 }
 
+// out = quaternion q (x, y, z, w; 2.14) turned by angle a about Y or Z (the terms with zero components are left out)
+// out = кватерніон q (x, y, z, w; 2.14), повернутий на кут a навколо Y чи Z (доданки з нульовими складовими пропущено)
+static inline void Quat_RotY(s16* q, s32 a, s16* out) {
+    s32 c = (s16)(Trig_CosInl(a / 2) >> 2);
+    s32 s = (s16)(Trig_SinInl(a / 2) >> 2);
+    s32 x = q[0];
+    s32 y = q[1];
+    s32 z = q[2];
+    s32 w = q[3];
+
+    out[3] = (c * w >> 14) - (s * y >> 14);
+    out[0] = (c * x >> 14) + (s * z >> 14);
+    out[1] = (c * y >> 14) + (s * w >> 14);
+    out[2] = (c * z >> 14) - (s * x >> 14);
+}
+
+static inline void Quat_RotZ(s16* q, s32 a, s16* out) {
+    s32 c = (s16)(Trig_CosInl(a / 2) >> 2);
+    s32 s = (s16)(Trig_SinInl(a / 2) >> 2);
+    s32 x = q[0];
+    s32 y = q[1];
+    s32 z = q[2];
+    s32 w = q[3];
+
+    out[3] = (c * w >> 14) - (s * x >> 14);
+    out[0] = (c * x >> 14) + (s * w >> 14);
+    out[1] = (c * y >> 14) - (s * z >> 14);
+    out[2] = (c * z >> 14) + (s * y >> 14);
+}
+
+// Tilts the direction of r upward by the angle for its speed (cosine of 0x471 − pitch)
+// Нахиляє напрямок r угору на кут за його швидкістю (косинус 0x471 − тангаж)
+static inline void Fall_Tilt(Racer* r) {
+    s32 t = Fix_ArcSin(r->rot[3][1] << 4);
+    s16* tbl = (s16*)gSinCosTbl;
+
+    func_8007E868(r->rot[3], r->speed, tbl[(((0x471 - t) & 0xFFF) << 1) | 1], 0x633B6);
+}
+
 // Fall of racer r after a hit (state 0x220: 0x26 thrown off, 0x27/0x59, 0x28/0x58, 0x29/0x5A, 0x2A/0x5B different hits)
 // from opponent o (0x254, or with bit 5 in 0x23C its bike 0x358): preparation func_8008E…, direction and speed 0x1E0 /
 // 0x1C8 from o, basis 0x1B0..0x1BC via GTE OP, for players the hit flags in gPlayers and Sfx_PlayVoice. Then rotates
@@ -19258,68 +19283,57 @@ static inline void Fall_Turn(u8* r) {
 // обертає кістку моделі 0x21C навколо осей на yaw і roll (кватерніон, func_8005C338/36C) і запускає анімацію anim
 // (func_800C4550) зі швидкістю spd
 void Racer_UpdateKnockdown(Racer* r) {
-    u16 q[4];
+    s16 q[4];
     s16 q2[4];
     s32 spd;
     s32 roll;
-    u32 alt;
-    u8* o;
-    u32 fl = 1;
     s32 yaw;
+    u32 alt;
+    Racer* o;
+    u32 fl;
     u32 rev;
     u32 anim;
-    s32 v;
-    s32 t;
     u32 ex;
-    u16 id;
-    s32 c;
-    s32 s;
-    s16* tbl;
 
-    alt = (((u8*)r)[0x23C] >> 5) & 1;
+    alt = (r->unk23C >> 5) & 1;
     if (alt) {
-        o = *(u8* P32*)(((u8*)r->rider) + 0x358);
-        *(s32*)(o + 0x2D4) = 0;
+        o = r->rider->unk358;
+        o->unk2D4 = 0;
     } else {
-        o = ((u8*)r->rider);
+        o = r->rider;
     }
     spd = 10;
+    fl = 1;
+    rev = r->unk228 >> 27;
     roll = 0;
     yaw = 0;
     r->unk1E8 = 0;
-    rev = r->unk228 >> 27;
     rev &= 1;
     r->unk244 = gEnvTuning.brakeDrag;
-    tbl = (s16*)gSinCosTbl;
     switch (r->anim) {
     case 0x26:
-        v = r->speed;
         r->unk228 &= ~0x40000000;
-        v = v > 0x30000 ? v : 0x30000;
-        r->speed = v;
-        anim = 0x33;
-        if (v > 0x140000) {
-            anim = 0x30;
-        }
+        r->speed = r->speed >= 0x30000 ? r->speed : 0x30000;
+        anim = r->speed > 0x140000 ? 0x30 : 0x33;
         if (r->unk228 & 0x8000000) {
             fl |= 0x182;
         } else {
             fl |= 0x82;
         }
         func_8008EE60(r, NULL);
-        Fall_SetDir(r, o);
-        r->speed = Fix_Mul64(anim == 0x30 ? 0xD999 : 0xE666, *(s32*)(o + 0x1E0));
+        Fall_SetDir((u8*)r, (u8*)o);
+        r->speed = Fix_Mul64(anim == 0x30 ? 0xD999 : 0xE666, o->speed);
         Vec3_ScaleS(r->speed, r->rot[3], r->vel);
-        r->rot[1][0] = *(s16*)(o + 0x20A);
-        r->rot[1][1] = *(s16*)(o + 0x20C);
-        r->rot[1][2] = *(s16*)(o + 0x20E);
+        r->rot[1][0] = o->unk204[1][0];
+        r->rot[1][1] = o->unk204[1][1];
+        r->rot[1][2] = o->unk204[1][2];
         r->rot[2][0] = r->rot[3][0];
         r->rot[2][1] = r->rot[3][1];
         r->rot[2][2] = r->rot[3][2];
-        gte_ldopv1SV((u8*)r + 0x1B6);
-        gte_ldopv2SV((u8*)r + 0x1BC);
+        gte_ldopv1SV(r->rot[1]);
+        gte_ldopv2SV(r->rot[2]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1B0);
+        gte_stsv(r->rot[0]);
         if (Vec3S_Normalize(r->rot[0]) == 0) {
             func_8008CF74(r);
         }
@@ -19328,38 +19342,38 @@ void Racer_UpdateKnockdown(Racer* r) {
         break;
     case 0x2A:
     case 0x5B:
+        fl |= 0x82;
         r->unk228 |= 0x40000000;
         Racer_SnapToModel(r, NULL);
         Vec3_ScaleS(r->speed, r->rot[3], r->vel);
-        r->rot[1][0] = *(s16*)(o + 0x20A);
-        fl |= 0x82;
-        r->rot[1][1] = *(s16*)(o + 0x20C);
-        r->rot[1][2] = *(s16*)(o + 0x20E);
+        r->rot[1][0] = o->unk204[1][0];
+        r->rot[1][1] = o->unk204[1][1];
+        r->rot[1][2] = o->unk204[1][2];
         r->rot[2][0] = r->rot[3][0];
         r->rot[2][1] = r->rot[3][1];
         r->rot[2][2] = r->rot[3][2];
-        gte_ldopv1SV((u8*)r + 0x1B6);
-        gte_ldopv2SV((u8*)r + 0x1BC);
+        gte_ldopv1SV(r->rot[1]);
+        gte_ldopv2SV(r->rot[2]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1B0);
+        gte_stsv(r->rot[0]);
         Vec3S_Normalize(r->rot[0]);
-        gte_ldopv1SV((u8*)r + 0x1BC);
-        gte_ldopv2SV((u8*)r + 0x1B0);
+        gte_ldopv1SV(r->rot[2]);
+        gte_ldopv2SV(r->rot[0]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1B6);
-        yaw = 0x400 - Fix_ArcSin(Vec3_DotS(r->rot[3], (s16*)(o + 0x1BC)));
-        if (yaw >= 0x2AB) {
+        gte_stsv(r->rot[1]);
+        yaw = 0x400 - Fix_ArcSin(Vec3_DotS(r->rot[3], o->rot[2]));
+        if (yaw > 0x2AA) {
             anim = 0x2E;
         } else {
             spd = 0x14;
             anim = 0x30;
-            if (rev == 0) {
+            if (!rev) {
                 fl |= 0x100;
             }
         }
-        Sfx_PlayVoice(*(u16*)(o + 0xAC), 1);
-        if (!alt && *(u16*)(o + 0xAC) < gGameState->numPlayers) {
-            gPlayers[*(u16*)(o + 0xAC)].flags |= ((r->unk228 & 0x10000) ? 0xE000000 : 0x6000000) | 0x80;
+        Sfx_PlayVoice(o->unkAC, 1);
+        if (!alt && o->unkAC < gGameState->numPlayers) {
+            gPlayers[o->unkAC].flags |= (r->unk228 & 0x10000) ? 0xE000080 : 0x6000080;
         }
         break;
     case 0x27:
@@ -19372,15 +19386,15 @@ void Racer_UpdateKnockdown(Racer* r) {
             spd = 0x19;
         }
         func_8008E818(r, NULL);
-        r->rot[0][0] = *(s16*)(o + 0x1BC);
-        r->rot[0][1] = *(s16*)(o + 0x1BE);
-        r->rot[0][2] = *(s16*)(o + 0x1C0);
-        r->rot[2][0] = *(s16*)(o + 0x1B0);
-        r->rot[2][1] = *(s16*)(o + 0x1B2);
-        r->rot[2][2] = *(s16*)(o + 0x1B4);
-        r->rot[1][0] = *(s16*)(o + 0x1B6);
-        r->rot[1][1] = *(s16*)(o + 0x1B8);
-        r->rot[1][2] = *(s16*)(o + 0x1BA);
+        r->rot[0][0] = o->rot[2][0];
+        r->rot[0][1] = o->rot[2][1];
+        r->rot[0][2] = o->rot[2][2];
+        r->rot[2][0] = o->rot[0][0];
+        r->rot[2][1] = o->rot[0][1];
+        r->rot[2][2] = o->rot[0][2];
+        r->rot[1][0] = o->rot[1][0];
+        r->rot[1][1] = o->rot[1][1];
+        r->rot[1][2] = o->rot[1][2];
         if (rev) {
             r->rot[0][0] = -r->rot[0][0];
             r->rot[0][1] = -r->rot[0][1];
@@ -19391,21 +19405,20 @@ void Racer_UpdateKnockdown(Racer* r) {
             r->rot[2][2] = -r->rot[2][2];
         }
         yaw = 0x400;
-        if (*(u32*)(o + 0x238) & 0x140) {
+        if (o->u238.flags & 0x140) {
             r->speed = 0x50000;
         } else {
-            r->speed = Fix_Mul64(0x13333, *(s32*)(o + 0x1E0));
+            r->speed = Fix_Mul64(0x13333, o->speed);
         }
-        Fall_SetDir(r, o);
+        Fall_SetDir((u8*)r, (u8*)o);
         if (alt) {
             Fall_Turn(r);
         }
-        t = Fix_ArcSin(r->rot[3][1] << 4);
-        func_8007E868(r->rot[3], r->speed, tbl[(((0x471 - t) & 0xFFF) << 1) | 1], 0x633B6);
+        Fall_Tilt(r);
         Vec3_ScaleS(r->speed, r->rot[3], r->vel);
-        Sfx_PlayVoice(*(u16*)(o + 0xAC), 1);
-        if (!alt && *(u16*)(o + 0xAC) < gGameState->numPlayers) {
-            gPlayers[*(u16*)(o + 0xAC)].flags |= 0x6000080;
+        Sfx_PlayVoice(o->unkAC, 1);
+        if (!alt && o->unkAC < gGameState->numPlayers) {
+            gPlayers[o->unkAC].flags |= 0x6000080;
         }
         r->unk244 = 0x41;
         break;
@@ -19414,57 +19427,53 @@ void Racer_UpdateKnockdown(Racer* r) {
         fl |= 0x82;
         r->unk228 |= 0x40000000;
         Rider_PoseOnBike(r);
-        Fall_SetDir(r, o);
+        Fall_SetDir((u8*)r, (u8*)o);
         if (alt) {
             Fall_Turn(r);
         }
         if (r->unk228 & 0x10000) {
             func_8007E868(r->rot[3], 0, -0xB34, 0);
-            v = r->speed / 3;
-            r->speed = v;
-            v = v > 0x50000 ? v : 0x50000;
-            r->speed = v;
+            r->speed /= 3;
+            r->speed = r->speed >= 0x50000 ? r->speed : 0x50000;
         } else {
-            t = Fix_ArcSin(r->rot[3][1] << 4);
-            func_8007E868(r->rot[3], r->speed, tbl[(((0x471 - t) & 0xFFF) << 1) | 1], 0x633B6);
+            Fall_Tilt(r);
             roll = Fix_ArcSin(Vec3_DotS(r->rot[2], r->rot[3])) - 0x400;
         }
-        r->rot[1][0] = *(s16*)(o + 0x20A);
-        r->rot[1][1] = *(s16*)(o + 0x20C);
-        r->rot[1][2] = *(s16*)(o + 0x20E);
-        gte_ldopv1SV((u8*)r + 0x1B6);
-        gte_ldopv2SV((u8*)r + 0x1C2);
+        r->rot[1][0] = o->unk204[1][0];
+        r->rot[1][1] = o->unk204[1][1];
+        r->rot[1][2] = o->unk204[1][2];
+        gte_ldopv1SV(r->rot[1]);
+        gte_ldopv2SV(r->rot[3]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1B0);
+        gte_stsv(r->rot[0]);
         if (Vec3S_Normalize(r->rot[0]) == 0) {
             func_8008CF74(r);
         }
-        gte_ldopv1SV((u8*)r + 0x1B0);
-        gte_ldopv2SV((u8*)r + 0x1B6);
+        gte_ldopv1SV(r->rot[0]);
+        gte_ldopv2SV(r->rot[1]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1BC);
+        gte_stsv(r->rot[2]);
         Vec3_ScaleS(r->speed, r->rot[3], r->vel);
         ex = -1;
-        if (*(u8*)(*(u8* P32*)(o + 0x354) + 0x23C) & 0x10) {
+        if (o->model->unk23C & 0x10) {
             if (alt) {
-                id = *(u16*)(*(u8* P32*)(o + 0x354) + 0x220);
-            } else {
-                id = *(u16*)(*(u8* P32*)(*(u8* P32*)(o + 0x358) + 0x354) + 0x220);
-            }
-            if (D_800541D4[id][1] == 6) {
-                ex = id;
+                if (D_800541D4[o->model->anim][1] == 6) {
+                    ex = o->model->anim;
+                }
+            } else if (D_800541D4[o->unk358->model->anim][1] == 6) {
+                ex = o->unk358->model->anim;
             }
         }
         do {
-            t = Rand_Next() % 3;
-            anim = (t == 0 ? 0x31 : 0x2E) + (t == 1);
+            anim = Rand_Next() % 3;
+            anim = (anim == 0 ? 0x31 : 0x2E) + (anim == 1);
         } while (anim == ex);
         if (anim == 0x2F) {
             spd = 0x14;
         }
-        Sfx_PlayVoice(*(u16*)(o + 0xAC), 1);
-        if (!alt && *(u16*)(o + 0xAC) < gGameState->numPlayers) {
-            gPlayers[*(u16*)(o + 0xAC)].flags |= ((r->unk228 & 0x10000) ? 0xE000000 : 0x6000000) | 0x80;
+        Sfx_PlayVoice(o->unkAC, 1);
+        if (!alt && o->unkAC < gGameState->numPlayers) {
+            gPlayers[o->unkAC].flags |= (r->unk228 & 0x10000) ? 0xE000080 : 0x6000080;
         }
         r->unk244 = 0x41;
         break;
@@ -19474,32 +19483,32 @@ void Racer_UpdateKnockdown(Racer* r) {
         anim = 0x2B;
         r->unk228 |= 0x40000000;
         func_8008EB88(r, NULL);
-        Fall_SetDir(r, o);
+        Fall_SetDir((u8*)r, (u8*)o);
         r->rot[2][0] = r->rot[3][0];
         r->rot[2][1] = r->rot[3][1];
         r->rot[2][2] = r->rot[3][2];
-        if (*(s32*)(o + 0x1E0) > 0x50000) {
-            r->speed = Fix_Mul64(0x8000, *(s32*)(o + 0x1E0));
+        if (o->speed > 0x50000) {
+            r->speed = Fix_Mul64(0x8000, o->speed);
         } else {
             r->rot[3][0] = -r->rot[3][0];
             r->rot[3][1] = -r->rot[3][1];
             r->rot[3][2] = -r->rot[3][2];
-            r->speed = 0x50000 - *(s32*)(o + 0x1E0);
+            r->speed = 0x50000 - o->speed;
         }
         Vec3_ScaleS(r->speed, r->rot[3], r->vel);
-        r->rot[0][1] = 0;
         r->rot[0][0] = r->rot[2][2];
+        r->rot[0][1] = 0;
         r->rot[0][2] = -r->rot[2][0];
         if (Vec3S_Normalize(r->rot[0]) == 0) {
             func_8008CF74(r);
         }
-        gte_ldopv1SV((u8*)r + 0x1BC);
-        gte_ldopv2SV((u8*)r + 0x1B0);
+        gte_ldopv1SV(r->rot[2]);
+        gte_ldopv2SV(r->rot[0]);
         gte_op12();
-        gte_stsv((u8*)r + 0x1B6);
-        Sfx_PlayVoice(*(u16*)(o + 0xAC), 1);
-        if (!alt && *(u16*)(o + 0xAC) < gGameState->numPlayers && (*(u32*)(o + 0x238) & 0x200)) {
-            gPlayers[*(u16*)(o + 0xAC)].flags |= (r->unk228 & 0x10000) ? 0xE000000 : 0x6000000;
+        gte_stsv(r->rot[1]);
+        Sfx_PlayVoice(o->unkAC, 1);
+        if (!alt && o->unkAC < gGameState->numPlayers && (o->u238.flags & 0x200)) {
+            gPlayers[o->unkAC].flags |= (r->unk228 & 0x10000) ? 0xE000000 : 0x6000000;
         }
         break;
     default:
@@ -19507,38 +19516,25 @@ void Racer_UpdateKnockdown(Racer* r) {
         break;
     }
     func_8008DF74(r);
-    if (!alt && *(u16*)(o + 0xAC) < gGameState->numPlayers) {
-        func_800235B0(*(u16*)(o + 0xAC), (s32)r);
+    if (!alt && o->unkAC < gGameState->numPlayers) {
+        func_800235B0(o->unkAC, (s32)r);
     }
     if (yaw != 0) {
-        func_8005C338(((u8*)r->inst), q);
-        c = (s16)(tbl[((yaw / 2 & 0xFFF) << 1) | 1] << 2);
-        s = (s16)(tbl[(yaw / 2 & 0xFFF) << 1] << 2);
-        q2[1] = (c * (s16)q[1] >> 14) + (s * (s16)q[3] >> 14);
-        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[1] >> 14);
-        q2[2] = (c * (s16)q[2] >> 14) - (s * (s16)q[0] >> 14);
-        q2[0] = (c * (s16)q[0] >> 14) + (s * (s16)q[2] >> 14);
-        func_8005C36C(((u8*)r->inst), (u16*)q2);
+        func_8005C338((u8*)r->inst, (u16*)q);
+        Quat_RotY(q, yaw, q2);
+        func_8005C36C((u8*)r->inst, (u16*)q2);
     }
     if (roll != 0) {
-        func_8005C338(((u8*)r->inst), q);
-        c = (s16)(tbl[((roll / 2 & 0xFFF) << 1) | 1] << 2);
-        s = (s16)(tbl[(roll / 2 & 0xFFF) << 1] << 2);
-        q2[1] = (c * (s16)q[1] >> 14) - (s * (s16)q[2] >> 14);
-        q2[2] = (c * (s16)q[2] >> 14) + (s * (s16)q[1] >> 14);
-        q2[3] = (c * (s16)q[3] >> 14) - (s * (s16)q[0] >> 14);
-        q2[0] = (c * (s16)q[0] >> 14) + (s * (s16)q[3] >> 14);
-        func_8005C36C(((u8*)r->inst), (u16*)q2);
+        func_8005C338((u8*)r->inst, (u16*)q);
+        Quat_RotZ(q, roll, q2);
+        func_8005C36C((u8*)r->inst, (u16*)q2);
     }
-    func_800C4550((u16)anim, (Racer*)r, fl | 0x800 | spd << 16);
+    func_800C4550((u16)anim, r, fl | (0x800 | (spd << 16)));
     func_8009246C(r);
     Obj_BoxVerts(r);
-    ((u8*)r)[0x217] = 0;
-    r->unk228 = (r->unk228 & ~0x270000) | 1;
+    r->unk228 = (r->unk228 | 1) & 0xFFD8FFFF;
+    r->unk217 = 0;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_UpdateKnockdown);
-#endif
 
 s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e);
 
