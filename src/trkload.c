@@ -1236,31 +1236,36 @@ s32 Route_IsEndInDir(RouteAt* at, s32 dir) {
     return 0;
 }
 
-#if defined(NON_MATCHING) && !defined(NM_KEEP_HANDASM) // asm stays in the image (tools/nm_image.sh): otherwise the EXE code is 8 bytes longer than the space before the data / в образі (tools/nm_image.sh) лишається asm: код EXE інакше на 8 байтів довший за місце до даних
 void Obj_SwitchToNearerSeg(Unk36614* p);
 
 #define SIGN5(x) ((x) > 0 ? 5 : -5)
 
+// Approximate distance between points in the xz plane: the sum minus half of the smaller one
+// Наближена відстань між точками в площині xz: сума мінус половина меншої
+static inline s32 Vec_ApproxDistXZ(s32* a, s32* b) {
+    s32 dx = a[0] - b[0];
+    s32 dz = a[2] - b[2];
+
+    dx = ABS(dx);
+    dz = ABS(dz);
+    return dx + dz - (dx < dz ? dx : dz) / 2;
+}
+
 // Transition of racer p between route sections at a fork: among the boundaries of the route node (Ent104) takes the one
 // nearest to position 0xB8 (approximate distance in the xz plane), and if p is already past it (the dot product with
 // the boundary normal is less than -0x83), moves at = p+0x148 onto the route beyond the boundary: the first or the last
-// node of the section.
-// Resets the movement direction 0x16C to ±5 if the value of the section's field 6 changed
-// Checked against asm 2026-12-14: the logic matches.
+// node of the section. Resets the movement direction 0x16C to ±5 if the section's field 6 changed
 // Перехід гонщика p між ділянками маршруту на розвилці: серед меж вузла маршруту (Ent104) бере найближчу до позиції
 // 0xB8 (наближена відстань у площині xz), і якщо p уже за нею (скалярний добуток з нормаллю межі менший за -0x83),
-// переводить at = p+0x148 на маршрут за межею: перший або останній вузол ділянки.
-// Напрям руху 0x16C скидає до ±5, якщо значення поля 6 ділянки змінилося
-// Звірено з asm 2026-12-14: логіка збігається.
+// переводить at = p+0x148 на маршрут за межею: перший або останній вузол ділянки. Напрям руху 0x16C скидає до ±5, якщо
+// значення поля 6 ділянки змінилося
 void Route_ChooseFork(Unk36614* p) {
-    RouteAt* at = (RouteAt*)&p->unk148;
-    u16 tag = p->unk150->unk6;
-    s32 mask;
-    s32 x;
+    s16 tag = p->unk150->unk6;
 
     if (*(u16*)((u8*)p + 0x16A) == 0) {
         Obj_SwitchToNearerSeg(p);
     } else {
+        RouteAt* at = (RouteAt*)&p->unk148;
         RouteEnt* r = at->route;
         Ent20List* list = at->list;
 
@@ -1271,36 +1276,25 @@ void Route_ChooseFork(Unk36614* p) {
             s32 bestDist;
             s32 i;
             s32 d[3];
+            RouteSeg* seg;
+            RouteNode* node;
             s32 bd[3];
-            s32* pos = (s32*)p->unkB8;
 
             if (b == NULL) {
                 return;
             }
             bestDist = 0xFFFF0000;
             best = NULL;
-            for (i = 0, e = b->ents; i < b->count; i++, e++) {
+            for (i = 0, e = b->ents; i < b->count; e++, i++) {
                 s32 dist;
 
-                d[0] = *(s32*)p->unkB8 - e->pt[0];
-                d[1] = *(s32*)(p->unkB8 + 4) - e->pt[1];
-                d[2] = *(s32*)(p->unkB8 + 8) - e->pt[2];
+                d[0] = ((s32*)p->unkB8)[0] - e->pt[0];
+                d[1] = ((s32*)p->unkB8)[1] - e->pt[1];
+                d[2] = ((s32*)p->unkB8)[2] - e->pt[2];
                 if (ABS(d[0]) > 0x5A8000 || ABS(d[2]) > 0x5A8000) {
                     dist = 0x7FFF0000;
                 } else {
-                    s32 dx = *(s32*)p->unkB8 - e->pt[0];
-                    s32 dz = pos[2] - e->pt[2];
-                    s32 mn;
-
-                    dx = ABS(dx);
-                    dz = ABS(dz);
-                    mn = dz;
-
-                    if (dx < dz) {
-                        mn = dx;
-                    }
-                    dist = dx + dz;
-                    dist -= mn / 2;
+                    dist = Vec_ApproxDistXZ((s32*)p->unkB8, e->pt);
                 }
                 if (bestDist == 0xFFFF0000 || dist < bestDist) {
                     best = e;
@@ -1313,40 +1307,28 @@ void Route_ChooseFork(Unk36614* p) {
             if (best == NULL) {
                 return;
             }
-            if (Fix_MulInl(bd[0], best->n[0] << 4) + Fix_MulInl(bd[1], best->n[1] << 4) +
-                    Fix_MulInl(bd[2], best->n[2] << 4) < -0x83) {
-                RouteEnt* nr = (RouteEnt*)func_80039C90((Ent32Holder*)list, best->id);
-                RouteSeg* seg;
-                RouteNode* node;
-
-                if (nr == NULL) {
+            if (Fix_MulInl(bd[0], best->n[0] << 4) + Fix_MulInl(bd[1], best->n[1] << 4)
+                    + Fix_MulInl(bd[2], best->n[2] << 4)
+                < -0x83) {
+                r = (RouteEnt*)func_80039C90((Ent32Holder*)list, best->id);
+                if (r == NULL) {
                     return;
                 }
-                seg = &list->segs[nr->seg];
-                i = seg->first;
-                if (best->unk2 <= 0) {
-                    i = i - 1 + seg->count;
-                }
-                node = list->nodes + i;
+                seg = &list->segs[r->seg];
+                node = &list->nodes[seg->first + (best->unk2 > 0 ? 0 : seg->count - 1)];
                 RouteNode_Project((s32*)p->unkB8, node, &at->unk10, &at->unk14);
+                at->route = r;
                 at->seg = seg;
                 at->node = node;
                 at->grp = NULL;
                 at->item = NULL;
-                at->route = nr;
             }
         }
     }
-    mask = 0;
-    if (p->unk150->unk6 == (s16)tag) {
-        mask = -1;
-    }
-    x = *(s32*)((u8*)p + 0x16C);
-    *(s32*)((u8*)p + 0x16C) = SIGN5(x) + (mask & (x - SIGN5(x)));
+    *(s32*)((u8*)p + 0x16C) =
+        SIGN5(*(s32*)((u8*)p + 0x16C))
+        + (-(p->unk150->unk6 == tag) & (*(s32*)((u8*)p + 0x16C) - SIGN5(*(s32*)((u8*)p + 0x16C))));
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_ChooseFork);
-#endif
 
 Unk39A08* func_80039A08(s32 id) {
     s32 k;
