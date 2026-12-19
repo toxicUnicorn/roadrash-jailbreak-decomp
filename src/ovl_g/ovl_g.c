@@ -13298,19 +13298,6 @@ s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b
 #undef HALF_PI
 #undef SEL01
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block).
-// Racer_CollidePair (G): 1313 structural mismatches (2026-10-29): a rough draft of the logic from Ghidra. Most
-// mismatches are a frame shift: the original frame is 0x118 (ours 0xF8), arrays rr[2] 0x30, dv 0x38, rel 0x48, dp 0x58,
-// ang 0x68, lim 0x70, vn 0x78, sp2 0x80, e 0x88, n[2][3] 0x90, dir 0xA0, spd 0xA8, ord 0xB0, res 0xB8; kind flags
-// 0xC0..0xD4, sw 0xD8, go 0xDC, hit 0xE0, s64 0xE8, the other racer 0x11C. The original reads the racers from array rr,
-// not from the parameters.
-// Звірено з asm 2026-12-14: логіка збігається (поблоково).
-// Racer_CollidePair (G): 1313 структурних розбіжностей (2026-10-29) — груба чернетка логіки за Ghidra. Більшість
-// розбіжностей — зсув кадру: в оригіналі кадр 0x118 (у нас 0xF8), масиви rr[2] 0x30, dv 0x38, rel 0x48, dp 0x58, ang
-// 0x68, lim 0x70, vn 0x78, sp2 0x80, e 0x88, n[2][3] 0x90, dir 0xA0, spd 0xA8, ord 0xB0, res 0xB8; прапорці видів
-// 0xC0..0xD4, sw 0xD8, go 0xDC, hit 0xE0, s64 0xE8, інший гонщик 0x11C. Оригінал читає гонщиків із масиву rr, а не з
-// параметрів.
 s32 Racer_BounceObstacle(Racer* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b, s32 c, s32 d, s32 e, s32 f);
 s32 Vec_ReflectPlane(s16* n, s16* v, s32* spd, s32* out, s32 k, s32 min, s32 flat);
 s32 Racer_CollideObstacle(Racer* r, u8* o, s16* n, s32 mode);
@@ -13330,89 +13317,128 @@ void func_800849D8(Racer* r);
     }
 
 void func_80083864(s32 a, s32 b, s32 c, s32 d, s32* o1, s32* o2);
-// Collision of racers a and b with normal n and hit kinds ka/kb (the low byte is the side; 0x200 is a numbered kind):
-// remembers direction and speed before the hit (0x360/0x35C, bit 0x2000000). If either of them is knocked back (0x200),
-// bounce Vec_ReflectPlane off the wall normal and func_800849D8; a lying one (0x400): push-through
-// Racer_CollideObstacle or “run-over” (0xA00). Otherwise computes the hit angles 0x1921F − atan(n), classifies the hits
-// (side, rear, head-on) into res[i] and for each one calls Racer_BounceObstacle (bounce, res < 0x10) or Obj_Push
-// (push), with new speeds from func_80083864
-// Зіткнення гонщиків a і b з нормаллю n і видами удару ka/kb (молодший байт — бік; 0x200 — вид із номером):
+
+// Swaps x and y through the variable t
+// Міняє x і y місцями через змінну t
+#define SWAP_VIA(t, x, y) \
+    {                     \
+        t = x;            \
+        x = y;            \
+        y = t;            \
+    }
+
+#define COPY3(d, s)      \
+    {                    \
+        (d)[0] = (s)[0]; \
+        (d)[1] = (s)[1]; \
+        (d)[2] = (s)[2]; \
+    }
+
+// Hit kind (bits of 0x238) by the closing speed vel (negative — approaching): 2 — weak, 4 — strong, 8 — crash.
+// v, strong and crash are the caller's variables
+// Вид удару (біти 0x238) за швидкістю зближення vel (від'ємна — зближуються): 2 — слабкий, 4 — сильний, 8 — аварія.
+// v, strong і crash — змінні того, хто викликає
+#define HIT_KIND(out, vel, v, strong, crash)          \
+    do {                                              \
+        v = vel;                                      \
+        strong = v < -0x1AD288;                       \
+        crash = v < -0x312CA5;                        \
+        out = (strong && !crash) * 2;                 \
+        out += Select01(crash, 8, 2);                \
+    } while (0)
+
+// The same with the hit angle ang (off and strong are also the caller's variables): within the limit lim the kind is 1, outside it 0 — weak, 4 — strong, 8 — crash
+// Те саме з кутом удару ang (off і strong — теж змінні того, хто викликає): у межах lim вид 1, поза ними 0 — слабкий, 4 — сильний, 8 — аварія
+#define HIT_KIND_ANGLED(out, vel, ang, lim, v, off, strong) \
+    do {                                                    \
+        s32 kind8;                                          \
+        s32* dst;                                           \
+        s32 crash_;                                         \
+                                                            \
+        off = ang < -lim || ang > lim;                      \
+        strong = vel < -0x1AD288;                           \
+        crash_ = vel < -0x312CA5;                           \
+        dst = &out;                                         \
+        kind8 = (off && strong && crash_) * 8;              \
+        v = (off && strong && !crash_) * 4;                 \
+        if (!off) {                                         \
+            v++;                                            \
+        }                                                   \
+        *dst = kind8 + v;                                   \
+    } while (0)
+
+// Collision of racers a and b with normal n_ and hit kinds kindA/kindB (the low byte is the side; 0x200 — a numbered
+// kind): remembers direction and speed before the hit (0x360/0x35C, bit 0x2000000). If either of them is knocked back
+// (0x200), bounce Vec_ReflectPlane off the wall normal and func_800849D8; a lying one (0x400): push-through
+// Racer_CollideObstacle or “run-over” (0xA00). Otherwise computes the hit angles ang, classifies the hits (side, rear,
+// head-on) into res[i] (bits of 0x238) and for each one calls Racer_BounceObstacle (bounce, res < 0x10) or Obj_Push
+// (push), with new speeds from func_80083864. At the end a and b are reused for the current pair.
+// Зіткнення гонщиків a і b з нормаллю n_ і видами удару kindA/kindB (молодший байт — бік; 0x200 — вид із номером):
 // запам'ятовує напрям і швидкість до удару (0x360/0x35C, біт 0x2000000). Якщо хтось із них відкинутий (0x200) — відскок
 // Vec_ReflectPlane від стіни-нормалі й func_800849D8; лежачого (0x400) — проштовхування Racer_CollideObstacle або
-// «переїзд» (0xA00). Інакше рахує кути удару 0x1921F − atan(n), класифікує удари (бічний, ззаду, лоб у лоб) у res[i] і
-// для кожного — Racer_BounceObstacle (відскок, res < 0x10) або Obj_Push (поштовх), з новими швидкостями func_80083864
-s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
-    u8* rr[2];
+// «переїзд» (0xA00). Інакше рахує кути удару ang, класифікує удари (бічний, ззаду, лоб у лоб) у res[i] (біти 0x238) і
+// для кожного — Racer_BounceObstacle (відскок, res < 0x10) або Obj_Push (поштовх) з новими швидкостями func_80083864.
+// Наприкінці a і b повторно вжито для поточної пари.
+s32 Racer_CollidePair(Racer* a, Racer* b, u32 kindA, u32 kindB, s16* n_) {
+    Racer* rr[2];
     s32 dv[3];
     s32 rel[3];
     s32 dp[3];
     s32 ang[2];
     s32 lim[2];
-    s32 vn[2];
-    s32 sp2[2];
-    s32 e[2];
+    s32 vel[2];
+    s32 newSpd[2];
+    s32 limE[2];
     s16 n[2][3];
     s16* dir[2];
     s32* spd[2];
     s32 ord[2];
     s32 res[2];
-    s32 a1;
-    s32 a2;
-    s32 a3;
-    s32 b1;
-    s32 b2;
-    s32 b3;
-    s32 sw;
+    s32 side[2][3];
+    s32 pushed;
     s32 go;
-    s32 hit;
-    s32 both = 0;
-    s32 big;
+    s32 voice;
+    s32 bothPlayers;
     s32 i;
     s32 j;
-    s32 k;
+    s32 numA;
     s32 t;
-    s32 d;
-    s32 m;
-    s32 cnt;
-    s32 more;
+    s32 v;
+    s32 strong;
+    s32 crash;
+    Racer* tmpR;
+    s16* tmpDir;
+    s32* tmpSpd;
+    s32 numB;
     u32 f;
-    u32 x;
-    u8* o;
-    u8* p;
-    s16* ts;
-    s32* tp;
 
-    sw = 0;
     rr[0] = a;
     rr[1] = b;
+    pushed = 0;
     for (i = 0; i < 2; i++) {
-        *(u32*)(rr[i] + 0x234) &= ~0x4000;
-        if (!(*(u32*)(rr[i] + 0x238) & 0x2000000)) {
-            *(s16*)(rr[i] + 0x360) = *(s16*)(rr[i] + 0x1C2);
-            *(s16*)(rr[i] + 0x362) = *(s16*)(rr[i] + 0x1C4);
-            *(s16*)(rr[i] + 0x364) = *(s16*)(rr[i] + 0x1C6);
-            *(s32*)(rr[i] + 0x35C) = *(s32*)(rr[i] + 0x1E0);
-            *(u32*)(rr[i] + 0x238) |= 0x2000000;
+        rr[i]->unk234 &= ~0x4000;
+        if (!(rr[i]->u238.flags & 0x2000000)) {
+            rr[i]->unk360[0] = rr[i]->rot[3][0];
+            rr[i]->unk360[1] = rr[i]->rot[3][1];
+            rr[i]->unk360[2] = rr[i]->rot[3][2];
+            rr[i]->unk35C = rr[i]->speed;
+            rr[i]->u238.flags |= 0x2000000;
         }
-        dir[i] = (s16*)(rr[i] + 0x360);
-        spd[i] = (s32*)(rr[i] + 0x35C);
+        dir[i] = rr[i]->unk360;
+        spd[i] = &rr[i]->unk35C;
     }
-    hit = -1;
     go = 1;
-    if (a->unkAC < gGameState->numPlayers) {
-        both = b->unkAC < gGameState->numPlayers;
-    }
-    x = a->u238.flags & 0x200;
-    if (x != 0) {
-    knock:
+    bothPlayers = rr[0]->unkAC < gGameState->numPlayers && rr[1]->unkAC < gGameState->numPlayers;
+    voice = -1;
+    if ((rr[0]->u238.flags & 0x200) || (rr[1]->u238.flags & 0x200)) {
         go = 0;
-        if (x != 0) {
-            if (b->u238.flags & 0x200) {
-                if (Vec_ReflectPlane(n_, dir[0], spd[0], (s32*)(rr[0] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[0]), 0) >= 0) {
+        if (rr[0]->u238.flags & 0x200) {
+            if (rr[1]->u238.flags & 0x200) {
+                if (Vec_ReflectPlane(n_, dir[0], spd[0], rr[0]->vel, 5, Fix_Mul64(0xCCCC, *spd[0]), 0) >= 0) {
                     func_800849D8(rr[0]);
                 }
                 NEG3(n_);
-                if (Vec_ReflectPlane(n_, dir[1], spd[1], (s32*)(rr[1] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[1]), 0) >= 0) {
+                if (Vec_ReflectPlane(n_, dir[1], spd[1], rr[1]->vel, 5, Fix_Mul64(0xCCCC, *spd[1]), 0) >= 0) {
                     func_800849D8(rr[1]);
                 }
                 goto out;
@@ -13424,229 +13450,172 @@ s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_) {
             j = 0;
             NEG3(n_);
         }
-        if (Vec_ReflectPlane(n_, dir[i], spd[i], (s32*)(rr[i] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[i]), 0) >= 0) {
+        if (Vec_ReflectPlane(n_, dir[i], spd[i], rr[i]->vel, 5, Fix_Mul64(0xCCCC, *spd[i]), 0) >= 0) {
             func_800849D8(rr[i]);
         }
-        o = rr[j];
-        f = *(u32*)(o + 0x238);
-        if (f & 0x400) {
-            p = rr[i];
-            dp[1] = *(s32*)(p + 0xBC) - *(s32*)(o + 0xBC);
-            dp[2] = *(s32*)(p + 0xC0) - *(s32*)(o + 0xC0);
-            dp[0] = *(s32*)(p + 0xB8) - *(s32*)(o + 0xB8);
-            if (DOT_S(dp, (s16*)(p + 0x1C2)) < 0 && !(*(u32*)(p + 0x230) & 0x20000000)) {
-                *(u32*)(o + 0x238) &= ~0x400;
-                *(u32*)(o + 0x238) |= 0xA00;
-                *(s16*)(o + 0x1C2) = *(s16*)(p + 0x1C2);
-                *(s16*)(o + 0x1C4) = *(s16*)(p + 0x1C4);
-                *(s16*)(o + 0x1C6) = *(s16*)(p + 0x1C6);
-                sp2[0] = Fix_Mul64(0xCCCC, *(s32*)(p + 0x1E0));
-                *(s16*)(o + 0x320) = -*(s16*)(o + 0x1C2);
-                *(s32*)(o + 0x1E0) = sp2[0] > 0x190000 ? sp2[0] : 0x190000;
-                *(s16*)(o + 0x31C) = *(s16*)(o + 0x1C6);
-                *(s16*)(o + 0x31E) = 0;
-                *(s32*)(o + 0x1E8) = 0x50000;
-                *(s32*)(o + 0x2D8) = 0;
+        if (rr[j]->u238.flags & 0x400) {
+            dp[0] = rr[i]->x - rr[j]->x;
+            dp[1] = rr[i]->y - rr[j]->y;
+            dp[2] = rr[i]->z - rr[j]->z;
+            if (DOT_S(dp, rr[i]->rot[3]) < 0 && !(rr[i]->unk230 & 0x20000000)) {
+                rr[j]->u238.flags &= ~0x400;
+                rr[j]->u238.flags |= 0xA00;
+                rr[j]->rot[3][0] = rr[i]->rot[3][0];
+                rr[j]->rot[3][1] = rr[i]->rot[3][1];
+                rr[j]->rot[3][2] = rr[i]->rot[3][2];
+                newSpd[0] = Fix_Mul64(0xCCCC, rr[i]->speed);
+                rr[j]->speed = newSpd[0] > 0x190000 ? newSpd[0] : 0x190000;
+                rr[j]->unk31C[0] = rr[j]->rot[3][2];
+                rr[j]->unk31C[1] = 0;
+                rr[j]->unk31C[2] = -rr[j]->rot[3][0];
+                rr[j]->unk1E8 = 0x50000;
+                rr[j]->unk2D8 = 0;
             } else {
                 NEG3(n_);
-                Racer_CollideObstacle(rr[j], rr[i] + 0xAC, n_, 5);
+                Racer_CollideObstacle(rr[j], (u8*)&rr[i]->unkAC, n_, 5);
             }
-        } else {
-            if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
-                !(*(u32*)(o + 0x230) & 0x20000000)) {
-                *(u32*)(o + 0x238) = f | 0x200840;
-                hit = j;
+        } else if (!(rr[j]->u238.flags & 0x7FF) && (bothPlayers || rr[j]->unkAC >= gGameState->numPlayers)
+                   && !(rr[j]->unk230 & 0x20000000)) {
+            rr[j]->u238.flags |= 0x200840;
+            voice = j;
+        }
+    } else if ((rr[0]->u238.flags & 0x400) || (rr[1]->u238.flags & 0x400)) {
+        s32 along;
+
+        dp[0] = rr[1]->x - rr[0]->x;
+        dp[1] = rr[1]->y - rr[0]->y;
+        dp[2] = rr[1]->z - rr[0]->z;
+        along = DOT_S(dp, rr[0]->rot[1]);
+        if (ABS(along) > rr[0]->unk138 / 2) {
+            if (along > 0) {
+                i = 0;
+                j = 1;
+            } else {
+                i = 1;
+                j = 0;
             }
-        }
-    } else {
-        if (b->u238.flags & 0x200) {
-            goto knock;
-        }
-        if ((a->u238.flags & 0x400) || (b->u238.flags & 0x400)) {
-            dp[0] = b->x - a->x;
-            dp[1] = b->y - a->y;
-            dp[2] = b->z - a->z;
-            d = DOT_S(dp, &a->rot[1][0]);
-            if (a->unk138 / 2 < ABS(d)) {
-                k = d > 0;
-                o = rr[k];
-                f = *(u32*)(o + 0x238);
-                if (f & 0x400) {
-                    Vec_ReflectPlane((s16*)(rr[d <= 0] + 0x20A), dir[k], spd[k], (s32*)(rr[k] + 0x1C8), 0,
-                                  Fix_Mul64(0xCCCC, *spd[k]), 0);
-                    go = 0;
-                } else {
-                    if (!(f & 0x7FF) && (both || gGameState->numPlayers <= *(u16*)(o + 0xAC)) &&
-                        !(*(u32*)(o + 0x230) & 0x20000000)) {
-                        hit = k;
-                        *(u32*)(o + 0x238) = f | 0x200840;
-                        *(u8* P32*)(rr[d <= 0] + 0x33C) = rr[k] + 0xAC;
-                    }
-                    go = 0;
+            if (rr[j]->u238.flags & 0x400) {
+                Vec_ReflectPlane(rr[i]->unk204[1], dir[j], spd[j], rr[j]->vel, 0, Fix_Mul64(0xCCCC, *spd[j]), 0);
+            } else {
+                if (!(rr[j]->u238.flags & 0x7FF) && (bothPlayers || rr[j]->unkAC >= gGameState->numPlayers)
+                   && !(rr[j]->unk230 & 0x20000000)) {
+                    rr[j]->u238.flags |= 0x200840;
+                    voice = j;
+                    rr[i]->markNode = (struct RouteNode*)&rr[j]->unkAC;
                 }
             }
+            go = 0;
         }
     }
 out:
-    if (go == 0) {
-        res[0] = 1;
-        if (hit >= 0) {
-            Sfx_PlayVoice(*(u16*)(rr[hit] + 0xAC), 1);
+    if (go) {
+        limE[0] = limE[1] = 0x477;
+        Vec3_ScaleS(*spd[0], dir[0], rr[0]->vel);
+        Vec3_ScaleS(*spd[1], dir[1], rr[1]->vel);
+        rel[0] = rr[0]->vel[0] - rr[1]->vel[0];
+        rel[1] = rr[0]->vel[1] - rr[1]->vel[1];
+        rel[2] = rr[0]->vel[2] - rr[1]->vel[2];
+        t = Vec3_DotS(dir[0], n_);
+        ang[0] = Fix_Atan2(Vec3_DotS(rr[0]->unk32E, n_), -t) * 0x6488 >> 8;
+        ang[0] = (ang[0] > 0 ? 0x1921F : -0x1921F) - ang[0];
+        lim[0] = (ang[0] ^ rr[0]->unk1E8) >= 0 ? 0xF5BE : 0x1226C;
+        if (kindA & 0x200) {
+            numA = 1;
+            side[0][0] = (kindA & 0xFF) == 3;
+            side[0][1] = (kindA & 0xFF) == 1;
+            side[0][2] = (kindA & 0xFF) == 2;
+        } else {
+            side[0][0] = ((kindA & 0xFF) >> 1) & 1;
+            side[0][1] = (kindA & 0xFF) < 8 && !(kindA & 2);
+            numA = 0;
+            side[0][2] = (kindA & 1) ^ ((kindA & 2) >> 1);
         }
-        return res[0];
-    }
-    e[1] = 0x477;
-    e[0] = 0x477;
-    Vec3_ScaleS(*spd[0], dir[0], (s32*)(rr[0] + 0x1C8));
-    Vec3_ScaleS(*spd[1], dir[1], (s32*)(rr[1] + 0x1C8));
-    rel[0] = *(s32*)(rr[0] + 0x1C8) - *(s32*)(rr[1] + 0x1C8);
-    rel[1] = *(s32*)(rr[0] + 0x1CC) - *(s32*)(rr[1] + 0x1CC);
-    rel[2] = *(s32*)(rr[0] + 0x1D0) - *(s32*)(rr[1] + 0x1D0);
-    t = Vec3_DotS(dir[0], n_);
-    t = Fix_Atan2(Vec3_DotS((s16*)(rr[0] + 0x32E), n_), -t) * 0x6488 >> 8;
-    ang[0] = (t > 0 ? 0x1921F : -0x1921F) - t;
-    lim[0] = 0x1226C;
-    if ((ang[0] ^ *(s32*)(rr[0] + 0x1E8)) >= 0) {
-        lim[0] = 0xF5BE;
-    }
-    if (!(ka & 0x200)) {
-        a2 = ((ka & 0xFF) >> 1) & 1;
-        a3 = 0;
-        if ((ka & 0xFF) < 8) {
-            a3 = !(ka & 2);
+        if (kindB & 0x200) {
+            numB = 1;
+            side[1][0] = (kindB & 0xFF) == 3;
+            side[1][1] = (kindB & 0xFF) == 1;
+            side[1][2] = (kindB & 0xFF) == 2;
+        } else {
+            side[1][0] = ((kindB & 0xFF) >> 1) & 1;
+            side[1][1] = (kindB & 0xFF) < 8 && !(kindB & 2);
+            numB = 0;
+            side[1][2] = (kindB & 1) ^ ((kindB & 2) >> 1);
         }
-        k = 0;
-        a1 = (ka & 1) ^ ((ka & 2) >> 1);
-    } else {
-        k = 1;
-        ka &= 0xFF;
-        a2 = ka == 3;
-        a3 = ka == 1;
-        a1 = ka == 2;
-    }
-    m = 1;
-    if (!(kb & 0x200)) {
-        b2 = ((kb & 0xFF) >> 1) & 1;
-        b3 = 0;
-        if ((kb & 0xFF) < 8) {
-            b3 = !(kb & 2);
-        }
-        m = 0;
-        b1 = (kb & 1) ^ ((kb & 2) >> 1);
-    } else {
-        kb &= 0xFF;
-        b2 = kb == 3;
-        b3 = kb == 1;
-        b1 = kb == 2;
-    }
-    res[1] = 0;
-    res[0] = 0;
-    if (((a2 | a3) & (b2 | b3) & ~(b3 & a3)) != 0) {
-        if (a2 & b3) {
-            o = rr[0];
-            rr[0] = rr[1];
-            rr[1] = o;
-            ts = dir[0];
-            dir[0] = dir[1];
-            dir[1] = ts;
-            tp = spd[0];
-            spd[0] = spd[1];
-            spd[1] = tp;
-        } else if (!(a3 & b2)) {
-            vn[0] = DOT_S(rel, dir[1]);
-            vn[1] = -DOT_S(rel, dir[0]);
-            cnt = 0;
-            if (*spd[1] - *spd[0] < -0xA0000) {
-                cnt = 1;
-                ts = dir[0];
-                dir[0] = dir[1];
-                dir[1] = ts;
-                tp = spd[0];
-                spd[0] = spd[1];
-                spd[1] = tp;
-                t = vn[0];
-                vn[0] = vn[1];
-                vn[1] = t;
-                o = rr[0];
-                rr[0] = rr[1];
-                rr[1] = o;
-            } else if (*spd[1] - *spd[0] > 0xA0000) {
-                cnt = 1;
-            }
-            n[1][0] = dir[0][0];
-            n[1][1] = dir[0][1];
-            n[1][2] = dir[0][2];
-            n[0][0] = dir[1][0];
-            n[0][1] = dir[1][1];
-            i = 0;
-            n[0][2] = dir[1][2];
-            more = 1;
-            if (cnt) {
-                for (; i < cnt; i++) {
-                    t = 0;
-                    if (vn[i] < -0x165A1C) {
-                        t = !(*(u32*)(rr[i] + 0x230) & 0x20000000);
-                    }
-                    res[i] = t * 16 + 16;
+        res[0] = res[1] = 0;
+        if ((side[0][0] | side[0][1]) & (side[1][0] | side[1][1]) & ~(side[1][1] & side[0][1])) {
+            if ((side[0][0] & side[1][1]) || (side[0][1] & side[1][0])) {
+                if (side[0][0] & side[1][1]) {
+                    SWAP_VIA(tmpR, rr[0], rr[1]);
+                    SWAP_VIA(tmpDir, dir[0], dir[1]);
+                    SWAP_VIA(tmpSpd, spd[0], spd[1]);
                 }
-                more = i < 2;
-            }
-            if (more) {
+                if (*spd[0] < *spd[1]) {
+                    pushed = 1;
+                    COPY3(n[1], dir[0]);
+                    COPY3(n[0], dir[1]);
+                    NEG3(n[0]);
+                    NEG3(n[1]);
+                    res[0] = res[1] = -1;
+                }
+            } else {
+                s32 cnt;
+                s32 diff;
+
+                diff = *spd[1] - *spd[0];
+                vel[0] = DOT_S(rel, dir[1]);
+                vel[1] = -DOT_S(rel, dir[0]);
+                cnt = 0;
+                if (diff < -0xA0000) {
+                    cnt = 1;
+                    SWAP_VIA(tmpDir, dir[0], dir[1]);
+                    SWAP_VIA(tmpSpd, spd[0], spd[1]);
+                    SWAP_VIA(t, vel[0], vel[1]);
+                    SWAP_VIA(tmpR, rr[0], rr[1]);
+                } else if (diff > 0xA0000) {
+                    cnt = 1;
+                }
+                COPY3(n[1], dir[0]);
+                COPY3(n[0], dir[1]);
+                for (i = 0; i < cnt; i++) {
+                    res[i] = (vel[i] < -0x165A1C && !(rr[i]->unk230 & 0x20000000)) * 16 + 16;
+                }
                 for (; i < 2; i++) {
-                    t = vn[i];
-                    res[i] = ((t < -0x1AD288) ? t >= -0x312CA5 : 0) * 2 + (-(t < -0x312CA5) & 6) + 2;
-                    if (*(u32*)(rr[i] + 0x230) & 0x20000000) {
+                    HIT_KIND(res[i], vel[i], v, strong, crash);
+                    if (rr[i]->unk230 & 0x20000000) {
                         res[i] = 2;
                     }
                 }
             }
-            goto kind;
-        }
-        if (*spd[0] < *spd[1]) {
-            sw = 1;
-            n[0][0] = -dir[1][0];
-            n[0][1] = -dir[1][1];
-            n[1][0] = -dir[0][0];
-            n[1][1] = -dir[0][1];
-            n[1][2] = -dir[0][2];
-            res[1] = -1;
-            res[0] = -1;
-            n[0][2] = -dir[1][2];
-        }
-    } else {
-        if (lim[0] < ABS(ang[0])) {
-            n[0][0] = n_[0];
-            n[0][1] = n_[1];
-            n[0][2] = n_[2];
-            n[1][0] = -n_[0];
-            n[1][1] = -n_[1];
-            n[1][2] = -n_[2];
-            vn[0] = DOT_S(rel, n_);
-            vn[1] = -vn[0];
-            if (vn[0] > 0 || *spd[1] - *spd[0] >= 0xD6945) {
-                i = 1;
-                k = 0;
+        } else if (ABS(ang[0]) > lim[0]) {
+            s32 hitter;
+            s32 other;
+
+            COPY3(n[0], n_);
+            COPY3(n[1], n_);
+            NEG3(n[1]);
+            vel[0] = DOT_S(rel, n_);
+            vel[1] = -vel[0];
+            if (vel[0] > 0 || *spd[1] - *spd[0] > 0xD6944) {
+                hitter = 1;
+                other = 0;
             } else {
-                i = 0;
-                k = 1;
+                hitter = 0;
+                other = 1;
             }
-            res[k] = vn[i] < -0x165A1C ? 0x20 : 0x10;
-            if (*(u32*)(rr[k] + 0x230) & 0x20000000) {
-                res[k] = 0x10;
+            res[other] = vel[hitter] < -0x165A1C ? 0x20 : 0x10;
+            if (rr[other]->unk230 & 0x20000000) {
+                res[other] = 0x10;
             }
-            big = ang[i] < -lim[i] || lim[i] < ang[i];
-            t = vn[i];
-            res[i] = ((big && t < -0x1AD288) ? t < -0x312CA5 : 0) * 8 + ((big && t < -0x1AD288) ? t >= -0x312CA5 : 0) * 4 + !big;
-            if ((*(u32*)(rr[i] + 0x230) & 0x20000000) && res[i] != 1) {
-                res[i] = 0;
+            HIT_KIND_ANGLED(res[hitter], vel[hitter], ang[hitter], lim[hitter], v, strong, crash);
+            if ((rr[hitter]->unk230 & 0x20000000) && res[hitter] != 1) {
+                res[hitter] = 0;
             }
-            if (res[i] == 0) {
-                res[i] = -1;
+            if (res[hitter] == 0) {
+                res[hitter] = -1;
             }
-        } else if (((u8*)a->markNode) != (u8*)b + 0xAC && *(u8* P32*)((u8*)b + 0x33C) != (u8*)a + 0xAC) {
+        } else if ((u8*)a->markNode != (u8*)&b->unkAC && (u8*)b->markNode != (u8*)&a->unkAC) {
             if (*spd[0] > 0x10000 || *spd[1] > 0x10000) {
-                Vec3_AddScaled((s32*)(rr[0] + 0x1C8), (s32*)(rr[1] + 0x1C8),
-                              FIX_DIV_SIGNED(*(s32*)(rr[1] + 0x13C), *(s32*)(rr[0] + 0x13C)), dv);
+                Vec3_AddScaled(rr[0]->vel, rr[1]->vel, FIX_DIV_SIGNED(rr[1]->unk13C, rr[0]->unk13C), dv);
                 while (ABS(dv[0]) > 0x5A8000 || ABS(dv[1]) > 0x5A8000 || ABS(dv[2]) > 0x5A8000) {
                     dv[0] >>= 1;
                     dv[1] >>= 1;
@@ -13654,117 +13623,112 @@ out:
                 }
                 Vec3_ScaleToS(RECIP_SIGNED(Vec3_Len(dv)), dv, n[0]);
                 gte_ldopv1SV(n[0]);
-                gte_ldopv2SV(rr[0] + 0x20A);
+                gte_ldopv2SV(rr[0]->unk204[1]);
                 gte_op12();
                 gte_stsv(n[1]);
-                n[0][0] = n[1][0];
-                n[0][1] = n[1][1];
-                n[0][2] = n[1][2];
+                COPY3(n[0], n[1]);
                 if (Vec3_DotS(n[0], dir[0]) > 0) {
                     NEG3(n[0]);
                 } else {
                     NEG3(n[1]);
                 }
             } else {
-                n[0][0] = *(s16*)(rr[0] + 0x32E);
-                n[0][1] = *(s16*)(rr[0] + 0x330);
-                n[0][2] = *(s16*)(rr[0] + 0x332);
-                if (a1) {
-                    n[0][0] = -n[0][0];
-                    n[0][1] = -n[0][1];
-                    n[0][2] = -n[0][2];
+                COPY3(n[0], rr[0]->unk32E);
+                if (side[0][2]) {
+                    NEG3(n[0]);
                 }
-                n[1][0] = *(s16*)(rr[1] + 0x32E);
-                n[1][1] = *(s16*)(rr[1] + 0x330);
-                n[1][2] = *(s16*)(rr[1] + 0x332);
-                if (b1) {
-                    n[1][0] = -n[1][0];
-                    n[1][1] = -n[1][1];
-                    n[1][2] = -n[1][2];
+                COPY3(n[1], rr[1]->unk32E);
+                if (side[1][2]) {
+                    NEG3(n[1]);
                 }
             }
-            vn[0] = DOT_S(rel, n[0]);
-            vn[1] = -DOT_S(rel, n[1]);
-            res[1] = 1;
-            res[0] = 1;
-            if (k && m) {
-                e[1] = 0;
-                e[0] = 0;
+            vel[0] = DOT_S(rel, n[0]);
+            vel[1] = -DOT_S(rel, n[1]);
+            res[0] = res[1] = 1;
+            if (numA && numB) {
+                limE[0] = limE[1] = 0;
             }
         }
-    }
-kind:
-    if (res[0] != 0 || res[1] != 0) {
-        for (i = 0; i < 2; i++) {
-            t = Vec3_DotS(dir[i], n[i]);
-            t = Fix_Atan2(Vec3_DotS((s16*)(rr[i] + 0x32E), n[i]), -t) * 0x6488 >> 8;
-            ang[i] = t;
-            ang[i] = (t > 0 ? 0x1921F : -0x1921F) - t;
-            lim[i] = (ang[i] ^ *(s32*)(rr[i] + 0x1E8)) >= 0 ? 0xF5BE : 0x1226C;
-            if (*(u32*)(rr[i] + 0x238) & 0x100) {
-                res[i] = 0x10;
+        if (res[0] != 0 || res[1] != 0) {
+            for (i = 0; i < 2; i++) {
+                t = Vec3_DotS(dir[i], n[i]);
+                ang[i] = Fix_Atan2(Vec3_DotS(rr[i]->unk32E, n[i]), -t) * 0x6488 >> 8;
+                ang[i] = (ang[i] > 0 ? 0x1921F : -0x1921F) - ang[i];
+                lim[i] = (ang[i] ^ rr[i]->unk1E8) >= 0 ? 0xF5BE : 0x1226C;
+                if (rr[i]->u238.flags & 0x100) {
+                    res[i] = 0x10;
+                }
             }
+            if (res[0] >= 0x10 || res[1] >= 0x10 || pushed) {
+                s32 inv;
+                s32 shareA;
+                s32 shareB;
+                s32 dot;
+
+                ord[0] = res[1] >= 0x10;
+                ord[1] = ord[0] == 0;
+                inv = RECIP(rr[0]->unk13C + rr[1]->unk13C);
+                dot = Fix_Mul64(*spd[ord[0]], Vec3_DotS(dir[0], dir[1]));
+                shareA = Fix_Mul64(rr[ord[0]]->unk13C, inv);
+                shareB = Fix_Mul64(rr[ord[1]]->unk13C, inv);
+                if (dot < 0) {
+                    dot = 0;
+                }
+                func_80083864(shareA, shareB, dot, *spd[ord[1]], &newSpd[ord[0]], &newSpd[ord[1]]);
+            } else {
+                ord[0] = 0;
+                ord[1] = 1;
+                newSpd[0] = *spd[0];
+                newSpd[1] = *spd[1];
+            }
+            for (i = 0; i < 2; i++) {
+                s32 o;
+
+                j = ord[i];
+                o = j == 0;
+                a = rr[j];
+                b = rr[o];
+                if (a->u238.flags & 0x80) {
+                    limE[j] = 0x2CAE;
+                    a->unk230 |= 0x4000000;
+                }
+                if (res[j] != 0) {
+                    if (a->u238.flags & 0xF) {
+                        a->u238.flags &= 0xFFF007F0;
+                        a->markNode = NULL;
+                        a->u238.flags |= 0x8000000;
+                    }
+                    if (res[j] == -1) {
+                        a->unk234 |= 0x4000;
+                    } else {
+                        a->u238.flags |= res[j];
+                    }
+                    if (res[j] < 0x10) {
+                        res[j] = Racer_BounceObstacle(a, dir[j], spd[j], (u8*)&b->unkAC, n[j], Fix_Mul64(vel[j], 0x98B),
+                                                      ang[j], lim[j], newSpd[j], limE[j], 0);
+                    } else {
+                        res[j] = Obj_Push(a, dir[j], spd[j], dir[o], newSpd[j]);
+                    }
+                    if (a->u238.flags & 0x1F) {
+                        f = 0x1000;
+                    } else {
+                        f = ((a->u238.flags & 0x220) != 0) << 11;
+                    }
+                    a->u238.flags |= f;
+                }
+            }
+            res[0] |= res[1];
         }
-        if (res[0] >= 0x10 || res[1] >= 0x10 || sw != 0) {
-            ord[0] = (res[1] < 0x10) ^ 1;
-            ord[1] = ((res[1] < 0x10) ^ 1) == 0;
-            t = RECIP(*(s32*)(rr[0] + 0x13C) + *(s32*)(rr[1] + 0x13C));
-            d = Fix_Mul64(*spd[ord[0]], Vec3_DotS(dir[0], dir[1]));
-            k = Fix_Mul64(*(s32*)(rr[ord[0]] + 0x13C), t);
-            m = Fix_Mul64(*(s32*)(rr[ord[1]] + 0x13C), t);
-            if (d < 0) {
-                d = 0;
-            }
-            func_80083864(k, m, d, *spd[ord[1]], &sp2[ord[0]], &sp2[ord[1]]);
-        } else {
-            ord[0] = 0;
-            ord[1] = 1;
-            sp2[0] = *spd[0];
-            sp2[1] = *spd[1];
+    } else {
+        res[0] = 1;
+        if (voice >= 0) {
+            Sfx_PlayVoice(rr[voice]->unkAC, 1);
         }
-        for (j = 0; j < 2; j++) {
-            i = ord[j];
-            o = rr[i];
-            p = rr[i == 0];
-            if (*(u32*)(o + 0x238) & 0x80) {
-                e[i] = 0x2CAE;
-                *(u32*)(o + 0x230) |= 0x4000000;
-            }
-            if (res[i] != 0) {
-                if (*(u32*)(o + 0x238) & 0xF) {
-                    f = *(u32*)(o + 0x238) & 0xFFF007F0;
-                    *(u32*)(o + 0x238) = f;
-                    *(u8* P32*)(o + 0x33C) = NULL;
-                    *(u32*)(o + 0x238) = f | 0x8000000;
-                }
-                if (res[i] == -1) {
-                    *(u32*)(o + 0x234) |= 0x4000;
-                } else {
-                    *(u32*)(o + 0x238) |= res[i];
-                }
-                if (res[i] < 0x10) {
-                    res[i] = Racer_BounceObstacle(o, dir[i], spd[i], p + 0xAC, n[i], Fix_Mul64(vn[i], 0x98B), ang[i], lim[i],
-                                           sp2[i], e[i], 0);
-                } else {
-                    res[i] = Obj_Push(o, dir[i], spd[i], dir[i == 0], sp2[i]);
-                }
-                if (*(u32*)(o + 0x238) & 0x1F) {
-                    f = 0x1000;
-                } else {
-                    f = ((*(u32*)(o + 0x238) & 0x220) != 0) << 11;
-                }
-                *(u32*)(o + 0x238) |= f;
-            }
-        }
-        res[0] |= res[1];
     }
     return res[0];
 }
 #undef DOT_S
 #undef NEG3
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_CollidePair);
-#endif
 
 void func_80083864(s32 a, s32 b, s32 c, s32 d, s32* o1, s32* o2) {
     s32 v;
@@ -29481,7 +29445,7 @@ s32 Racer_ClassifyApproach(Racer* r, u8* o, s32* fl, s32* ang, s32* lat, s32* lo
     return res;
 }
 
-s32 Racer_CollidePair(Racer* a, Racer* b, s32 ka, s32 kb, s16* n_);
+s32 Racer_CollidePair(Racer* a, Racer* b, u32 kindA, u32 kindB, s16* n_);
 s32 func_800AC56C(s32 a, s32 b, u32 c);
 void Racer_HitRumble(Racer* r, Racer* a, s32 b, s32 c, s32 d);
 
