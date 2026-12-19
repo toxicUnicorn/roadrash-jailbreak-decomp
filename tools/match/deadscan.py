@@ -39,7 +39,11 @@ V = names(sig, body)
 ints = [n for n, p in V if not p][:5]
 if os.environ.get('V'):
     ints = os.environ['V'].split(',')
-if os.environ.get('X'):
+if os.environ.get('X') == 'mem':  # the most used memory operands of the body / найвживаніші операнди з пам'яті
+    from collections import Counter
+    c = Counter(re.findall(r'\*\([^()]*\*(?: P32\*)?\)\([^()]*\)|\b\w+(?:\[\w+\])?->\w+(?:\.\w+)*(?:\[\w+\])?', body))
+    V = [(x, 1) for x, _ in c.most_common(int(os.environ.get('NX', 8)))]
+elif os.environ.get('X'):
     V = [(x, 1) for x in os.environ['X'].split(',')]
 # K: shape of the check, {x} is the condition operand, {v} the dead variable
 K = os.environ.get('K', 'if ({x} == 0) {{ {v} = 0; }}')

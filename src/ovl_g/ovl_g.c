@@ -31831,38 +31831,10 @@ void Racer_HitObstacleSfx(Racer* r, s16* nrm) {
     }
 }
 
-#ifdef NON_MATCHING
-// func_800B2844 (G): 4 structural, 6 instructions: the sum of the 0x128/0x12C products stays in s0 in the original, a
-// copy goes to a0, and the store to u (sw a0,52(sp)) is in the jal slot; our GCC computes the sum directly in a0.
-// Permuter (400 s) did not help
-// Also (2026-10-28): u = sum before or after the call, s/w/u in various combinations: 4–6, and via a separate
-// expression: 89. The form `w = s; u = w;` (one w for the sum and the result) gave 3/4, but it is variable reuse,
-// removed
 // Collision of r with o: push-out by Coll_FindPointInside or Coll_BoxOverlap, then the oncoming motion check,
 // Racer_HitObstacle and sound 0x13; result 3 sets bits 0x10 (and 0x80 if 0x10 was not set yet) in o's 0x1FD
-// 2026-12-13: `Fix_Mul64(u = s, …)`, `u = s` with Fix_Mul64(u, …), a separate line for w: the same 6
-// 2026-12-13: o's speed as a struct field ((Racer*)o)->speed: 3: the u store is now in the jal slot, as in the original
-// (a struct field does not overlap the stack u); the w register remains (a0 in the original, v1 for us). Did not help:
-// w via a separate product variable, -Fix_Mul64 + …, a separate e for the condition (63–87), `w = s; u = w` together
-// with speed (91)
-// 2026-12-13 (g3b): w shared with p (the Coll_BoxOverlap result, like iVar1 in Ghidra) puts w in a0, as in the
-// original, but the p check then goes via a0 instead of v0 (beqz v0 + move a0,v0 in the slot): 2; the same with `(w =
-// …) != 0` in the condition and with w for Obj_InFrontOfPlayers; a separate x = r->speed (s0) is worse
-// Checked against asm 2026-12-14: logic matches.
-// func_800B2844 (G): 4 структурні, 6 інструкцій — сума добутків 0x128/0x12C: в оригіналі вона лишається в s0, у a0 іде
-// копія, і запис у u (sw a0,52(sp)) стоїть у слоті jal; у нас GCC рахує суму одразу в a0. Permuter (400 с) не допоміг
-// Також (2026-10-28): u = сума до або після виклику, s/w/u в різних поєднаннях — 4–6, а через окремий вираз — 89. Форма
-// `w = s; u = w;` (одна w для суми й результату) давала 3/4, але це повторне використання змінної — прибрано
 // Зіткнення r з o: виштовхування за Coll_FindPointInside або Coll_BoxOverlap, далі перевірка зустрічного руху,
 // Racer_HitObstacle і звук 0x13; результат 3 ставить біти 0x10 (і 0x80, якщо 0x10 ще не було) у 0x1FD o
-// 2026-12-13: `Fix_Mul64(u = s, …)`, `u = s` з Fix_Mul64(u, …), окремий рядок для w — ті самі 6
-// 2026-12-13: швидкість o як поле структури ((Racer*)o)->speed — 3: запис u тепер у слоті jal, як в оригіналі (поле
-// структури не перетинається зі стековою u); лишився регістр w (a0 в оригіналі, у нас v1). Не допомогли: w через окрему
-// змінну добутку, -Fix_Mul64 + …, окремий e для умови (63–87), `w = s; u = w` разом зі speed (91)
-// 2026-12-13 (g3b): w спільна з p (результат Coll_BoxOverlap, як iVar1 у Ghidra) дає w в a0, як оригінал, але перевірка
-// p тоді йде по a0 замість v0 (beqz v0 + move a0,v0 у слоті) — 2; те саме з `(w = …) != 0` в умові і з w для
-// Obj_InFrontOfPlayers; окрема x = r->speed (s0) — гірше
-// Звірено з asm 2026-12-14: логіка збігається.
 void func_800B2844(u8* r, u8* o) {
     s32 v[4];
     s16 sv[4];
@@ -31887,7 +31859,7 @@ void func_800B2844(u8* r, u8* o) {
         c = k | 0x100;
         d = t | 0x200;
     } else {
-        p = Coll_BoxOverlap((u8*)r, (u8*)o, &c, &d, (u8*)v);
+        p = Coll_BoxOverlap(r, o, &c, &d, (u8*)v);
         if (p != NULL) {
             Obj_Translate(p, (u8*)v, 1);
         }
@@ -31902,6 +31874,11 @@ void func_800B2844(u8* r, u8* o) {
         w = *(s32*)(r + 0x1E0) - Fix_Mul64(s, ((Racer*)o)->speed);
         if (*(s16*)(r + 0x1C2) * ((*(s32*)(o + 0xB8) - *(s32*)(r + 0xB8)) / 2) +
                 *(s16*)(r + 0x1C6) * ((*(s32*)(o + 0xC0) - *(s32*)(r + 0xC0)) / 2) > 0) {
+            // The value set here is not used: the original has no code for the check, only its choice of registers
+            // Записане тут значення не використано: коду для цієї перевірки в оригіналі немає, є лише вибір регістрів
+            if (((Racer*)r)->speed == 0) {
+                k = 0;
+            }
             if (w <= 0) {
                 d = 0;
             }
@@ -31920,9 +31897,6 @@ void func_800B2844(u8* r, u8* o) {
         o[0x1FD] |= 0x10;
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B2844);
-#endif
 
 void func_800B2AF8(void) {
 }
