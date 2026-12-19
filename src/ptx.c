@@ -965,35 +965,32 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
     }
 }
 
-#ifdef NON_MATCHING
-// Unk6160, D_800D6160 and PtxGrp are declared in ptx.c before Ptx_AssignSlots
-// Unk6160, D_800D6160 і PtxGrp оголошено в ptx.c перед Ptx_AssignSlots
-
 // Moves the palettes of resource e's textured primitives into new slots (D_800D8768) once
 // (flags 4 and 8 in unkC): which == 0 — off[7] (groups of the second kind), otherwise off[6] (all groups,
 // with page recalculation; at the end also clears flag 0x40)
-// Checked against asm 2026-12-14: fixed — e->unkC &= ~0x40 was missing at the end of the which != 0 branch.
 // Переносить палітри текстурованих примітивів ресурсу e у нові слоти (D_800D8768) один раз
 // (прапорці 4 і 8 у unkC): which == 0 — off[7] (групи другого виду), інакше off[6] (усі групи,
 // з перерахунком сторінки; наприкінці знімає й прапорець 0x40)
-// Звірено з asm 2026-12-14: виправлено — бракувало e->unkC &= ~0x40 наприкінці гілки which != 0.
 void Ptx_UploadCluts(PtxSlot* e, s32 which) {
     u8* p;
-    s32 g;
     s32 n;
-    u16 c;
+    u32 c;
+    PtxItem* item;
 
     if (e->unk8 == -1 || e->unk4 == NULL) {
         return;
     }
+    item = (PtxItem*)&e->unk4;
     if (which == 0) {
-        if (e->unk4->off[7] == 0 || !(e->unkC & 4)) {
+        s32 g;
+
+        if (item->hdr->off[7] == 0 || !(e->unkC & 4)) {
             return;
         }
         e->unkC &= ~4;
-        p = (u8*)(u32)e->unk4->off[7];
-        for (g = e->unk4->unk4 + e->unk4->unk6; g < e->unk4->unk4 + e->unk4->unk6 * 2; g++) {
-            for (n = ((PtxGrp*)(u32)e->unk4->off[2])[g].n3; n > 0; n--, p += 0x14) {
+        p = (u8*)(u32)item->hdr->off[7];
+        for (g = item->hdr->unk4 + item->hdr->unk6; g < item->hdr->unk4 + item->hdr->unk6 * 2; g++) {
+            for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n3; n > 0; p += 0x14, n--) {
                 c = *(u16*)(p + 0xA);
                 if (c != D_800D6160.from) {
                     *(u16*)(p + 0xA) = D_800D8768[c & 0x1F];
@@ -1004,7 +1001,7 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
                     p[0xD] -= D_800D6160.dv;
                 }
             }
-            for (n = ((PtxGrp*)(u32)e->unk4->off[2])[g].n4; n > 0; n--, p += 0x18) {
+            for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n4; n > 0; p += 0x18, n--) {
                 c = *(u16*)(p + 0xA);
                 if (c != D_800D6160.from) {
                     *(u16*)(p + 0xA) = D_800D8768[c & 0x1F];
@@ -1018,29 +1015,53 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
             }
         }
     } else {
-        if (e->unk4->off[6] == 0 || !(e->unkC & 8)) {
+        s32 g;
+        u32 h;
+        u32 v;
+
+        if (item->hdr->off[6] == 0 || !(e->unkC & 8)) {
             return;
         }
         e->unkC &= ~8;
-        p = (u8*)(u32)e->unk4->off[6];
-        for (g = 0; g < e->unk4->unk4 + e->unk4->unk6; g++) {
-            for (n = ((PtxGrp*)(u32)e->unk4->off[2])[g].n3; n > 0; n--, p += 0x14) {
+        p = (u8*)(u32)item->hdr->off[6];
+        for (g = 0; g < item->hdr->unk4 + item->hdr->unk6; g++) {
+            for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n3; n > 0; p += 0x14, n--) {
                 c = *(u16*)(p + 0xA);
                 if (c != D_800D6160.from) {
                     *(u16*)(p + 0xA) = D_800D8768[c & 0x1F] >> ((c & 0x800) >> 7);
-                    p[0] = (p[0] >> 3 < 15 ? (p[0] & 0xF8) << 1 : ((p[0] >> 3) - 15) << 4) | (p[0] & 7);
+                    c = p[0];
+                    h = c >> 3;
+                    if (h >= 15) {
+                        v = h - 15;
+                        v <<= 4;
+                    } else {
+                        v = c & 0xF8;
+                        v <<= 1;
+                    }
+                    c &= 7;
+                    p[0] = v | c;
                     p[5] &= 0x7F;
-                    p[0xD] &= 0x7F;
                     p[9] &= 0x7F;
+                    p[0xD] &= 0x7F;
                 } else {
                     *(u16*)(p + 0xA) = D_800D6160.to;
                 }
             }
-            for (n = ((PtxGrp*)(u32)e->unk4->off[2])[g].n4; n > 0; n--, p += 0x18) {
+            for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n4; n > 0; p += 0x18, n--) {
                 c = *(u16*)(p + 0xA);
                 if (c != D_800D6160.from) {
                     *(u16*)(p + 0xA) = D_800D8768[c & 0x1F] >> ((c & 0x800) >> 7);
-                    p[0] = (p[0] >> 3 < 15 ? (p[0] & 0xF8) << 1 : ((p[0] >> 3) - 15) << 4) | (p[0] & 7);
+                    c = p[0];
+                    h = c >> 3;
+                    if (h >= 15) {
+                        v = h - 15;
+                        v <<= 4;
+                    } else {
+                        v = c & 0xF8;
+                        v <<= 1;
+                    }
+                    c &= 7;
+                    p[0] = v | c;
                     p[5] &= 0x7F;
                     p[9] &= 0x7F;
                     p[0xD] &= 0x7F;
@@ -1050,12 +1071,9 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
                 }
             }
         }
-        e->unkC &= ~0x40;
+        item->unk8 &= ~0x40;
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", Ptx_UploadCluts);
-#endif
 
 
 s32 TexCache_Drop(u32 key, s32 mode, s32 arg) {
