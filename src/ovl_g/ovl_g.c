@@ -3929,7 +3929,6 @@ s32 Pano_UploadStrips(void) {
 void func_800662B4(void) {
 }
 
-#ifdef NON_MATCHING
 // Pano_DecodeNextBlock (G): 27 differences, registers only — in the loop the original keeps dir in a0 and the
 // gPanoState copy in a2 (ours the other way round), len in a1. Needed PanoState fields mode, chunk, out and volatile
 // unk18 (decode state).
@@ -3950,179 +3949,171 @@ s32 DecDCToutSync(s32 mode);
 void DecDCTin(u32* buf, s32 mode);
 void DecDCTout(u32* buf, s32 size);
 
-#define PANO gPanoState
-
-// 2026-12-13 (2): dir as a variable of the if (i != unk14) block or an assignment inside it — 27 and worse
-// 2026-12-13 (3): len merged with d (one variable in two roles) — 27 → 25; the dir/PANO copy swap in the loop remains
-// (original: dir a0, copies a2→t0; ours dir a2, t0→a0); a local PanoState* ps in the loop — 219, s16/register dir — 25
-// 2026-12-13 (wave 7, -dg dump): dir — pseudo 106 (9 references, 47 insns) goes to a2 after PANO copy 187 (37
-// references → a0); in the original the copy chain is reversed (v1 → a2 → t0, ours v1 → t0 → a0). dir = 0 at the start
-// of the branches — 42, u32/u16/s8 dir, !dir, PANO->ent[i], for(;;) with break, assigning p in the condition — 25–26
-// Checked against asm 2026-12-14: the logic matches.
-// 2026-12-13 (2): dir — змінна блоку if (i != unk14) або присвоєння всередині нього — 27 і гірше
-// 2026-12-13 (3): len злито з d (одна змінна у двох ролях) — 27 → 25; лишився обмін dir/копії PANO у циклі (оригінал:
-// dir a0, копії a2→t0; у нас dir a2, t0→a0); локальний PanoState* ps у циклі — 219, s16/register dir — 25
-// 2026-12-13 (хвиля 7, дамп -dg): dir — pseudo 106 (9 звертань, 47 insns) іде в a2 після копії PANO 187 (37 звертань →
-// a0); в оригіналі ланцюжок копій навпаки (v1 → a2 → t0, у нас v1 → t0 → a0). dir = 0 на початку гілок — 42, u32/u16/s8
-// dir, !dir, PANO->ent[i], for(;;) з break, присвоєння p в умові — 25–26
-// Звірено з asm 2026-12-14: логіка збігається.
+// Loads the next compressed panorama block: from the strip beyond edge ringLo/ringHi (direction unk1C) searches for a
+// non-empty entry ent, shifts the strip bounds by the skipped ones, unpacks the block via Vlc_Decode and starts the MDEC
+// (DecDCTin/DecDCTout)
+// Підвантажує наступний стиснений блок панорами: від смуги за краєм ringLo/ringHi (напрямок unk1C) шукає непорожній
+// запис ent, зсуває межі смуг на пропущені, розпаковує блок через Vlc_Decode і запускає MDEC (DecDCTin/DecDCTout)
 void Pano_DecodeNextBlock(void) {
-    s32 lo = PANO->ringLo / 2;
-    s32 hi = PANO->ringHi / 2;
+    s32 lo = gPanoState->ringLo / 2;
+    s32 hi = gPanoState->ringHi / 2;
     s32 k;
     s32 i;
     s32 dir;
     s32 n;
     s32 d;
+    s32 t;
     s32 sz;
     u32* buf;
     s32* e;
     u8* p;
 
-    if (PANO->unk1C == 0) {
-        k = PANO->ringLo - 1;
+    if (gPanoState->unk1C == 0) {
+        k = gPanoState->ringLo - 1;
         if (k < 0) {
             k = 0x6D;
         }
-    } else if (PANO->unk1C == 1) {
-        k = PANO->ringHi + 1;
+    } else if (gPanoState->unk1C == 1) {
+        k = gPanoState->ringHi + 1;
         if (k >= 0x6E) {
             k = 0;
         }
     } else {
-        PANO->unk18 = 0;
-        PANO->unk1E = 0;
+        gPanoState->unk18 = 0;
+        gPanoState->unk1E = 0;
         return;
     }
     i = k / 2;
-    dir = PANO->unk20;
-    if (i != PANO->unk14) {
-        p = *(PANO->ent + i);
+    dir = gPanoState->unk20;
+    if (i != gPanoState->unk14) {
+        p = *(gPanoState->ent + i);
         if (p == NULL) {
-            PANO->unk18 = 0;
-            PANO->unk1E = 0;
+            gPanoState->unk18 = 0;
+            gPanoState->unk1E = 0;
             return;
         }
         e = (s32*)(p + 8);
         n = 0;
         d = 0;
-        while (e[1] == 0) {
-            if (++n == 0x37) {
-                PANO->ringLo = 0;
-                PANO->ringHi = 0x6D;
-                PANO->unk18 = 0;
-            PANO->unk1E = 0;
-            return;
-            }
-            if (PANO->unk1C == 1) {
-                if (dir == 0) {
-                    if (i == lo) {
-                        PANO->unk18 = 0;
-                        PANO->unk1E = 0;
-                        PANO->ringHi = PANO->ringLo - 1;
-                        if (PANO->ringHi < 0) {
-                            PANO->ringHi = 0x6D;
+        if (e[1] == 0) {
+            PanoState* ps = gPanoState;
+
+            do {
+                if (++n == 0x37) {
+                    gPanoState->ringLo = 0;
+                    gPanoState->ringHi = 0x6D;
+                    gPanoState->unk18 = 0;
+                    gPanoState->unk1E = 0;
+                    return;
+                }
+                if (ps->unk1C == 1) {
+                    if (dir == 0) {
+                        if (i == lo) {
+                            ps->unk18 = 0;
+                            ps->unk1E = 0;
+                            ps->ringHi = ps->ringLo - 1;
+                            if (ps->ringHi < 0) {
+                                ps->ringHi = 0x6D;
+                            }
+                            return;
                         }
-                        return;
+                    } else {
+                        t = i * 2;
+                        d = t - 1;
+                        k = ps->ringHi;
+                        dir = 0;
+                        ps->ringHi = d;
+                        ps->ringLo = t;
+                        d = k - d;
+                    }
+                    if (++i >= 0x37) {
+                        i = 0;
                     }
                 } else {
-                    d = i * 2 - 1;
-                    k = PANO->ringHi;
-                    dir = 0;
-                    PANO->ringHi = d;
-                    PANO->ringLo = i * 2;
-                    d = k - d;
-                }
-                if (++i >= 0x37) {
-                    i = 0;
-                }
-            } else {
-                if (dir == 0) {
-                    if (i == hi) {
-                        PANO->unk18 = 0;
-                        PANO->unk1E = 0;
-                        PANO->ringLo = PANO->ringHi + 1;
-                        if (PANO->ringHi >= 0x6E) {
-                            PANO->ringHi = 0;
+                    if (dir == 0) {
+                        if (i == hi) {
+                            ps->unk18 = 0;
+                            ps->unk1E = 0;
+                            ps->ringLo = ps->ringHi + 1;
+                            if (ps->ringHi >= 0x6E) {
+                                ps->ringHi = 0;
+                            }
+                            return;
                         }
-                        return;
+                    } else {
+                        d = (i + 1) * 2;
+                        dir = 0;
+                        k = ps->ringLo;
+                        ps->ringLo = d;
+                        ps->ringHi = d - 1;
+                        d -= k;
                     }
-                } else {
-                    d = (i + 1) * 2;
-                    dir = 0;
-                    k = PANO->ringLo;
-                    PANO->ringLo = d;
-                    PANO->ringHi = d - 1;
-                    d -= k;
+                    if (--i < 0) {
+                        i = 0x36;
+                    }
                 }
-                if (--i < 0) {
-                    i = 0x36;
+                p = *(gPanoState->ent + i);
+                if (p == NULL) {
+                    gPanoState->unk18 = 0;
+                    gPanoState->unk1E = 0;
+                    return;
                 }
-            }
-            p = *(PANO->ent + i);
-            if (p == NULL) {
-                PANO->unk18 = 0;
-                PANO->unk1E = 0;
-                return;
-            }
-            e = (s32*)(p + 8);
+                e = (s32*)(p + 8);
+            } while (e[1] == 0);
         }
         if (n != 0) {
             n *= 2;
-            if (PANO->unk1C == 1) {
-                PANO->ringHi += n;
-                if (PANO->ringHi > 0x6E) {
-                    PANO->ringHi -= 0x6E;
+            if (gPanoState->unk1C == 1) {
+                gPanoState->ringHi += n;
+                if (gPanoState->ringHi > 0x6E) {
+                    gPanoState->ringHi -= 0x6E;
                 }
-                PANO->unk1E = PANO->unk1E - n + d;
-                if (PANO->unk1E <= 0) {
-                    PANO->unk1E = 0;
-                    PANO->unk18 = 0;
+                gPanoState->unk1E = gPanoState->unk1E - n + d;
+                if (gPanoState->unk1E <= 0) {
+                    gPanoState->unk1E = 0;
+                    gPanoState->unk18 = 0;
                     return;
                 }
             } else {
-                PANO->ringLo -= n;
-                if (PANO->ringLo < 0) {
-                    PANO->ringLo += 0x6E;
+                gPanoState->ringLo -= n;
+                if (gPanoState->ringLo < 0) {
+                    gPanoState->ringLo += 0x6E;
                 }
-                PANO->unk1E = PANO->unk1E - n + d;
-                if (PANO->unk1E <= 0) {
-                    PANO->unk1E = 0;
-                    PANO->unk18 = 0;
+                gPanoState->unk1E = gPanoState->unk1E - n + d;
+                if (gPanoState->unk1E <= 0) {
+                    gPanoState->unk1E = 0;
+                    gPanoState->unk18 = 0;
                     return;
                 }
             }
         }
         sz = e[1] * e[0];
         if ((u32)(sz - 1) >= 0x1000) {
-            PANO->unk18 = 0;
-            PANO->unk1E = 0;
+            gPanoState->unk18 = 0;
+            gPanoState->unk1E = 0;
             return;
         }
         d = *(u16*)(e + 2) * 4;
-        buf = (u32*)((u8*)PANO - (d - 0x26C0));
+        buf = (u32*)((u8*)gPanoState - (d - 0x26C0));
         DecDCTinSync(0);
         DecDCToutSync(0);
-        PANO->unk18 = 2;
+        gPanoState->unk18 = 2;
         if (Vlc_Decode((u16*)(e + 2), (u16*)buf) != 0) {
-            PANO->unk18 = 0;
-            PANO->unk1E = 0;
+            gPanoState->unk18 = 0;
+            gPanoState->unk1E = 0;
             return;
         }
-        PANO->chunk = e;
-        PANO->unk14 = i;
-        PANO->unk18 = 1;
-        DecDCTin(buf, PANO->mode);
-        DecDCTout(PANO->out, e[1] * e[0] / 2);
+        gPanoState->chunk = e;
+        gPanoState->unk14 = i;
+        gPanoState->unk18 = 1;
+        DecDCTin(buf, gPanoState->mode);
+        d = e[1];
+        t = e[0];
+        DecDCTout(gPanoState->out, d * t / 2);
     } else {
         Pano_UploadStrips();
     }
 }
-
-#undef PANO
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Pano_DecodeNextBlock);
-#endif
 
 void func_8006669C(void) {
     s32 cnt = 0;
