@@ -41006,7 +41006,6 @@ INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005BCF0);
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005BD04);
 
-#ifdef NON_MATCHING
 extern char D_8005BD04[];
 extern u8 D_8005AF4C;
 extern u8 D_800CCC10;
@@ -41015,13 +41014,9 @@ extern s32 D_800CCC14;
 // Duel summary (two-player mode): for place 0xFE/0xFF or D_8005AF4C — player row Results_DrawPlayerRow; 0xFC — string
 // 0x95/0x8E with time and a random line 0x96..0x9B; 0xFD — arrests arrestQuota and time, line 0x8F..0x94; otherwise —
 // string 0x86 and line 0x87..0x8B (the line is chosen once per race: D_800CCC10/D_800CCC14).
-// Checked against asm 2026-12-14: logic matches.
 // Підсумок дуелі (режим двох гравців): для місця 0xFE/0xFF чи D_8005AF4C — рядок гравця Results_DrawPlayerRow; 0xFC —
 // рядок 0x95/0x8E з часом і випадкова репліка 0x96..0x9B; 0xFD — арешти arrestQuota і час, репліка 0x8F..0x94; інакше —
 // рядок 0x86 і репліка 0x87..0x8B (вибір репліки один раз на гонку: D_800CCC10/D_800CCC14).
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-18: string variables a/b/c shared by the branches, time split via total - 101 -> 20; left: min and sec are swapped (s4/s6)
-// 2026-12-18: рядкові змінні a/b/c спільні для гілок, поділ часу через total - 101 -> 20; лишилося: min і sec переставлені (s4/s6)
 void Results_DrawVersus(void) {
     Rect16 r;
     char buf[0x80];
@@ -41032,7 +41027,6 @@ void Results_DrawVersus(void) {
     s32 sec;
     s32 cs;
     s32 min;
-    s32 total;
     char* a;
     char* b;
     char* c;
@@ -41042,7 +41036,7 @@ void Results_DrawVersus(void) {
     r.w = 0xF8;
     r.h = 0x94;
     p = gRacerTbl;
-    r.y = 0x38;
+    r.y += 15;
     Results_SavePlayer((u8*)p, 0);
     r.y = 0x65;
     place = p->unk43C->place;
@@ -41058,13 +41052,9 @@ void Results_DrawVersus(void) {
         return;
     }
     t = p->unk43C->unk28;
-    total = t / 300;
-    min = t;
-    min /= 18000;
-    cs = total;
-    cs = t / 3 - cs * 100;
-    sec = total;
-    sec -= min * 60;
+    min = t / 18000;
+    sec = t / 300 % 60;
+    cs = t / 3 % 100;
     if (place == 0xFC) {
         a = D_8005B544[0x95];
         b = D_8005B544[0x8E];
@@ -41106,9 +41096,6 @@ void Results_DrawVersus(void) {
         Font_DrawStr(D_8005AD2C, c, &r, D_8005B598, 0x6E5050, 2);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Results_DrawVersus);
-#endif
 
 // Two-player results table in rectangle r: for podium players from ids — saves time and place (Results_SavePlayer),
 // then both players in two columns a and b: labels 0xAB/0xAC (with bit 8 in gGameState->raceMode — 0xA9/0xAA and
