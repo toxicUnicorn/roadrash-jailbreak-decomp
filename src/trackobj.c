@@ -6,6 +6,30 @@
 #include "inline_c.h"
 #include "trackobj.h"
 
+// Depth z to a cell index of the ot table (parameters in the scratchpad, as in Prim_AddFT4)
+// Глибина z у номер комірки таблиці ot (параметри в scratchpad, як у Prim_AddFT4)
+static inline s32 Otz_FromZ(s32 z) {
+    s32 sh;
+    s32 i;
+
+    if (*(s32*)0x1F800004 < 0x1000) {
+        sh = *(s32*)0x1F800000 + ((s8*)0x1F800018)[(z >> 11 > 0) + (z >> 12 > 0)];
+        i = CLAMP0(sh, 3);
+        z -= ((u16*)0x1F800006)[i] + *(s32*)0x1F800004;
+        z = ((u16*)0x1F80000E)[i] + (z >> sh);
+    } else {
+        z -= *(s32*)0x1F800004;
+        z >>= *(s32*)0x1F800000;
+    }
+    z = CLAMP0(z, *(s32*)0x1F80001C);
+    return z;
+}
+
+// Field at a raw offset (parts of structures that are not named yet)
+// Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
+#define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
+#define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
+
 #ifdef NON_MATCHING
 // Draft of TrackObj_Draw (trackobj, 832 instructions): control flow and calls are reproduced, length 831, but 132
 // mismatch blocks — mostly register allocation in the polygon loop: the original has a frame of 0x88 (kind and fl on
@@ -36,34 +60,11 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* a, s16* b);
 void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n);
 void Model_DrawMidSprite(TrackObj* o);
 
-// Field at a raw offset (parts of structures that are not named yet)
-// Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
-#define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
-#define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
-
 // Scratchpad tables for recomputing depth and colours (see Model_DrawVertSprite)
 // Таблиці scratchpad для перерахунку глибини й кольорів (див. Model_DrawVertSprite)
 #define SPAD_CLUT ((u32*)0x1F8000A0) // palette words for the polygon's +6 field / слова палітр для поля +6 полігона
 #define SPAD_COL ((u32*)0x1F800020) // lighting colours / кольори освітлення
 #define SPAD_LIT ((u8*)0x1F800140) // vertex lighting level / рівень освітлення вершини
-
-// Depth z to a cell index of the ot table (parameters in the scratchpad, as in Prim_AddFT4)
-// Глибина z у номер комірки таблиці ot (параметри в scratchpad, як у Prim_AddFT4)
-static inline s32 Otz_FromZ(s32 z) {
-    s32 sh;
-    s32 i;
-
-    if (*(s32*)0x1F800004 < 0x1000) {
-        sh = *(s32*)0x1F800000 + ((s8*)0x1F800018)[(z >> 11 > 0) + (z >> 12 > 0)];
-        i = CLAMP0(sh, 3);
-        z -= ((u16*)0x1F800006)[i] + *(s32*)0x1F800004;
-        z = ((u16*)0x1F80000E)[i] + (z >> sh);
-    } else {
-        z -= *(s32*)0x1F800004;
-        z >>= *(s32*)0x1F800000;
-    }
-    return CLAMP0(z, *(s32*)0x1F80001C);
-}
 
 // Lighting colour of vertex v for Gouraud primitives
 // Колір освітлення вершини v для гуро-примітивів
@@ -333,28 +334,36 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
 INCLUDE_ASM("asm/nonmatchings/trackobj", TrackObj_Draw);
 #endif
 
-#ifdef NON_MATCHING
-// Draft of TrackObj_DrawShadow (trackobj, 673 instructions): control flow, calls and GTE are reproduced, length 672, 54
-// mismatch blocks. D_8005B528 is defined here (like D_8005B530 in trackobj.c), so it is addressed via $gp, as in the
-// original. Remaining: frame 0xC8 versus our 0xD0 and the allocation of s registers (pos is in s2 in the original); the
-// intermediate products a·l are computed in a different order in the original (s2/s3/s1).
-// gte_DotLR — a row of the GTE colour matrix (control registers 16, 17) and MVMVA (0x4A45E012) for the dot product
-// Field at a raw offset (parts of structures that are not named yet)
-// Чернетка TrackObj_DrawShadow (trackobj, 673 інструкції): потік керування, виклики й GTE відтворено, довжина 672, 54
-// блоки розбіжностей. D_8005B528 визначено тут (як D_8005B530 у trackobj.c), тож адресовано її через $gp, як в
-// оригіналі.
-// Лишилося: кадр 0xC8 проти нашого 0xD0 і розподіл s-регістрів (pos в оригіналі в s2); проміжні добутки a·l в оригіналі
-// рахуються в іншому порядку (s2/s3/s1).
-// gte_DotLR — рядок матриці кольорів GTE (керівні регістри 16, 17) і MVMVA (0x4A45E012) для скалярного добутку
-// Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
-#define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
-#define FLDP(p, T, off) (*(T P32*)((u8*)(p) + (off))) // a pointer field (T is a pointer type) / поле-покажчик (T — тип покажчика)
+// Vertex after the transformation (an entry of gVertCam)
+// Вершина після перетворення (запис gVertCam)
+typedef struct {
+    /* 0x0 */ s32 x;
+    /* 0x4 */ s32 y;
+    /* 0x8 */ s32 z;
+    /* 0xC */ s32 w;
+} Vec4;
+
+// Screen coordinates in the scratchpad as one word
+// Екранні координати в scratchpad одним словом
+typedef struct {
+    /* 0x0 */ u32 v;
+} SxyWord;
 
 extern s32 D_800CCDA0;
 extern s32 D_800CCD78; // frame for which D_800D7FA8 has already been computed / кадр, для якого вже пораховано D_800D7FA8
 extern Mat D_800D7FA8; // shadow projection onto the plane (in camera space) / проєкція тіні на площину (у просторі камери)
 s32 D_8005B528; // 2^31 / (n·l) — shadow scale / 2^31 / (n·l) — масштаб тіні
 s32 Vec3S_Normalize(s16* v);
+
+// Dot product of an s32 vector and an s16 normal (4.12)
+// Скалярний добуток вектора s32 на нормаль s16 (4.12)
+static inline s32 Dot16(s32* d, s16* n) {
+    s32 r = Fix_MulInl(d[0], n[0] << 4);
+
+    r += Fix_MulInl(d[1], n[1] << 4);
+    r += Fix_MulInl(d[2], n[2] << 4);
+    return r;
+}
 
 // Dot product b·a through the GTE colour matrix (row L1 = b, IR = a), >> 8
 // Скалярний добуток b·a через матрицю кольорів GTE (рядок L1 = b, IR = a), >> 8
@@ -374,12 +383,10 @@ s32 Vec3S_Normalize(s16* v);
 // D_800D7FA8 the projection matrix along the light gSceneLight.dir (deflected from n if they are nearly parallel), then
 // scales each quad of the shadow mesh (def->0x2C) by D_8005B528, transforms it with the GTE and adds it as a
 // semi-transparent POLY_F4 (code 0x2A, B-F blending) with colour gSceneLight.shadowCol
-// Checked against asm 2026-12-14: the logic matches.
 // Тінь об'єкта o для одного гравця (камера k) на площині з нормаллю n через точку pos: раз за кадр будує в D_800D7FA8
 // матрицю проєкції вздовж світла gSceneLight.dir (відхиленого від n, якщо вони майже паралельні), далі кожен
 // чотирикутник сітки тіні (def->0x2C) масштабує на D_8005B528, перетворює через GTE і додає як напівпрозорий POLY_F4
 // (код 0x2A, змішування B-F) з кольором gSceneLight.shadowCol
-// Звірено з asm 2026-12-14: логіка збігається.
 void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     SVec16 l;
     SVec16 a;
@@ -390,31 +397,24 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     SVec16 rel;
     s32 w[3];
     s32 t2[3];
-    s32 dot;
-    s32 dot2;
-    s32 otz;
+    s32 val[3]; // GTE results: the cosine to the light (before and after the correction), the depth / результати GTE: косинус до світла (до й після поправки), глибина
     u32* list;
     s32 sh;
     s32 cnt;
-    u8* vtx;
+    Vec4* vtx;
     u16* q;
-    SVec16* sv;
-    s32* v;
     u32* p;
-    u32* ot;
-    s32 i;
+    u32* e; // ordering table cell / комірка таблиці впорядкування
     s32 r;
     s32 xx;
     s32 yy;
     s32 zz;
     s32 sc;
-    s32 z;
-    s32 s;
     s32 j;
 
     list = FLDP(o->def, u32*, 0x2C);
     sh = o->def->unkE >> 12;
-    vtx = gVertCam;
+    vtx = (Vec4*)gVertCam;
     cnt = list[0];
     if (gDisp->primNext + cnt * 0x24 >= gPrimEnd) {
         gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, cnt * 0x24);
@@ -450,9 +450,9 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         d[0] = t2[0];
         d[1] = t2[1];
         d[2] = t2[2];
-        gte_DotLR(&a, &l, &dot);
-        D_8005B528 = dot;
-        if (ABS(dot) <= 0xB503) {
+        gte_DotLR(&a, &l, &val[0]);
+        D_8005B528 = val[0];
+        if (ABS(D_8005B528) <= 0xB503) {
             gte_ldopv1SV(&a);
             gte_ldopv2SV(&l);
             gte_op12();
@@ -463,36 +463,34 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
             gte_stsv(&l);
             Vec3S_Normalize(&l.x);
             Vec3S_CombineToS(&a.x, &l.x, &l.x, 0xB504, 0xB504);
-            gte_DotLR(&a, &l, &dot2);
-            D_8005B528 = dot2;
+            gte_DotLR(&a, &l, &val[1]);
+            D_8005B528 = val[1];
         }
         r = RECIP_SIGNED(D_8005B528);
-        yy = a.y * l.y;
-        zz = a.z * l.z;
-        sc = Fix_MulInl(Fix_MulInl(d[2], a.z << 4) + (Fix_MulInl(d[1], a.y << 4) + Fix_MulInl(d[0], a.x << 4)), r);
+        xx = (a.x * l.x << 4) >> 16;
+        yy = (a.y * l.y << 4) >> 16;
+        zz = (a.z * l.z << 4) >> 16;
+        sc = Fix_MulInl(Dot16(d, &a.x), r);
         D_8005B528 = r;
         Vec3_ScaleS(sc, &l.x, D_800D7FA8.t);
-        D_800D7FA8.m[0][0] = ((yy << 4) >> 16) + ((zz << 4) >> 16);
+        D_800D7FA8.m[0][0] = yy + zz;
         D_800D7FA8.m[0][1] = -((l.x * a.y) >> 12);
         D_800D7FA8.m[0][2] = -((l.x * a.z) >> 12);
-        xx = a.x * l.x;
         D_800D7FA8.m[1][0] = -((l.y * a.x) >> 12);
+        D_800D7FA8.m[1][1] = xx + zz;
         D_800D7FA8.m[1][2] = -((l.y * a.z) >> 12);
         D_800D7FA8.m[2][0] = -((l.z * a.x) >> 12);
-        D_800D7FA8.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
         D_800D7FA8.m[2][1] = -((l.z * a.y) >> 12);
-        D_800D7FA8.m[2][2] = ((xx << 4) >> 16) + ((yy << 4) >> 16);
+        D_800D7FA8.m[2][2] = xx + yy;
     }
     D_800CCD78--;
     gte_SetRotMatrix(&D_800D7FA8);
     gte_SetTransMatrix(&D_800D7FA8);
     for (q = (u16*)(FLDP(o->def, u32*, 0x2C) + 1); cnt != 0; cnt--, q += 4) {
-        sv = (SVec16*)0x1F800210;
-        for (j = 0; j < 4; j++, sv++) {
-            v = (s32*)(vtx + q[j] * 16);
-            sv->x = Fix_MulInl(v[0] >> sh, D_8005B528);
-            sv->y = Fix_MulInl(v[1] >> sh, D_8005B528);
-            sv->z = Fix_MulInl(v[2] >> sh, D_8005B528);
+        for (j = 0; j < 4; j++) {
+            ((SVec16*)0x1F800210)[j].x = Fix_MulInl(vtx[q[j]].x >> sh, D_8005B528);
+            ((SVec16*)0x1F800210)[j].y = Fix_MulInl(vtx[q[j]].y >> sh, D_8005B528);
+            ((SVec16*)0x1F800210)[j].z = Fix_MulInl(vtx[q[j]].z >> sh, D_8005B528);
         }
         gte_ldv3((SVec16*)0x1F800210, (SVec16*)0x1F800218, (SVec16*)0x1F800220);
         gte_rtpt();
@@ -501,45 +499,32 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         gte_rtps();
         gte_stsxy((u32*)0x1F80023C);
         gte_avsz4();
-        gte_stotz(&otz);
-        otz <<= 2;
-        if (otz < 0) {
+        gte_stotz(&val[2]);
+        val[2] <<= 2;
+        if (val[2] < 0) {
             continue;
         }
-        z = otz;
-        if (*(s32*)0x1F800004 < 0x1000) {
-            s = *(s32*)0x1F800000 + ((s8*)0x1F800018)[(z >> 11 > 0) + (z >> 12 > 0)];
-            i = CLAMP0(s, 3);
-            z -= ((u16*)0x1F800006)[i] + *(s32*)0x1F800004;
-            z = ((u16*)0x1F80000E)[i] + (z >> s);
-        } else {
-            z -= *(s32*)0x1F800004;
-            z >>= *(s32*)0x1F800000;
-        }
-        otz = CLAMP0(z, *(s32*)0x1F80001C);
+        val[2] = Otz_FromZ(val[2]);
         p = (u32*)gDisp->primNext;
-        ot = gDisp->ot;
-        p[0] = 0x08000000;
+        e = (u32*)((val[2] << 2) + (u32)gDisp->ot);
+        gDisp->primNext = (u8*)(p + 9);
         p[1] = 0xE1000740;
         p[2] = 0xE6000003;
-        gDisp->primNext = (u8*)(p + 9);
-        p[4] = *(u32*)0x1F800230;
-        PREC_COPY(&p[4], 0x1F800230);
+        p[0] = 0x08000000;
         p[3] = gSceneLight.shadowCol | 0x2A000000;
-        p[5] = *(u32*)0x1F800234;
+        p[4] = ((SxyWord*)0x1F800230)->v;
+        PREC_COPY(&p[4], 0x1F800230);
+        p[5] = ((SxyWord*)0x1F800234)->v;
         PREC_COPY(&p[5], 0x1F800234);
-        p[6] = *(u32*)0x1F80023C;
+        p[6] = ((SxyWord*)0x1F80023C)->v;
         PREC_COPY(&p[6], 0x1F80023C);
-        p[8] = 0xE6000000;
-        p[7] = *(u32*)0x1F800238;
+        p[7] = ((SxyWord*)0x1F800238)->v;
         PREC_COPY(&p[7], 0x1F800238);
-        p[0] = (p[0] & 0xFF000000) | (ot[otz] & 0xFFFFFF);
-        ot[otz] = (ot[otz] & 0xFF000000) | ((u32)p & 0xFFFFFF);
+        p[8] = 0xE6000000;
+        ((PTag*)p)->addr = ((PTag*)e)->addr;
+        ((PTag*)e)->addr = (u32)p;
     }
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trackobj", TrackObj_DrawShadow);
-#endif
 
 // s16 vector without padding (6 bytes)
 // Вектор s16 без доповнення (6 байт)
@@ -629,16 +614,6 @@ static inline void Prim_AddFT4(s32 x0, s32 y0, s32 x1, s32 y1, s32 x3, s32 y3, s
 
 static inline s32 Recip31(s32 x) {
     return 0x80000000u / ((x >> 1) + ((x - 2) >> 31));
-}
-
-// Dot product of an s32 vector and an s16 normal (4.12)
-// Скалярний добуток вектора s32 на нормаль s16 (4.12)
-static inline s32 Dot16(s32* d, s16* n) {
-    s32 r = Fix_MulInl(d[0], n[0] << 4);
-
-    r += Fix_MulInl(d[1], n[1] << 4);
-    r += Fix_MulInl(d[2], n[2] << 4);
-    return r;
 }
 
 // 2^31 / (|d| / 2) with the sign of d
