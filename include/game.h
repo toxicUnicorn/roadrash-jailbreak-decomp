@@ -64,7 +64,9 @@ typedef struct ModelInst ModelInst;
 // Model description, pointed to by Racer.def
 // Опис моделі, на нього вказує Racer.def
 typedef struct {
-    /* 0x00 */ u8 pad0[8];
+    /* 0x00 */ u8 pad0[4];
+    /* 0x04 */ u16 numFixedParts; // parts drawn always; their face groups come first / частини, які малюють завжди; їхні групи граней ідуть першими
+    /* 0x06 */ u16 numParts; // parts switched by the 4-bit masks (Model_DrawPartsMasked) / частини, які вмикають 4-бітові маски (Model_DrawPartsMasked)
     /* 0x08 */ s32 unk8; // model id (Model_InitVariants: 300, 0x13B, 0x135 — fixed palettes) / id моделі (Model_InitVariants: 300, 0x13B, 0x135 — сталі палітри)
     /* 0x0C */ u8 padC[2];
     /* 0x0E */ u16 unkE; // bits 3-6: variety, bits 12-15: vertex shift / біти 3-6: різновид, біти 12-15: зсув для вершин

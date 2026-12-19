@@ -5320,7 +5320,7 @@ void Road_DrawFacesClip(Racer* o, s32 g);
 void Road_DrawFaces(Racer* o, s32 g);
 void Faces_DrawGouraudClip(Racer* o, s32 i);
 void Faces_DrawGouraud(Racer* o, s32 i);
-void Model_HighlightFace(u8* o);
+void Model_HighlightFace(Racer* o);
 
 // Copies 16 words of D_800CC954 to scratchpad 0x1F800078, processes the first *(o)+4 parts (Faces_DrawTexturedClip),
 // and then *(o)+6 parts by the 4-bit masks of o+0x34 (D_800CC86C clears bit 2); for the active object gActiveMark with
@@ -5354,7 +5354,7 @@ void Model_DrawPartsMasked(u8* o) {
             f = (*(u32*)(o + 0x34) >> (sh * 4)) & 0xF;
         }
         if (f & 2) {
-            Model_HighlightFace(o);
+            Model_HighlightFace((Racer*)o);
         }
     }
     for (j = 0; i < end; i++, j += 4) {
@@ -6150,7 +6150,6 @@ static inline void Face_SubdivideGT4(u32* P32* prim, SpFace* face, s32* pal, s32
     D_800CCE2C[k] = (u32)SP_LAST;
 }
 
-#undef FACE_LIGHT_VERTS
 #undef FACE_ADD_TPAGE
 
 // Like Faces_DrawGouraud, but skips faces outside the screen (a common bit in gVertClip & 0x1F) and subdivides the near
@@ -7535,30 +7534,12 @@ void Road_DrawFaces(Racer* o, s32 g) {
 #undef VCOL
 #undef VTX_Z
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 223 structural out of 574. Highlighting of the selected face (gActiveMark: +0x14 part,
-// +0x18 face) with a 32×32 square of the player texture (VRAM row — gVramLayout[np − 1].slot[21], as in primbuf.c).
-// A far face (z of the first vertex ≥ 0x1000) — one POLY_GT4 (13 words, OT directly from gDisp+0x108), a near one —
-// vertex lighting llv0bk (0x4A4A2012) from D_800CCE28, projection into subdivision vertices 0x1F800100 and
-// Quad_SubdivideGT4(4, 0x03020100, 4).
-// Remaining: the frame (0x28 in the original: s2 holds D_800D4CA8), GCC folds the −1 in the gVramLayout index (the
-// original has addiu −1 before the multiplication), the load order at the start.
-// Чернетка (соло, 2026-10-29): 223 структурні з 574. Підсвічування вибраної грані (gActiveMark: +0x14 частина, +0x18
-// грань) квадратом 32×32 текстури гравця (рядок VRAM — gVramLayout[np − 1].slot[21], як у primbuf.c). Далека грань (z
-// першої вершини ≥ 0x1000) — один POLY_GT4 (13 слів, OT напряму з gDisp+0x108), близька — освітлення вершин llv0bk
-// (0x4A4A2012) із D_800CCE28, проєкція у вершини поділу 0x1F800100 і Quad_SubdivideGT4(4, 0x03020100, 4). Лишилися:
-// кадр (в оригіналі 0x28: s2 тримає D_800D4CA8), GCC згортає −1 в індексі gVramLayout (в оригіналі addiu −1 перед
-// множенням), порядок завантажень на початку.
 extern u32* P32 D_800CCE2C;
 extern u8* P32 D_800CCE28;
 extern u8* P32 D_800CCE34;
-extern u32* P32 D_1F800020;
-extern u32* P32 D_1F800028;
-extern u32 D_1F800034;
-extern u32 D_1F800038;
 
 #ifndef PC_PORT
-#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012")
+#define gte_llv0bk() __asm__ volatile("nop\n\tnop\n\t.word\t0x4A4A2012\n\tnop")
 #endif // PC_PORT
 
 // Face in scratchpad (0x1F80003C) in the POLY_FT4 layout (uv, clut, tpage) and vertex numbers
@@ -7581,53 +7562,69 @@ typedef struct {
 } SpQuad;
 
 #define SP_Q ((SpQuad*)0x1F80003C)
+#define SP_UV0 (*(u32*)0x1F800040)
+#define SP_UV1 (*(u32*)0x1F800044)
+#define SP_UV2 (*(u16*)0x1F800048)
+#define SP_UV3 (*(u16*)0x1F80004A)
+#define SP_W4C (*(u32*)0x1F80004C)
+#define SP_W50 (*(u32*)0x1F800050)
+#define SP_PRIM (*(u32* P32*)0x1F800020)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+#define VCOL(v) palFar[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
 // Texture row in VRAM for the current number of players
 // Рядок текстури в VRAM для поточної кількості гравців
-#define TEX_Y (rec[0x55] + ((rec[0x56] & 0x10) << 4))
+#define TEX_Y (((rec->slot[21].page & 0x10) << 4) + rec->slot[21].y)
 
-// Highlights the selected face (gActiveMark: +0x14 — part, +0x18 — face) of model o with a 32×32 square from the player
-// texture (VRAM row from gVramLayout for the current number of players): if not all vertices are clipped, draws a far
-// face (z of the first vertex ≥ 0x1000) as one POLY_GT4, a near one — lights the vertices (llv0bk), projects them into
-// scratchpad and splits with Quad_SubdivideGT4
-// Checked against asm 2026-12-14: the logic matches.
-// Підсвічує вибрану грань (gActiveMark: +0x14 — частина, +0x18 — грань) моделі o квадратом 32×32 з текстури гравця
-// (рядок VRAM із gVramLayout для поточної кількості гравців): якщо не всі вершини відсічено, далеку грань (z першої
-// вершини ≥ 0x1000) малює одним POLY_GT4, близьку — освітлює вершини (llv0bk), проєктує в scratchpad і ділить
-// Quad_SubdivideGT4
-// Звірено з asm 2026-12-14: логіка збігається.
-void Model_HighlightFace(u8* o) {
-    s32 z23;
+static inline VramLayout* VramLayout_At(VramLayout* base, s32 i) {
+    return &base[i];
+}
+
+// Subdivides quad SUB_VTX[0..3] into ordering table cell k, the pieces are linked through *last
+// Ділить чотирикутник SUB_VTX[0..3] у комірку k таблиці впорядкування, частини чіпляються через *last
+static inline void Quad_SubdivideLink(u32* P32* last, s32 k) {
+    *last = (u32*)D_800CCE2C[k];
+    Quad_SubdivideGT4(4, 0x3020100, 4);
+    D_800CCE2C[k] = (u32)*last;
+}
+
+// Highlights the selected face (gActiveMark: part chkPart, face chkFace) of model o with a 32×32 square of the track
+// palette page (slot 21 of gVramLayout). A face outside the screen is skipped, a far one (z of the first vertex ≥
+// 0x1000) is one POLY_GT4, a near one is lit and goes through Quad_SubdivideGT4
+// Підсвічує вибрану грань (gActiveMark: частина chkPart, грань chkFace) моделі o квадратом 32×32 зі сторінки палітр
+// траси (слот 21 у gVramLayout). Грань за краєм екрана пропускає, далеку (z першої вершини ≥ 0x1000) малює одним
+// POLY_GT4, близьку освітлює і ділить через Quad_SubdivideGT4
+void Model_HighlightFace(Racer* o) {
     s32 np;
     s32 g;
-    s32 n;
     u32* w;
-    u32 f;
+    s32 f;
     s32 i;
     s32 z;
-    s32 k;
-    u8* rec;
-    u32* p;
+    VramLayout* rec;
+    s32 unused[2]; // FAKE: the original has 8 unused stack bytes, no natural form found / FAKE: оригінал має 8 байт стеку без використання, природної форми не знайдено
+    ModelDef* m;
+    s32* palFar;
 
     np = gGameState->numPlayers;
-    if (*(u16*)(*(u8* P32*)o + 6) <= gActiveMark->chkPart) {
-        gActiveMark->chkPart = *(u16*)(*(u8* P32*)o + 6) - 1;
+    palFar = D_800D4CA8;
+    if (o->def->numParts <= gActiveMark->chkPart) {
+        gActiveMark->chkPart = o->def->numParts - 1;
     }
-    g = (gActiveMark->chkPart + *(u16*)(*(u8* P32*)o + 6) * 2 + *(u16*)(*(u8* P32*)o + 4)) * 12;
-    n = *(s32*)(*(u8* P32*)(*(u8* P32*)o + 0x28) + g + 8);
+    g = gActiveMark->chkPart + o->def->numParts * 2 + o->def->numFixedParts;
+    if (gActiveMark->chkFace >= FACE_GROUP(o->def, g).numQuads) {
+        gActiveMark->chkFace = FACE_GROUP(o->def, g).numQuads - 1;
+    }
+    m = o->def;
+    D_800CCE2C = gDisp->ot;
+    SP_PRIM = (u32*)gDisp->primNext;
+    D_800CCE34 = o->def->data + 4;
+    w = (u32*)(o->def->facesG + FACE_GROUP(o->def, g).first);
+    w += gActiveMark->chkFace * 6;
+    D_800CCE28 = m->data + 4;
+    SP_W4C = w[4];
+    SP_W50 = w[5];
     f = 0xF;
-    if (n <= gActiveMark->chkFace) {
-        gActiveMark->chkFace = n - 1;
-    }
-    D_1F800020 = (u32*)gDisp->primNext;
-    D_800CCE2C = *(u32* P32*)((u8*)gDisp + 0x108);
-    D_800CCE34 = *(u8* P32*)(*(u8* P32*)o + 0x34) + 4;
-    w = (u32*)(*(u8* P32*)(*(u8* P32*)o + 0x3C) + *(s32*)(*(u8* P32*)(*(u8* P32*)o + 0x28) + g) + gActiveMark->chkFace * 0x18);
-    *(u32*)0x1F80004C = w[4];
-    *(u32*)0x1F800050 = w[5];
-    D_800CCE28 = *(u8* P32*)(*(u8* P32*)o + 0x34) + 4;
     for (i = 0; i < 4; i++) {
         f &= gVertClip[SP_Q->v[i]];
     }
@@ -7635,95 +7632,82 @@ void Model_HighlightFace(u8* o) {
         return;
     }
     for (i = 0; i < 4; i++) {
-        ((u32*)0x1F80003C)[i] = w[i];
+        ((u32*)SP_Q)[i] = w[i];
     }
-    rec = (u8*)&gVramLayout[np - 1];
-    SP_Q->clut = (TEX_Y << 6) | ((rec[0x56] & 0xF) << 2) | 1;
-    SP_Q->tpage = ((TEX_Y & 0x100) >> 4) | (rec[0x56] & 0xF);
-    SP_Q->u1 = 0x3F;
-    SP_Q->v0 = TEX_Y + 2;
+    rec = VramLayout_At(gVramLayout, np - 1);
+    SP_Q->clut = (TEX_Y << 6) | (((rec->slot[21].page & 0xF) << 2) | 1);
+    SP_Q->tpage = ((TEX_Y & 0x100) >> 4) | ((((rec->slot[21].page & 0xF) << 6) & 0x3FF) >> 6);
     SP_Q->u0 = 0x20;
-    SP_Q->u2 = 0x3F;
+    SP_Q->v0 = TEX_Y + 2;
+    SP_Q->u1 = 0x3F;
     SP_Q->v1 = TEX_Y + 2;
-    SP_Q->u3 = 0x20;
+    SP_Q->u2 = 0x3F;
     SP_Q->v2 = TEX_Y + 0x22;
+    SP_Q->u3 = 0x20;
     SP_Q->v3 = TEX_Y + 0x22;
     SP_Q->col = 3;
     z = VTX_Z(SP_Q->v[0]);
     if (z >= 0x1000) {
-        if ((u8*)D_1F800020 + 0x34 >= gPrimEnd) {
-            D_1F800020 = PrimBuf_Alloc(D_1F800020, 0x34);
+        u32* p;
+        s32 k;
+
+        if (SP_PRIM + 13 >= (u32*)gPrimEnd) {
+            SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x34);
         }
-        k = Otz_FromZ(z);
-        *D_1F800020 = (*(u32* P32*)((u8*)gDisp + 0x108))[k] | 0x0C000000;
-        p = D_1F800020;
+        k = z;
+        k = Otz_FromZ(k);
+        *SP_PRIM = gDisp->ot[k] | 0x0C000000;
+        p = SP_PRIM;
         p[1] = VCOL(SP_Q->v[0]) | 0x3C000000;
-        p[3] = *(u32*)0x1F800040;
         p[2] = SXY(SP_Q->v[0]);
         PREC_COPY(&p[2], &SXY(SP_Q->v[0]));
+        p[3] = SP_UV0;
         p[4] = VCOL(SP_Q->v[1]);
-        p[6] = *(u32*)0x1F800044;
         p[5] = SXY(SP_Q->v[1]);
         PREC_COPY(&p[5], &SXY(SP_Q->v[1]));
+        p[6] = SP_UV1;
         p[7] = VCOL(SP_Q->v[3]);
         p[8] = SXY(SP_Q->v[3]);
         PREC_COPY(&p[8], &SXY(SP_Q->v[3]));
-        p[9] = *(u16*)0x1F80004A;
+        p[9] = SP_UV3;
         p[10] = VCOL(SP_Q->v[2]);
-        p[12] = *(u16*)0x1F800048;
         p[11] = SXY(SP_Q->v[2]);
         PREC_COPY(&p[11], &SXY(SP_Q->v[2]));
-        (*(u32* P32*)((u8*)gDisp + 0x108))[k] = (u32)p;
-        D_1F800020 = p + 13;
+        p[12] = SP_UV2;
+        SP_PRIM = p + 13;
+        gDisp->ot[k] = (u32)p;
     } else {
-        SubVtx* v;
-        u16* vi;
+        s32 k;
+        s32* pal;
+        s32 j;
 
-        z23 = Max_I(VTX_Z(SP_Q->v[2]), VTX_Z(SP_Q->v[3]));
-        z = Max_I(Max_I(z, VTX_Z(SP_Q->v[1])), z23);
+        z = Max4_I(z, VTX_Z(SP_Q->v[1]), VTX_Z(SP_Q->v[2]), VTX_Z(SP_Q->v[3]));
+        pal = D_800D4CA8;
         k = Otz_FromZ(z);
-        vi = SP_Q->v;
-        v = SUB_VTX;
-        for (i = 0; i < 4; i++, vi++, v++) {
-            u32 c = *(u8*)(D_800CCE34 + *vi * 8 + 6);
-            s32 m;
-
-            v->shade = c;
-            v->c.rgb = (v->c.rgb & 0xFF000000) | (D_800D4CA8[c] & 0xFFFFFF);
-            gte_ldv0(D_800CCE28 + *vi * 8);
-            gte_llv0bk();
-            gte_stlvnl(&v->x);
-            v->z <<= 8;
-            v->x <<= 8;
-            v->y <<= 8;
-            gte_ldtr(v->x >> 5, v->y >> 5, v->z >> 5);
-            gte_rtps_b();
-            gte_stsxy(&v->sxy);
-            z = v->z;
-            m = 1 << ((z < 0xC800) + (z < 0x32000 ? 6 : 5));
-            SUB_FLAGS(v) = gVertClip[*vi] | m;
-            v->uv = ((u16*)0x1F800040)[i * 2];
-        }
-        SUB_VTX[3].uv = *(u16*)0x1F80004A;
-        D_1F800034 = *(u16*)0x1F800042 << 16;
-        D_1F800028 = (u32*)D_800CCE2C[k];
-        D_1F800038 = *(u16*)0x1F800046 << 16;
-        Quad_SubdivideGT4(4, 0x03020100, 4);
-        D_800CCE2C[k] = (u32)D_1F800028;
+        FACE_LIGHT_VERTS(4, SP_Q->v);
+        *(u32*)0x1F800034 = *(u16*)0x1F800042 << 16;
+        *(u32*)0x1F800170 = SP_UV3;
+        *(u32*)0x1F800038 = *(u16*)0x1F800046 << 16;
+        Quad_SubdivideLink((u32* P32*)0x1F800028, k);
     }
-    gDisp->primNext = (u8*)D_1F800020;
+    gDisp->primNext = (u8*)SP_PRIM;
 }
 #ifndef PC_PORT
 #undef gte_llv0bk
 #endif // PC_PORT
 #undef SP_Q
+#undef SP_UV0
+#undef SP_UV1
+#undef SP_UV2
+#undef SP_UV3
+#undef SP_W4C
+#undef SP_W50
+#undef SP_PRIM
+#undef FACE_LIGHT_VERTS
 #undef SXY
 #undef VCOL
 #undef VTX_Z
 #undef TEX_Y
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Model_HighlightFace);
-#endif
 
 // Rotation transpose: b = aᵀ
 // Транспонування повороту: b = aᵀ
