@@ -6410,41 +6410,14 @@ typedef struct {
 
 extern s32 D_800D9C40[];
 
-#ifdef NON_MATCHING
-// Records_NameEntryStep (F): name entry for the records table. 18 instructions remain — only registers in the block
-// after the row shift (case 7/8): in the original the address of row n is in a0 and the gPlayerRecs base in v1, ours
-// uses v1 and t0/a0.
-// Variable n is shared by the grid cell number and the table place (both in s2 in the original); t at function level
-// gets no register, so GCC recomputes &gSave in t0 each time, as in the original
 // Name entry for the records table: the same character grid as in NameEntry_Step, but «done» (7–8) inserts the result
 // of player gSave.curPlayer (gPlayerRecs time, bike, opponents/traffic/cops marks) into the track table D_80053A88 and,
 // if it is first place, copies it to the table header D_800D9C40. Returns 1 to exit, otherwise 2
-// 2026-12-13: a local PlayerRec* pr = &gPlayerRecs[pl] for writing bike/time gives the row a0, as in the original (18 →
-// 13), but pr is computed before the row index (in the original — after); BestRow* row, gSave.* directly, pr[pl] — 200+
-// or 18 — 13
-// 2026-12-13 (2): left side first — `tb->rows[n].bike = (pr = &gPlayerRecs[pl])->bike` puts n*20 before pr, as in the
-// original (13 → 9); remaining: the gPlayerRecs base (lui) is before pl*36 in the original, after it in ours. pr =
-// gPlayerRecs; pr += pl — 22, (pr = gPlayerRecs)[pl] — 18, byte offset o = pl*0x24 — 13, BestRow* row in the block —
-// 200+ (+0x10 does not fold) — 9
-// 2026-12-13 (3): pl + gPlayerRecs, &pl[gPlayerRecs], byte offsets, separate base (18), direct gPlayerRecs[pl] (18),
-// gSave.curPlayer (283) — 9
-// Checked against asm 2026-12-14: the logic matches.
-// Records_NameEntryStep (F): введення імені для таблиці рекордів. Лишається 18 інструкцій — лише регістри в блоці після
-// зсуву рядків (case 7/8): в оригіналі адреса рядка n у a0, база gPlayerRecs у v1, у нас v1 і t0/a0. Змінна n спільна
-// для номера клітинки сітки й місця в таблиці (в оригіналі обидва в s2); t на рівні функції не дістає регістра, тому
-// GCC щоразу заново рахує &gSave у t0, як в оригіналі
+// Variable n is shared by the grid cell number and the table place, as in the original
 // Введення імені для таблиці рекордів: та сама сітка символів, що й у NameEntry_Step, але «готово» (7–8) вставляє
 // результат гравця gSave.curPlayer (час gPlayerRecs, мотоцикл, позначки opponents/traffic/cops) у таблицю траси
 // D_80053A88 і, якщо це перше місце, копіює в заголовок таблиці D_800D9C40. Повертає 1 для виходу, інакше 2
-// 2026-12-13: локальний PlayerRec* pr = &gPlayerRecs[pl] для запису bike/time дає рядку a0, як в оригіналі (18 → 13),
-// але pr рахується до індексу рядка (в оригіналі — після); BestRow* row, gSave.* напряму, pr[pl] — 200+ або 18 — 13
-// 2026-12-13 (2): лівий бік першим — `tb->rows[n].bike = (pr = &gPlayerRecs[pl])->bike` ставить n*20 перед pr, як в
-// оригіналі (13 → 9); лишилося: база gPlayerRecs (lui) в оригіналі перед pl*36, у нас після. pr = gPlayerRecs; pr += pl
-// — 22, (pr = gPlayerRecs)[pl] — 18, байтове зміщення o = pl*0x24 — 13, BestRow* row у блоці — 200+ (+0x10 не
-// згортається) — 9
-// 2026-12-13 (3): pl + gPlayerRecs, &pl[gPlayerRecs], байтові зміщення, окрема база (18), прямі gPlayerRecs[pl] (18),
-// gSave.curPlayer (283) — 9
-// Звірено з asm 2026-12-14: логіка збігається.
+// Змінна n спільна для номера клітинки сітки й місця в таблиці, як в оригіналі
 s32 Records_NameEntryStep(MenuScreen* p) {
     s32 r = 0;
     s32 i;
@@ -6496,11 +6469,12 @@ s32 Records_NameEntryStep(MenuScreen* p) {
                     pl = (u8)t[0x13];
                     trk = ((SaveData*)t)->course - 0x38;
                     tb = (BestTbl*)D_80053A88 + trk;
-                    for (k = 7; k >= 0; k--) {
+                    k = 7;
+                    do {
                         if (tb->rows[k].time >= gPlayerRecs[pl].unk0) {
                             n = k;
                         }
-                    }
+                    } while (--k >= 0);
                     for (k = 7; n < k; k--) {
                         tb->rows[k].flagE6 = tb->rows[k - 1].flagE6;
                         tb->rows[k].flagE7 = tb->rows[k - 1].flagE7;
@@ -6509,12 +6483,8 @@ s32 Records_NameEntryStep(MenuScreen* p) {
                         tb->rows[k].bike = tb->rows[k - 1].bike;
                         strcpy(tb->rows[k].name, tb->rows[k - 1].name);
                     }
-                    {
-                        PlayerRec* pr;
-
-                        tb->rows[n].bike = (pr = &gPlayerRecs[pl])->bike;
-                        tb->rows[n].time = pr->unk0;
-                    }
+                    tb->rows[n].bike = gPlayerRecs[pl].bike;
+                    tb->rows[n].time = gPlayerRecs[pl].unk0;
                     tb->rows[n].flagE6 = ((SaveData*)t)->cops;
                     tb->rows[n].flagE7 = ((SaveData*)t)->opponents;
                     tb->rows[n].flagE8 = ((SaveData*)t)->traffic;
@@ -6605,12 +6575,9 @@ s32 Records_NameEntryStep(MenuScreen* p) {
     if (r == 0) {
         r = 2;
     }
-    RODATA_PAD(); // in the original TU the jump table of the next function is aligned to 8 / у TU оригіналу таблиця переходів наступної функції вирівняна на 8
+    RODATA_PAD();
     return r;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Records_NameEntryStep);
-#endif
 
 extern s32 D_80088BD0[][4];
 extern s32 D_80088CCC;
