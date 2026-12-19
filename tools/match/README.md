@@ -15,7 +15,7 @@ Run from the repository root (WSL). Working data (bodies, score cache, index) st
 | 8 | `beam.py SRC FUNC SEC SEED`, `round.sh` | search over natural mutations | пошук за природними мутаціями |
 | 9 | `mergescan.py`, `volscan.py`, `stscan.py` | one idea over all drafts | одна ідея на всіх чернетках |
 | 10 | `refscan.py`, `parscan.py`, `tmpscan.py`, `webs.py` | structure is right, registers are not: reference counts, parameter copies, temporaries, splitting and merging variables | структура правильна, регістри ні: кількість звертань, копії параметрів, тимчасові, поділ і злиття змінних |
-| 11 | `aliasscan.py`, `barrier.py` | schedule: aliasing of globals; hidden do { } while (0) or loop borders | планування: псевдоніми глобальних; приховані do { } while (0) чи межі циклів |
+| 11 | `aliasscan.py`, `barrier.py`, `bitscan.py` | schedule: aliasing of globals; hidden do { } while (0) or loop borders; masks that are really bit fields | планування: псевдоніми глобальних; приховані do { } while (0) чи межі циклів; маски, що насправді є бітовими полями |
 | 12 | `lesson.py` | transformations that already gave matches, over all drafts | перетворення, що вже давали збіг, на всіх чернетках |
 | 13 | `ks.py VARIANTS FUNC` | ranks variants by structure only | упорядковує варіанти лише за структурою |
 | 14 | `rtl.py BODY OUTDIR` | dumps every GCC pass | дамп усіх проходів GCC |

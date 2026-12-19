@@ -24,10 +24,10 @@ typedef struct {
 } ModelFlags;
 #define MODEL_FLAGS(o) ((ModelFlags*)&(o)->flags)
 
-// Model with a variant set: the header of Racer and other objects up to 0x68. A separate type because modelvar.c writes
-// flags with masks, while G code (Racer) uses bit fields; both variants match the original
-// Модель з набором варіантів: заголовок Racer та інших об'єктів до 0x68. Окремий тип, бо modelvar.c пише flags масками,
-// а код G (Racer) — бітовими полями; обидва варіанти збігаються з оригіналом
+// Model with a variant set: the header of Racer and other objects up to 0x68; flags are read as a word or through
+// MODEL_FLAGS bit fields
+// Модель з набором варіантів: заголовок Racer та інших об'єктів до 0x68; flags читають словом або бітовими полями
+// MODEL_FLAGS
 typedef struct ModelObj {
     /* 0x00 */ ModelDef* P32 def;
     /* 0x04 */ Bone* P32 bones;

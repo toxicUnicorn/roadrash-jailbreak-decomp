@@ -2860,66 +2860,68 @@ typedef struct {
 
 extern SkyGrid gSkyGrid;
 
-#ifdef NON_MATCHING
-// Sky_Draw (ovl_g): 388/423 — branches and calls as in the original. The original keeps sc and mode on the stack (0x84,
-// 0x88), ours in registers; the original re-reads D_800CCD68 after the write (volatile here, only to show this);
-// horizon — s32 (long sxy from PsyQ).
-// Sky_Draw (ovl_g): 388/423 — гілки й виклики як в оригіналі. Оригінал тримає sc і mode на стеку (0x84, 0x88), у нас —
-// у регістрах; D_800CCD68 оригінал перечитує після запису (тут volatile, лише щоб це показати); горизонт — s32 (long
-// sxy з PsyQ).
+// Azimuth of the current camera; the original re-reads it from memory right after the write
+// Азимут поточної камери; оригінал перечитує його з пам'яті одразу після запису
 extern volatile s32 D_800CCD68;
-extern s16 D_800523D0[8];
+extern Point16 D_800523D0[4];
 extern u8 D_800523F0[];
 s32 Fix_Mul64(s32 a, s32 b);
 extern s32 D_8005AD24;
-void Prim_AddG4(PTag* ot, s16* v0, s16* v1, s16* v2, s16* v3, u8* c0, u8* c1, u8* c2, u8* c3);
+void Prim_AddG4(PTag* ot, Point16* v0, Point16* v1, Point16* v2, Point16* v3, u8* c0, u8* c1, u8* c2, u8* c3);
 
-// Sky of player i: strip D_800523D0 from the top of the screen to the horizon (y of the camera direction projection).
+static inline void Sky_LerpColor(u8* out, s32 t, u8* b, u8* a) {
+    s32 u = 0x10000 - t;
+
+    out[0] = Fix_Mul64(t, b[0]) + Fix_Mul64(u, a[0]);
+    out[1] = Fix_Mul64(t, b[1]) + Fix_Mul64(u, a[1]);
+    out[2] = Fix_Mul64(t, b[2]) + Fix_Mul64(u, a[2]);
+}
+
+static inline s16 Sky_Sin(s16* t, s32 a) {
+    return t[(a & 0xFFF) << 1];
+}
+
+// Sky of player i: quad D_800523D0 from the top of the screen to the horizon (y of the camera direction projection).
 // If the sun (azimuth gSceneLight.sunAzim, elevation gSceneLight.sunElev) or its opposite point is in the sector ±0x1AA
-// from the camera direction, splits the strip into 4 quads with a vertex at the sun projection (color mode 1 —
-// D_800523F0, mode 2 — D_800523F4), otherwise into 2; horizon colors are blended with D_800523F0/F4 by the angular
-// distance of the sector edges
-// Checked against asm 2026-12-14: the logic matches.
-// Небо гравця i: смуга D_800523D0 від верху екрана до горизонту (y проєкції напрямку камери). Якщо сонце (азимут
-// gSceneLight.sunAzim, висота gSceneLight.sunElev) або протилежна йому точка в секторі ±0x1AA від напрямку камери,
-// смугу ділить на 4 чотирикутники з вершиною в проєкції сонця (колір mode 1 — D_800523F0, mode 2 — D_800523F4), інакше
-// на 2; кольори горизонту змішано з D_800523F0/F4 за кутовою відстанню країв сектора
-// Звірено з asm 2026-12-14: логіка збігається.
+// from the camera direction, splits it into 4 quads with a vertex at the sun projection (color mode 1 — D_800523F0,
+// mode 2 — D_800523F4), otherwise into 2; horizon colors are blended with D_800523F0/F4 by the angular distance of the
+// sector edges
+// Небо гравця i: чотирикутник D_800523D0 від верху екрана до горизонту (y проєкції напрямку камери). Якщо сонце
+// (азимут gSceneLight.sunAzim, висота gSceneLight.sunElev) або протилежна йому точка в секторі ±0x1AA від напрямку
+// камери, ділить його на 4 частини з вершиною в проєкції сонця (колір mode 1 — D_800523F0, mode 2 — D_800523F4),
+// інакше на 2; кольори горизонту змішано з D_800523F0/F4 за кутовою відстанню країв сектора
 void Sky_Draw(s32 i) {
     s16 sv[4];
-    s16 sxy[2];
-    u8 ca[4];
-    u8 cb[4];
-    s16 q48[2];
-    s16 q50[2];
-    s16 q58[2];
-    s16 q60[2];
-    s16 q68[2];
-    s16 q70[2];
-    s32 hz;
+    Point16 sun;
+    u8 loColor[4];
+    u8 hiColor[4];
+    Point16 top;
+    Point16 right;
+    Point16 bottom;
+    Point16 left;
+    Point16 midRight;
+    Point16 midLeft;
+    s32 horizon;
     s32 p;
     s32 flag;
-    u8* sc;
-    s32 mode;
+    u8* sunColor = NULL;
+
+    u32 mode = 0; // 1 — sun in the sector, 2 — opposite point / 1 — сонце в секторі, 2 — протилежна точка
     s32 a;
     s32 d;
     s32 lo;
     s32 hi;
-    s32 t;
-    s16* g;
+    Point16* quad;
 
-    g = D_800523D0;
-    mode = 0;
-    a = *(s16*)((u8*)gCams[i] + 0x7C);
-    D_800CCD68 = a;
+    quad = D_800523D0;
+    D_800CCD68 = a = *(s16*)((u8*)gCams[i] + 0x7C);
     d = a - gSceneLight.sunAzim;
-    sv[0] = ((s16*)gSinCosTbl)[(D_800CCD68 & 0xFFF) << 1];
-    lo = d - 0x1AA;
+    sv[0] = Sky_Sin((s16*)gSinCosTbl, D_800CCD68);
     sv[2] = ((s16*)gSinCosTbl)[((D_800CCD68 & 0xFFF) << 1) | 1];
-    hi = d + 0x1AA;
     sv[1] = 0;
-    RotTransPers(sv, (s32*)&hz, &p, &flag);
-    sc = NULL;
+    lo = d - 0x1AA;
+    hi = d + 0x1AA;
+    RotTransPers(sv, (s32*)&horizon, &p, &flag);
     if (lo < 0) {
         lo = d + 0xE56;
     }
@@ -2929,88 +2931,93 @@ void Sky_Draw(s32 i) {
         hi = d - 0xE56;
     }
     if (lo > 0xC00 && hi < 0x400) {
-        sc = &D_800523F0[0];
         mode = 1;
-        sv[0] = ((s16*)gSinCosTbl)[(gSceneLight.sunAzim & 0xFFF) << 1];
-        sv[2] = ((s16*)gSinCosTbl)[((gSceneLight.sunAzim & 0xFFF) << 1) | 1];
+        sunColor = &D_800523F0[0];
+        {
+            s16* t1 = (s16*)gSinCosTbl;
+
+            sv[0] = t1[(gSceneLight.sunAzim & 0xFFF) << 1];
+            sv[2] = ((s16*)gSinCosTbl)[((gSceneLight.sunAzim & 0xFFF) << 1) | 1];
+            sv[1] = -((s16*)gSinCosTbl)[(gSceneLight.sunElev & 0xFFF) << 1];
+        }
+        RotTransPers(sv, (s32*)&sun, &p, &flag);
     } else if (lo < 0x800 && hi > 0x800) {
         mode = 2;
-        sc = &D_800523F0[4];
-        sv[0] = ((s16*)gSinCosTbl)[((gSceneLight.sunAzim + 0x800) & 0xFFF) << 1];
-        sv[2] = ((s16*)gSinCosTbl)[(((gSceneLight.sunAzim + 0x800) & 0xFFF) << 1) | 1];
+        sunColor = &D_800523F0[4];
+        {
+            s16* t1 = (s16*)gSinCosTbl;
+
+            sv[0] = t1[((gSceneLight.sunAzim + 0x800) & 0xFFF) << 1];
+            sv[2] = ((s16*)gSinCosTbl)[(((gSceneLight.sunAzim + 0x800) & 0xFFF) << 1) | 1];
+            sv[1] = -((s16*)gSinCosTbl)[(gSceneLight.sunElev & 0xFFF) << 1];
+        }
+        RotTransPers(sv, (s32*)&sun, &p, &flag);
     } else {
-        sv[0] = ((s16*)gSinCosTbl)[((D_800CCD68 - 0x1AA) & 0xFFF) << 1];
+        sv[0] = Sky_Sin((s16*)gSinCosTbl, D_800CCD68 - 0x1AA);
         sv[2] = ((s16*)gSinCosTbl)[(((D_800CCD68 - 0x1AA) & 0xFFF) << 1) | 1];
+        sv[1] = -((s16*)gSinCosTbl)[(gSceneLight.sunElev & 0xFFF) << 1];
+        RotTransPers(sv, (s32*)&sun, &p, &flag);
     }
-    sv[1] = -((s16*)gSinCosTbl)[(gSceneLight.sunElev & 0xFFF) << 1];
-    RotTransPers(sv, (s32*)sxy, &p, &flag);
     if (lo > 0x800) {
         lo = 0x1000 - lo;
     }
     if (hi > 0x800) {
         hi = 0x1000 - hi;
     }
-    t = (lo << 16) / 0x800;
-    ca[0] = Fix_Mul64(t, D_800523F0[4]) + Fix_Mul64(0x10000 - t, D_800523F0[0]);
-    ca[1] = Fix_Mul64(t, D_800523F0[5]) + Fix_Mul64(0x10000 - t, D_800523F0[1]);
-    ca[2] = Fix_Mul64(t, D_800523F0[6]) + Fix_Mul64(0x10000 - t, D_800523F0[2]);
-    t = (hi << 16) / 0x800;
-    cb[0] = Fix_Mul64(t, D_800523F0[4]) + Fix_Mul64(0x10000 - t, D_800523F0[0]);
-    cb[1] = Fix_Mul64(t, D_800523F0[5]) + Fix_Mul64(0x10000 - t, D_800523F0[1]);
-    cb[2] = Fix_Mul64(t, D_800523F0[6]) + Fix_Mul64(0x10000 - t, D_800523F0[2]);
+    Sky_LerpColor(loColor, (lo << 16) / 0x800, &D_800523F0[4], &D_800523F0[0]);
+    Sky_LerpColor(hiColor, (hi << 16) / 0x800, &D_800523F0[4], &D_800523F0[0]);
     if (gGameState->numPlayers >= 2) {
         Rect16* v = &gCurLayout->viewport[i];
 
-        g[0] = v->x;
-        g[6] = g[0];
-        g[1] = v->y;
-        g[2] = v->x + v->w;
-        g[3] = g[1];
+        quad[0].x = v->x;
+        quad[0].y = v->y;
+        quad[1].x = v->x + v->w;
+        quad[1].y = quad[0].y;
+        quad[3].x = quad[0].x;
         if (D_8005AD24 != 0) {
-            g[7] = ((s16*)&hz)[1] - gSkyGrid.y;
+            quad[3].y = (horizon >> 16) - gSkyGrid.y;
         } else {
-            g[7] = ((s16*)&hz)[1];
+            quad[3].y = horizon >> 16;
         }
-        g[4] = g[2];
-        g[5] = g[7];
+        quad[2].x = quad[1].x;
+        quad[2].y = quad[3].y;
     } else if (D_8005AD24 != 0) {
-        g[5] = g[7] = ((s16*)&hz)[1] - gSkyGrid.y + 10;
+        quad[3].y = quad[2].y = (horizon >> 16) - gSkyGrid.y + 10;
     } else {
-        g[5] = g[7] = ((s16*)&hz)[1] + 10;
+        quad[3].y = quad[2].y = (horizon >> 16) + 10;
     }
     if (mode != 0) {
-        q48[0] = sxy[0];
-        q48[1] = g[1];
-        q50[0] = g[2];
-        q50[1] = sxy[1];
-        q58[0] = sxy[0];
-        q58[1] = g[7];
-        q60[0] = g[0];
-        q60[1] = sxy[1];
-        Prim_AddG4((PTag*)(D_8005B59C + 3), q48, &g[0], sxy, q60, &D_800523F0[8], &D_800523F0[8], sc, ca);
-        Prim_AddG4((PTag*)(D_8005B59C + 3), &g[2], q48, q50, sxy, &D_800523F0[8], &D_800523F0[8], cb, sc);
-        Prim_AddG4((PTag*)(D_8005B59C + 3), q60, sxy, &g[6], q58, ca, sc, &D_800523F0[12],
-                      &D_800523F0[12]);
-        Prim_AddG4((PTag*)(D_8005B59C + 3), q50, sxy, &g[4], q58, cb, sc, &D_800523F0[12],
-                      &D_800523F0[12]);
+        top.x = sun.x;
+        top.y = quad[0].y;
+        right.x = quad[1].x;
+        right.y = sun.y;
+        bottom.x = sun.x;
+        bottom.y = quad[3].y;
+        left.x = quad[0].x;
+        left.y = sun.y;
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &top, &quad[0], &sun, &left, &D_800523F0[8], &D_800523F0[8], sunColor,
+                   loColor);
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &quad[1], &top, &right, &sun, &D_800523F0[8], &D_800523F0[8], hiColor,
+                   sunColor);
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &left, &sun, &quad[3], &bottom, loColor, sunColor, &D_800523F0[12],
+                   &D_800523F0[12]);
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &right, &sun, &quad[2], &bottom, hiColor, sunColor, &D_800523F0[12],
+                   &D_800523F0[12]);
     } else {
-        q68[0] = g[2];
-        q68[1] = sxy[1];
-        q70[0] = g[0];
-        q70[1] = sxy[1];
-        Prim_AddG4((PTag*)(D_8005B59C + 3), &g[2], &g[0], q68, q70, &D_800523F0[8], &D_800523F0[8],
-                      cb, ca);
-        Prim_AddG4((PTag*)(D_8005B59C + 3), q70, q68, &g[6], &g[4], ca, cb, &D_800523F0[12],
-                      &D_800523F0[12]);
+        midRight.x = quad[1].x;
+        midRight.y = sun.y;
+        midLeft.x = quad[0].x;
+        midLeft.y = sun.y;
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &quad[1], &quad[0], &midRight, &midLeft, &D_800523F0[8], &D_800523F0[8],
+                   hiColor, loColor);
+        Prim_AddG4((PTag*)(D_8005B59C + 3), &midLeft, &midRight, &quad[3], &quad[2], loColor, hiColor, &D_800523F0[12],
+                   &D_800523F0[12]);
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Sky_Draw);
-#endif
 
 // Adds a gradient quad POLY_G4 (code 0x38) with vertices v0..v3 and colors c0..c3 to ordering table ot
 // Додає в таблицю впорядкування ot градієнтний чотирикутник POLY_G4 (код 0x38) з вершинами v0..v3 і кольорами c0..c3
-void Prim_AddG4(PTag* ot, s16* v0, s16* v1, s16* v2, s16* v3, u8* c0, u8* c1, u8* c2, u8* c3) {
+void Prim_AddG4(PTag* ot, Point16* v0, Point16* v1, Point16* v2, Point16* v3, u8* c0, u8* c1, u8* c2, u8* c3) {
     u8* p;
 
     if (gDisp->primNext + 0x24 >= gPrimEnd) {
@@ -3020,14 +3027,14 @@ void Prim_AddG4(PTag* ot, s16* v0, s16* v1, s16* v2, s16* v3, u8* c0, u8* c1, u8
     gDisp->primNext = (u8*)(p + 0x24);
     p[3] = 8;
     p[7] = 0x38;
-    *(s16*)(p + 0x8) = v0[0];
-    *(s16*)(p + 0xA) = v0[1];
-    *(s16*)(p + 0x10) = v1[0];
-    *(s16*)(p + 0x12) = v1[1];
-    *(s16*)(p + 0x18) = v2[0];
-    *(s16*)(p + 0x1A) = v2[1];
-    *(s16*)(p + 0x20) = v3[0];
-    *(s16*)(p + 0x22) = v3[1];
+    *(s16*)(p + 0x8) = v0->x;
+    *(s16*)(p + 0xA) = v0->y;
+    *(s16*)(p + 0x10) = v1->x;
+    *(s16*)(p + 0x12) = v1->y;
+    *(s16*)(p + 0x18) = v2->x;
+    *(s16*)(p + 0x1A) = v2->y;
+    *(s16*)(p + 0x20) = v3->x;
+    *(s16*)(p + 0x22) = v3->y;
     p[4] = c0[0];
     p[5] = c0[1];
     p[6] = c0[2];
