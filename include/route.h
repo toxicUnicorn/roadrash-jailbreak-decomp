@@ -368,11 +368,22 @@ typedef struct {
     /* 0x000 */ u16 unk0; // low 5 bits — player, upper — type / молодші 5 бітів — гравець, старші — тип
     /* 0x002 */ u8 pad2[2];
     /* 0x004 */ s32 unk4; // slot by route position (Blk_FindNearObj), -1 — none / слот за позицією на маршруті (Blk_FindNearObj), -1 — немає
-    /* 0x008 */ u8 pad8[4];
+    /* 0x008 */ s32 unk8;
     /* 0x00C */ FixVec3 pt; // point on the route (16.16) / точка на маршруті (16.16)
-    /* 0x018 */ u8 pad18[0x94 - 0x18];
+    /* 0x018 */ s32 corner[4][3]; // corners of the object's outline (16.16) / кути контуру об'єкта (16.16)
+    /* 0x048 */ u8 pad48[0x54 - 0x48];
+    /* 0x054 */ s32 unk54;
+    /* 0x058 */ s32 unk58;
+    /* 0x05C */ u8 pad5C[0x7C - 0x5C];
+    /* 0x07C */ s32 unk7C; // 0x7C–0x98 — Racer.unk128–unk144 / 0x7C–0x98 — Racer.unk128–unk144
+    /* 0x080 */ s32 unk80;
+    /* 0x084 */ s32 unk84;
+    /* 0x088 */ s32 unk88;
+    /* 0x08C */ s32 unk8C;
+    /* 0x090 */ u8 pad90[4];
     /* 0x094 */ s16 unk94; // visibility flag (Obj_CheckVisible) / ознака видимості (Obj_CheckVisible)
-    /* 0x096 */ u8 pad96[0x9C - 0x96];
+    /* 0x096 */ u8 pad96[2];
+    /* 0x098 */ s32 unk98; // distance along the track / відстань уздовж траси
     /* 0x09C */ RouteAt at;
     /* 0x0BC */ RoutePos route; // pos — position along the route (22.10) / pos — позиція вздовж маршруту (22.10)
     /* 0x0C8 */ UnkEE68 trk; // route motion state (Obj1F0.trk); flags bit 7 — write the marked node to Racer.markNode (Route_AdvanceTo) / стан руху маршрутом (Obj1F0.trk); у flags біт 7 — записати вузол з позначкою в Racer.markNode (Route_AdvanceTo)

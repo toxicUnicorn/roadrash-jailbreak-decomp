@@ -36195,7 +36195,7 @@ void func_800BCD10(u8* p) {
     p[0x3B2] = 0;
 }
 
-s32 func_800BD4D4(u8* r);
+s32 func_800BD4D4(Racer* r);
 
 // For each racer i < gNumRacers outside mask: if it is visible (0x140), has flag 0x8000000 without 0x10000000 in 0x230,
 // the last hit of type 3..0x11 and bit 0x200 set in 0x234, runs timer 0x2C0: resets it together with the bit when
@@ -36218,7 +36218,7 @@ void func_800BCD48(s32 a, s32 mask, s32 mask2) {
 
             if (*(s16*)(r + 0x140) != 0 && (*(u32*)(r + 0x230) & 0x18000000) == 0x8000000
                 && !(**(u8* P32*)(r + 0x43C) & 1) && k >= 3 && k < 0x12) {
-                s32 v = func_800BD4D4(r);
+                s32 v = func_800BD4D4((Racer*)r);
                 u32 f = *(u32*)(r + 0x234);
 
                 if (f & 0x200) {
@@ -36409,14 +36409,6 @@ s32 func_800BD388(u8* r) {
     return 0;
 }
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 163 structural of 1217. The form of the branches and flags (a u32 word with AV_* masks) is
-// as in the original; the search lim and dist are one variable (both in s7 in the original), temporaries are
-// block-scoped, the sign by 0x16C is ApplySign. The register allocation remains: in the original best, w, spd, h, res
-// are on the stack, grp in s3, rr in fp, all of s0–s8 are used.
-// Чернетка (соло, 2026-10-29): 163 структурні з 1217. Форма гілок і прапорців (слово u32 з масками AV_*) як в
-// оригіналі; lim пошуку і dist — одна змінна (в оригіналі обидві в s7), тимчасові — блокові, знак за 0x16C — ApplySign.
-// Лишився розподіл регістрів: в оригіналі best, w, spd, h, res на стеку, grp у s3, rr у fp, використано всі s0–s8.
 void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self);
 // b if c (0 or 1), else a, branch-free (a is evaluated twice)
 // b, якщо c (0 чи 1), інакше a — без розгалужень (a обчислюється двічі)
@@ -36437,416 +36429,428 @@ typedef struct {
     u16 id;
 } HitMsg;
 
-// Checked against asm 2026-12-14: logic matches. For the port: like the original, the hp->type == 10 branch compares
-// the not yet written msg.id (sp+0x62) with 0xAC, a read of uninitialized stack.
-// Звірено з asm 2026-12-14: логіка збігається. Для порту: як і оригінал, гілка hp->type == 10 порівнює ще не записаний
-// msg.id (sp+0x62) з 0xAC — читання неініціалізованого стеку.
-s32 func_800BD4D4(u8* r) {
+static inline s32 Sum3(s32 a, s32 b, s32 c) {
+    return a + b + c;
+}
+
+// 1 if bit 0 (AV_FLIP) is clear
+// 1, якщо біт 0 (AV_FLIP) скинуто
+static inline s32 FlipBitClear(u32 fl) {
+    return (fl ^ 1) & 1;
+}
+
+static inline s32 IsPos(s32 x) {
+    return x > 0;
+}
+
+static inline s32 IsNonNeg(s32 x) {
+    return x >= 0;
+}
+
+// Steers bot r around what is ahead. Grid_QueryRadius collects ids within the distance covered in 2 s, Racer_TimeToReach
+// picks the nearest one; with none, the object from the last hits entry of type 3 goes on. Kinds: 0 — racer, 3 — traffic,
+// 6 — hazard. A slow racer ahead becomes a hits entry instead (type 5 — attack, 7, 0xC). Otherwise type 3 is recorded,
+// the object's edges edgeA/edgeB to the sides of r are computed, the side to pass on is chosen (bit 2 of 0x3A0) and
+// Racer_StartMove shifts r there; close to the object the shift slows down (0x39C) or r brakes (0x800 in 0x230).
+// Returns 1 if a new type 3 entry was added. Some locals are reused for unrelated values, as in the original.
+// msg.id is compared with r's id before it is written (an original bug: a read of uninitialized stack)
+// Веде бота r в об'їзд того, що попереду. Grid_QueryRadius збирає id у межах шляху за 2 с, Racer_TimeToReach обирає
+// найближчий; якщо нікого немає, далі діє об'єкт з останнього запису hits типу 3. Види: 0 — гонщик, 3 — трафік, 6 —
+// перешкода. Повільний гонщик попереду натомість стає записом hits (тип 5 — атака, 7, 0xC). Інакше записує тип 3,
+// обчислює краї об'єкта edgeA/edgeB обабіч r, обирає бік об'їзду (біт 2 у 0x3A0), і Racer_StartMove зсуває туди r;
+// близько до об'єкта зсув сповільнюється (0x39C) або r гальмує (0x800 у 0x230). Повертає 1, якщо додано новий запис типу 3.
+// Деякі локальні змінні використано повторно для різних значень, як в оригіналі.
+// msg.id порівнюють з id гонщика r ще до запису (помилка оригіналу: читання неініціалізованого стеку)
+s32 func_800BD4D4(Racer* r) {
     u16 ids[16];
     s32 dir[2];
-    s32 mv[3];
-    s32 p[4];
-    u32 f;
-    s32 n;
+    s32 target[3];
+    s32 pt[4];
+    HitMsg msg;
+    s32 num;
     s32 k;
-    u16 best;
+    u32 fl;
+    u16 id;
     s32 spd;
-    s32 w;
+    s32 halfW;
     HitHist* h;
-    s32 res;
-    u16 grp;
+    s32 isNew;
     s32 i;
     s32 dist;
-    s32 a;
-    s32 b;
-    s32 aa;
-    s32 ab;
+    s32 grp;
+    s32 edgeA;
+    s32 edgeB;
+    s32 absA;
+    s32 absB;
+    s32 lat;
     s32 s;
     s32 off;
-    u8* rr;
-    u8* o;
+    s32 absK;
+    s32 d;
+    s32 step;
+    s32 stamp;
+    s32 v;
+    s32 len;
+    s32 rel;
+    Obj200* car;
+    UnkEE68Ent* ent;
+    Racer* opp;
+    RacerSub* o;
 
-    rr = NULL;
-    grp = 7;
-    res = 0;
+    fl = 0;
+    opp = NULL;
+    isNew = 0;
     if (r == NULL) {
         return 0;
     }
-    if (*(s32*)(r + 0x1E0) < 0x83) {
-        u8* e = r + ((s8)r[0x3B2] - 1) * 8;
-        if (*(u16*)(e + 0x3BC) != 3) {
-            return 0;
+    if (r->speed < 0x83) {
+        if (r->hits[r->numHits - 1].type == 3) {
+            HitHist_Pop((u8*)r);
         }
-        goto pop;
+        return 0;
     }
-    dist = Fix_MulInl(*(s32*)(r + 0x1E0) + 0x141DDD, 0x20000);
-    n = 16;
-    Grid_QueryRadius(ids, &n, r + 0xB8, dist, 0x49, *(u16*)(r + 0xAC));
-    f = 0;
-    best = 0xE0;
-    if (n != 0) {
-        r[0x3A0] &= ~1;
-        if (!(*(u32*)(r + 0x184) & 1)) {
-            s32 d = Vec3_DotS((s16*)(r + 0x210), (s16*)(*(u8* P32*)(r + 0x154) + 0xE));
-            spd = ABS(d);
+    num = 16;
+    dist = Fix_MulInl(r->speed + 0x141DDD, 0x20000);
+    Grid_QueryRadius(ids, &num, &r->x, dist, 0x49, r->unkAC);
+    id = 0xE0;
+    grp = 7;
+    if (num != 0) {
+        r->unk3A0 &= ~1;
+        if (!(r->u184.flags & 1)) {
+            spd = Vec3_DotS(r->unk204[2], r->at.node->r1);
+            spd = ABS(spd);
             if (spd > 0xD1EB) {
-                r[0x3A0] |= 1;
+                r->unk3A0 |= 1;
             }
         }
     }
-    for (i = 0; i < n; i++) {
-        s32 d = Racer_TimeToReach(ids[i], r);
-
-        if (d < dist) {
-            grp = ids[i] >> 5;
-            best = ids[i];
-            dist = d;
+    for (i = 0; i < num; i++) {
+        s = Racer_TimeToReach(ids[i], r);
+        if (s < dist) {
+            id = ids[i];
+            grp = id >> 5;
+            dist = s;
         }
     }
-    h = (HitHist*)&r[(s8)r[0x3B2] * 8 + 0x3BC] - 1;
-    if (best == 0xE0) {
-        if (h == NULL || h->type != 3) {
+    h = &r->hits[r->numHits] - 1;
+    if (id == 0xE0) {
+        if (h != NULL && h->type == 3) {
+            if ((r->unk3A0 & 1) && (h->id >> 5) == 3) {
+                car = &((Obj200*)D_800CF660)[h->id & 0x1F];
+                fl |= (car->unk140 != 0 && car->unk144 - (car->unk134 >> 4) < r->unk144) << 5;
+            }
+            if (!(fl & AV_SKIP)) {
+                HitHist_Pop((u8*)r);
+                return 0;
+            }
+        } else if (!(fl & AV_SKIP)) {
             return 0;
         }
-        if ((r[0x3A0] & 1) && (h->id >> 5) == 3) {
-            u8* q = D_800CF660[h->id & 0x1F];
-            f |= (*(s16*)(q + 0x140) != 0 && *(s32*)(q + 0x144) - (*(s32*)(q + 0x134) >> 4) < *(s32*)(r + 0x144)) << 5;
-        }
-        if (!(f & AV_SKIP)) {
-            goto pop;
-        }
-        best = h->id;
-        grp = best >> 5;
-    } else if (h != NULL && h->id == best && h->type > 4) {
+        id = h->id;
+        grp = id >> 5;
+    } else if (h != NULL && h->id == id && h->type > 4) {
         return 0;
     }
     if (grp == 0) {
-        s32 d;
-
-        rr = (u8*)&gRacerTbl[best & 0x1F];
-        o = rr + 0xAC;
-        d = Vec3_DotS((s16*)(rr + 0x210), (s16*)(r + 0x210));
-        if (ABS(d) < 0x4000) {
-            goto flat;
-        }
-        if (d < 0) {
-            spd = *(s32*)(r + 0x1E0) + *(s32*)(rr + 0x1E0);
-        } else {
-            spd = *(s32*)(r + 0x1E0) - *(s32*)(rr + 0x1E0);
-        }
-    } else {
-        if (grp == 3) {
-            u8* q = D_800CF660[best & 0x1F];
-            s32 d;
-
-            o = q + 0xAC;
-            d = Vec3_DotS((s16*)(q + 0x1BC), (s16*)(r + 0x210));
-            if (ABS(d) > 0x3FFF) {
-                if (d < 0) {
-                    spd = *(s32*)(r + 0x1E0) + *(s32*)(q + 0x1E0);
-                } else {
-                    spd = *(s32*)(r + 0x1E0) - *(s32*)(q + 0x1E0);
-                }
-                if (*(u32*)(r + 0x168) == *(u32*)(q + 0x168) && (*(u32*)(r + 0x168) >> 16) == 0) {
-                    f |= AV_SAME;
-                    if (q[0x1FE] & 2) {
-                        f |= AV_DBL;
-                    }
-                }
-                goto have;
+        opp = &gRacerTbl[id & 0x1F];
+        o = RACER_SUB(opp);
+        d = Vec3_DotS(opp->unk204[2], r->unk204[2]);
+        if (ABS(d) >= 0x4000) {
+            if (d < 0) {
+                spd = r->speed + opp->speed;
+            } else {
+                spd = r->speed - opp->speed;
             }
         } else {
-            if (grp != 6) {
-                return 0;
-            }
-            o = (u8*)gPoolObj118.items + (best & 0x1F) * 0x118;
-            if (*(s32*)(o + 8) == 1) {
-                f |= AV_CORD;
-            }
+            spd = r->speed;
         }
-    flat:
-        spd = *(s32*)(r + 0x1E0);
-    }
-have:
-    if ((r[0x3A0] & 1) && *(s32*)(r + 0x168) == *(s32*)(o + 0xBC)) {
-        dist = (*(s32*)(r + 0x144) - *(s32*)(o + 0x98)) * 16;
-        dist -= *(s32*)(r + 0x134) + *(s32*)(o + 0x88);
+    } else if (grp == 3) {
+        car = &((Obj200*)D_800CF660)[id & 0x1F];
+        o = RACER_SUB(car);
+        d = Vec3_DotS(car->unk1BC, r->unk204[2]);
+        if (ABS(d) >= 0x4000) {
+            if (d < 0) {
+                spd = r->speed + car->speed;
+            } else {
+                spd = r->speed - car->speed;
+            }
+            if (r->route.key == car->route.key && (r->route.key >> 16) == 0) {
+                fl |= AV_SAME;
+                if (car->unk1FE & 2) {
+                    fl |= AV_DBL;
+                }
+            }
+        } else {
+            spd = r->speed;
+        }
+    } else if (grp == 6) {
+        o = (RacerSub*)&gPoolObj118.items[id & 0x1F];
+        if (o->unk8 == 1) {
+            fl |= AV_CORD;
+        }
+        spd = r->speed;
     } else {
-        dist = Plane_SignedDist(o + 0xC, r + 0x210, r + 0x1F8) - *(s32*)(r + 0x134);
-        if (!(f & AV_SAME)) {
-            dist -= Fix_Mul64(0xB4FD, *(s32*)(o + 0x84) + *(s32*)(o + 0x88));
+        return 0;
+    }
+    if ((r->unk3A0 & 1) && r->route.key == o->route.key) {
+        dist = (r->unk144 - o->unk98) * 16;
+        dist -= r->unk134 + o->unk88;
+    } else {
+        dist = Plane_SignedDist((u8*)&o->pt.x, (u8*)r->unk204[2], (u8*)r->unk1F8) - r->unk134;
+        if (!(fl & AV_SAME)) {
+            dist -= Fix_Mul64(0xB4FD, o->unk84 + o->unk88);
         }
     }
-    if (dist < *(s32*)(r + 0x134) || Fix_MulInl(spd, 0x20000) < dist) {
+    if (dist < r->unk134 || Fix_MulInl(spd, 0x20000) < dist) {
         if (h->type == 3) {
-            if (h->id != best) {
-                goto pop;
-            }
-            f |= ((r[0x3A0] & 1) && grp == 3) << 5;
-            if (!(f & AV_SKIP)) {
-            pop:
-                HitHist_Pop(r);
+            if (h->id != id) {
+                HitHist_Pop((u8*)r);
                 return 0;
             }
-        } else if (!(f & AV_SKIP)) {
+            fl |= ((r->unk3A0 & 1) && grp == 3) << 5;
+            if (!(fl & AV_SKIP)) {
+                HitHist_Pop((u8*)r);
+                return 0;
+            }
+        } else if (!(fl & AV_SKIP)) {
             return 0;
         }
     }
     if (grp == 0 && spd < 0x140000) {
         HitHist* hp;
-        HitMsg msg;
-        s32 ok;
 
         if (h->type > 4) {
-            s32 t;
-
-            if (*(u32*)(rr + 0x168) == *(u32*)(r + 0x168)
-                && ((*(u32*)(rr + 0x168) >> 16) == 0 || *(s32*)(rr + 0x150) == *(s32*)(r + 0x150))) {
-                t = *(s32*)(rr + 0x158) - *(s32*)(r + 0x158);
-                t = ApplySign(*(s32*)(r + 0x16C), t);
+            if (opp->route.key == r->route.key
+                && ((opp->route.key >> 16) == 0 || (s32)opp->at.seg == (s32)r->at.seg)) {
+                grp = opp->at.unk10 - r->at.unk10;
+                grp = ApplySign(r->route.dir, grp);
             } else {
-                t = Plane_SignedDist(rr + 0xB8, r + 0x1B0, r + 0xB8);
+                grp = Plane_SignedDist((u8*)&opp->x, (u8*)r->rot[0], (u8*)&r->x);
             }
-            if (*(u8* P32*)(rr + 0x358) != NULL && t < 0) {
-                t += *(s32*)(rr + 0x130) + *(s32*)(*(u8* P32*)(rr + 0x358) + 0x130);
+            if (opp->unk358 != NULL && grp < 0) {
+                grp += opp->unk130 + opp->unk358->unk130;
             }
-            if (ABS(t) > 0x18000) {
+            grp = ABS(grp);
+            if (grp > 0x18000) {
                 return 0;
             }
             if (dist > 0xA0000) {
                 return 0;
             }
         }
-        hp = (HitHist*)&rr[(s8)rr[0x3B2] * 8 + 0x3BC] - 1;
-        if ((((u8*)*(u8* P32*)(rr + 0x43C))[1] & 0xF) != (((u8*)*(u8* P32*)(r + 0x43C))[1] & 0xF)) {
+        hp = &opp->hits[opp->numHits] - 1;
+        if ((opp->unk43C->unk1 & 0xF) != (r->unk43C->unk1 & 0xF)) {
             msg.type = 7;
-        } else if (hp->type == 10 && msg.id != *(u16*)(r + 0xAC)) {
+        } else if (hp->type == 10 && msg.id != r->unkAC) {
             msg.type = 0xC;
-        } else if (hp->id == *(u16*)(r + 0xAC)) {
+        } else if (hp->id == r->unkAC) {
             msg.type = 7;
-        } else if (*(s32*)(r + 0x134) << 2 < dist) {
+        } else if (r->unk134 << 2 < dist) {
             msg.type = 5;
         } else {
             msg.type = 7;
         }
         if (msg.type == 7) {
-            ok = func_800BBBB8((Racer*)r, (Racer*)rr, dist);
+            if (func_800BBBB8(r, opp, dist) == 0) {
+                return 0;
+            }
         } else if (msg.type == 5) {
-            ok = Racer_CanAttack(r, rr, dist);
-        } else {
-            goto send;
+            if (Racer_CanAttack((u8*)r, (u8*)opp, dist) == 0) {
+                return 0;
+            }
         }
-        if (ok == 0) {
-            return 0;
-        }
-    send:
         if (h->type == 3) {
-            HitHist_Pop(r);
+            HitHist_Pop((u8*)r);
         }
-        msg.id = best;
-        HitHist_Push((s16*)&msg, 2, (Racer*)r);
-        if (msg.type == 7 && (u32)(hp->type - 6) < 2 && Racer_CanAttack(r, rr, dist) != 0) {
+        msg.id = id;
+        HitHist_Push((s16*)&msg, 2, r);
+        if (msg.type == 7 && (u32)(hp->type - 6) < 2 && Racer_CanAttack((u8*)r, (u8*)opp, dist) != 0) {
             msg.type = 5;
-            HitHist_Push((s16*)&msg, 2, (Racer*)r);
+            HitHist_Push((s16*)&msg, 2, r);
         }
         return 0;
     }
     if (h != NULL && h->type == 3) {
-        s32 v = h->unk6;
-        s32 t;
-
-        h->id = best;
-        if (!(v & 0x8000)) {
-            t = gGameState->frame * 0x884;
-            if (t - (v & 0x3FFF) * 0x10000 > 0x78000) {
-                h->unk6 = v | 0x8000 | (((t + 0x8000) >> 16) & 0x3FFF);
+        stamp = h->unk6;
+        h->id = id;
+        if (!(stamp & 0x8000)) {
+            d = gGameState->frame * 0x884;
+            if (d - (stamp & 0x3FFF) * 0x10000 > 0x78000) {
+                v = stamp | 0x8000;
+                v |= ((d + 0x8000) >> 16) & 0x3FFF;
+                h->unk6 = v;
             }
         }
     } else {
-        HitMsg msg;
-
         msg.type = 3;
-        msg.id = best;
-        HitHist_Push((s16*)&msg, 2, (Racer*)r);
-        res = 1;
-        h = (HitHist*)(r + (s8)r[0x3B2] * 8 + 0x3B4);
+        msg.id = id;
+        HitHist_Push((s16*)&msg, 2, r);
+        isNew = 1;
+        h = &r->hits[r->numHits] - 1;
     }
-    if (f & AV_SAME) {
-        s32 t = *(s32*)(o + 0xAC) - *(s32*)(r + 0x158);
-
-        t = ApplySign(*(s32*)(r + 0x16C), t);
-        w = *(s32*)(o + 0x84);
-        a = t - w;
-        b = t + w;
+    if (fl & AV_SAME) {
+        edgeB = o->at.unk10 - r->at.unk10;
+        edgeB = ApplySign(r->route.dir, edgeB);
+        halfW = o->unk84;
+        edgeA = edgeB - halfW;
+        edgeB = edgeB + halfW;
     } else {
-        dir[0] = *(s32*)(r + 0x128);
-        dir[1] = -*(s32*)(r + 0x12C);
-        off = 0;
-        if (f & AV_CORD) {
-            if (*(s32*)(r + 0xBC) - *(s32*)(r + 0x138) < *(s32*)(o + 0x58)) {
-                w = *(s32*)(o + 0x84);
+        dir[0] = r->unk128;
+        dir[1] = -r->unk12C;
+        s = 0;
+        if (fl & AV_CORD) {
+            if (r->y - r->unk138 < o->unk58) {
+                halfW = o->unk84;
             } else {
-                w = *(s32*)(o + 0x54);
+                halfW = o->unk54;
             }
         } else {
-            w = *(s32*)(o + 0x84);
-            if ((*(u16*)o >> 5) == 0 && *(u8* P32*)(rr + 0x358) != NULL) {
-                off = *(s32*)(*(u8* P32*)(rr + 0x358) + 0x130) << 1;
+            halfW = o->unk84;
+            if ((o->unk0 >> 5) == 0 && opp->unk358 != NULL) {
+                s = opp->unk358->unk130 << 1;
             }
         }
-        if (Fix_Mul64(*(s32*)(r + 0x128), *(s32*)(o + 0x7C)) + Fix_Mul64(*(s32*)(r + 0x12C), *(s32*)(o + 0x80)) < 0) {
-            p[0] = *(s32*)(o + 0x30) + Fix_Mul64(off, *(s32*)(o + 0x7C));
-            p[1] = *(s32*)(o + 0x38) - Fix_Mul64(off, *(s32*)(o + 0x80));
-            p[2] = *(s32*)(o + 0x30) - Fix_Mul64(w * 2, *(s32*)(o + 0x7C));
-            p[3] = *(s32*)(o + 0x38) + Fix_Mul64(w * 2, *(s32*)(o + 0x80));
+        if (Fix_Mul64(r->unk128, o->unk7C) + Fix_Mul64(r->unk12C, o->unk80) < 0) {
+            pt[0] = o->corner[2][0] + Fix_Mul64(s, o->unk7C);
+            pt[1] = o->corner[2][2] - Fix_Mul64(s, o->unk80);
+            pt[2] = o->corner[2][0] - Fix_Mul64(halfW * 2, o->unk7C);
+            pt[3] = o->corner[2][2] + Fix_Mul64(halfW * 2, o->unk80);
         } else {
-            p[0] = *(s32*)(o + 0x18);
-            p[1] = *(s32*)(o + 0x20);
-            off += w * 2;
-            p[2] = *(s32*)(o + 0x18) + Fix_Mul64(off, *(s32*)(o + 0x7C));
-            p[3] = *(s32*)(o + 0x20) - Fix_Mul64(off, *(s32*)(o + 0x80));
+            len = halfW * 2;
+            pt[0] = o->corner[0][0];
+            pt[1] = o->corner[0][2];
+            len += s;
+            pt[2] = o->corner[0][0] + Fix_Mul64(len, o->unk7C);
+            pt[3] = o->corner[0][2] - Fix_Mul64(len, o->unk80);
         }
-        a = Fix_Mul64(dir[0], p[0] - *(s32*)(r + 0xB8)) + Fix_Mul64(dir[1], p[1] - *(s32*)(r + 0xC0));
-        b = Fix_Mul64(dir[0], p[2] - *(s32*)(r + 0xB8)) + Fix_Mul64(dir[1], p[3] - *(s32*)(r + 0xC0));
+        edgeA = Fix_Mul64(dir[0], pt[0] - r->x) + Fix_Mul64(dir[1], pt[1] - r->z);
+        edgeB = Fix_Mul64(dir[0], pt[2] - r->x) + Fix_Mul64(dir[1], pt[3] - r->z);
     }
-    s = Fix_Mul64(Trig_SinRadInl(*(s32*)(r + 0x28C)), *(s32*)(r + 0x138));
+    s = Fix_Mul64(Trig_SinRadInl(r->u260.bike.unk28C), r->unk138);
     s = ABS(s);
-    if (*(s32*)(r + 0x28C) < -0x477) {
-        b += s;
-    } else if (*(s32*)(r + 0x28C) > 0x477) {
-        a -= s;
+    if (r->u260.bike.unk28C < -0x477) {
+        edgeB += s;
+    } else if (r->u260.bike.unk28C > 0x477) {
+        edgeA -= s;
     }
-    aa = ABS_BR(a);
-    ab = ABS(b);
-    if (aa < ab) {
-        if ((a >= 0) != (b < 0) && *(s32*)(r + 0x130) * 3 < aa) {
-            f |= AV_SKIP;
-            if (!(f & AV_SAME)) {
-                return res;
+    absA = ABS(edgeA);
+    absB = ABS(edgeB);
+    if (absA < absB) {
+        if ((edgeA >= 0) != (edgeB < 0) && r->unk130 * 3 < absA) {
+            if (!(fl & AV_SAME)) {
+                return isNew;
             }
+            fl |= AV_SKIP;
         }
-        f |= AV_FLIP;
-    } else if ((a >= 0) != (b < 0) && *(s32*)(r + 0x130) * 3 < ab) {
-        f |= AV_SKIP;
-        if (!(f & AV_SAME)) {
-            return res;
+        fl |= AV_FLIP;
+    } else if ((edgeA >= 0) != (edgeB < 0) && r->unk130 * 3 < absB) {
+        if (!(fl & AV_SAME)) {
+            return isNew;
         }
+        fl |= AV_SKIP;
     }
     if (!(h->unk6 & 0x8000)) {
-        f &= ~AV_FLIP;
-        f |= (r[0x3A0] >> 2) & 1;
+        fl &= ~AV_FLIP;
+        fl |= (r->unk3A0 >> 2) & 1;
     }
-    if (f & AV_SAME) {
-        s32 lim = s + w + *(s32*)(r + 0x130);
-        s32 t;
-        u8* q;
-
-        if ((*(s32*)(r + 0x28C) < -0x477 && !(f & AV_FLIP)) || (*(s32*)(r + 0x28C) > 0x477 && (f & AV_FLIP))) {
-            f |= AV_EXTRA;
-            lim += s;
+    if (fl & AV_SAME) {
+        absA = Sum3(s, halfW, r->unk130);
+        if ((r->u260.bike.unk28C < -0x477 && !(fl & AV_FLIP))
+            || (r->u260.bike.unk28C > 0x477 && (fl & AV_FLIP))) {
+            fl |= AV_EXTRA;
+            absA += s;
         }
-        t = *(s32*)(r + 0x158) - *(s32*)(o + 0xAC);
-        if (lim < ABS(t)) {
-            f |= AV_SKIP;
+        lat = r->at.unk10 - o->at.unk10;
+        if (absA < ABS(lat)) {
+            fl |= AV_SKIP;
         }
-        if (*(s32*)(o + 0xAC) < 0) {
-            f |= AV_NEG;
+        if (o->at.unk10 < 0) {
+            fl |= AV_NEG;
         }
-        q = (f & AV_NEG) ? r + 0x190 : r + 0x19C;
+        ent = (fl & AV_NEG) ? &((UnkEE68*)r->unk174)->ent[0] : &((UnkEE68*)r->unk174)->ent[1];
         k = 0;
-        if (*(s16*)(q + 8) > 1) {
-            s32 v = *(s32*)(r + 0x1A8);
-
-            t = ABS(*(s32*)(o + 0xAC));
-            t = FIX_DIV_SIGNED(t, v);
-            v = v * (t >> 16);
-            if (f & AV_NEG) {
+        if ((s16)ent->unk8 > 1) {
+            step = r->unk188[8];
+            off = ABS(o->at.unk10);
+            len = step * (s16)(FIX_DIV_SIGNED(off, step) >> 16);
+            if (fl & AV_NEG) {
+                k -= len;
+            } else {
+                k += len;
+            }
+        }
+        if (IsNonNeg(o->at.unk10) != (FlipBitClear(fl) ^ IsPos(r->route.dir))) {
+            v = r->unk188[8];
+            if (fl & AV_NEG) {
                 k -= v;
             } else {
                 k += v;
             }
         }
-        if ((*(s32*)(o + 0xAC) >= 0) != (!(f & AV_FLIP) ^ (*(s32*)(r + 0x16C) > 0))) {
-            if (f & AV_NEG) {
-                k -= *(s32*)(r + 0x1A8);
-            } else {
-                k += *(s32*)(r + 0x1A8);
-            }
+        if (fl & AV_EXTRA) {
+            k += SEL01((IsNonNeg(r->u260.bike.unk28C) ^ IsPos(r->route.dir)), -s, s) * 2;
         }
-        if (f & AV_EXTRA) {
-            k += SEL01((*(s32*)(r + 0x28C) >= 0) ^ (*(s32*)(r + 0x16C) > 0), -s, s) * 2;
+        {
+            s32 dt = ((r->at.node->r0[0] * r->unk368 * 16) >> 16) + ((r->at.node->r0[2] * r->unk36C * 16) >> 16);
+
+            k -= r->unk36E * 0x20;
+            k = ApplySign(dt, k);
         }
-        k -= *(s16*)(r + 0x36E) * 0x20;
-        if (((*(s16*)(*(u8* P32*)(r + 0x154) + 2) * *(s16*)(r + 0x368) * 16) >> 16)
-                + ((*(s16*)(*(u8* P32*)(r + 0x154) + 6) * *(s16*)(r + 0x36C) * 16) >> 16)
-            < 0) {
-            k = -k;
-        }
-        Racer_StartMove(r, NULL, (s16*)(r + 0x368), &k, 0);
-        *(s16*)(r + 0x3B0) = 1;
+        Racer_StartMove(r, NULL, &r->unk368, &k, 0);
+        r->unk3B0 = 1;
     } else {
-        s32 m;
-        s32 v;
-
-        k = Plane_SignedDist(r + 0x370, r + 0x204, r + 0x1F8);
-        m = Plane_SignedDist(r + 0x370, r + 0x210, r + 0x1F8);
-        if ((k < 1) != (f & AV_FLIP)) {
-            s32 t = ABS(k);
-
-            t = FIX_DIV_SIGNED(t, m);
-            if (FIX_DIV_SIGNED((f & AV_FLIP) ? ab : aa, dist) < t << 1) {
-                f ^= AV_FLIP;
+        k = Plane_SignedDist((u8*)r->unk370, (u8*)r->unk204[0], (u8*)r->unk1F8);
+        s = Plane_SignedDist((u8*)r->unk370, (u8*)r->unk204[2], (u8*)r->unk1F8);
+        if ((k < 1) != (fl & AV_FLIP)) {
+            absK = ABS(k);
+            rel = FIX_DIV_SIGNED(absK, s);
+            d = FIX_DIV_SIGNED((fl & AV_FLIP) ? absB : absA, dist);
+            if (d < rel * 2) {
+                fl ^= AV_FLIP;
             }
         }
         if (dist < 0x30000) {
-            v = Fix_Mul64(dist / 4, *(s32*)(r + 0x130));
+            edgeA = Fix_Mul64(dist / 4, r->unk130);
         } else {
-            v = *(s32*)(r + 0x130) << 1;
+            edgeA = r->unk130 << 1;
         }
-        if (f & AV_FLIP) {
-            v = -aa - v;
+        if (fl & AV_FLIP) {
+            edgeA = -absA - edgeA;
         } else {
-            v += ab;
+            edgeA += absB;
         }
-        k = FIX_DIV_SIGNED(Fix_Mul64(v, m), dist);
-        mv[0] = Fix_Mul64(m, *(s32*)(r + 0x12C)) + Fix_Mul64(k, dir[0]) + *(s32*)(r + 0xB8);
-        mv[2] = Fix_Mul64(m, *(s32*)(r + 0x128)) + Fix_Mul64(k, dir[1]) + *(s32*)(r + 0xC0);
-        mv[1] = *(s32*)(r + 0x374);
-        Racer_StartMove(r, mv, NULL, NULL, 0);
+        k = FIX_DIV_SIGNED(Fix_Mul64(edgeA, s), dist);
+        target[0] = Fix_Mul64(s, r->unk12C) + Fix_Mul64(k, dir[0]) + r->x;
+        target[2] = Fix_Mul64(s, r->unk128) + Fix_Mul64(k, dir[1]) + r->z;
+        target[1] = r->unk370[1];
+        Racer_StartMove(r, target, NULL, NULL, 0);
     }
-    r[0x3A0] = (r[0x3A0] & ~4) | ((f & AV_FLIP) << 2);
-    {
-        s32 lim = D_80053018[gGameState->difficulty];
-
-        if (f & AV_DBL) {
-            lim <<= 1;
-        }
-        if ((f & AV_SKIP) || dist >= lim || dist <= 0x30000) {
-            return res;
-        }
-        if ((*(u16*)o >> 5) == 3 && *(s32*)(o + 0x8C) < 0x19999 && spd > 0xE0000
-            && dist < lim - (3 - gGameState->difficulty) * 0x78000) {
-        *(u32*)(r + 0x230) |= 0x800;
-        if ((u32)(h->unk4 - 1) >= 300) {
-            h->unk4 = 1;
-            *(u32*)(r + 0x230) |= 0x1000;
+    r->unk3A0 = (r->unk3A0 & ~4) | ((fl & AV_FLIP) << 2);
+    s = D_80053018[gGameState->difficulty];
+    if (fl & AV_DBL) {
+        s <<= 1;
+    }
+    if (!(fl & AV_SKIP) && dist < s && dist > 0x30000) {
+        if ((o->unk0 >> 5) == 3 && o->unk8C < 0x19999 && spd > 0xE0000
+            && dist < s - (3 - gGameState->difficulty) * 0x78000) {
+            r->unk230 |= 0x800;
+            if ((u32)(h->unk4 - 1) >= 300) {
+                h->unk4 = 1;
+                r->unk230 |= 0x1000;
+            } else {
+                h->unk4 += gGameState->dt;
+            }
         } else {
-            h->unk4 += gGameState->dt;
+            k = FIX_DIV_SIGNED(dist - 0x30000, s - 0x30000);
+            r->unk39C = Fix_Mul64(r->unk39C, k);
+            r->unk394 = 0;
+            r->unk398 = 0;
+            r->unk234 &= ~0x80000;
         }
-        return res;
     }
-        k = FIX_DIV_SIGNED(dist - 0x30000, lim - 0x30000);
-    }
-    *(s32*)(r + 0x39C) = Fix_Mul64(*(s32*)(r + 0x39C), k);
-    *(s32*)(r + 0x394) = 0;
-    *(s32*)(r + 0x398) = 0;
-    *(u32*)(r + 0x234) &= ~0x80000;
-    return res;
+    return isNew;
 }
 #undef SEL01
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800BD4D4);
-#endif
 
 void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self);
 s32 Ai_RateTarget(u16 id, u8* r);

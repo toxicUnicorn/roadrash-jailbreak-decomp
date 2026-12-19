@@ -174,12 +174,22 @@ typedef struct {
     /* 0x0AC */ u16 id; // RacerSub.unk0: (kind << 5) | index (Traffic_Spawn writes i + 0x60) / RacerSub.unk0: (вид << 5) | індекс (Traffic_Spawn пише i + 0x60)
     /* 0x0AE */ u8 padAE[0xB4 - 0xAE];
     /* 0x0B4 */ s32 unkB4;
-    /* 0x0B8 */ u8 padB8[0x1C2 - 0xB8];
+    /* 0x0B8 */ u8 padB8[0x134 - 0xB8];
+    /* 0x134 */ s32 unk134;
+    /* 0x138 */ u8 pad138[0x140 - 0x138];
+    /* 0x140 */ s16 unk140; // visibility flag, like Racer.unk140 / ознака видимості, як Racer.unk140
+    /* 0x142 */ u8 pad142[2];
+    /* 0x144 */ s32 unk144; // distance along the track / відстань уздовж траси
+    /* 0x148 */ u8 pad148[0x168 - 0x148];
+    /* 0x168 */ RoutePos route;
+    /* 0x174 */ u8 pad174[0x1BC - 0x174];
+    /* 0x1BC */ s16 unk1BC[3]; // like Racer.rot[2] / як Racer.rot[2]
     /* 0x1C2 */ s16 dir[3];
     /* 0x1C8 */ s32 vel[3];
     /* 0x1D4 */ u8 pad1D4[0x1E0 - 0x1D4];
     /* 0x1E0 */ s32 speed;
-    /* 0x1E4 */ u8 pad1E4[0x1FF - 0x1E4];
+    /* 0x1E4 */ u8 pad1E4[0x1FE - 0x1E4];
+    /* 0x1FE */ u8 unk1FE;
     /* 0x1FF */ u8 target; // racer the object follows / гонщик, за яким іде об'єкт
 } Obj200;
 
