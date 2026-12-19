@@ -41433,25 +41433,7 @@ void func_800C92F8(void) {
 }
 #undef RR
 
-#ifdef NON_MATCHING
-// Draft (solo, 2026-10-29): 127 structural out of 661 (first version — 369). Found: the entry kind is a switch (bodies
-// in order 0, 1, 3, 4); the side for kind 1 — from the player's lap with mask mk; in kind 3 the k != 0 branch comes
-// first; description kind 1/3 — mask `(-(i & 1) & ~1) + 3`. Remaining: mismatches are mostly in scheduling and
-// s-register numbering.
-// Places objects at the start of race k by entries D_8005B340[k] (D_8005B208[k] of them) along the route from
-// D_80053174[1]: kind 0 — a racer of its own team (the first becomes D_8005B330), 1 — an opponent player's bike with
-// animation func_800C4550, 3 — vehicle Traffic_Spawn (the first at k == 0 — D_800CCC18), 4 — object func_800A2630. For
-// the player's reverse direction mirrors the offsets and turns the angle by 180°.
-// Checked against asm 2026-12-14: fixed the entry parameter — id = info >> 16 (was id = id, i.e. uninitialized).
 // Start placement entry (12 bytes)
-// Чернетка (соло, 2026-10-29): 127 структурних з 661 (перша версія — 369). Знайдено: вид запису — switch (тіла в
-// порядку 0, 1, 3, 4); сторона для виду 1 — від кола гравця з маскою mk; у виді 3 гілка k != 0 перша; вид опису 1/3 —
-// маска `(-(i & 1) & ~1) + 3`. Лишилося: розбіжності переважно в плануванні й нумерації s-регістрів.
-// Розставляє об'єкти на старті гонки k за записами D_8005B340[k] (D_8005B208[k] штук) уздовж маршруту від
-// D_80053174[1]: вид 0 — гонщик своєї команди (перший стає D_8005B330), 1 — мотоцикл гравця-суперника з анімацією
-// func_800C4550, 3 — транспорт Traffic_Spawn (перший при k == 0 — D_800CCC18), 4 — об'єкт func_800A2630. Для зворотного
-// напряму гравця віддзеркалює зсуви й повертає кут на 180°.
-// Звірено з asm 2026-12-14: виправлено параметр запису — id = info >> 16 (було id = id, тобто неініціалізоване).
 // Запис розставлення на старті (12 байтів)
 typedef struct {
     /* 0x0 */ s32 x; // lateral offset from the route axis / бічний зсув від осі маршруту
@@ -41470,236 +41452,241 @@ s32 ModelSlot_Alloc(Racer* r, s32 flag);
 void Racer_PlaceOnRoute(Racer* p);
 u8* func_800A2630(u8* a, s32 b);
 
+// Object description for func_800A2630 (the same layout as a trigger entry, see func_8009C654)
+// Опис об'єкта для func_800A2630 (та сама розкладка, що й у запису тригера, див. func_8009C654)
+typedef struct {
+    /* 0x00 */ u16 unk0;
+    /* 0x02 */ u16 id;
+    /* 0x04 */ s32 unk4;
+    /* 0x08 */ u32 key; // like RoutePos.key / як RoutePos.key
+    /* 0x0C */ s16 kind;
+    /* 0x0E */ s16 rot[3]; // direction (4.12) / напрям (4.12)
+    /* 0x14 */ s32 at[3]; // world position / позиція у світі
+    /* 0x20 */ u8 pad20[4];
+    /* 0x24 */ s32 pos; // like RoutePos.pos / як RoutePos.pos
+    /* 0x28 */ u8 pad28[0x3C - 0x28];
+    /* 0x3C */ s16 dir;
+    /* 0x3E */ u16 id2;
+} StartObjDesc;
+
+// Low 4 bits of the racer's state: its team
+// Молодші 4 біти стану гонщика: його команда
+#define RACER_TEAM(r) ((r)->unk43C->unk1 & 0xF)
+
+// Places objects at the start of race k by entries D_8005B340[k] (D_8005B208[k] of them) along the route from
+// D_80053174[1]: kind 0 — a racer of its own team (the first becomes D_8005B330), 1 — an opponent player's bike with
+// animation func_800C4550, 3 — vehicle Traffic_Spawn (the first at k == 0 — D_800CCC18), 4 — object func_800A2630. For
+// the player's reverse direction mirrors the offsets and turns the angle by 180°.
+// Розставляє об'єкти на старті гонки k за записами D_8005B340[k] (D_8005B208[k] штук) уздовж маршруту від
+// D_80053174[1]: вид 0 — гонщик своєї команди (перший стає D_8005B330), 1 — мотоцикл гравця-суперника з анімацією
+// func_800C4550, 3 — транспорт Traffic_Spawn (перший при k == 0 — D_800CCC18), 4 — об'єкт func_800A2630. Для зворотного
+// напряму гравця віддзеркалює зсуви й повертає кут на 180°.
 void Race_PlaceStartObjects(s32 k) {
-    u8 desc[0x40];
+    StartObjDesc desc;
     RoutePos pos;
     RouteAt at;
     SpawnDesc sd;
     s16 mat[3][3];
-    s32 cnt[2];
+    s32 numPassHi;
+    s32 numPass;
     s32 i;
     s32 n;
     s32 fl;
-    s32 off;
-    s32 info;
     s32 ang;
     s32 kind;
     s32 id;
+    s32 info;
     s32* p;
     s32 t;
-    s32 want;
     s32 ev;
     s32 side;
     s32 mk;
-    u8* o;
-    u8* b;
-    u8* nd;
+    u32 rnd;
+    s32 evFlags;
+    Racer* o;
+    Racer* b;
+    Racer* car;
+    RouteNode* nd;
     void* l;
 
     n = 0;
     fl = 1;
-    i = 0;
     D_800CCC18 = NULL;
-    cnt[0] = gNumPassengers;
-    cnt[1] = gNumPassengers;
-    if (D_8005B208[k] > 0) {
-        off = 0;
-        do {
-            info = D_8005B340[k][i].info;
-            ang = -((info << 20) >> 8) / 360;
-            kind = (info >> 12) & 0xF;
-            id = info >> 16;
-            if (*(s32*)((u8*)gPlayer1Racer + 0x16C) < 0) {
-                D_8005B340[k][i].pos = -D_8005B340[k][i].pos;
-                D_8005B340[k][i].x = -D_8005B340[k][i].x;
-                ang = (ang + 0x800) % 0x1000;
+    numPass = numPassHi = gNumPassengers;
+    for (i = 0; i < D_8005B208[k]; i++) {
+        info = D_8005B340[k][i].info;
+        ang = (info << 20) >> 8;
+        ang = -ang / 360;
+        kind = (info >> 12) & 0xF;
+        id = info >> 16;
+        if (gPlayer1Racer->route.dir < 0) {
+            D_8005B340[k][i].pos = -D_8005B340[k][i].pos;
+            D_8005B340[k][i].x = -D_8005B340[k][i].x;
+            ang = (ang + 0x800) % 0x1000;
+        }
+        switch (kind) {
+        case 0:
+            side = RACER_TEAM(gPlayer1Racer) == 0;
+            t = 2;
+            while (n < gNumRacers && t != side) {
+                n++;
+                t = RACER_TEAM(&gRacerTbl[n]);
             }
-            switch (kind) {
-                case 0:
-                    t = 2;
-                    want = (gPlayer1Racer->unk43C->unk1 & 0xF) == 0;
-                    while (n < gNumRacers && t != want) {
-                        off += 0x448;
-                        n++;
-                        t = gRacerTbl[n].unk43C->unk1 & 0xF;
-                    }
-                    o = (u8*)gRacerTbl + off;
-                    if (D_8005B330 == NULL) {
-                        D_8005B330 = o;
-                    }
-                    if (k == 0) {
-                        *(s32*)(*(u8* P32*)(o + 0x22C) + 0xE0) = 0x141DDD;
-                    }
-                    *(u32*)(o + 0x168) = D_80053174[1].key;
-                    *(s32*)(o + 0x170) = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
-                    *(s32*)(o + 0x124) = ang;
-                    *(s32*)(o + 0x16C) = *(s32*)((u8*)gPlayer1Racer + 0x16C);
-                    *(s16*)(o + 0x140) = 1;
-                    *(s32*)(o + 0x158) = D_8005B340[k][i].x;
-                    Racer_PlaceOnRoute((Racer*)o);
-                    if (k != 0) {
-                        *(u16*)(o + 0x3C6) = 0xE0;
-                        o[0x3B2] = 2;
-                        *(u16*)(o + 0x3C4) = 0;
-                        *(u32*)(*(u8* P32*)(o + 0x354) + 0x25C) = 4;
-                    }
-                    break;
-                case 1:
-                    side = gPlayer1Racer->unk43C->unk1 & 0xF;
-                    mk = 0;
-                    if (id > 0x10) {
-                        mk = -1;
-                    }
-                    if (side == 0) {
-                        side = mk;
-                        side &= 1;
-                    } else {
-                        side = ~mk & side;
-                    }
-                    p = &cnt[1];
-                    if (id > 0x10) {
-                        p = &cnt[0];
-                    }
-                    t = 2;
-                    while (*p > 0 && t != side) {
-                        (*p)--;
-                        t = gRacerTbl[*p].unk43C->unk1 & 0xF;
-                    }
-                    o = (u8*)&gRacerTbl[*p];
-                    b = *(u8* P32*)(o + 0x354);
-                    if (*(u8* P32*)(o + 0x358) != NULL) {
-                        *(u8*)(*(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354) + 0x23C) |= 0x60;
-                        *(u8*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x354) + 0x23C) |= 0x10;
-                    }
-                    if (*(s8*)(b + 0x48) == 1) {
-                        func_80068D20(o, b, *(u8* P32*)(o + 0x358) != NULL);
-                    }
-                    *(s8*)(b + 0x48) = 3;
-                    pos.key = D_80053174[1].key;
-                    *(u32*)(b + 0x168) = pos.key;
-                    pos.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
-                    *(s32*)(b + 0x170) = pos.pos;
-                    pos.dir = *(s32*)((u8*)gPlayer1Racer + 0x16C);
-                    *(s32*)(b + 0x16C) = pos.dir;
-                    *(s32*)(b + 0x158) = D_8005B340[k][i].x;
-                    l = func_80039DFC(0, (s32*)&pos);
-                    if (l != NULL && func_8003A700(l, &pos, &at)) {
-                        Mem_Copy32(b + 0x148, &at, 0x20);
-                        nd = (u8*)at.node;
-                        Vec3_AddScaledS((s32*)(nd + 0x14), (s16*)(nd + 0xE), at.unk14, (s32*)(b + 0xB8));
-                        Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(nd + 2), D_8005B340[k][i].x, (s32*)(b + 0xB8));
-                        *(s32*)(b + 0x1FC) = 0;
-                        *(s16*)(b + 0x1B6) = *(s16*)(nd + 8);
-                        *(s16*)(b + 0x1B8) = *(s16*)(nd + 0xA);
-                        *(s16*)(b + 0x1BA) = *(s16*)(nd + 0xC);
-                        *(s16*)(b + 0x1B6) = -*(s16*)(b + 0x1B6);
-                        *(s16*)(b + 0x1B8) = -*(s16*)(b + 0x1B8);
-                        *(s16*)(b + 0x1BA) = -*(s16*)(b + 0x1BA);
-                        *(s16*)(b + 0x1BC) = *(s16*)(nd + 0xE);
-                        *(s16*)(b + 0x1BE) = *(s16*)(nd + 0x10);
-                        *(s16*)(b + 0x1C0) = *(s16*)(nd + 0x12);
-                        *(s16*)(b + 0x1B0) = *(s16*)(nd + 2);
-                        *(s16*)(b + 0x1B2) = *(s16*)(nd + 4);
-                        *(s16*)(b + 0x1B4) = *(s16*)(nd + 6);
-                        Mat3_RotAxisS((s16*)(nd + 8), ang, (s16*)mat);
-                        Mat3_MulS((s16*)(b + 0x1B0), (s16*)mat, (s16*)(b + 0x1B0));
-                        *(s16*)(b + 0x1C2) = *(s16*)(b + 0x1BC);
-                        *(s16*)(b + 0x1C4) = *(s16*)(b + 0x1BE);
-                        *(s16*)(b + 0x1C6) = *(s16*)(b + 0x1C0);
-                        Mat3_CopyS(9, (u16*)(b + 0x1B0), (u16*)(b + 0x204));
-                        func_8008BA18((Racer*)b);
-                        *(s32*)(b + 0x124) = Fix_Atan2(*(s16*)(b + 0x1BC), *(s16*)(b + 0x1C0));
-                        *(s32*)(b + 0x128) = Trig_SinCosInl(*(s32*)(b + 0x124), 1);
-                        *(s32*)(b + 0x12C) = Trig_SinCosInl(*(s32*)(b + 0x124), 0);
-                        *(s16*)(b + 0x140) = 1;
-                        func_80037450((Unk36614*)b);
-                        if (side != (gPlayer1Racer->unk43C->unk1 & 0xF)) {
-                            (*(Racer* P32*)(b + 0x254))->unk43C->unk2E = 2;
-                            (*(Racer* P32*)(b + 0x254))->unk43C->unk2F = 0;
+            o = &gRacerTbl[n];
+            if (D_8005B330 == NULL) {
+                D_8005B330 = (u8*)o;
+            }
+            if (k == 0) {
+                *(s32*)((u8*)o->unk22C + 0xE0) = 0x141DDD;
+            }
+            o->route.key = D_80053174[1].key;
+            o->route.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+            o->route.dir = gPlayer1Racer->route.dir;
+            o->at.unk10 = D_8005B340[k][i].x;
+            o->unk124 = ang;
+            o->unk140 = 1;
+            Racer_PlaceOnRoute(o);
+            if (k != 0) {
+                o->hits[1].type = 0;
+                o->hits[1].id = 0xE0;
+                o->numHits = 2;
+                o->model->u25C.animClass = 4;
+            }
+            break;
+        case 1:
+            side = RACER_TEAM(gPlayer1Racer);
+            mk = id > 0x10 ? -1 : 0;
+            side = side == 0 ? mk & 1 : ~mk & side;
+            p = id > 0x10 ? &numPassHi : &numPass;
+            t = 2;
+            while (*p > 0 && t != side) {
+                (*p)--;
+                t = RACER_TEAM(&gRacerTbl[*p]);
+            }
+            o = &gRacerTbl[*p];
+            b = o->model;
+            if (o->unk358 != NULL) {
+                *(u8*)((u8*)gPlayer1Racer->unk358->model + 0x23C) |= 0x60;
+                *(u8*)((u8*)gPlayer1Racer->model + 0x23C) |= 0x10;
+            }
+            if (b->kind == 1) {
+                func_80068D20((u8*)o, (u8*)b, o->unk358 != NULL);
+            }
+            b->kind = 3;
+            pos.key = b->route.key = D_80053174[1].key;
+            pos.pos = b->route.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+            pos.dir = b->route.dir = gPlayer1Racer->route.dir;
+            b->at.unk10 = D_8005B340[k][i].x;
+            l = func_80039DFC(0, (s32*)&pos);
+            if (l != NULL && func_8003A700(l, &pos, &at)) {
+                Mem_Copy32(&b->at, &at, sizeof(RouteAt));
+                nd = at.node;
+                Vec3_AddScaledS(nd->org, nd->r1, at.unk14, &b->x);
+                Vec3_AddScaledS(&b->x, nd->r0, D_8005B340[k][i].x, &b->x);
+                b->unk1F8[1] = 0;
+                b->rot[1][0] = nd->dir[0];
+                b->rot[1][1] = nd->dir[1];
+                b->rot[1][2] = nd->dir[2];
+                b->rot[1][0] = -b->rot[1][0];
+                b->rot[1][1] = -b->rot[1][1];
+                b->rot[1][2] = -b->rot[1][2];
+                b->rot[2][0] = nd->r1[0];
+                b->rot[2][1] = nd->r1[1];
+                b->rot[2][2] = nd->r1[2];
+                b->rot[0][0] = nd->r0[0];
+                b->rot[0][1] = nd->r0[1];
+                b->rot[0][2] = nd->r0[2];
+                Mat3_RotAxisS(nd->dir, ang, (s16*)mat);
+                Mat3_MulS((s16*)b->rot, (s16*)mat, (s16*)b->rot);
+                b->rot[3][0] = b->rot[2][0];
+                b->rot[3][1] = b->rot[2][1];
+                b->rot[3][2] = b->rot[2][2];
+                Mat3_CopyS(9, (u16*)b->rot, (u16*)b->unk204);
+                func_8008BA18(b);
+                b->unk124 = Fix_Atan2(b->rot[2][0], b->rot[2][2]);
+                b->unk128 = Trig_SinCosInl(b->unk124, 1);
+                b->unk12C = Trig_SinCosInl(b->unk124, 0);
+                b->unk140 = 1;
+                func_80037450((Unk36614*)b);
+                if (side != RACER_TEAM(gPlayer1Racer)) {
+                    b->rider->unk43C->unk2E = 2;
+                    b->rider->unk43C->unk2F = 0;
+                    ModelSlot_Alloc(b, 0);
+                    ev = 0x40;
+                } else {
+                    if ((b->unkAC >> 1) & 1) {
+                        ev = 0x41;
+                        if (!(*(u8*)((u8*)b + 0x23C) & 0x40)) {
+                            b->rider->unk43C->unk2E = 5;
+                            b->rider->unk43C->unk2F = 0;
                             ModelSlot_Alloc(b, 0);
-                            ev = 0x40;
-                        } else {
-                            ev = 0x42;
-                            if ((*(u16*)(b + 0xAC) >> 1) & 1) {
-                                ev = 0x41;
-                                if (!(b[0x23C] & 0x40)) {
-                                    (*(Racer* P32*)(b + 0x254))->unk43C->unk2E = 5;
-                                    (*(Racer* P32*)(b + 0x254))->unk43C->unk2F = 0;
-                                    ModelSlot_Alloc(b, 0);
-                                }
-                            }
-                            ModelVar_Select(b, 0x97);
-                            ((Racer*)b)->unk12 = 0x29;
                         }
-                        *(u16*)(o + 0x3C6) = 0xE0;
-                        *(u16*)(o + 0x3C4) = 0;
-                        o[0x3B2] = 2;
-                        fl |= 0x800 | (((((u32)GetRCnt(0xF2000002) & 0xFF) * 3 >> 7) + 5) << 16);
-                        func_800C4550(ev, (Racer*)b, fl);
+                    } else {
+                        ev = 0x42;
                     }
-                    break;
-                case 3:
-                    sd.seg = D_80053174[1].key;
-                    sd.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
-                    sd.dir = *(s32*)((u8*)gPlayer1Racer + 0x16C);
-                    sd.kind = (-(i & 1) & ~1) + 3; // odd — 1, even — 3 (mask, as in CLAMP_LOHI) / непарні — 1, парні — 3 (маска, як у CLAMP_LOHI)
-                    sd.id = id;
-                    b = (u8*)Traffic_Spawn(&sd, gPlayer1Racer);
-                    if (b != NULL) {
-                        if (k != 0) {
-                            *(s32*)(b + 0x1E4) = 0;
-                            *(s32*)(b + 0x1E0) = 0;
-                            Vec3_AddScaledS((s32*)(*(u8* P32*)(b + 0x154) + 0x14), (s16*)(*(u8* P32*)(b + 0x154) + 0xE),
-                                            *(s32*)(b + 0x15C), (s32*)(b + 0xB8));
-                            Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(*(u8* P32*)(b + 0x154) + 2), D_8005B340[k][i].x,
-                                            (s32*)(b + 0xB8));
-                            Mat3_RotAxisS((s16*)(*(u8* P32*)(b + 0x154) + 8), ang, (s16*)mat);
-                            Mat3_MulS((s16*)(b + 0x1B0), (s16*)mat, (s16*)(b + 0x1B0));
-                            *(s16*)(b + 0x1C2) = *(s16*)(b + 0x1BC);
-                            *(s16*)(b + 0x1C4) = *(s16*)(b + 0x1BE);
-                            *(s16*)(b + 0x1C6) = *(s16*)(b + 0x1C0);
-                            func_8008BA18((Racer*)b);
-                            *(s32*)(b + 0x124) = Fix_Atan2(*(s16*)(b + 0x1BC), *(s16*)(b + 0x1C0));
-                            *(s32*)(b + 0x128) = Trig_SinCosInl(*(s32*)(b + 0x124), 1);
-                            *(s32*)(b + 0x12C) = Trig_SinCosInl(*(s32*)(b + 0x124), 0);
-                        } else {
-                            *(s32*)(b + 0x1E4) = 0x26666;
-                            *(s32*)(b + 0x1E0) = 0;
-                            if (D_800CCC18 == NULL) {
-                                D_800CCC18 = b;
-                            }
-                        }
-                    }
-                    break;
-                case 4:
-                    Mem_Set32(desc, 0, 0x40);
-                    *(u32*)(desc + 8) = D_80053174[1].key;
-                    *(s32*)(desc + 0x24) = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
-                    pos.pos = *(s32*)(desc + 0x24);
-                    *(s16*)(desc + 0x3C) = *(s32*)((u8*)gPlayer1Racer + 0x16C);
-                    pos.dir = *(s16*)(desc + 0x3C);
-                    *(u16*)(desc + 2) = id;
-                    *(u16*)(desc + 0x3E) = id;
-                    pos.key = *(u32*)(desc + 8);
-                    l = func_80039DFC(0, (s32*)&pos);
-                    if (l != NULL && func_8003A700(l, &pos, &at)) {
-                        nd = (u8*)at.node;
-                        Vec3_AddScaledS((s32*)(nd + 0x14), (s16*)(nd + 0xE), at.unk14, (s32*)(desc + 0x14));
-                        Vec3_AddScaledS((s32*)(desc + 0x14), (s16*)(nd + 2), D_8005B340[k][i].x, (s32*)(desc + 0x14));
-                        *(s16*)(desc + 0xC) = 3;
-                        Mat3_RotAxisS((s16*)(nd + 8), ang, (s16*)mat);
-                        Vec3S_MulMat((s16*)(nd + 0xE), (s16*)mat, (s16*)(desc + 0xE));
-                        func_800A2630(desc, (s32)gPlayer1Racer);
-                    }
-                    break;
+                    ModelVar_Select(b, 0x97);
+                    b->unk12 = 0x29;
+                }
+                o->hits[1].type = 0;
+                o->hits[1].id = 0xE0;
+                o->numHits = 2;
+                rnd = GetRCnt(0xF2000002) & 0xFF;
+                evFlags = fl | 0x800;
+                fl = evFlags | (((rnd * 3 >> 7) + 5) << 16);
+                func_800C4550(ev, b, fl);
             }
-            i++;
-        } while (i < D_8005B208[k]);
+            break;
+        case 3:
+            sd.seg = D_80053174[1].key;
+            sd.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+            sd.dir = gPlayer1Racer->route.dir;
+            sd.id = id;
+            sd.kind = (-(i & 1) & ~1) + 3;
+            car = (Racer*)Traffic_Spawn(&sd, gPlayer1Racer);
+            if (car != NULL) {
+                if (k != 0) {
+                    car->unk1E4 = 0;
+                    car->speed = 0;
+                    Vec3_AddScaledS(car->at.node->org, car->at.node->r1, car->at.unk14, &car->x);
+                    Vec3_AddScaledS(&car->x, car->at.node->r0, D_8005B340[k][i].x, &car->x);
+                    Mat3_RotAxisS(car->at.node->dir, ang, (s16*)mat);
+                    Mat3_MulS((s16*)car->rot, (s16*)mat, (s16*)car->rot);
+                    car->rot[3][0] = car->rot[2][0];
+                    car->rot[3][1] = car->rot[2][1];
+                    car->rot[3][2] = car->rot[2][2];
+                    func_8008BA18(car);
+                    car->unk124 = Fix_Atan2(car->rot[2][0], car->rot[2][2]);
+                    car->unk128 = Trig_SinCosInl(car->unk124, 1);
+                    car->unk12C = Trig_SinCosInl(car->unk124, 0);
+                } else {
+                    car->unk1E4 = 0x26666;
+                    car->speed = 0;
+                    if (D_800CCC18 == NULL) {
+                        D_800CCC18 = (u8*)car;
+                    }
+                }
+            }
+            break;
+        case 4:
+            Mem_Set32(&desc, 0, 0x40);
+            pos.key = desc.key = D_80053174[1].key;
+            pos.pos = desc.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+            pos.dir = desc.dir = gPlayer1Racer->route.dir;
+            desc.id = desc.id2 = id;
+            l = func_80039DFC(0, (s32*)&pos);
+            if (l != NULL && func_8003A700(l, &pos, &at)) {
+                nd = at.node;
+                Vec3_AddScaledS(nd->org, nd->r1, at.unk14, desc.at);
+                Vec3_AddScaledS(desc.at, nd->r0, D_8005B340[k][i].x, desc.at);
+                desc.kind = 3;
+                Mat3_RotAxisS(nd->dir, ang, (s16*)mat);
+                Vec3S_MulMat(nd->r1, (s16*)mat, desc.rot);
+                func_800A2630((u8*)&desc, (s32)gPlayer1Racer);
+            }
+            break;
+        }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Race_PlaceStartObjects);
-#endif
 
 #define RR ((u8*)gPlayer1Racer)
 
