@@ -56,6 +56,20 @@ typedef struct {
     /* 0x68 */ Unk9268* P32 unk68[2]; // found D_800D9268 entries for unk50 / знайдені записи D_800D9268 для unk50
 } PtxSlot;
 
+// The part of a gPtxSlots entry starting at offset 0x04, which is what PtxItem_Cull receives
+// Частина запису gPtxSlots від зміщення 0x04 — саме її отримує PtxItem_Cull
+typedef struct {
+    /* 0x00 */ PtxHdr* P32 hdr;
+    /* 0x04 */ s32 unk4;
+    /* 0x08 */ u32 unk8;
+    /* 0x0C */ Mat mat; // camera view; t — position relative to the camera / view камери; t — положення відносно камери
+    /* 0x2C */ s32 depth;
+    /* 0x30 */ s32 unk30;
+    /* 0x34 */ u8 pad34[0x44 - 0x34];
+    /* 0x44 */ u8 unk44; // PtxSlot.unk48
+    /* 0x45 */ u8 unk45; // PtxSlot.unk49
+} PtxItem;
+
 void Ptx_UploadCluts(PtxSlot* e, s32 which);
 
 extern PtxSlot gPtxSlots[];

@@ -932,21 +932,16 @@ s32 Ptx_SetAux(PtxHdr* P32* p, s32 v) {
 
 // Attaches the loaded file f to slot o: from the (f[0] − 13)·2 halfwords after f[0] takes up to two numbers without bit
 // 0x8000 (unk50) and up to two with it (unk58), skipping −1; puts the header h = f + f[0] words into unk4, takes from
-// it unk48 and unk49, and converts the offsets h->off[] into pointers relative to f. Returns 1.
+// it unk48 and unk49, and converts the offsets h->off[] into pointers relative to f. The third argument (ptx passes 1)
+// is not read. Returns 1.
 // Підключає завантажений файл f до слота o: з (f[0] − 13)·2 півслів після f[0] бере до двох номерів без біта 0x8000
 // (unk50) і до двох з ним (unk58), пропускаючи −1; заголовок h = f + f[0] слів кладе в unk4, з нього — unk48 і unk49, і
-// перетворює зміщення h->off[] у покажчики від f. Повертає 1.
-#ifdef NON_MATCHING
-// Only writing *(u16*)(h + 6) into the pointer parameter o gives a match (one variable in two roles: local-alloc then
-// puts h in v1) — an artificial reuse, dangerous for the port. Here is the natural typed variant (PtxSlot*, PtxHdr*, a
-// loop over off[2..7]). The third argument (ptx passes 1) is not read.
-// Збіг дає лише запис *(u16*)(h + 6) у параметр-покажчик o (одна змінна у двох ролях: local-alloc тоді кладе h у v1) —
-// штучне повторне використання, небезпечне для порту. Тут природний типізований варіант (PtxSlot*, PtxHdr*, цикл за
-// off[2..7]). Третій аргумент (ptx передає 1) функція не читає.
+// перетворює зміщення h->off[] у покажчики від f. Третій аргумент (ptx передає 1) функція не читає. Повертає 1.
 s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
+    PtxItem* item = (PtxItem*)&o->unk4;
     s16* e = (s16*)(f + 1);
-    s32 na = 0;
     s32 nb = 0;
+    s32 na = 0;
     s32 n = (f[0] - 13) * 2;
     s32 i;
     s32 v;
@@ -967,19 +962,19 @@ s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
         }
     }
     h = (PtxHdr*)(f + f[0]);
-    o->unk48 = h->unk6 + 1;
-    o->unk49 = h->unk4 + h->unk6 * 2;
-    o->unk4 = h;
-    h->off[0] = (s32)f + h->off[0];
-    h->off[1] = (s32)f + h->off[1];
-    for (i = 2; i < 8; i++) {
-        h->off[i] = (s32)f + h->off[i];
-    }
+    item->hdr = h;
+    item->unk44 = h->unk6 + 1;
+    item->unk45 = h->unk4 + h->unk6 * 2;
+    item->hdr->off[1] = (s32)f + item->hdr->off[1];
+    item->hdr->off[0] = (s32)f + item->hdr->off[0];
+    item->hdr->off[2] = (s32)f + item->hdr->off[2];
+    item->hdr->off[3] = (s32)f + item->hdr->off[3];
+    item->hdr->off[4] = (s32)f + item->hdr->off[4];
+    item->hdr->off[5] = (s32)f + item->hdr->off[5];
+    item->hdr->off[6] = (s32)f + item->hdr->off[6];
+    item->hdr->off[7] = (s32)f + item->hdr->off[7];
     return 1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/sae", Ptx_InitSlot);
-#endif
 
 // Binds entry o (from D_800D9268, see TexCache_StoreBuf) to the entries of row row in gPtxSlots
 // that are waiting for its id

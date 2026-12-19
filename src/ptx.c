@@ -1286,15 +1286,6 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
     return 1;
 }
 
-// The part of a gPtxSlots entry starting at offset 0x04, which is what PtxItem_Cull receives
-// Частина запису gPtxSlots від зміщення 0x04 — саме її отримує PtxItem_Cull
-typedef struct {
-    /* 0x00 */ PtxHdr* P32 hdr;
-    /* 0x04 */ s32 unk4;
-    /* 0x08 */ u32 unk8;
-    /* 0x0C */ Mat mat; // camera view; t — position relative to the camera / view камери; t — положення відносно камери
-    /* 0x2C */ s32 depth;
-} PtxItem;
 // out = (m · v) >> 12 for s32 vector v and s16 matrix m (gte_asm.s, in software, without the GTE)
 // out = (m · v) >> 12 для s32-вектора v і s16-матриці m (gte_asm.s, програмно, без GTE)
 void func_800106DC(s32* v, s32* out, Mat* m);
