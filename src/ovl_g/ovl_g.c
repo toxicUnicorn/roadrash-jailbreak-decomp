@@ -19305,86 +19305,80 @@ void Racers_UpdateFrame(s32 dt) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
-// Bike_LoseRider (ovl_g, bike m loses racer r = m+0x254: fall animation by the racer's 0x238 bits (0x20: hit, 0x140,
-// 0x680, otherwise a normal fall with braking 0x1E0 and a random player reaction 0x224 via Rand_Next), then
-// func_800BCD10, HitHist_Push events and in mode 1 func_80096F30 for nearby players): draft, 20 mismatch blocks out of
-// 441 instructions. The stack frame already matches (k is assigned only after Rand_Next, the tail flag is a separate
-// variable fin). Remaining: m and keep swap registers (s2/s3), minor ordering in the choice of k and in the distance
-// check.
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення).
-// Bike_LoseRider (ovl_g, мотоцикл m втрачає гонщика r = m+0x254: анімація падіння за бітами 0x238 гонщика (0x20 — удар,
-// 0x140, 0x680, інакше звичайне падіння з гальмуванням 0x1E0 і випадковою реакцією гравця 0x224 через Rand_Next), далі
-// func_800BCD10, події HitHist_Push і в режимі 1 — func_80096F30 для гравців поруч): чернетка, 20 блоків розбіжностей
-// із 441 інструкції. Кадр стека вже збігається (k присвоюється лише після Rand_Next, прапорець хвоста — окрема змінна
-// fin). Лишилось: m і keep міняються регістрами (s2/s3), дрібний порядок у виборі k і в перевірці відстані.
 extern s16 D_8005309C[][2];
 void func_800BF51C(Racer* r);
 #define SLOT(x) (*(u8* P32*)((u8*)(x) + 0x43C))
 
+// Bike m loses its racer r = m->rider: fall animation by the racer's 0x238 bits (0x20: hit, 0x140, 0x680, otherwise a
+// normal fall with braking and, for a player, a random reaction via Rand_Next), then func_800BCD10, HitHist_Push
+// events, and in cop modes func_80096F30 for nearby players
+// Мотоцикл m втрачає гонщика r = m->rider: анімація падіння за бітами 0x238 гонщика (0x20 — удар, 0x140, 0x680,
+// інакше звичайне падіння з гальмуванням і, для гравця, випадковою реакцією через Rand_Next), далі func_800BCD10,
+// події HitHist_Push, а в режимах із поліцією — func_80096F30 для гравців поруч
 void Bike_LoseRider(Racer* m) {
     s16 ev[2];
-    s32 keep = 1;
+    s32 keep;
     u8* r;
     u32 fl;
+    u32 pose;
     s32 side;
     s32 k;
     s32 fin;
     u16* h;
-    s32 x;
     s32 i;
-    Racer* o;
     s32 dx;
     s32 dz;
-    s32 t;
+    s32 val;
+    s32 dot;
+    s32 dist;
+    s32 sum;
     Player* pl;
 
     if (m->u25C.animClass >= 2) {
         goto done;
     }
-    r = ((u8*)m->rider);
-    SLOT(r)[0xF] = 0;
+    keep = 1;
+    r = (u8*)m->rider;
     side = (m->unk23C >> 5) & 1;
+    SLOT(r)[0xF] = 0;
     fl = *(u32*)(r + 0x238);
     if (!(fl & 0x7FF)) {
         if (m->unk228 & 0x60000) {
-            func_800C4550((-side & 0x31) + 0x2A, (Racer*)m, ((m->unk228 & 0x40000) != 0) << 8);
+            func_800C4550((-side & 0x31) + 0x2A, m, ((m->unk228 & 0x40000) != 0) << 8);
         } else {
-            func_800C4550((-side & 0x31) + 0x29, (Racer*)m, 0);
+            func_800C4550((-side & 0x31) + 0x29, m, 0);
         }
     } else if ((fl & 0x18000) || ((fl & 0x400) && (m->unk228 & 0x60000))) {
-        func_800C4550(0x2A, (Racer*)m, ((m->unk228 & 0x40000) != 0) << 8);
+        func_800C4550(0x2A, m, ((m->unk228 & 0x40000) != 0) << 8);
     } else {
-        fl = *(u32*)(r + 0x238);
+        pose = *(u32*)(r + 0x238);
         k = 0;
-        if (fl & 0x20) {
-            func_800C4550((-side & 0x32) + 0x27, (Racer*)m,
-                          (*(s32*)(r + 0x2A4) < 0 || ((fl & 0x40) && *(s32*)(r + 0x28C) > 0)) << 8);
+        if (pose & 0x20) {
+            func_800C4550((-side & 0x32) + 0x27, m,
+                          (*(s32*)(r + 0x2A4) < 0 || ((pose & 0x40) && *(s32*)(r + 0x28C) > 0)) << 8);
             keep = 0;
-        } else if (fl & 0x140) {
-            func_800C4550((-side & 0x33) + 0x26, (Racer*)m, (*(s32*)(r + 0x2A4) >> 31) & 0x100);
+        } else if (pose & 0x140) {
+            func_800C4550((-side & 0x33) + 0x26, m, (*(s32*)(r + 0x2A4) >> 31) & 0x100);
             keep = 0;
-        } else if ((fl & 0x680) && !(fl & 0x40000)) {
-            func_800C4550((-side & 0x31) + 0x29, (Racer*)m, 0);
+        } else if ((pose & 0x680) && !(pose & 0x40000)) {
+            func_800C4550((-side & 0x31) + 0x29, m, 0);
             keep = (*(u32*)(r + 0x238) & 0x480) != 0;
         } else {
-            func_800C4550((-side & 0x30) + 0x28, (Racer*)m, 0);
+            func_800C4550((-side & 0x30) + 0x28, m, 0);
             if (!(*(u32*)(r + 0x238) & 0x20000)) {
                 m->speed = Fix_Mul64(m->speed, 0xC000);
             }
-            t = m->speed;
-            m->speed = t >= 0x50000 ? t : 0x50000;
+            val = m->speed;
+            m->speed = val >= 0x50000 ? val : 0x50000;
             Mat3_CopyS(9, (u16*)(r + 0x1B0), (u16*)&m->rot[0][0]);
             *(u32*)(r + 0x238) &= 0xFFF9FFFF;
             keep = 0;
             if (RACER_IS_HUMAN(m->unkAC)) {
                 if (side) {
-                    o = *(Racer* P32*)(((u8*)m->rider) + 0x358);
+                    pl = &gPlayers[(*(Racer* P32*)((u8*)m->rider + 0x358))->unkAC];
                 } else {
-                    o = m->rider;
+                    pl = &gPlayers[m->rider->unkAC];
                 }
-                pl = &gPlayers[o->unkAC];
                 pl->flags &= 0xFFFD7FFF;
                 if (pl->unk304 == 0) {
                     h = *(u16* P32*)(r + 0x33C);
@@ -19393,24 +19387,30 @@ void Bike_LoseRider(Racer* m) {
                     } else if (m->unk228 & 0x10000) {
                         k = 0;
                     } else {
-                        t = Vec3_DotS((s16*)(r + 0x334), (s16*)(*(u8* P32*)(r + 0x154) + 0xE));
-                        if (ABS(t) > 0xDDB1) {
-                            x = Rand_Next() % 100;
-                            // x < 0x14 is unreachable here (x >= 0x32), so k is 0 or 2: kept as in the original
-                            // x < 0x14 тут недосяжне (x >= 0x32), тож k буває 0 чи 2: лишено як в оригіналі
-                            k = x < 0x32 ? 0 : x < 0x14 ? 1 : 2;
-                        } else {
+                        dot = Vec3_DotS((s16*)(r + 0x334), (s16*)(*(u8* P32*)(r + 0x154) + 0xE));
+                        if (ABS(dot) <= 0xDDB1) {
                             k = 0;
+                        } else {
+                            // k < 20 is unreachable here (k >= 50), so k is 0 or 2: kept as in the original
+                            // k < 20 тут недосяжне (k >= 50), тож k буває 0 чи 2: лишено як в оригіналі
+                            k = Rand_Next() % 100;
+                            if (k < 50) {
+                                k = 0;
+                            } else if (k < 20) {
+                                k = 1;
+                            } else {
+                                k = 2;
+                            }
                         }
                     }
                     switch (k) {
-                        case 1:
-                            pl->flags |= 0x8000;
-                            break;
-                        case 2:
-                            pl->unk318 = 0;
-                            pl->flags |= (*(u32*)(r + 0x238) & 4) ? 0x80020000 : 0x20000;
-                            break;
+                    case 1:
+                        pl->flags |= 0x8000;
+                        break;
+                    case 2:
+                        pl->unk318 = 0;
+                        pl->flags |= (*(u32*)(r + 0x238) & 4) ? 0x80020000 : 0x20000;
+                        break;
                     }
                 }
             }
@@ -19452,15 +19452,15 @@ void Bike_LoseRider(Racer* m) {
                 dx = *(s16*)(p + 0xBA) - *(s16*)(r + 0xBA);
                 dz = *(s16*)(p + 0xC2) - *(s16*)(r + 0xC2);
                 dx = ABS(dx);
-                dz = ABS_BR(dz);
+                dz = ABS(dz);
                 if (dx < dz) {
-                    t = dx;
+                    sum = dx;
                     dx = dz;
-                    dz = t;
+                    dz = sum;
                 }
-                t = dz + (dz >> 1);
-                t = dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6);
-                if (*(s32*)(p + 0x1E0) > 0x8F0D8 && t < D_8005309C[gGameState->difficulty][1]) {
+                sum = dz + (dz >> 1);
+                dist = dx - (dx >> 5) - (dx >> 7) + (sum >> 2) + (sum >> 6);
+                if (*(s32*)(p + 0x1E0) > 0x8F0D8 && dist < D_8005309C[gGameState->difficulty][1]) {
                     func_80096F30(p, r, 9);
                 }
             }
@@ -19469,10 +19469,8 @@ void Bike_LoseRider(Racer* m) {
 done:
     m->unk228 &= 0xFFFF7FFF;
 }
+
 #undef SLOT
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Bike_LoseRider);
-#endif
 
 #ifdef NON_MATCHING
 // Checked against asm 2026-12-14: logic matches (block by block, including jump table 0x26…0x5B and both quaternion
