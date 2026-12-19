@@ -34952,11 +34952,18 @@ INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B8018);
 
 INCLUDE_RODATA("asm/ovl_g/nonmatchings/ovl_g", D_8005B990);
 
+// Pair of level thresholds packed into a halfword: v[0] lower, v[1] upper
+// Пара порогів рівня, запакована в півслово: v[0] нижній, v[1] верхній
+typedef union {
+    s16 h;
+    s8 v[2];
+} LvlPair;
+
 // Entry of table D_80052EE4 (0x24 bytes) for the opponent class (p[1] & 0xF of the profile)
 // Запис таблиці D_80052EE4 (0x24 байти) для класу суперника (p[1] & 0xF профілю)
 typedef struct {
     /* 0x00 */ u8 pad0[4];
-    /* 0x04 */ s16 unk4; // low byte: lower level threshold, high byte: upper one (func_800B8FB0) / молодший байт — нижній поріг рівня, старший — верхній (func_800B8FB0)
+    /* 0x04 */ LvlPair unk4; // level thresholds (func_800B8FB0) / пороги рівня (func_800B8FB0)
     /* 0x06 */ u8 pad6[0x11 - 0x6];
     /* 0x11 */ u8 unk11;
     /* 0x12 */ u8 unk12;
@@ -34967,41 +34974,22 @@ extern Tbl2EE4 D_80052EE4[];
 void func_800B92C0(u8* p);
 s32 Racer_IsNear(Racer* r, u8* o, s32 d);
 
-#ifdef NON_MATCHING
-// func_800B8FB0 (G): 4 mismatch blocks. Control flow and registers almost match; remaining: 1) the original computes
-// the D_80052EE4 entry address twice (`base + off` for unk4 and `off + base` for unk11), while GCC merges them into
-// one; 2) the comparison `(p[2] & 0xF) >= unk11` is a signed slt only with a separate variable rank (unk11 is u8;
-// without the variable GCC sees two non-negative operands and uses sltu; 2026-10-30, 5 → 4 blocks); 3) in the shared
-// tail the original reads q[0] (lhu a0) even before the h->type == 0x10 check. The Tbl2EE4 struct and the prototypes
-// are already in ovl_g.c (HitHist_Push returns s32).
-// Double address (item 1): t[c], (t + c), c * 0x24 + (u8*)t, D_80052EE4[c] directly, byte offsets: GCC always merges
-// them into one
-// 2026-12-13 (wave 7, g7d): 18 → 13 (with alignment): item 3: q[0] in variable ty before the h->type check; the h
-// address is `hits + numHits - 1` (order addu idx,r). Item 1 remains and, because of it, the base registers (a3/t0 in
-// the original, a0/a3 for us).
-// Checked against asm 2026-12-14: logic matches.
-// func_800B8FB0 (G): 4 блоки розбіжностей. Керування й регістри майже збігаються; лишились: 1) оригінал двічі рахує
-// адресу запису D_80052EE4 (`base + off` для unk4 і `off + base` для unk11), а GCC зводить у одну; 2) порівняння `(p[2]
-// & 0xF) >= unk11` — знакове slt лише з окремою змінною rank (unk11 — u8; без змінної GCC бачить два невід'ємні
-// операнди й бере sltu; 2026-10-30, 5 → 4 блоки); 3) у спільному хвості оригінал читає q[0] (lhu a0) ще до перевірки
-// h->type == 0x10. Структура Tbl2EE4 і прототипи вже в ovl_g.c (HitHist_Push повертає s32). Подвійна адреса (п. 1):
-// t[c], (t + c), c * 0x24 + (u8*)t, D_80052EE4[c] напряму, байтові зміщення — GCC завжди зводить в одну
-// 2026-12-13 (хвиля 7, g7d): 18 → 13 (з вирівнюванням): п. 3 — q[0] у змінній ty перед перевіркою h->type; адреса h —
-// `hits + numHits - 1` (порядок addu idx,r). Лишились п. 1 і через нього регістри бази (a3/t0 в оригіналі, у нас
-// a0/a3).
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-15: case 6 reads r->0x43C directly, not through p (the original reloads it into another register) — 9:
-// the table entry t[c] is addressed twice in the original (base + offset for unk4, offset + base for unk11), we
-// share one address; and p lands in a3 instead of t0.
-// 2026-12-15: case 6 читає r->0x43C напряму, не через p (оригінал перечитує його в інший регістр) — 9: запис
-// таблиці t[c] в оригіналі адресовано двічі (база + зсув для unk4, зсув + база для unk11), у нас одна адреса; і p
-// потрапляє в a3 замість t0.
+// Opponent r reacts to racer o: the level lvl against the two thresholds of its class (table D_80052EE4) and its rank
+// p[2] & 0xF against unk11 give case k, which chooses a hit (0x10, with variant and strength of the profile), a lighter
+// contact (9 or 8) or nothing. The result goes into the hit history: the last record of the same racer is replaced,
+// otherwise a new one is added. Returns 0 if nothing was recorded
+// Суперник r реагує на гонщика o: рівень lvl проти двох порогів його класу (таблиця D_80052EE4) і ранг p[2] & 0xF проти
+// unk11 дають випадок k, який обирає удар (0x10, із варіантом і силою з профілю), легший контакт (9 чи 8) або нічого.
+// Результат іде в історію ударів: останній запис про того самого гонщика замінюється, інакше додається новий.
+// Повертає 0, якщо нічого не записано
 s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
     u8* p = *(u8* P32*)(r + 0x43C);
     Tbl2EE4* t = D_80052EE4;
     s32 c = p[1] & 0xF;
     s32 d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) << 4;
-    s32 k = (lvl >= (s8)t[c].unk4) + (lvl >= t[c].unk4 >> 8);
+    LvlPair* pl = &D_80052EE4[c].unk4;
+    LvlPair lv = *pl;
+    s32 k = (lvl >= lv.v[0]) + (lvl >= lv.v[1]);
     HitHist* h;
     s16 q[2];
     s8 i;
@@ -35015,49 +35003,49 @@ s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
     }
     h = ((Racer*)r)->hits + ((Racer*)r)->numHits - 1;
     switch (k) {
-        case 6:
-            if (Racer_CanInteractRival(r, o, d) == 0) {
-                return 0;
-            }
-            if (*(u16*)(o + 0xAC) < gGameState->numPlayers) {
-                Sfx_PlayVoice(*(u16*)(r + 0xAC), 0);
-            }
-            q[0] = 0x10;
-            if (*(u16*)(*(u8* P32*)(r + 0x43C) + 0x2C) & 0x1FF) {
-                (*(u8* P32*)(r + 0x43C))[0x3C] = 0x8F;
-                for (i = 0; i < 8; i++) {
-                    if ((*(u8* P32*)(r + 0x43C))[0x3C] < (*(u8* P32*)(r + 0x43C) + i)[0x34]) {
-                        (*(u8* P32*)(r + 0x43C))[0x3C] = (*(u8* P32*)(r + 0x43C) + i)[0x34];
-                    }
-                }
-                func_800B9340(*(u8* P32*)(r + 0x43C));
-            } else {
-                (*(u8* P32*)(r + 0x43C))[0x2E] = 9;
-                (*(u8* P32*)(r + 0x43C))[0x2F] = 0;
-                (*(u8* P32*)(r + 0x43C))[0x3C] = 0x26;
-            }
-            break;
-        case 1:
-        case 2:
-        case 5:
-            if (Racer_CanInteractRival(r, o, d) == 0) {
-                return 0;
-            }
-            q[0] = 0x10;
-            func_800B92C0(*(u8* P32*)(r + 0x43C));
-            break;
-        case 0:
-        case 4:
-            if (Racer_CanInteractRival(r, o, d) != 0 && ABS(d) < D_80052F70) {
-                q[0] = 9;
-            } else if (Racer_IsNear(r, o, d) != 0) {
-                q[0] = 8;
-            } else {
-                return 0;
-            }
-            break;
-        default:
+    case 6:
+        if (Racer_CanInteractRival(r, o, d) == 0) {
             return 0;
+        }
+        if (*(u16*)(o + 0xAC) < gGameState->numPlayers) {
+            Sfx_PlayVoice(*(u16*)(r + 0xAC), 0);
+        }
+        q[0] = 0x10;
+        if (*(u16*)(*(u8* P32*)(r + 0x43C) + 0x2C) & 0x1FF) {
+            (*(u8* P32*)(r + 0x43C))[0x3C] = 0x8F;
+            for (i = 0; i < 8; i++) {
+                if ((*(u8* P32*)(r + 0x43C))[0x3C] < (*(u8* P32*)(r + 0x43C) + i)[0x34]) {
+                    (*(u8* P32*)(r + 0x43C))[0x3C] = (*(u8* P32*)(r + 0x43C) + i)[0x34];
+                }
+            }
+            func_800B9340(*(u8* P32*)(r + 0x43C));
+        } else {
+            (*(u8* P32*)(r + 0x43C))[0x2E] = 9;
+            (*(u8* P32*)(r + 0x43C))[0x2F] = 0;
+            (*(u8* P32*)(r + 0x43C))[0x3C] = 0x26;
+        }
+        break;
+    case 1:
+    case 2:
+    case 5:
+        if (Racer_CanInteractRival(r, o, d) == 0) {
+            return 0;
+        }
+        q[0] = 0x10;
+        func_800B92C0(*(u8* P32*)(r + 0x43C));
+        break;
+    case 0:
+    case 4:
+        if (Racer_CanInteractRival(r, o, d) != 0 && ABS(d) < D_80052F70) {
+            q[0] = 9;
+        } else if (Racer_IsNear(r, o, d) != 0) {
+            q[0] = 8;
+        } else {
+            return 0;
+        }
+        break;
+    default:
+        return 0;
     }
     if (h->id == *(u16*)(o + 0xAC)) {
         if (h->type == 6) {
@@ -35076,9 +35064,10 @@ s32 func_800B8FB0(u8* r, s8 lvl, u8* o) {
     q[1] = *(u16*)(o + 0xAC);
     return HitHist_Push(q, 2, (Racer*)r);
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", func_800B8FB0);
-#endif
+
+// In the original TU the next jump table is 8-aligned
+// У TU оригіналу наступна таблиця переходів вирівняна на 8
+RODATA_PAD();
 
 void func_800B92C0(u8* p) {
     u32 sum = 0;
