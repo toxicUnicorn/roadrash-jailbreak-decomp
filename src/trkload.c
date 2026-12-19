@@ -1686,27 +1686,12 @@ s32 Route_RandomSeg(Obj1F0* o, s32 id) {
 
 RouteNode* func_80037524(RouteAt* at, s32 d);
 
-#ifdef NON_MATCHING
-// Route_AtFromPos (trkload, 2026-10-28, from Ghidra): 57 mismatching out of 99, 18 structural — the original writes all
-// fields of at
-// 2026-12-13 (wave 4): at->seg = …; at->node = &l->nodes[at->seg->first] with the list/route stores first — 20 (l in
-// a0, as in the original, but the stores are earlier); i/d as the node index, separate segs/nodes bases — 33…41. sched1
-// dump: the stores into at have priority 2, and in the original they come after seg and node are computed (we hoist
-// the at->list store into the delay slot of j in the single-route branch), l in a0 instead of a2
 // Sets position at from position p: the route group func_80039DFC, in it the route entry (the only one or the one with
 // key p->key if its upper half is 0), the section and the first node; the distance p->pos − start, clamped to 0…len, is
 // converted into a node via func_80037524. 0 — there is no group or the route does not fit, otherwise 1
-// Checked against asm 2026-12-14: the logic matches (block by block: operand order, signedness, sizes and offsets of
-// stores).
-// Route_AtFromPos (trkload, 2026-10-28, з Ghidra): 57 розбіжних з 99, 18 структурних — оригінал записує всі поля at
-// 2026-12-13 (хвиля 4): at->seg = …; at->node = &l->nodes[at->seg->first] з записами list/route першими — 20 (l в a0,
-// як в оригіналі, але записи раніше); i/d як індекс вузла, окремі бази segs/nodes — 33…41. Дамп sched1: записи в at
-// мають пріоритет 2, а в оригіналі стоять після обчислення seg і node (у нас запис at->list піднято в слот затримки
-// j у гілці одного маршруту), l у a0 замість a2
 // Ставить положення at за позицією p: група маршрутів func_80039DFC, у ній запис маршруту (єдиний або з ключем p->key,
 // якщо його старша половина 0), ділянка й перший вузол; відстань p->pos − start, обмежена 0…len, переходить у вузол
 // через func_80037524. 0 — групи немає або маршрут не підходить, інакше 1
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
 s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
     s32 r = 0;
     RouteEnt* e = NULL;
@@ -1732,16 +1717,20 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
             }
         }
         seg = &l->segs[e->seg];
-        at->seg = seg;
         node = &l->nodes[seg->first];
-        at->node = node;
-        d = p->pos - e->start;
+        // The value set here is not used: the original has no code for the check, only the order of loads shows it
+        // Записане тут значення не використано: коду для цієї перевірки в оригіналі немає, її видно з порядку читань
+        if (at == NULL) {
+            i = 0;
+        }
         at->list = l;
-        at->unk14 = 0;
-        at->unk10 = 0;
+        at->route = e;
+        at->seg = seg;
+        at->node = node;
+        at->unk10 = at->unk14 = 0;
         at->grp = NULL;
         at->item = NULL;
-        at->route = e;
+        d = p->pos - e->start;
         if (d < 0) {
             d = 0;
         }
@@ -1753,9 +1742,6 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
     }
     return r;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trkload", Route_AtFromPos);
-#endif
 
 // The node at the end of the section of position p (for a key of type 1 — the node itself): mode 0 — the nearest end,
 // mode 1 — the end in direction p->dir. Writes the node id into *outId: -1 — no end or the node is not a junction
