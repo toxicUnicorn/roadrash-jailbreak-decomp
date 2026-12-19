@@ -190,6 +190,8 @@ def fold_lui(out):
     res = [re.sub(r'@([0-9A-F]+)\((\$\d+)\)', lambda m: '%d(%s)' % (signed_lo(int(m.group(1), 16)), m.group(2)), x)
            if '@' in x else x for x in res]
     # Unfolded `lui $1` of assembler macros is dropped / Незгорнутий `lui $1` макросів асемблера відкидаємо
+    # cc1 writes `jal $31,$N`, the disassembler `jalr $N` / cc1 пише `jal $31,$N`, дизасемблер — `jalr $N`
+    res = [re.sub(r'^jal \$31,', 'jalr ', x) for x in res]
     return [x for x in res if not x.startswith('lui $1,')]
 
 

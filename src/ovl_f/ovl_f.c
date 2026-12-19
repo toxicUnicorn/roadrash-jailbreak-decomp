@@ -5229,22 +5229,6 @@ u8* MenuItem_FindAvailOfType(u8* p, s32 type, s32* idx) {
     return r;
 }
 
-#ifdef NON_MATCHING
-// NON_MATCHING: 16 of 855 instructions — in the menus[1] and MENU(0xE) menu blocks item it goes to a0, the item type to
-// a1 (the opposite in the original); the rest matches. A separate g in each block and its declaration place are as in
-// the original: the gMenuState base is recomputed in each block there. Tried: it as a function variable, declaration
-// order, struct items, permuter 15 min
-// 2026-12-13: the difference is only in blocks where a2 and a3 both hold the gMenuState address (menus[1], MENU(0xE));
-// in blocks menus[2], [3], [0] the same code matches — look for a form that is the same for all blocks, not a patch for
-// two — 16
-// Checked against asm 2026-12-14: the logic matches.
-// NON_MATCHING: 16 з 855 інструкцій — у блоках меню menus[1] і MENU(0xE) пункт it лягає в a0, тип пункту в a1 (в
-// оригіналі навпаки); решта збігається. Окремий g у кожному блоці й місце його оголошення — як в оригіналі: базу
-// gMenuState там обчислено в кожному блоці наново. Пробував: it як змінну функції, порядок оголошень, struct-пункти,
-// permuter 15 хв
-// 2026-12-13: різниця лише в блоках, де a2 і a3 обидва зайняті адресою gMenuState (menus[1], MENU(0xE)); у блоках
-// menus[2], [3], [0] той самий код збігається — шукати форму, однакову для всіх блоків, а не латку для двох — 16
-// Звірено з asm 2026-12-14: логіка збігається.
 #define CUR_ITEM(t) (*(u8* P32*)((t) + 4) + (s8)(t)[3] * 12)
 // Whether menu item it is unavailable (conditions as in Menu_FirstAvailItem); g is the gMenuState menu state
 // Чи недоступний пункт it меню (умови як у Menu_FirstAvailItem); g — стан меню gMenuState
@@ -5269,6 +5253,7 @@ void Menu_SelectForMode(void);
 void Menu_ValidateBeforeShow(s32 a) {
     u8* t;
     u8* e;
+    u8* it;
     u8* scr;
     s32 cur;
     s32 i;
@@ -5291,7 +5276,7 @@ void Menu_ValidateBeforeShow(s32 a) {
 
         t = g->menus[1];
         if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-            u8* it = CUR_ITEM(t);
+            it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
                 t[3] = Menu_FirstAvailItem(t);
@@ -5304,7 +5289,7 @@ void Menu_ValidateBeforeShow(s32 a) {
 
         t = g->menus[2];
         if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-            u8* it = CUR_ITEM(t);
+            it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
                 t[3] = Menu_FirstAvailItem(t);
@@ -5317,7 +5302,7 @@ void Menu_ValidateBeforeShow(s32 a) {
 
         t = g->menus[3];
         if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-            u8* it = CUR_ITEM(t);
+            it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
                 t[3] = Menu_FirstAvailItem(t);
@@ -5328,8 +5313,8 @@ void Menu_ValidateBeforeShow(s32 a) {
     if (gSave.mode == 1) {
         t = (u8*)MENU(0xE);
         if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-            u8* it = CUR_ITEM(t);
             MenuState* g = &gMenuState;
+            it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
                 t[3] = Menu_FirstAvailItem(t);
@@ -5342,7 +5327,7 @@ void Menu_ValidateBeforeShow(s32 a) {
 
         t = g->menus[0];
         if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-            u8* it = CUR_ITEM(t);
+            it = CUR_ITEM(t);
 
             if (ITEM_OFF(it, g)) {
                 t[3] = Menu_FirstAvailItem(t);
@@ -5388,8 +5373,8 @@ void Menu_ValidateBeforeShow(s32 a) {
     }
     t = (u8*)MENU(0x21);
     if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-        u8* it = CUR_ITEM(t);
         MenuState* g = &gMenuState;
+        it = CUR_ITEM(t);
 
         if (ITEM_OFF(it, g)) {
             t[3] = Menu_FirstAvailItem(t);
@@ -5398,8 +5383,8 @@ void Menu_ValidateBeforeShow(s32 a) {
     }
     t = (u8*)MENU(0x22);
     if (t != NULL && *(u8* P32*)(t + 4) != NULL) {
-        u8* it = CUR_ITEM(t);
         MenuState* g = &gMenuState;
+        it = CUR_ITEM(t);
 
         if (ITEM_OFF(it, g)) {
             t[3] = Menu_FirstAvailItem(t);
@@ -5410,9 +5395,6 @@ void Menu_ValidateBeforeShow(s32 a) {
 
 #undef CUR_ITEM
 #undef ITEM_OFF
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", Menu_ValidateBeforeShow);
-#endif
 
 // Selects the gMenuDescs menu for item item of type 13 by its value +0x12 (for 10 and 13 also by byte 9 of gPlayerRecs,
 // for 43 by byte 7) and makes it current (MS->menus[0]); the previous item pointer +0xA8 moves to +0xA4, the new one
