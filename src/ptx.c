@@ -1220,34 +1220,23 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
 INCLUDE_ASM("asm/nonmatchings/ptx", PtxItem_Cull);
 #endif
 
-#ifdef NON_MATCHING
-// Draft (does not match): logic and computation order match, register allocation remains
-// (`near` lands in a0 in ours, so zmin goes to a2 and n to s1). Needs gte_stflg and a prototype with u8* v
-// Чернетка (не збігається): логіка й порядок обчислень збігаються, лишився розподіл регістрів
-// (`near` у нас потрапляє в a0, через це zmin іде в a2, а n — у s1). Потрібні gte_stflg і прототип з u8* v
-
-// Rotates n vertices of the part (indices data into the vertex list of header v->off[5]) by matrix v+0xC into gVertCam
+// Rotates n vertices of the part (indices data into the vertex list of header o->off[5]) by matrix o+0xC into gVertCam
 // (16 bytes each); *zmin/*zmax get the smallest and largest depth, *zsum the average depth of the first four. Clip
-// codes: bit 2 — nearer than the plane, bits 1/0 — outside in x (with a 21/16 margin and without it).
-// 0 — all vertices off-screen, 2 — all on screen, 1 — partially
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-16: the vertex offset as (*data * 8 + 4), as in PtxItem_Cull: vt 56 -> 52
-// Обертає n вершин частини (індекси data у списку вершин заголовка v->off[5]) матрицею v+0xC у gVertCam (по 16 байт);
-// у *zmin/*zmax — найменша й найбільша глибина, у *zsum — середня глибина перших чотирьох.
-// Коди відсікання: біт 2 — ближче за площину, біти 1/0 — за межами по x (з запасом 21/16 і без нього).
+// codes: bit 2 - nearer than the plane, bits 1/0 - outside in x (with a 21/16 margin and without it).
+// 0 - all vertices off-screen, 2 - all on screen, 1 - partially
+// Обертає n вершин частини (індекси data у списку вершин заголовка o->off[5]) матрицею o+0xC у gVertCam (по 16 байт);
+// у *zmin/*zmax — найменша й найбільша глибина, у *zsum — середня глибина перших чотирьох. Коди відсікання: біт 2 —
+// ближче за площину, біти 1/0 — за межами по x (із запасом 21/16 і без нього).
 // 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: зсув вершини як (*data * 8 + 4), як у PtxItem_Cull: vt 56 -> 52
 s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) { // g is not read / g не читається
-    u8* v = (u8*)o; // part header: 0 — vertices, 0xC — matrix / заголовок частини: 0 — вершини, 0xC — матриця
     s32 flag;
     s32 cand = 7;
     s32 cor = 0;
     s32 i;
     s32* buf = (s32*)gVertCam;
 
-    gte_SetRotMatrix(v + 0xC);
-    gte_SetTransMatrix(v + 0xC);
+    gte_SetRotMatrix((u8*)o + 0xC);
+    gte_SetTransMatrix((u8*)o + 0xC);
     *zmin = 0xFFFFFF;
     *zmax = -0x281;
     *zsum = 0;
@@ -1257,10 +1246,11 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
         s32 near;
         s32 nz;
         s32 c;
+        s32 d;
+        s32 t;
         s32* out = buf + i * 4;
 
-        gte_ldv0(*(u8* P32*)(*(u8* P32*)v + 0x34) + (*data * 8 + 4));
-
+        gte_ldv0(*(u8* P32*)(*(u8* P32*)o + 0x34) + (*data * 8 + 4));
         gte_rtv0tr();
         gte_stlvnl(out);
         gte_stflg(&flag);
@@ -1276,24 +1266,24 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
             *zsum += z;
         }
         z <<= 4;
-        x = PORT_WIDE_X(x); // widescreen: the view is wider / широкий екран: поле зору ширше
+        x = PORT_WIDE_X(x);
         x *= 21;
-        near = (z < -0x280) << 2;
-        z = ABS_BR(z);
-        c = near;
-        if (z < x) {
-            c = near | 2;
-        }
-        nz = -z;
-        c |= x < nz;
-        cand &= c;
-        x = PORT_WIDE_X(out[0]) << 4;
-        c = near;
+        c = (z < -0x280) << 2;
+        near = c;
+        z = ABS(z);
         if (z < x) {
             c |= 2;
         }
-        c |= x < nz;
-        cor |= c;
+        nz = -z;
+        t = x < nz;
+        cand &= c | t;
+        x = PORT_WIDE_X(out[0]) << 4;
+        d = near;
+        if (z < x) {
+            d |= 2;
+        }
+        t = x < nz;
+        cor |= d | t;
     }
     *zsum >>= 2;
     if (cand != 0) {
@@ -1304,9 +1294,6 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
     }
     return 1;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/ptx", PtxPart_Transform);
-#endif
 
 #ifdef NON_MATCHING
 // Ptx_PrepareDraw (ptx, restored 2026-10-29 from an old draft): 36 differences. The main one: the original copies
