@@ -5574,24 +5574,6 @@ void Race_Cleanup(void) {
     }
 }
 
-#ifdef NON_MATCHING
-// Race_SpawnRacers (I): draft from Ghidra, 94 structural mismatches out of 604 (2026-10-28)
-// Creates the race's racers (once, D_8005AD30): tables gRacerTbl/models for cnt entries, start places from rec (the
-// first s32 — count, then 3 each: slot, offset, side), for 2 players — redistribution of places; Racer_Spawn for each,
-// lists D_8005B270 (on the track) and D_8005B298; without racers — players only; Racer_SpawnSidecar for players on
-// bikes 6–8/15–17
-// Spawn12 (struct below) — racer start place: offset along the section, lateral offset and the desired slot (0x11+ — no
-// slot)
-// Checked against asm 2026-12-14: logic matches (min for cnt in the original via sltu — the same for small positive
-// values).
-// Race_SpawnRacers (I): чернетка з Ghidra, 94 структурні розбіжності з 604 (2026-10-28)
-// Створює гонщиків гонки (один раз, D_8005AD30): таблиці gRacerTbl/моделей на cnt записів, місця старту з rec (перший
-// s32 — кількість, далі по 3: слот, зсув, бік), для 2 гравців — перерозподіл місць; Racer_Spawn для кожного, списки
-// D_8005B270 (на трасі) і D_8005B298; без гонщиків — лише гравці; Racer_SpawnSidecar для гравців на мотоциклах
-// 6–8/15–17
-// Spawn12 (структура нижче) — місце старту гонщика: зсув уздовж ділянки, бічний зсув і бажаний слот (0x11+ — без слота)
-// Звірено з asm 2026-12-14: логіка збігається (min для cnt в оригіналі через sltu — для малих додатних значень те
-// саме).
 typedef struct {
     s32 pos;
     s32 side;
@@ -5604,30 +5586,38 @@ extern u32 D_8005AD48;
 u8* Racer_Spawn(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl);
 void Racer_SpawnSidecar(Racer* r, s32 a, s32 slot, s32 id);
 
+// Places above the base number of racers: none for two players, 2 for one (3 in mode 0x2C)
+// Місця понад базову кількість гонщиків: для двох гравців немає, для одного — 2 (у режимі 0x2C — 3)
+#define EXTRA_RACERS() ((gGameState->numPlayers == 1 ? -1 : 0) & (gGameState->raceMode == 0x2C ? 3 : 2))
+
+// Creates the race's racers (once, D_8005AD30): tables gRacerTbl/gPassengers for the needed number of entries, start
+// places from rec (the first s32 — count, then 3 each: slot, offset, side), for modes with bit 8 — redistribution of
+// places; Racer_Spawn for each, lists D_8005B270 (on the track) and D_8005B298; without racers — players only;
+// Racer_SpawnSidecar for players on bikes 6–8/15–17. Variables n and i have two roles each: n is first the number of
+// Level_LoadPh entries, i — the number of table entries.
+// Створює гонщиків гонки (один раз, D_8005AD30): таблиці gRacerTbl/gPassengers на потрібну кількість записів, місця
+// старту з rec (перший s32 — кількість, далі по 3: слот, зсув, бік), для режимів із бітом 8 — перерозподіл місць;
+// Racer_Spawn для кожного, списки D_8005B270 (на трасі) і D_8005B298; без гонщиків — лише гравці; Racer_SpawnSidecar для
+// гравців на мотоциклах 6–8/15–17. Змінні n та i мають по дві ролі: n спершу — кількість записів Level_LoadPh, i —
+// кількість записів таблиць.
 void Race_SpawnRacers(u8* rec, s32 has) {
-    u32 plFlags;
-    s32* cfg = (s32*)rec;
     Spawn12 tmp;
     Spawn12 sp[18];
     u8 tbl[0x800];
-    u32 used;
-    s32 n = 0;
+    u32 used = 0;
+    s32 big = 0;
+    s32* cfg;
+    s32 n;
     s32 lim;
-    s32 cnt;
-    s32 big;
+    s32 np;
     s32 i;
     s32 j;
     s32 k;
-    s32 x;
-    s32 m;
+    s32 d;
     u32 v;
-    u8 fl;
-    u8* r;
-    Spawn12* s;
-    Spawn12* d;
+    Racer* r;
+    u8* node;
 
-    big = 0;
-    used = 0;
     if (D_8005AD30 != 0) {
         return;
     }
@@ -5640,70 +5630,64 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     D_8005B230 = 0;
     Mem_Set32(D_800D38C8, 0x1F, 0x14);
     Mem_Set8(D_800D38B0, 0x1F, 0x12);
-    k = 5;
+    n = 5;
     if (gGameState->numPlayers == 1) {
-        k = 4;
+        n = 4;
     }
-    D_8005B248 = Mem_Alloc(k * 0x1C0, 0);
+    D_8005B248 = Mem_Alloc(n * 0x1C0, 0);
     ListHeads_Init();
     Level_LoadPh(D_8005B248);
-    D_8005AD40 = (1 << (k - gGameState->numPlayers)) - 1;
+    D_8005AD40 = (1 << (n - gGameState->numPlayers)) - 1;
     Level_LoadBi(tbl, 0x800);
-    D_8005AD40 |= k << 24;
+    D_8005AD40 |= n << 24;
+    cfg = (s32*)rec;
+    n = 0;
     if (has) {
         n = *cfg++;
     }
     if (n > 0x12) {
         n = 0x12;
     }
-    fl = gGameState->raceMode;
-    if (fl & 4) {
+    if (gGameState->raceMode & 4) {
         if ((u8)gGameState->unk38 == 0) {
             n = 1;
-            if (fl & 8) {
+            if (gGameState->raceMode & 8) {
                 n = 2;
             }
         } else if ((u8)gGameState->unk38 == 2) {
             n = 3;
-            if (fl & 8) {
+            if (gGameState->raceMode & 8) {
                 n = 4;
             }
         }
     }
-    v = gGameState->numPlayers;
-    fl = gGameState->raceMode;
-    lim = v;
-    if (fl & 8) {
-        lim = v << 1;
+    np = gGameState->numPlayers;
+    lim = np;
+    if (gGameState->raceMode & 8) {
+        lim <<= 1;
     }
-    cnt = n <= lim ? lim : n;
-    if (fl & 8) {
-        x = v == 1 ? -1 : 0;
-        m = x & 2;
-        if (fl == 0x2C) {
-            m = x & 3;
+    i = lim < n ? n : lim;
+    if (gGameState->raceMode & 8) {
+        lim = ((np == 1 ? -1 : 0) & (gGameState->raceMode == 0x2C ? 3 : 2)) + 12;
+        if (n < lim) {
+            i += gGameState->numPlayers;
         }
-        if (n < m + 12) {
-            cnt += gGameState->numPlayers;
-        }
-        if (m + 12 + gGameState->numPlayers <= cnt) {
-            cnt = m + 12 + gGameState->numPlayers;
-        }
+        i = i < lim + gGameState->numPlayers ? i : lim + gGameState->numPlayers;
     }
-    D_8005B2B8[0] = cnt;
-    D_8005B2B8[2] = D_8005B2B8[0];
-    gRacerTbl = Mem_Alloc(cnt * 0x448, 0);
-    gPassengers = Mem_Alloc(cnt * sizeof(Passenger), 0);
-    Mem_Set32(gRacerTbl, 0, cnt * 0x448);
-    Mem_Set32(gPassengers, 0, cnt * sizeof(Passenger));
+    D_8005B2B8[0] = i;
+    D_8005B2B8[2] = i;
+    gRacerTbl = Mem_Alloc(i * sizeof(Racer), 0);
+    gPassengers = Mem_Alloc(i * sizeof(Passenger), 0);
+    Mem_Set32(gRacerTbl, 0, i * sizeof(Racer));
+    Mem_Set32(gPassengers, 0, i * sizeof(Passenger));
     gRacerList[0].first = gRacerTbl;
     gRacerList[1].first = (Racer*)gPassengers;
-    Mem_Set32(sp, 0xFF, 0xD8);
-    for (i = 0, s = sp; i < n; i++, s++) {
-        s->slot = *cfg++;
-        s->pos = *cfg++;
-        s->side = *cfg++;
-        big += !(s->slot < 0x11);
+    Mem_Set32(sp, 0xFF, sizeof(sp));
+    for (i = 0; i < n; i++) {
+        sp[i].slot = *cfg++;
+        sp[i].pos = *cfg++;
+        sp[i].side = *cfg++;
+        big += sp[i].slot > 0x10;
     }
     if (gGameState->raceMode == 0x11) {
         if (gGameState->unk48[1] > 0x11) {
@@ -5718,40 +5702,30 @@ void Race_SpawnRacers(u8* rec, s32 has) {
         sp[1].slot = 0x11;
         sp[2].slot = 0x12;
     } else if (gGameState->raceMode & 8) {
-        x = gGameState->numPlayers == 1 ? -1 : 0;
-        if (gGameState->raceMode == 0x2C) {
-            x &= 3;
-        } else {
-            x &= 2;
-        }
-        big = n - big - 10 - x;
-        if (big > 0) {
-            n -= big;
-            i = gGameState->numPlayers;
-            D_8005B1FC = i;
-            for (s = &sp[i], k = i + big; i < n; i++, s++, k++) {
-                x = gGameState->numPlayers == 1 ? -1 : 0;
-                m = x & 2;
-                if (gGameState->raceMode == 0x2C) {
-                    m = x & 3;
-                }
-                if (m + 10 <= D_8005B1FC) {
+        d = n - big - (10 + EXTRA_RACERS());
+        if (d > 0) {
+            n -= d;
+            D_8005B1FC = gGameState->numPlayers;
+            for (i = gGameState->numPlayers; i < n; i++) {
+                if (EXTRA_RACERS() + 10 > D_8005B1FC) {
+                    if (sp[i].slot < 0x11) {
+                        j = -1;
+                        do {
+                            j++;
+                        } while (sp[i + d + j].slot > 0x10);
+                        sp[i].pos = sp[i + d + j].pos;
+                        D_8005B1FC++;
+                        sp[i].side = sp[i + d + j].side;
+                    }
+                } else {
                     break;
                 }
-                if (s->slot < 0x11) {
-                    j = 0;
-                    while (sp[k + j].slot > 0x10) {
-                        j++;
-                    }
-                    s->pos = sp[k + j].pos;
-                    D_8005B1FC++;
-                    s->side = sp[k + j].side;
-                }
             }
-            for (j = i + 1, s = &sp[j], d = &sp[i]; j < n + big; j++, s++) {
-                if (s->slot > 0x10) {
-                    Mem_Copy32(d, s, 0xC);
-                    d++;
+            j = i;
+            for (i++; i < n + d; i++) {
+                if (sp[i].slot > 0x10) {
+                    Mem_Copy32(&sp[j], &sp[i], sizeof(Spawn12));
+                    j++;
                 }
             }
         }
@@ -5760,70 +5734,49 @@ void Race_SpawnRacers(u8* rec, s32 has) {
     for (i = 0; i < n; i++) {
         v = sp[i].slot;
         sp[i].slot = 0;
-        plFlags = ((gGameState->numPlayers == 2 && i == 1) << 3) | (i == 0);
-        r = Racer_Spawn(&sp[i].pos, tbl, v, &used, plFlags);
-        k = 0;
-        if (*(u16*)(r + 0xAC) < gGameState->numPlayers || ((*(u8* P32*)(r + 0x43C))[1] & 0xF) != 2) {
-            k = 1;
-        }
-        D_8005B1FC += k;
-        if (*(s16*)(r + 0x140) != 0) {
-            *(void* P32*)D_8005B298[1] = r + 0x440;
-            *(void* P32*)(r + 0x444) = D_8005B298[1];
-            D_8005B298[1] = r + 0x440;
-            *(void* P32* P32*)(r + 0x440) = D_8005B298;
+        r = (Racer*)Racer_Spawn(&sp[i].pos, tbl, v, &used, ((gGameState->numPlayers == 2 && i == 1) << 3) | (i == 0));
+        D_8005B1FC += (r->unkAC < gGameState->numPlayers || (r->unk43C->unk1 & 0xF) != 2) ? 1 : 0;
+        if (r->unk140 != 0) {
+            *(void* P32*)D_8005B298[1] = &r->listNext;
+            r->listPrev = D_8005B298[1];
+            D_8005B298[1] = &r->listNext;
+            r->listNext = (u8*)D_8005B298;
         } else {
-            *(void* P32*)D_8005B270[1] = r + 0x440;
-            *(void* P32*)(r + 0x444) = D_8005B270[1];
-            D_8005B270[1] = r + 0x440;
-            *(void* P32* P32*)(r + 0x440) = D_8005B270;
+            *(void* P32*)D_8005B270[1] = &r->listNext;
+            r->listPrev = D_8005B270[1];
+            D_8005B270[1] = &r->listNext;
+            r->listNext = (u8*)D_8005B270;
         }
     }
-    for (i = 0, r = (u8*)gRacerList[0].first; i < gNumRacers; i++, r += 0x448) {
-        (*(u8* P32*)(r + 0x43C))[0x27] = Race_GetPlace((Racer*)r, 0);
-        Racer_AdjustGangAttitudes((Racer*)r);
+    r = gRacerList[0].first;
+    for (i = 0; i < gNumRacers; i++, r++) {
+        r->unk43C->place = Race_GetPlace(r, 0);
+        Racer_AdjustGangAttitudes(r);
     }
     if (gNumRacers == 0) {
-        Mem_Set32(&tmp, 0, 0xC);
-        for (v = 0; v < gGameState->numPlayers; v++) {
-            tmp.pos = v * 0x20000;
-            r = Racer_Spawn(&tmp.pos, NULL, v, &used, v == 0 ? 1 : 8);
-            *(void* P32*)D_8005B298[1] = r + 0x440;
-            *(void* P32*)(r + 0x444) = D_8005B298[1];
-            D_8005B298[1] = r + 0x440;
-            *(void* P32* P32*)(r + 0x440) = D_8005B298;
-            (*(u8* P32*)(r + 0x43C))[0x27] = v + 1;
+        Mem_Set32(&tmp, 0, sizeof(tmp));
+        for (i = 0; i < gGameState->numPlayers; i++) {
+            tmp.pos = i << 17;
+            r = (Racer*)Racer_Spawn(&tmp.pos, NULL, i, &used, i == 0 ? 1 : 8);
+            *(void* P32*)D_8005B298[1] = &r->listNext;
+            r->listPrev = D_8005B298[1];
+            D_8005B298[1] = &r->listNext;
+            r->listNext = (u8*)D_8005B298;
+            r->unk43C->place = i + 1;
         }
         D_8005B1FC = gGameState->numPlayers;
     }
-    v = *(u32*)((u8*)gPlayer1Racer + 0xB4);
-    if (v - 6 < 3 || v - 0xF < 3) {
-        if (gGameState->numPlayers != 1) {
-            k = 0x11;
-            if (v < 9) {
-                k = 9;
-            }
-        } else {
-            k = 1;
-        }
-        Racer_SpawnSidecar((u8*)gPlayer1Racer, tbl, k, gNumRacers);
+    if (gPlayer1Racer->state - 6 < 3 || gPlayer1Racer->state - 0xF < 3) {
+        Racer_SpawnSidecar(gPlayer1Racer, (s32)tbl, gGameState->numPlayers == 1 ? 1 : gPlayer1Racer->state < 9 ? 9 : 0x11, gNumRacers);
     }
     if (gPlayer2Racer != NULL) {
-        v = *(u32*)((u8*)gPlayer2Racer + 0xB4);
-        k = 0x10;
-        if (v - 6 < 3 || v - 0xF < 3) {
-            if (v < 9) {
-                k = 8;
-            }
-            Racer_SpawnSidecar((u8*)gPlayer2Racer, tbl, k, gNumRacers + 1);
+        if (gPlayer2Racer->state - 6 < 3 || gPlayer2Racer->state - 0xF < 3) {
+            Racer_SpawnSidecar(gPlayer2Racer, (s32)tbl, gPlayer2Racer->state < 9 ? 8 : 0x10, gNumRacers + 1);
         }
     }
-    D_8005B244 = *(s32*)((u8*)gPlayer1Racer + 0x144) >> 12;
+    D_8005B244 = gPlayer1Racer->unk144 >> 12;
     D_8005AD30 = 1;
 }
-#else
-INCLUDE_ASM("asm/ovl_i/nonmatchings/ovl_i", Race_SpawnRacers);
-#endif
 
 void func_80068470(s32 a, s32 b) {
     u8* d = (u8*)(u32)a;
