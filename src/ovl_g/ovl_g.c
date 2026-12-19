@@ -21656,59 +21656,42 @@ void Racer_StepAirborne(Racer* r, s32 dt) {
     r->unk228 &= ~0x80060000;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (structural check: calls, constants, offsets).
-// Draft (solo, 2026-10-28): 21 structural of 705 (was 29; 2026-10-29: the minus in 0x204–0x208 in natural order). The
-// first part (the plane ahead: D_800D43C0 or 0x154/Route_FindEdge) is shared with Racer_StepAirborne and has the same
-// flaw: GCC keeps e + 0x10 in an s-register across the Vec3_DotS call, while the original computes the address twice
-// (argument and nrm after the branches merge). Also: the original rereads 0x228 after `|= 2`.
-// Branches (0x800, &1, 0x10) are in the original order.
-// Wall hit of r: if the plane is ahead, bit 2 in 0x228, normal in 0x26E, speed 0; without 0x800 and 0x100000, a new
-// bounce (0x258 = 0.5, 0x204 = ±normal, direction 0x20000/0x40000); in state 0x25C = 3, sound, speed and
-// Racer_StepGroundPush/Model_StepAnim; otherwise turn of 0x204 by 0x1E8·dt, basis, check of the direction to 0x254,
-// motion or func_800986D0; after the hit (or in state 4), basis 0x1B0 from 0x210
-// Звірено з asm 2026-12-14: логіка збігається (структурна звірка: виклики, сталі, зміщення).
-// Чернетка (соло, 2026-10-28): 21 структурна з 705 (було 29; 2026-10-29 — мінус у 0x204–0x208 у природному порядку).
-// Перша частина (площина попереду — D_800D43C0 чи 0x154/Route_FindEdge) спільна з Racer_StepAirborne і має ту саму
-// ваду: GCC тримає e + 0x10 у s-регістрі на час виклику Vec3_DotS, оригінал обчислює адресу двічі (аргумент і nrm після
-// злиття гілок). Ще: оригінал перечитує 0x228 після `|= 2`. Гілки (0x800, &1, 0x10) — у порядку оригіналу.
-// Удар об стіну r: якщо площина попереду — біт 2 у 0x228, нормаль у 0x26E, швидкість 0; без 0x800 і 0x100000 — новий
-// відскок (0x258 = 0.5, 0x204 = ±нормаль, напрям 0x20000/0x40000); у стані 0x25C = 3 — звук, швидкість і
-// Racer_StepGroundPush/Model_StepAnim; інакше поворот 0x204 на 0x1E8·dt, базис, перевірка напрямку до 0x254, рух або
-// func_800986D0; після удару (чи стану 4) — базис 0x1B0 з 0x210
 void Racer_StepGroundPush(Racer* r, s32 dt, s32* tm);
 s32 func_800986D0(u8* r);
 void Racer_AnalogSteer(Racer* r, s32 x);
 void func_8009A038(u8* r);
 
-// 2026-12-19: e/nrm, the sum and its sign in one variable, d also holds the sine - 53 -> 2; left: the road edge flag must be in v1
-// 2026-12-19: e/nrm, сума і її знак в одній змінній, d також тримає синус - 53 -> 2; лишилося: ознака краю дороги має бути у v1
+
+// Wall hit of r: if the plane is ahead, bit 2 in 0x228, normal in 0x26E, speed 0; without 0x800 and 0x100000, a new
+// bounce (0x258 = 0.5, 0x204 = ±normal, direction 0x20000/0x40000); in state 0x25C = 3, sound, speed and
+// Racer_StepGroundPush/Model_StepAnim; otherwise turn of 0x204 by 0x1E8·dt, basis, check of the direction to 0x254,
+// motion or func_800986D0; after the hit (or in state 4), basis 0x1B0 from 0x210
+// Удар об стіну r: якщо площина попереду — біт 2 у 0x228, нормаль у 0x26E, швидкість 0; без 0x800 і 0x100000 — новий
+// відскок (0x258 = 0.5, 0x204 = ±нормаль, напрям 0x20000/0x40000); у стані 0x25C = 3 — звук, швидкість і
+// Racer_StepGroundPush/Model_StepAnim; інакше поворот 0x204 на 0x1E8·dt, базис, перевірка напрямку до 0x254, рух або
+// func_800986D0; після удару (чи стану 4) — базис 0x1B0 з 0x210
 void Racer_HitWall(Racer* r, s32 dt) {
     s32 face;
-    s32 t_2;
+    s32 edgeHit;
     s32 hit;
     s16* nrm;
     u8* e;
-    u8* s;
     s32 dx;
     s32 dz;
     s32 t;
     s32 v;
+    s32 edge; // byte of the half-width, then “beyond the left one” / байт пів ширини, далі «за лівим краєм»
     s32 k;
     s32 d;
     u32 f;
-    u32 t_0;
-    s32 c_;
-    s32 s_;
-    u8* s2;
-
+    u32 flags;
+    s32 co;
     u32 ang;
     s32 dv[3];
     s16 neg[3];
-    u8 lo;
 
     if (!(r->unk228 & 0x18)) {
-        t_2 = 0;
+        edgeHit = 0;
         hit = 0;
         nrm = NULL;
         if (RACER_IS_HUMAN(r->unkAC)) {
@@ -21726,11 +21709,11 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 t = dz + (dz >> 1);
                 if (dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6) < 0x32) {
                     if (Vec3_DotS(r->rot[3], (s16*)(e + 0x10)) > 0) {
-                        t_2 = 0;
+                        edgeHit = 0;
                     } else {
-                        t_2 = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
+                        edgeHit = *(s16*)(e + 0x10) * ((*(s32*)(e + 4) - r->x) >> 16)
                               + *(s16*)(e + 0x14) * ((*(s32*)(e + 0xC) - r->z) >> 16);
-                        t_2 = t_2 > 0;
+                        edgeHit = edgeHit > 0;
                     }
                     nrm = (s16*)(e + 0x10);
                 }
@@ -21738,16 +21721,16 @@ void Racer_HitWall(Racer* r, s32 dt) {
         }
         if ((r->u184.flags & 1) && r->unk174[0] != 0 && !((*(u32*)((u8*)r + 0x24) >> 9) & 1)) {
             v = r->at.unk10;
-            d = ((u8*)r->at.node)[0x31];
-            if ((v > 0 ? ((u8*)r->at.node)[0x30] : d) != 0) {
-                d = Vec3_DotS(r->rot[3], (s16*)(((u8*)r->at.node) + 2));
+            edge = r->at.node->width[1];
+            if ((v > 0 ? r->at.node->width[0] : edge) != 0) {
+                d = Vec3_DotS(r->rot[3], r->at.node->r0);
                 hit = 0;
-                s = ((u8*)r->at.node);
-                if ((v > s[0x30] << 15 && d > 0) || (v < -(s[0x31] << 15) && d < 0)) {
+                edge = v > r->at.node->width[0] << 15;
+                if ((edge && d > 0) || (v < -(r->at.node->width[1] << 15) && d < 0)) {
                     hit = 1;
                 }
                 if (hit) {
-                    nrm = (s16*)(((u8*)r->at.node) + 2);
+                    nrm = r->at.node->r0;
                     if (d > 0) {
                         neg[0] = -nrm[0];
                         neg[1] = -nrm[1];
@@ -21771,20 +21754,20 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 }
             }
         }
-        if (hit || t_2) {
+        if (hit || edgeHit) {
             r->unk228 |= 2;
             r->u260.mdl.path[6] = nrm[0];
-            t_0 = r->unk228;
+            flags = r->unk228;
             r->u260.mdl.path[7] = nrm[1];
             r->u260.mdl.path[8] = nrm[2];
             r->speed = 0;
             r->vel[2] = 0;
             r->vel[1] = 0;
             r->vel[0] = 0;
-            if (t_0 & 0x800) {
-                r->unk228 = (t_0 & ~0x100100) | 0x80;
-            } else if (!(t_0 & 0x100000)) {
-                r->unk228 = t_0 | 0x100001;
+            if (flags & 0x800) {
+                r->unk228 = (flags & ~0x100100) | 0x80;
+            } else if (!(flags & 0x100000)) {
+                r->unk228 = flags | 0x100001;
                 r->unk258 = Fix_Div(0x40000, 0x80000);
                 k = Vec3_DotS(nrm, r->unk204[0]);
                 r->unk204[0][0] = nrm[0];
@@ -21820,8 +21803,8 @@ void Racer_HitWall(Racer* r, s32 dt) {
         if (r->unk1E8 != 0) {
             ang = (u32)(Fix_Mul64(r->unk1E8, dt) * 0xA3) >> 14;
             d = Trig_SinInl(ang);
-            c_ = Trig_CosInl(ang);
-            Vec3S_CombineToS(r->unk204[2], r->unk204[0], r->unk204[0], -d, c_);
+            co = Trig_CosInl(ang);
+            Vec3S_CombineToS(r->unk204[2], r->unk204[0], r->unk204[0], -d, co);
         }
         if (r->unk228 & 1) {
             gte_ldopv1SV((u8*)r + 0x204);
@@ -21862,9 +21845,9 @@ void Racer_HitWall(Racer* r, s32 dt) {
                 } else {
                     r->unk228 |= 0x200;
                 }
-                dv[0] = *(s32*)(((u8*)r->rider) + 0xB8) - r->x;
-                dv[1] = *(s32*)(((u8*)r->rider) + 0xBC) - r->y;
-                dv[2] = *(s32*)(((u8*)r->rider) + 0xC0) - r->z;
+                dv[0] = *(s32*)((u8*)r->rider + 0xB8) - r->x;
+                dv[1] = *(s32*)((u8*)r->rider + 0xBC) - r->y;
+                dv[2] = *(s32*)((u8*)r->rider + 0xC0) - r->z;
                 f = r->unk228;
                 if ((f & 0x800)
                     || Fix_MulInl(dv[0], r->unk204[2][0] << 4) + Fix_MulInl(dv[1], r->unk204[2][1] << 4)
@@ -21880,7 +21863,7 @@ void Racer_HitWall(Racer* r, s32 dt) {
         face = func_800986D0(r);
     }
     if (face != 0) {
-        func_8009A038(((u8*)r->rider));
+        func_8009A038((u8*)r->rider);
     }
     if (r->u25C.rpm == 4 || face != 0) {
         r->rot[0][1] = 0;
@@ -21902,9 +21885,6 @@ void Racer_HitWall(Racer* r, s32 dt) {
     }
     r->unk228 &= ~1;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Racer_HitWall);
-#endif
 
 // Animation transition of r between codes 0x45–0x49: for codes 0x45/0x46 or kind 8 in D_800541D4, when animation 0x21C
 // has ended (or kind 8), picks a new code: 0x48 or 0x49 (by 0x1E0 > 0x27FFF) if the bike model is not 0xFE and there is
