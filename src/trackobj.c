@@ -370,10 +370,6 @@ s32 Vec3S_Normalize(s16* v);
                      : "$12", "$13", "$14", "memory")
 #endif // PC_PORT
 
-static inline s32 Fix16_MulInl(s32 a, s32 b) {
-    return ((s64)a * b) >> 16;
-}
-
 // Shadow of object o for one player (camera k) on the plane with normal n through point pos: once per frame builds in
 // D_800D7FA8 the projection matrix along the light gSceneLight.dir (deflected from n if they are nearly parallel), then
 // scales each quad of the shadow mesh (def->0x2C) by D_8005B528, transforms it with the GTE and adds it as a
@@ -473,7 +469,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         r = RECIP_SIGNED(D_8005B528);
         yy = a.y * l.y;
         zz = a.z * l.z;
-        sc = Fix16_MulInl(Fix16_MulInl(d[2], a.z << 4) + (Fix16_MulInl(d[1], a.y << 4) + Fix16_MulInl(d[0], a.x << 4)), r);
+        sc = Fix_MulInl(Fix_MulInl(d[2], a.z << 4) + (Fix_MulInl(d[1], a.y << 4) + Fix_MulInl(d[0], a.x << 4)), r);
         D_8005B528 = r;
         Vec3_ScaleS(sc, &l.x, D_800D7FA8.t);
         D_800D7FA8.m[0][0] = ((yy << 4) >> 16) + ((zz << 4) >> 16);
@@ -494,9 +490,9 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         sv = (SVec16*)0x1F800210;
         for (j = 0; j < 4; j++, sv++) {
             v = (s32*)(vtx + q[j] * 16);
-            sv->x = Fix16_MulInl(v[0] >> sh, D_8005B528);
-            sv->y = Fix16_MulInl(v[1] >> sh, D_8005B528);
-            sv->z = Fix16_MulInl(v[2] >> sh, D_8005B528);
+            sv->x = Fix_MulInl(v[0] >> sh, D_8005B528);
+            sv->y = Fix_MulInl(v[1] >> sh, D_8005B528);
+            sv->z = Fix_MulInl(v[2] >> sh, D_8005B528);
         }
         gte_ldv3((SVec16*)0x1F800210, (SVec16*)0x1F800218, (SVec16*)0x1F800220);
         gte_rtpt();
@@ -545,16 +541,6 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
 INCLUDE_ASM("asm/nonmatchings/trackobj", TrackObj_DrawShadow);
 #endif
 
-#ifdef NON_MATCHING
-// Draft of Obj_DrawShadowQuad (trackobj, 434 instructions): control flow, calls and GTE match, 150 mismatches remain —
-// mostly temporary register names: in the first loop the original puts the products in t2/t3 and t0/t1, so the spare
-// reload registers are t8/t9 (ours are t2/t3); in the second loop a different givs allocation; the frame is 8 bytes
-// smaller (0x148..0x14F is unused in the original)
-// Чернетка Obj_DrawShadowQuad (trackobj, 434 інструкції): потік керування, виклики й GTE збігаються, лишилося 150
-// розбіжностей — здебільшого номери тимчасових регістрів: у першому циклі оригінал кладе добутки в t2/t3 і t0/t1, тож
-// запасні регістри перезавантаження — t8/t9 (у нас t2/t3); у другому циклі інший розподіл givs; кадр на 8 байт менший
-// (в оригіналі 0x148..0x14F не використано)
-
 // s16 vector without padding (6 bytes)
 // Вектор s16 без доповнення (6 байт)
 typedef struct {
@@ -577,16 +563,22 @@ s32 RotAverage4(SVec16* v0, SVec16* v1, SVec16* v2, SVec16* v3, s32* sxy0, s32* 
                      : "$12", "$13", "$14")
 #endif // PC_PORT
 
-// Like Prim_AddFT4, but without colour, depth offset and blending bits in tpage
-// Як Prim_AddFT4, але без кольору, зсуву глибини й бітів змішування в tpage
-static inline void Prim_AddFT4Raw(s32 x0, s32 y0, s32 x1, s32 y1, s32 x3, s32 y3, s32 x2, s32 y2,
-                                  s32 u0, s32 v0, s32 u1, s32 v1, s32 u3, s32 v3, s32 u2, s32 v2,
-                                  u16 tpage, u16 clut, s32 otz) {
+// Flat sprite (POLY_FT4) from screen-space vertices in winding order (0, 1, 3, 2) and corner UVs; flags & 1: texture is
+// multiplied by colour col (code 0x2E), otherwise no colour change (0x2F); recomputes the otz depth from the parameters
+// in the scratchpad (like Quad_DrawFT4) and moves it dz closer if it is not less than dz;
+// abr — blending bits in tpage (1 — B+F)
+// Плоский спрайт (POLY_FT4) за екранними вершинами в порядку обходу (0, 1, 3, 2) і UV кутів; flags & 1 — текстуру
+// множать на колір col (код 0x2E), інакше без зміни кольору (0x2F); глибину otz перераховує за параметрами в scratchpad
+// (як Quad_DrawFT4) і зсуває на dz ближче, якщо вона не менша за dz; abr — біти змішування в tpage (1 — B+F)
+static inline void Prim_AddFT4(s32 x0, s32 y0, s32 x1, s32 y1, s32 x3, s32 y3, s32 x2, s32 y2,
+                               s32 u0, s32 v0, s32 u1, s32 v1, s32 u3, s32 v3, s32 u2, s32 v2,
+                               u16 tpage, u16 clut, s32 flags, u32 col, s32 dz, s32 abr, s32 otz) {
     u32* p = (u32*)gDisp->primNext;
     u32* ot = gDisp->ot;
     u32* q;
     s32 sh;
     s32 i;
+    s32 near;
     s32 z;
 
     if ((u8*)p + 0x28 >= gPrimEnd) {
@@ -603,28 +595,34 @@ static inline void Prim_AddFT4Raw(s32 x0, s32 y0, s32 x1, s32 y1, s32 x3, s32 y3
         z >>= *(s32*)0x1F800000;
     }
     otz = CLAMP0(z, *(s32*)0x1F80001C);
+    near = otz >= dz;
+    otz -= -near & dz;
     q = (u32*)((otz << 2) + (u32)ot);
     p[0] = *q | 0x09000000;
-    p[1] = 0x2F000000;
+    if (flags & 1) {
+        p[1] = col | 0x2E000000;
+    } else {
+        p[1] = 0x2F000000;
+    }
     *q = (u32)p;
-    ((s16*)p)[4] = x0;
-    ((s16*)p)[5] = y0;
-    ((s16*)p)[8] = x1;
-    ((s16*)p)[9] = y1;
-    ((s16*)p)[0xC] = x2;
-    ((s16*)p)[0xD] = y2;
-    ((s16*)p)[0x10] = x3;
-    ((s16*)p)[0x11] = y3;
-    ((u8*)p)[0xC] = u0;
-    ((u8*)p)[0xD] = v0;
-    ((u8*)p)[0x14] = u1;
-    ((u8*)p)[0x15] = v1;
-    ((u8*)p)[0x1C] = u2;
-    ((u8*)p)[0x1D] = v2;
-    ((u8*)p)[0x24] = u3;
-    ((u8*)p)[0x25] = v3;
-    ((u16*)p)[0xB] = tpage;
-    ((u16*)p)[7] = clut;
+    ((PolyFT4*)p)->x0 = x0;
+    ((PolyFT4*)p)->y0 = y0;
+    ((PolyFT4*)p)->x1 = x1;
+    ((PolyFT4*)p)->y1 = y1;
+    ((PolyFT4*)p)->x2 = x2;
+    ((PolyFT4*)p)->y2 = y2;
+    ((PolyFT4*)p)->x3 = x3;
+    ((PolyFT4*)p)->y3 = y3;
+    ((PolyFT4*)p)->u0 = u0;
+    ((PolyFT4*)p)->v0 = v0;
+    ((PolyFT4*)p)->u1 = u1;
+    ((PolyFT4*)p)->v1 = v1;
+    ((PolyFT4*)p)->u2 = u2;
+    ((PolyFT4*)p)->v2 = v2;
+    ((PolyFT4*)p)->u3 = u3;
+    ((PolyFT4*)p)->v3 = v3;
+    ((PolyFT4*)p)->tpage = tpage | (abr << 5);
+    ((PolyFT4*)p)->clut = clut;
     p += 10;
     gDisp->primNext = (u8*)p;
 }
@@ -636,11 +634,11 @@ static inline s32 Recip31(s32 x) {
 // Dot product of an s32 vector and an s16 normal (4.12)
 // Скалярний добуток вектора s32 на нормаль s16 (4.12)
 static inline s32 Dot16(s32* d, s16* n) {
-    s32 x = Fix16_MulInl(d[0], n[0] << 4);
-    s32 y = Fix16_MulInl(d[1], n[1] << 4);
-    s32 z = Fix16_MulInl(d[2], n[2] << 4);
+    s32 r = Fix_MulInl(d[0], n[0] << 4);
 
-    return z + (y + x);
+    r += Fix_MulInl(d[1], n[1] << 4);
+    r += Fix_MulInl(d[2], n[2] << 4);
+    return r;
 }
 
 // 2^31 / (|d| / 2) with the sign of d
@@ -678,17 +676,15 @@ void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n) {
     s32 flag;
     Mat* m;
     TexRect* t;
-    s16* src;
     s32 dot;
     s32 i;
     s32 j;
-    s32 c;
     s32 otz;
+    s32 c;
 
-    src = &gSceneLight.dir.x;
-    v.v[1] = src[1];
-    v.v[0] = src[0];
-    v.v[2] = src[2];
+    v.v[0] = gSceneLight.dir.x;
+    v.v[1] = gSceneLight.dir.y;
+    v.v[2] = gSceneLight.dir.z;
     dot = Vec3_DotS(n, v.v);
     if (ABS(dot) <= 0xB503) {
         gte_ldopv1SV(n);
@@ -699,40 +695,41 @@ void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n) {
         gte_ldopv2SV(n);
         gte_op12();
         gte_stsv(&v);
-        Vec3S_CombineToS(n, v.v, v.v, Vec3S_Normalize(v.v), 0xB504);
+        Vec3S_Normalize(v.v);
+        Vec3S_CombineToS(n, v.v, v.v, 0xB504, 0xB504);
         dot = Vec3_DotS(n, v.v);
     }
     dot = InvHalf(dot);
     for (i = 0; i < 4; i++) {
         j = 3 - i;
-        d[2] = pos[2] - o->corner[j][2];
-        d[1] = pos[1] - o->corner[j][1];
         d[0] = pos[0] - o->corner[j][0];
-        Vec3_AddScaledS(o->corner[j], v.v, Fix16_MulInl(Dot16(d, n), dot), out[i]);
+        d[1] = pos[1] - o->corner[j][1];
+        d[2] = pos[2] - o->corner[j][2];
+        Vec3_AddScaledS(o->corner[j], v.v, Fix_MulInl(Dot16(d, n), dot), out[i]);
     }
     t = gTexRects;
     m = &gCams[b]->view;
     for (c = 0; c < 4; c++) {
+        SVec16* s;
+
         q.w[c][0] = out[c][0] >> 10;
         q.w[c][1] = out[c][1] >> 10;
         q.w[c][2] = out[c][2] >> 10;
-        q.sv[c].x = q.w[c][0] - gCams[b]->posK[0];
-        q.sv[c].y = q.w[c][1] - gCams[b]->posK[1];
-        q.sv[c].z = q.w[c][2] - gCams[b]->posK[2];
+        s = (SVec16*)&q + c + 12; // &q.sv[c]
+        s->x = q.w[c][0] - gCams[b]->posK[0];
+        s->y = q.w[c][1] - gCams[b]->posK[1];
+        s->z = q.w[c][2] - gCams[b]->posK[2];
     }
     gte_SetRotMatrixTransZero(m);
     otz = RotAverage4(&q.sv[0], &q.sv[1], &q.sv[3], &q.sv[2], &sxy[0], &sxy[1], &sxy[3], &sxy[2], &pp, &flag) << 2;
     if (otz < 0) {
         return;
     }
-    Prim_AddFT4Raw(((s16*)&sxy[0])[0], ((s16*)&sxy[0])[1], ((s16*)&sxy[1])[0], ((s16*)&sxy[1])[1],
-                   ((s16*)&sxy[2])[0], ((s16*)&sxy[2])[1], ((s16*)&sxy[3])[0], ((s16*)&sxy[3])[1],
-                   t->u, t->v, t->u + t->w - 1, t->v, t->u + t->w - 1, t->v + t->h - 1, t->u, t->v + t->h - 1,
-                   t->tpage, t->clut[0], otz);
+    Prim_AddFT4(((s16*)&sxy[0])[0], ((s16*)&sxy[0])[1], ((s16*)&sxy[1])[0], ((s16*)&sxy[1])[1],
+                ((s16*)&sxy[2])[0], ((s16*)&sxy[2])[1], ((s16*)&sxy[3])[0], ((s16*)&sxy[3])[1],
+                t->u, t->v, t->u + t->w - 1, t->v, t->u + t->w - 1, t->v + t->h - 1, t->u, t->v + t->h - 1,
+                t->tpage, t->clut[0], 0, 0, 0, 0, otz);
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/trackobj", Obj_DrawShadowQuad);
-#endif
 
 s32 func_80027028(TrackObj* o, s32 j) {
     return D_800537D8[o->unkB4].ent[j].unk0 != -1;
@@ -1032,71 +1029,6 @@ static inline s32 Fix12_MulInl(s32 a, s32 b) {
 
 extern u32 D_800536C4[]; // sprite colours / кольори спрайтів
 
-// Flat sprite (POLY_FT4) from screen-space vertices in winding order (0, 1, 3, 2) and corner UVs; flags & 1: texture is
-// multiplied by colour col (code 0x2E), otherwise no colour change (0x2F); recomputes the otz depth from the parameters
-// in the scratchpad (like Quad_DrawFT4) and moves it dz closer if it is not less than dz;
-// B+F blending (abr 1)
-// Плоский спрайт (POLY_FT4) за екранними вершинами в порядку обходу (0, 1, 3, 2) і UV кутів; flags & 1 — текстуру
-// множать на колір col (код 0x2E), інакше без зміни кольору (0x2F); глибину otz перераховує за параметрами в scratchpad
-// (як Quad_DrawFT4) і зсуває на dz ближче, якщо вона не менша за dz; змішування B+F (abr 1)
-static inline void Prim_AddFT4(s32 x0, s32 y0, s32 x1, s32 y1, s32 x3, s32 y3, s32 x2, s32 y2,
-                               s32 u0, s32 v0, s32 u1, s32 v1, s32 u3, s32 v3, s32 u2, s32 v2,
-                               u16 tpage, u16 clut, s32 flags, u32 col, s32 dz, s32 otz) {
-    u32* p = (u32*)gDisp->primNext;
-    u32* ot = gDisp->ot;
-    u32* q;
-    s32 sh;
-    s32 i;
-    s32 abr = 1;
-    s32 near;
-    s32 z;
-
-    if ((u8*)p + 0x28 >= gPrimEnd) {
-        p = PrimBuf_Alloc(p, 0x28);
-    }
-    z = otz;
-    if (*(s32*)0x1F800004 < 0x1000) {
-        sh = *(s32*)0x1F800000 + ((s8*)0x1F800018)[(z >> 11 > 0) + (z >> 12 > 0)];
-        i = CLAMP0(sh, 3);
-        z -= ((u16*)0x1F800006)[i] + *(s32*)0x1F800004;
-        z = ((u16*)0x1F80000E)[i] + (z >> sh);
-    } else {
-        z -= *(s32*)0x1F800004;
-        z >>= *(s32*)0x1F800000;
-    }
-    otz = CLAMP0(z, *(s32*)0x1F80001C);
-    near = otz >= dz;
-    otz -= -near & dz;
-    q = (u32*)((otz << 2) + (u32)ot);
-    p[0] = *q | 0x09000000;
-    if (flags & 1) {
-        p[1] = col | 0x2E000000;
-    } else {
-        p[1] = 0x2F000000;
-    }
-    *q = (u32)p;
-    ((PolyFT4*)p)->x0 = x0;
-    ((PolyFT4*)p)->y0 = y0;
-    ((PolyFT4*)p)->x1 = x1;
-    ((PolyFT4*)p)->y1 = y1;
-    ((PolyFT4*)p)->x2 = x2;
-    ((PolyFT4*)p)->y2 = y2;
-    ((PolyFT4*)p)->x3 = x3;
-    ((PolyFT4*)p)->y3 = y3;
-    ((PolyFT4*)p)->u0 = u0;
-    ((PolyFT4*)p)->v0 = v0;
-    ((PolyFT4*)p)->u1 = u1;
-    ((PolyFT4*)p)->v1 = v1;
-    ((PolyFT4*)p)->u2 = u2;
-    ((PolyFT4*)p)->v2 = v2;
-    ((PolyFT4*)p)->u3 = u3;
-    ((PolyFT4*)p)->v3 = v3;
-    ((PolyFT4*)p)->tpage = tpage | (abr << 5);
-    ((PolyFT4*)p)->clut = clut;
-    p += 10;
-    gDisp->primNext = (u8*)p;
-}
-
 s32 D_8005B530; // index of the vertex from which Model_DrawVertSprite takes the depth / індекс вершини, за якою Model_DrawVertSprite бере глибину
 
 // Rectangular sprite near a model vertex on screen by kind o->unk8 (6, 7, 8 — vertices 14, 4, 1, textures 3, 10, 4):
@@ -1160,7 +1092,7 @@ void Model_DrawVertSprite(TrackObj* o) {
     }
     Prim_AddFT4(x, y, x + size, y, x + size, y + h, x, y + h,
                 t->u, t->v, t->u + t->w - 1, t->v, t->u + t->w - 1, t->v + t->h - 1, t->u, t->v + t->h - 1,
-                t->tpage, t->clut[0], 0, 0, 0, z);
+                t->tpage, t->clut[0], 0, 0, 0, 1, z);
 }
 
 typedef struct {
@@ -1366,7 +1298,7 @@ void Model_DrawMidSprite(TrackObj* o) {
         t = &gTexRects[5];
         Prim_AddFT4(v[0].x, v[0].y, v[1].x, v[1].y, v[3].x, v[3].y, v[2].x, v[2].y,
                     t->u, t->v, t->u + t->w - 1, t->v, t->u + t->w - 1, t->v + t->h - 1, t->u, t->v + t->h - 1,
-                    t->tpage, t->clut[0], 1, 0x60, 3, z);
+                    t->tpage, t->clut[0], 1, 0x60, 3, 1, z);
     }
 }
 
@@ -2110,5 +2042,5 @@ void ObjNode_DrawSprite(TrackObj* o, Unk2AB14* e) {
     t = &gTexRects[e->tex];
     Prim_AddFT4(v[0].x, v[0].y, v[1].x, v[1].y, v[3].x, v[3].y, v[2].x, v[2].y,
                 t->u, t->v, t->u + t->w - 1, t->v, t->u + t->w - 1, t->v + t->h - 1, t->u, t->v + t->h - 1,
-                t->tpage, t->clut[0], 1, D_800536C4[e->col], 3, e->z);
+                t->tpage, t->clut[0], 1, D_800536C4[e->col], 3, 1, e->z);
 }
