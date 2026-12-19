@@ -57,8 +57,8 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   hot-plugging at any time; two control schemes for gamepads: Classic (the original layout) and Modern (analog
   stick steering, triggers for the throttle and the brake).
 
-**Status:** the game has not been played through to the end yet, but most likely it can be: 1702 of 1718 functions
-(99%) compile back into PS1 code byte-identical to the original, and the other 15 are close C drafts that may still
+**Status:** the game has not been played through to the end yet, but most likely it can be: 1703 of 1718 functions
+(99%) compile back into PS1 code byte-identical to the original, and the other 14 are close C drafts that may still
 differ in places. This is an alpha, so expect bugs.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
@@ -123,7 +123,7 @@ before). **Found a bug?** Open an issue and attach both logs.
 - the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - playing the game through to the end and fixing what turns up;
-- the full decompilation: matching the remaining 15 functions, so that all 1718 equal the original byte for byte.
+- the full decompilation: matching the remaining 14 functions, so that all 1718 equal the original byte for byte.
 
 ## Decompilation status
 
@@ -133,9 +133,9 @@ before). **Found a bug?** Open an issue and attach both logs.
 |---|---|---|
 | EXE (`SLUS_010.53`, game code) | 669 / 673 | 96.9% |
 | Overlay F (`RASHCDF.BIN`, frontend/menus) | 319 / 319 | 100.0% |
-| Overlay G (`RASHCDG.BIN`, race) | 517 / 528 | 90.2% |
+| Overlay G (`RASHCDG.BIN`, race) | 518 / 528 | 92.9% |
 | Overlay I (`RASHCDI.BIN`) | 197 / 197 | 100.0% |
-| **Total** | **1702 / 1717** | **94.1%** |
+| **Total** | **1703 / 1717** | **95.5%** |
 
 Every function that does not match yet still has equivalent C under `#ifdef NON_MATCHING` (the matching build
 uses the original assembly for it); the PC port compiles that C. See [STATUS.md](STATUS.md) for a short overview.
