@@ -67,7 +67,7 @@ typedef struct {
 } SaveFile;
 
 extern SaveFile* P32 gSaveFile; // memory card state and save file image / стан карти пам'яті й образ файлу збереження
-extern s32 D_8005ACAC;
+extern volatile s32 D_8005ACAC;
 s32 MemCard_IsBusy(void);
 void MemCard_VSyncHandler(void);
 void MemCard_CloseEvents(void);

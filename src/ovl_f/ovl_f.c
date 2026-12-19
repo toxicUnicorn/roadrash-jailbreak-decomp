@@ -4073,7 +4073,7 @@ void Menu_VSyncHandler(void) {
     } else {
         Frame_VSyncCb();
     }
-    (*(volatile s32*)&D_8005ACAC)++;
+    D_8005ACAC++;
     (*(volatile u32*)&D_80088C50)++;
     (*(volatile s32*)&D_80088C4C)++;
     if (D_80088C48 != 0) {
@@ -6814,7 +6814,7 @@ s32 Jukebox_Step(MenuScreen* p) {
 s32 MenuItem_GotoMappedBtn(MenuScreen* p) {
     s32 r = p->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     if (r == 0x7FFF) {
         MenuState* m = &gMenuState;
 
@@ -6852,7 +6852,7 @@ s32 Menu_CheckAnyKeySfx(MenuScreen* p) {
     s32 r;
     s32 i;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     r = 0;
     if (k == 0) {
         MenuState* g = &gMenuState;
@@ -6901,7 +6901,7 @@ s32 MenuItem_GotoMapped(MenuScreen* r) {
     s32 res = 0;
     s32 k = r->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     if (k == 0) {
         res = MS->flags % 2 == 0;
     }
@@ -6998,7 +6998,7 @@ s32 Menu_CheckAnyButton(MenuScreen* m) {
     }
     if (r == 0) {
         if (D_8005ACAC > 900) {
-            *(volatile s32*)&D_8005ACAC = 0;
+            D_8005ACAC = 0;
             MenuSfx_Play(3);
             r = 1;
             MS->next = (u16)m->parent;
@@ -7500,7 +7500,7 @@ s32 func_8006C06C(MenuScreen* p) {
     s32 r;
     s32 k = p->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     r = 0;
     if (k != 0) {
         u8* s;
@@ -7530,7 +7530,7 @@ s32 func_8006C124(MenuScreen* p) {
     s32 r;
     s32 k = p->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     r = 0;
     if (k != 0) {
         u8* s;
@@ -7560,7 +7560,7 @@ s32 func_8006C1DC(MenuScreen* p) {
     s32 r;
     s32 k = p->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     r = 0;
     if (k != 0) {
         r = 2;
@@ -7587,7 +7587,7 @@ s32 func_8006C290(MenuScreen* p) {
     s32 r;
     s32 k = p->timer;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     r = 0;
     if (k != 0) {
         MenuState* g = MS;
@@ -7620,7 +7620,7 @@ s32 Menu_ExitToGame(void) {
     MenuState* g;
     u16 fl;
 
-    *(volatile s32*)&D_8005ACAC = 0;
+    D_8005ACAC = 0;
     g = &gMenuState;
     fl = *(volatile u16*)&g->flags;
     if (fl & 1) {
@@ -12413,18 +12413,6 @@ typedef struct {
     /* 0x1C */ u32 size;
 } MenuResEnt;
 
-#ifdef NON_MATCHING
-// MenuRes_Load (F): 78 structural differences (2026-10-28, via Ghidra). The main one: in 9 copies of the inlined
-// MenuTex_Unhide the original does not hoist the D_8009DDE0 address and constant 0xEFFFFFFF out of the loop (our GCC
-// does); ids as a moving pointer gave 267→98, pool fields MenuState.pool/poolLeft (re-read after writing e->data) — 81.
-// Also: the shared tail `e->flags &= ~8` after the StrmCmd_Push retry (the original merges only sh) and the place of `r
-// = 0`.
-// Checked against asm 2026-12-14: the logic matches.
-// MenuRes_Load (F): 78 структурних розбіжностей (2026-10-28, з Ghidra). Головне — у 9 копіях вбудованого MenuTex_Unhide
-// оригінал не виносить адресу D_8009DDE0 і сталу 0xEFFFFFFF з циклу (наш GCC виносить); ids як рухомий покажчик дав
-// 267→98, поля пулу MenuState.pool/poolLeft (перечитування після запису e->data) — 81. Ще: спільний хвіст `e->flags &=
-// ~8` після повтору StrmCmd_Push (оригінал зливає лише sh) і місце `r = 0`.
-// Звірено з asm 2026-12-14: логіка збігається.
 extern s32 D_800892C4[];
 extern s32 D_800892FC[];
 extern s32 D_800893BC[];
@@ -12433,24 +12421,22 @@ extern s32 D_800895B8[];
 extern s32 D_8008969C[];
 void MenuStrm_Init(void);
 s32 StrmCmd_Push(StreamReq* r);
-
-// Clears bit 0x10000000 in the D_8009DDE0 entries for n images with identifiers ids (if they are in D_80088E0C)
-// Знімає біт 0x10000000 із записів D_8009DDE0 для n картинок з ідентифікаторами ids (якщо такі є в D_80088E0C)
-static inline void MenuTex_Unhide(s32* ids, s32 n) {
-    s32 i;
-    s32 k;
-
-    for (i = 0; i < n; i++, ids++) {
-        for (k = 0; k < 300; k++) {
-            if (D_80088E0C[k] == *ids) {
-                break;
-            }
-        }
-        if (k != 300) {
-            ((TexLoad*)(D_8009DDE0 + k * 0x24))->flags &= ~0x10000000;
-        }
+// Clears bit 0x10000000 in the D_8009DDE0 entries for images tbl[0..n) (if they are in D_80088E0C); works on the
+// variables of MenuRes_Load: k, j, d
+// Знімає біт 0x10000000 із записів D_8009DDE0 для картинок tbl[0..n) (якщо вони є в D_80088E0C); працює зі змінними
+// MenuRes_Load: k, j, d
+#define TEX_UNHIDE(tbl, n)                     \
+    for (k = 0; k < (n); k++) {                    \
+        for (j = 0; j < 300; j++) {                \
+            if (D_80088E0C[j] == (tbl)[k]) {       \
+                break;                             \
+            }                                      \
+        }                                          \
+        if (j != 300) {                            \
+            d = (TexLoad*)(D_8009DDE0 + j * 0x24); \
+            d->flags &= ~0x10000000;               \
+        }                                          \
     }
-}
 
 // Loads resource i from D_800897E4 (0 — number outside the table): nothing if it is already loaded or loading; type 5 —
 // menu sound (MenuStrm_Init), 6 — nothing; for type 2 (backgrounds), by subtype, first unhides the needed images and
@@ -12469,6 +12455,7 @@ s32 MenuRes_Load(s16 i, s32 b) {
     s32 size = 0;
     s32 fd;
     s32 res;
+    s32 k; s32 j; TexLoad* d;
 
     if (i < 37) {
         e = &((MenuResEnt*)D_800897E4)[i];
@@ -12487,11 +12474,11 @@ s32 MenuRes_Load(s16 i, s32 b) {
                 switch (e->sub) {
                     case 0x16:
                         if (MS->bgMain == 0x17) {
-                            MenuTex_Unhide(D_8008969C, 0x24);
+                            TEX_UNHIDE(D_8008969C, 0x24);
                             MenuRes_Unload(0xF, 1);
                         } else if (MS->bgMain == 4) {
-                            MenuTex_Unhide(D_800892C4, 5);
-                            MenuTex_Unhide(D_800892FC, 0xC);
+                            TEX_UNHIDE(D_800892C4, 5);
+                            TEX_UNHIDE(D_800892FC, 0xC);
                             MenuRes_Unload(8, 1);
                         }
                         MS->bgMain = 0x16;
@@ -12499,11 +12486,11 @@ s32 MenuRes_Load(s16 i, s32 b) {
                         break;
                     case 0x17:
                         if (MS->bgMain == 0x16) {
-                            MenuTex_Unhide(D_800895B8, 0x39);
+                            TEX_UNHIDE(D_800895B8, 0x39);
                             MenuRes_Unload(0x10, 1);
                         } else if (MS->bgMain == 4) {
-                            MenuTex_Unhide(D_800892C4, 5);
-                            MenuTex_Unhide(D_800892FC, 0xC);
+                            TEX_UNHIDE(D_800892C4, 5);
+                            TEX_UNHIDE(D_800892FC, 0xC);
                             MenuRes_Unload(8, 1);
                         }
                         MS->bgMain = 0x17;
@@ -12511,10 +12498,10 @@ s32 MenuRes_Load(s16 i, s32 b) {
                         break;
                     case 4:
                         if (MS->bgMain == 0x16) {
-                            MenuTex_Unhide(D_800895B8, 0x39);
+                            TEX_UNHIDE(D_800895B8, 0x39);
                             MenuRes_Unload(0x10, 1);
                         } else if (MS->bgMain == 0x17) {
-                            MenuTex_Unhide(D_8008969C, 0x24);
+                            TEX_UNHIDE(D_8008969C, 0x24);
                             MenuRes_Unload(0xF, 1);
                         }
                         MS->bgMain = 4;
@@ -12522,7 +12509,7 @@ s32 MenuRes_Load(s16 i, s32 b) {
                         break;
                     case 8:
                         if (MS->bgAlt == 0xE) {
-                            MenuTex_Unhide(D_800894D0, 6);
+                            TEX_UNHIDE(D_800894D0, 6);
                             MenuRes_Unload(0x13, 1);
                         }
                         MS->bgAlt = 8;
@@ -12530,7 +12517,7 @@ s32 MenuRes_Load(s16 i, s32 b) {
                         break;
                     case 0xE:
                         if (MS->bgAlt == 8) {
-                            MenuTex_Unhide(D_800893BC, 8);
+                            TEX_UNHIDE(D_800893BC, 8);
                             MenuRes_Unload(0xC, 1);
                         }
                         MS->bgAlt = 0xE;
@@ -12576,17 +12563,16 @@ s32 MenuRes_Load(s16 i, s32 b) {
             if (Cd_WaitIdle(2) != 0) {
                 D_8005ACAC = 0;
                 e->flags &= ~8;
-            } else if (StrmCmd_Push(&q) == res) {
+                goto end;
+            }
+            if (StrmCmd_Push(&q) == res) {
                 e->flags &= ~8;
-            } else {
-                goto ok;
+                goto end;
             }
-        } else {
-        ok:
-            if ((e->flags & 0x200) || b != 0) {
-                Cd_WaitIdle(2);
-                D_8005ACAC = 0;
-            }
+        }
+        if ((e->flags & 0x200) || b != 0) {
+            Cd_WaitIdle(2);
+            D_8005ACAC = 0;
         }
     } else {
         r = 0;
@@ -12594,9 +12580,6 @@ s32 MenuRes_Load(s16 i, s32 b) {
 end:
     return r;
 }
-#else
-INCLUDE_ASM("asm/ovl_f/nonmatchings/ovl_f", MenuRes_Load);
-#endif
 
 s32 func_80078BD8(s16* list, s32 b) {
     s32 r = 1;
@@ -12632,7 +12615,7 @@ s32 MenuRes_Unload(s16 i, s32 force) {
         e = &((MenuResEnt*)D_800897E4)[i];
         if (force != 0 || !(e->flags & 0x1000)) {
             Cd_WaitIdle(2);
-            *(volatile s32*)&D_8005ACAC = 0;
+            D_8005ACAC = 0;
             if (e->fd != -1) {
                 File_CloseFd(e->fd);
                 e->fd = -1;
