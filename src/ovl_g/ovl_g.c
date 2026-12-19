@@ -26921,27 +26921,8 @@ static inline s32 SignBy(s32 v, s32 d) {
     return v;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches (block by block, including jump tables jtbl_8005B8F8/B910/B930).
-// Coll_Step (G): 1148 mismatched lines by GNU diff of normalized opcodes (2026-10-29, sketch from Ghidra; the
-// structural opdiff measure is unstable here: it jumps by hundreds from a single instruction). The call order matches
-// completely. Node lookup in a cell (Grid_Find) and choosing the lowest id (Grid_Next) are inlined functions in the
-// original: corners c[0..3] and the o/cur pair on the stack, addresses passed in registers (sp+0x20…0x2C,
-// sp+0x30/0x34). Remaining: frame 104 instead of 112 (in the original the first-phase node counter shares slot sp+0x20
-// with c[0] and there are more spills), the build is ~90 instructions longer, so the jump tables are 8 bytes shorter
-// and everything shifts. D_800CCE48 is addressed here from D_800CCE38 + 0x10 because HitRec is declared below in
-// ovl_g.c; when moving to src the declaration must be moved up.
-// Звірено з asm 2026-12-14: логіка збігається (поблоково, зокрема таблиці переходів jtbl_8005B8F8/B910/B930). Coll_Step
-// (G): 1148 розбіжних рядків за GNU diff нормалізованих опкодів (2026-10-29, нарис з Ghidra; структурна міра opdiff тут
-// нестійка — стрибає на сотні від однієї інструкції). Порядок викликів збігається повністю. Пошук вузла в клітинці
-// (Grid_Find) і вибір найменшого id (Grid_Next) в оригіналі — вбудовані функції: кути c[0..3] і пара o/cur на стеку,
-// адреси передано в регістрах (sp+0x20…0x2C, sp+0x30/0x34). Лишилось: кадр 104 замість 112 (в оригіналі лічильник
-// вузлів першої фази ділить слот sp+0x20 з c[0] і більше вивантажень на стек), збірка довша на ~90 інструкцій, через що
-// таблиці переходів коротші на 8 байтів і все зсувається. D_800CCE48 тут адресовано від D_800CCE38 + 0x10, бо HitRec
-// оголошено нижче в ovl_g.c; під час перенесення в src оголошення треба підняти.
 extern s32 D_800CCF98[2];
 extern s32 D_800CCFA0[2];
-extern u8 D_800CD0B0[48][24];
 extern s32 D_800CCA8C[];
 extern s32 D_800CCF68;
 extern u32 D_800CCF70[];
@@ -26962,70 +26943,71 @@ void Racer_HitRumble(Racer* r, Racer* a, s32 b, s32 c, s32 d);
 void Racer_CollideGround(Racer* r);
 void Coll_ProcessTable(void);
 s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode);
-#define D_800CCE48_ADDR ((u8*)&D_800CCE38 + 0x10)
 
-// Cell of the 24×24 grid (per player) for point p: from the origin D_800CCF98/D_800CCFA0 of the first player, and
-// outside his square in two-player mode from the second one, in the lower half of the grid (rows 24–47)
-// Клітинка сітки 24×24 (на гравця) для точки p: від початку D_800CCF98/D_800CCFA0 першого гравця, а поза його квадратом
-// у грі вдвох — від другого, у нижній половині сітки (рядки 24–47)
-#define GRID_CELL(p, cx, cz)                                                                                           \
-    cx = ((((s32*)(p))[0] - D_800CCF98[0]) >> 21) + 11;                                                                \
-    cz = ((((s32*)(p))[2] - D_800CCFA0[0]) >> 21) + 11;                                                                \
-    if (gGameState->numPlayers != 1 && (cx >= 24 || (u32)cz >= 24)) {                                                       \
-        cx = ((((s32*)(p))[0] - D_800CCF98[1]) >> 21) + 11;                                                            \
-        cz = ((((s32*)(p))[2] - D_800CCFA0[1]) >> 21) + 11;                                                            \
-        cz += 24 << (cz >> 31);                                                                                        \
+// Cell (cx, cz) of the 24x24 grid (per player) for point (x, z): from the origin D_800CCF98/D_800CCFA0 of the first
+// player, and outside his square in two-player mode from the second one, in the lower half of the grid (rows 24-47)
+// Клітинка (cx, cz) сітки 24x24 (на гравця) для точки (x, z): від початку D_800CCF98/D_800CCFA0 першого гравця, а поза
+// його квадратом у грі вдвох - від другого, у нижній половині сітки (рядки 24-47)
+#define GRID_CELL(cx, cz, x, z)                                            \
+    cx = ((x - D_800CCF98[0]) >> 21) + 11;                                 \
+    cz = ((z - D_800CCFA0[0]) >> 21) + 11;                                 \
+    if (gGameState->numPlayers != 1 && ((u32)cx >= 24 || (u32)cz >= 24)) { \
+        cx = ((x - D_800CCF98[1]) >> 21) + 11;                             \
+        cz = ((z - D_800CCFA0[1]) >> 21) + 11;                             \
+        cz += 24 << (cz >> 31);                                            \
     }
+#define GRID_IN(cx, cz) ((u32)cx < 24 && (u32)cz < (u32)(24 << (gGameState->numPlayers - 1)))
 
 // The first node after its own (id) in the cell of point p; 0x80: the point is outside the grid
-// Перший вузол після власного (id) у клітинці точки p; 0x80 — точка поза сіткою
+// Перший вузол після власного (id) у клітинці точки p; 0x80 - точка поза сіткою
 static inline void Grid_Find(s32* p, u32 id, u32* out) {
-    u32 cx;
+    s32 x = p[0];
+    s32 z = p[2];
+    s32 cx;
     s32 cz;
     u32 n;
 
-    GRID_CELL(p, cx, cz)
-    if (cx < 24 && (u32)cz < (u32)(24 << (gGameState->numPlayers - 1))) {
+    GRID_CELL(cx, cz, x, z)
+    if (GRID_IN(cx, cz)) {
         n = D_800CD0B0[cz][cx];
-        while (n != 0x80 && D_800CCFA8[n * 2 + 1] != id) {
-            n = D_800CCFA8[n * 2];
+        while (n != 0x80 && GRID_NODES[n].id != id) {
+            n = GRID_NODES[n].next;
         }
-        *out = D_800CCFA8[n * 2];
+        n = GRID_NODES[n].next;
     } else {
-        *out = 0x80;
+        n = 0x80;
     }
+    *out = n;
 }
 
-// Four corners of the object's rectangle (p: 4 points of 0xC bytes each)
-// Чотири кути прямокутника об'єкта (p — 4 точки по 0xC байтів)
-#define GRID_FIND4(p, id)                                                                                              \
-    Grid_Find((s32*)(p), id, &c[0]);                                                                                   \
-    Grid_Find((s32*)(p) + 3, id, &c[1]);                                                                               \
-    Grid_Find((s32*)(p) + 6, id, &c[2]);                                                                               \
-    Grid_Find((s32*)(p) + 9, id, &c[3]);
+// The same for the four corners of the object's rectangle (p: 4 points of 0xC bytes each)
+// Те саме для чотирьох кутів прямокутника об'єкта (p - 4 точки по 0xC байтів)
+static inline void Grid_Find4(s32* p, u32 id, u32* a, u32* b, u32* c, u32* d) {
+    Grid_Find(p, id, a);
+    Grid_Find(p + 3, id, b);
+    Grid_Find(p + 6, id, c);
+    Grid_Find(p + 9, id, d);
+}
 
-#define NODE_ID(k) D_800CCFA8[(k) * 2 + 1]
-#define NODE_NEXT(k) D_800CCFA8[(k) * 2]
-#define MIN_ID(a, b) ((a) + (((b) - (a)) & ((s32)((b) - (a)) >> 31)))
+static inline u8* Obj_ById(u16 id) {
+    return (u8*)gRacerList[id >> 5].first + gRacerList[id >> 5].stride * (id & 0x1F);
+}
 
-// The lowest id among the heads of the four lists c (sentinel 0x80 has id 0xFF) goes to *cur, its object to *out;
-// returns the object's position
-// Найменший id серед голів чотирьох списків c (вартовий 0x80 має id 0xFF) — у *cur, його об'єкт — у *out; повертає
-// позицію об'єкта
-static inline s32* Grid_Next(u32* c, u32* cur, u8* P32* out) {
-    u32 id;
-    u8* o;
+static inline u8* Pool_ById(u16 id) {
+    return (u8*)gPoolObj118.items + (id & 0x1F) * 0x118;
+}
+
+// The object with the given id goes to *out, the id itself to *cur; returns the object's position
+// Об'єкт за номером id - у *out, сам номер - у *cur; повертає позицію об'єкта
+static inline s32* Grid_Locate(u32 id, u8* P32* out, u32* cur) {
     s32* q;
-    RacerList* l;
+    u8* o;
 
-    id = MIN_ID(NODE_ID(c[0]), NODE_ID(c[1]));
-    id = MIN_ID(id, MIN_ID(NODE_ID(c[2]), NODE_ID(c[3])));
     if ((id >> 5) != 6) {
-        l = &gRacerList[id >> 5];
-        o = (u8*)l->first + l->stride * (id & 0x1F);
+        o = Obj_ById(id);
         q = (s32*)(o + 0xB8);
     } else {
-        o = (u8*)gPoolObj118.items + (id & 0x1F) * 0x118;
+        o = Pool_ById(id);
         q = (s32*)(o + 0xC);
     }
     *out = o;
@@ -27033,42 +27015,84 @@ static inline s32* Grid_Next(u32* c, u32* cur, u8* P32* out) {
     return q;
 }
 
-// Next neighbor o (id: cur) and the approximate planar distance d to it from r: max + min / 2
-// Наступний сусід o (id — cur) і наближена відстань d до нього в площині від r: max + min / 2
-#define GRID_NEXT(r)                                                                                                   \
-    q = Grid_Next(c, &cur, &o);                                                                                        \
-    dx = q[0] - *(s32*)((r) + 0xB8);                                                                                   \
-    dz = q[2] - *(s32*)((r) + 0xC0);                                                                                   \
-    dx = ABS(dx);                                                                                                      \
-    dz = ABS(dz);                                                                                                      \
-    mn = dz;                                                                                                           \
-    if (dx < dz) {                                                                                                     \
-        mn = dx;                                                                                                       \
-    }                                                                                                                  \
-    d = dx + dz - mn / 2;
+// Whether racer r is in a hard collision: hit kind 0x1E0 in 0x238 and (bit 0x200000 or |0x28C| > 0xB2B8)
+// Чи гонщик r у сильному зіткненні: вид удару 0x1E0 у 0x238 і (біт 0x200000 або |0x28C| > 0xB2B8)
+static inline s32 Racer_IsHardHit(u8* r) {
+    s32 res = 0;
 
-// Removes node cur from the list heads where it is
-// Знімає вузол cur з голів списків, де він стоїть
-#define GRID_ADVANCE()                                                                                                 \
-    if (NODE_ID(c[0]) == cur) {                                                                                        \
-        c[0] = NODE_NEXT(c[0]);                                                                                        \
-    }                                                                                                                  \
-    if (NODE_ID(c[1]) == cur) {                                                                                        \
-        c[1] = NODE_NEXT(c[1]);                                                                                        \
-    }                                                                                                                  \
-    if (NODE_ID(c[2]) == cur) {                                                                                        \
-        c[2] = NODE_NEXT(c[2]);                                                                                        \
-    }                                                                                                                  \
-    if (NODE_ID(c[3]) == cur) {                                                                                        \
-        c[3] = NODE_NEXT(c[3]);                                                                                        \
+    if ((*(u32*)(r + 0x238) & 0x1E0) && ((*(u32*)(r + 0x238) & 0x200000) || ABS(*(s32*)(r + 0x28C)) > 0xB2B8)) {
+        res = 1;
+    }
+    return res;
+}
+
+// Collision range of object r: *base, and 0xA0000 more while 0x184 has bit 0 or 0x174 is set and 0x188 is not 4
+// Дальність зіткнень об'єкта r: *base і ще 0xA0000, поки у 0x184 стоїть біт 0 або 0x174 ненульове, а 0x188 не 4
+static inline s32 Coll_Range(u8* r, s32* base) {
+    s32 far = 0;
+
+    if ((*(u32*)(r + 0x184) & 1) || (*(s32*)(r + 0x174) != 0 && *(s16*)(r + 0x188) != 4)) {
+        far = 1;
+    }
+    return *base + (-far & 0xA0000);
+}
+
+// The macros below work on the variables of Coll_Step: c0..c3 are the heads of the four lists, o and cur the current
+// neighbor and its id, r the object, d the distance
+// Макроси нижче працюють зі змінними Coll_Step: c0..c3 - голови чотирьох списків, o і cur - поточний сусід і його
+// номер, r - об'єкт, d - відстань
+#define GRID_ANY() (c0 != 0x80 || c1 != 0x80 || c2 != 0x80 || c3 != 0x80)
+
+// Next neighbor: the lowest id among the four heads (the sentinel 0x80 has id 0xFF); d = the approximate planar distance
+// to it: max + min / 2
+// Наступний сусід: найменший номер серед чотирьох голів (вартовий 0x80 має номер 0xFF); d - наближена відстань до нього
+// в площині: max + min / 2
+#define GRID_NEXT()                            \
+    {                                          \
+        s32* q;                                \
+        s32 dx;                                \
+        s32 dz;                                \
+        s32 id0;                               \
+        s32 id1;                               \
+        s32 diff;                              \
+                                               \
+        id0 = GRID_NODES[c0].id;               \
+        id1 = GRID_NODES[c1].id;               \
+        diff = id1 - id0;                      \
+        id0 += diff & (diff >> 31);            \
+        id1 = GRID_NODES[c2].id;               \
+        diff = GRID_NODES[c3].id - id1;        \
+        id1 += diff & (diff >> 31);            \
+        diff = id1 - id0;                      \
+        id0 += diff & (diff >> 31);            \
+        q = Grid_Locate(id0, &o, &cur);        \
+        dx = q[0] - *(s32*)(r + 0xB8);         \
+        dz = q[2] - *(s32*)(r + 0xC0);         \
+        dx = ABS(dx);                          \
+        dz = ABS(dz);                          \
+        d = dx + dz - (dx < dz ? dx : dz) / 2; \
     }
 
-#define GRID_ANY() (c[0] != 0x80 || c[1] != 0x80 || c[2] != 0x80 || c[3] != 0x80)
-
-// Whether racer r is in a hard collision: hit kind 0x1E0 in 0x238 and (bit 0x200000 or |speed 0x28C| > 0xB2B8)
-// Чи гонщик r у сильному зіткненні: вид удару 0x1E0 у 0x238 і (біт 0x200000 або |швидкість 0x28C| > 0xB2B8)
-#define HARD_HIT(r)                                                                                                    \
-    ((*(u32*)((r) + 0x238) & 0x1E0) && ((*(u32*)((r) + 0x238) & 0x200000) || ABS(*(s32*)((r) + 0x28C)) > 0xB2B8))
+// Moves past node cur in the lists where it is at the head
+// Минає вузол cur у тих списках, де він стоїть першим
+#define GRID_ADVANCE()                \
+    {                                 \
+        GridNode* nodes = GRID_NODES; \
+        u32 id_ = cur;                \
+                                      \
+        if (nodes[c0].id == id_) {    \
+            c0 = nodes[c0].next;      \
+        }                             \
+        if (nodes[c1].id == id_) {    \
+            c1 = nodes[c1].next;      \
+        }                             \
+        if (nodes[c2].id == id_) {    \
+            c2 = nodes[c2].next;      \
+        }                             \
+        if (nodes[c3].id == id_) {    \
+            c3 = nodes[c3].next;      \
+        }                             \
+    }
 
 // Per-frame collision grid (dt in D_800CCE38). Resets grid D_800CD0B0 (48×24 list heads, 0x80 is empty) and enters into
 // it nodes D_800CCFA8 {next, id} for the points of active objects of groups 6..0 of list gRacerList (id is group << 5 |
@@ -27078,7 +27102,7 @@ static inline s32* Grid_Next(u32* c, u32* cur, u8* P32* out) {
 // for each object of groups 0–4 walks the four lists of its corners together (in increasing id order, starting after
 // its own node): for neighbors closer than D_800CCA8C[group] (0xA0000 more in state 0x184 bit 0 or 0x174 with 0x188 ≠
 // 4) calls the collision handler for the group pair; group 0 first goes separately only with racers (Coll_RacerPair or
-// the one-sided func_800B09C4 by HARD_HIT and the owner's zero 0x220). After the group 0 pass, Coll_ProcessTable
+// the one-sided func_800B09C4 by Racer_IsHardHit and the owner's zero 0x220). After the group 0 pass, Coll_ProcessTable
 // processes the table
 // Сітка зіткнень кадру (dt — у D_800CCE38). Скидає сітку D_800CD0B0 (48×24 голів списків, 0x80 — порожньо) і заносить у
 // неї вузли D_800CCFA8 {наступний, id} для точок активних об'єктів груп 6..0 списку gRacerList (id — група << 5 |
@@ -27088,52 +27112,46 @@ static inline s32* Grid_Next(u32* c, u32* cur, u8* P32* out) {
 // об'єкта груп 0–4 обходить разом чотири списки його кутів (за зростанням id, починаючи після власного вузла): для
 // сусідів ближчих за D_800CCA8C[група] (на 0xA0000 більше в стані 0x184 біт 0 або 0x174 при 0x188 ≠ 4) викликає
 // обробник зіткнення за парою груп; група 0 спершу проходить окремо лише з гонщиками (Coll_RacerPair або однобічний
-// func_800B09C4 за HARD_HIT і нульовим 0x220 власника). Після обходу групи 0 таблицю обробляє Coll_ProcessTable
+// func_800B09C4 за Racer_IsHardHit і нульовим 0x220 власника). Після обходу групи 0 таблицю обробляє Coll_ProcessTable
 void Coll_Step(s32 dt) {
-    u8* r;
-    s32* p;
-    RacerList* l;
+    s32* p = NULL;
+    s16 nv[3];
+    u32 c0;
+    u32 c1;
+    u32 c2;
+    u32 c3;
     u8* P32 o;
-    s32* q;
-    u32 c[4];
-    u32 cx;
-    s32 cz;
-    u32 n;
     u32 cur;
-    s32 dx;
-    s32 dz;
-    s32 mn;
-    s32 d;
-    s32 range;
-    s32 g;
+    RacerList* l;
+    u8* r;
     s32 i;
+    s32 g;
     s32 j;
-    s32 k = 1;
-    s32 cnt;
+    s32 k;
+    u32 id;
+    s32 range;
     s32 a;
     s32 b;
-    u16 id;
-    s16 nv[3];
+    s32 d;
 
+    c0 = 0;
     D_800CCE38 = dt;
+    j = 0x80808080;
     for (i = 0; i < 0x30; i++) {
-        ((u32*)D_800CD0B0[i])[0] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[1] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[2] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[3] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[4] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[5] = 0x80808080;
+        ((u32*)D_800CD0B0[i])[0] = j;
+        ((u32*)D_800CD0B0[i])[1] = j;
+        ((u32*)D_800CD0B0[i])[2] = j;
+        ((u32*)D_800CD0B0[i])[3] = j;
+        ((u32*)D_800CD0B0[i])[4] = j;
+        ((u32*)D_800CD0B0[i])[5] = j;
     }
-    D_800CCF98[0] = *(s32*)((u8*)gPlayer1Racer + 0xB8) + 0xF0000;
-    D_800CCFA0[0] = *(s32*)((u8*)gPlayer1Racer + 0xC0) + 0xF0000;
+    D_800CCF98[0] = gPlayer1Racer->x + 0xF0000;
+    D_800CCFA0[0] = gPlayer1Racer->z + 0xF0000;
     if (gGameState->numPlayers >= 2) {
-        D_800CCF98[1] = *(s32*)((u8*)gPlayer2Racer + 0xB8) + 0xF0000;
-        D_800CCFA0[1] = *(s32*)((u8*)gPlayer2Racer + 0xC0) + 0xF0000;
+        D_800CCF98[1] = gPlayer2Racer->x + 0xF0000;
+        D_800CCFA0[1] = gPlayer2Racer->z + 0xF0000;
     }
-
-    p = NULL;
-    cnt = 0;
-    for (g = 6; g >= 0; g--, k = 4) {
+    for (g = 6, k = 1; g >= 0; g--, k = 4) {
         l = &gRacerList[g];
         if (*l->count == 0) {
             continue;
@@ -27141,8 +27159,9 @@ void Coll_Step(s32 dt) {
         if (g != 6) {
             p = (s32*)((u8*)l->first + 0xC4);
         }
+        i = *l->lastIndex;
         r = (u8*)l->first;
-        for (i = *l->lastIndex; i >= 0; i--, r += l->stride, p = (s32*)((u8*)p + l->stride)) {
+        for (; i >= 0; i--, r += l->stride, p = (s32*)((u8*)p + l->stride)) {
             if (g == 1 && *(u32*)(r + 0x25C) < 2) {
                 continue;
             }
@@ -27151,19 +27170,23 @@ void Coll_Step(s32 dt) {
                 if (id == 0 || *(s16*)(r + 0x94) == 0) {
                     continue;
                 }
-                if (*(s32*)(r + 8) != 1) {
-                    p = (s32*)(r + 0x18);
-                    k = 4;
-                } else {
+                if (*(s32*)(r + 8) == 1) {
                     p = (s32*)(r + 0xC);
                     k = 1;
+                } else {
+                    p = (s32*)(r + 0x18);
+                    k = 4;
                 }
             } else {
                 id = *(u16*)(r + 0xAC);
                 if (*(s16*)(r + 0x140) == 0) {
                     continue;
                 }
-                if (g == 0) {
+                if (g != 0) {
+                    if (id == 0) {
+                        continue;
+                    }
+                } else {
                     a = 0;
                     *(u32*)(r + 0x238) &= ~0x02000000;
                     if (*(s32*)(r + 0x268) != 0 || *(s32*)(r + 0x2A4) != 0) {
@@ -27171,20 +27194,23 @@ void Coll_Step(s32 dt) {
                     }
                     *(u32*)(r + 0x228) = 0;
                     *(u32*)(r + 0x238) |= a << 24;
-                } else if (id == 0) {
-                    continue;
                 }
             }
             for (j = 0; j != k; j++) {
-                GRID_CELL(p + j * 3, cx, cz)
-                if (cx < 24 && (u32)cz < (u32)(24 << (gGameState->numPlayers - 1))) {
-                    n = D_800CD0B0[cz][cx];
-                    if (n == 0x80 || NODE_ID(n) != id) {
-                        NODE_NEXT(cnt) = n;
-                        NODE_ID(cnt) = id;
-                        D_800CD0B0[cz][cx] = cnt;
-                        cnt++;
-                        if (cnt == 0x80) {
+                s32 x = p[j * 3];
+                s32 z = p[j * 3 + 2];
+                s32 cx;
+                s32 cz;
+
+                GRID_CELL(cx, cz, x, z)
+                if (GRID_IN(cx, cz)) {
+                    u8* cell = &((u8*)D_800CD0B0)[cx + cz * 24];
+
+                    if (*cell == 0x80 || GRID_NODES[*cell].id != id) {
+                        GRID_NODES[c0].next = *cell;
+                        GRID_NODES[c0].id = id;
+                        *cell = c0;
+                        if (++c0 == 0x80) {
                             goto full;
                         }
                     }
@@ -27193,11 +27219,11 @@ void Coll_Step(s32 dt) {
         }
     }
 full:
-    if (cnt == 0) {
+    if (c0 == 0) {
         return;
     }
     D_800CCF68 = 0;
-    Mem_Set32(D_800CCE48_ADDR, 0, 0x120);
+    Mem_Set32((u8*)&D_800CCE38 + 0x10, 0, 0x120);
     D_800CCF70[0] = D_800CCF78[0];
     D_800CCF70[1] = D_800CCF78[1];
     D_800CCF78[0] = 1;
@@ -27205,9 +27231,6 @@ full:
     D_800CCF80 = 0;
     D_800CCF90 = 0;
     Mem_Set32(D_800CCF88, 0, 8);
-
-    // Racer vs racer
-    // Гонщик з гонщиком
     l = gRacerList;
     if (*l->count != 0) {
         p = (s32*)((u8*)l->first + 0xC4);
@@ -27218,56 +27241,59 @@ full:
             }
             range = D_800CCA8C[0];
             id = *(u16*)(r + 0xAC);
-            GRID_FIND4(p, id)
+            Grid_Find4(p, id, &c0, &c1, &c2, &c3);
             while (GRID_ANY()) {
-                GRID_NEXT(r)
+                GRID_NEXT();
                 if (d < range && (cur >> 5) == 0) {
-                    a = 0;
-                    if (HARD_HIT(r)) {
-                        a = 1;
-                    }
-                    b = 0;
-                    if (HARD_HIT(o)) {
-                        b = 1;
-                    }
-                    if ((!b && a) || *(s16*)(*(u8* P32*)(r + 0x354) + 0x220) == 0) {
+                    a = Racer_IsHardHit(r);
+                    b = Racer_IsHardHit(o);
+                    if ((!b && (a & 1)) || *(u16*)(*(u8* P32*)(r + 0x354) + 0x220) == 0) {
                         func_800B09C4(o, r + 0xAC);
-                    } else if ((!a && b) || *(s16*)(*(u8* P32*)(o + 0x354) + 0x220) == 0) {
+                    } else if ((!a && (b & 1)) || *(u16*)(*(u8* P32*)(o + 0x354) + 0x220) == 0) {
                         func_800B09C4(r, o + 0xAC);
                     } else {
                         Coll_RacerPair(r, o, 0);
                     }
                 }
-                GRID_ADVANCE()
+                GRID_ADVANCE();
             }
         }
     }
-
-    // Each group vs everything nearby
-    // Кожна група з усім, що поруч
-    for (g = 0, l = gRacerList; g < 5; g++, l++) {
+    for (g = 0; g < 5; g++) {
+        l = &gRacerList[g];
         if (*l->count == 0) {
             continue;
         }
+        p = (s32*)((u8*)l->first + 0xC4);
         r = (u8*)l->first;
-        p = (s32*)(r + 0xC4);
         for (i = *l->lastIndex; i >= 0; i--, r += l->stride, p = (s32*)((u8*)p + l->stride)) {
             if (*(s16*)(r + 0x140) == 0 || (g != 0 && *(u16*)(r + 0xAC) == 0) ||
                 (g == 1 && *(u32*)(r + 0x25C) < 2)) {
                 continue;
             }
-            a = 0;
-            if ((*(u32*)(r + 0x184) & 1) || (*(s32*)(r + 0x174) != 0 && *(s16*)(r + 0x188) != 4)) {
-                a = 1;
-            }
-            range = D_800CCA8C[g];
+
+            range = Coll_Range(r, &D_800CCA8C[g]);
             id = *(u16*)(r + 0xAC);
-            range += -a & 0xA0000;
+            // The values set here are not used: the original has no code for these checks, but they change what the
+            // compiler moves out of the loop
+            // Записані тут значення не використано: коду для цих перевірок в оригіналі немає, але від них залежить, що
+            // компілятор виносить із циклу
+            d = D_800CCA8C[g] / 10;
+            if (r == NULL) {
+                d = 0;
+            }
+            if (p == NULL) {
+                d = 0;
+            }
+            if (i < 0) {
+                d = 0;
+            }
             switch (g) {
             case 0:
-                GRID_FIND4(p, id)
+                RODATA_PAD();
+                Grid_Find4(p, id, &c0, &c1, &c2, &c3);
                 while (GRID_ANY()) {
-                    GRID_NEXT(r)
+                    GRID_NEXT();
                     if (d < range) {
                         switch (cur >> 5) {
                         case 0:
@@ -27308,37 +27334,33 @@ full:
                             break;
                         }
                     }
-                    GRID_ADVANCE()
+                    GRID_ADVANCE();
                 }
-                k = Racer_CollideEdges(r, (*(u32*)(r + 0x238) & 0x600) != 0);
+                a = Racer_CollideEdges(r, (*(u32*)(r + 0x238) & 0x600) != 0);
                 if (*(u8* P32*)(r + 0x358) != NULL &&
-                    ((k & 1) != ((k & 2) >> 1) || (k == 0 && ((*(s32*)(r + 0x184) >> 20) & 0xF)))) {
+                    ((a & 1) != ((a & 2) >> 1) || (a == 0 && ((*(s32*)(r + 0x184) >> 20) & 0xF)))) {
                     Racer_CollideEdges(*(u8* P32*)(r + 0x358), (*(u32*)(r + 0x238) & 0x600) != 0);
                 }
                 if ((*(u32*)(r + 0x238) & 0x600) && !(*(u32*)(r + 0x234) & 0x800000)) {
                     Racer_CollideGround(r);
-                } else {
-                    if ((*(u32*)(r + 0x234) & 0x400000) && !(*(u32*)(r + 0x238) & 0xF) &&
-                        Racer_CollideObstacle(r, r + 0xAC, (s16*)(r + 0x334), 4)) {
-                        Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), (*(u32*)(r + 0x234) & 0xE) ? 0x11 : 3,
-                                      0);
-                        if (*(u16*)(r + 0xAC) < gGameState->numPlayers &&
-                            *(u32*)(*(u8* P32*)(r + 0x354) + 0x25C) < 2 && D_8005B220 == 0) {
-                            Racer_HitRumble(r, NULL, *(s32*)(r + 0x1E0), 0x165A1C, 1);
-                        }
+                } else if ((*(u32*)(r + 0x234) & 0x400000) && !(*(u32*)(r + 0x238) & 0xF) &&
+                           Racer_CollideObstacle(r, r + 0xAC, (s16*)(r + 0x334), 4)) {
+                    Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), (*(u32*)(r + 0x234) & 0xE) ? 0x11 : 3, 0);
+                    if (*(u16*)(r + 0xAC) < gGameState->numPlayers && *(u32*)(*(u8* P32*)(r + 0x354) + 0x25C) < 2 &&
+                        D_8005B220 == 0) {
+                        Racer_HitRumble(r, NULL, *(s32*)(r + 0x1E0), 0x165A1C, 1);
                     }
                 }
                 break;
             case 1:
+                RODATA_PAD();
                 if (*(u32*)(r + 0x25C) < 2) {
                     break;
                 }
-                // then as group 2
-                // далі як група 2
             case 2:
-                GRID_FIND4(p, id)
+                Grid_Find4(p, id, &c0, &c1, &c2, &c3);
                 while (GRID_ANY()) {
-                    GRID_NEXT(r)
+                    GRID_NEXT();
                     if (d < range) {
                         switch (cur >> 5) {
                         case 1:
@@ -27357,7 +27379,7 @@ full:
                             break;
                         }
                     }
-                    GRID_ADVANCE()
+                    GRID_ADVANCE();
                 }
                 Racer_CollideEdges(r, (*(u32*)(r + 0x228) >> 30) & 1);
                 if ((*(u32*)(r + 0x228) & 0xC0000000) == 0x40000000 &&
@@ -27366,34 +27388,42 @@ full:
                 }
                 break;
             case 3:
-                GRID_FIND4(p, id)
+                Grid_Find4(p, id, &c0, &c1, &c2, &c3);
                 while (GRID_ANY()) {
-                    GRID_NEXT(r)
+                    GRID_NEXT();
                     if (d < range) {
-                        if ((cur >> 5) == 3) {
+                        switch (cur >> 5) {
+                        case 3:
                             func_800B2D44((s32)r, (s32)o);
-                        } else if ((cur >> 5) == 4) {
+                            break;
+                        case 4:
                             func_800B2D88(r, o);
+                            break;
                         }
                     }
-                    GRID_ADVANCE()
+                    GRID_ADVANCE();
                 }
                 break;
             case 4:
                 if (*(s32*)(r + 0x1E0) == 0) {
                     break;
                 }
-                GRID_FIND4(p, id)
+                Grid_Find4(p, id, &c0, &c1, &c2, &c3);
                 while (GRID_ANY()) {
-                    GRID_NEXT(r)
+                    GRID_NEXT();
                     if (d < range) {
-                        if ((cur >> 5) == 5) {
+                        switch (cur >> 5) {
+                        case 4:
+                            break;
+                        case 5:
                             Coll_Grp4Object(r, o + 0xAC);
-                        } else if ((cur >> 5) == 6) {
+                            break;
+                        case 6:
                             Coll_Grp4Object(r, o);
+                            break;
                         }
                     }
-                    GRID_ADVANCE()
+                    GRID_ADVANCE();
                 }
                 Racer_CollideEdges(r, (*(u32*)(r + 0x250) >> 1) & 1);
                 if ((*(u32*)(r + 0x250) & 3) == 2 && Vec3_DotS((s16*)(r + 0x20A), (s16*)(r + 0x1C2)) > 0) {
@@ -27410,6 +27440,11 @@ full:
         }
     }
 }
+#undef GRID_CELL
+#undef GRID_IN
+#undef GRID_ANY
+#undef GRID_NEXT
+#undef GRID_ADVANCE
 
 #undef GRID_CELL
 #undef GRID_FIND4
@@ -27420,9 +27455,6 @@ full:
 #undef GRID_ADVANCE
 #undef GRID_ANY
 #undef HARD_HIT
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Coll_Step);
-#endif
 
 // Collision entry in table D_800CCE48: racer a with object b (upper bits are the kind, the low 5 the index; kind 0 is a
 // racer)
