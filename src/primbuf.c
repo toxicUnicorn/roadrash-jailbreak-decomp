@@ -74,12 +74,12 @@ s32 D_8005AE00;
 u8* P32 gPrimEnd;
 u8* P32 gPrimLast;
 
-// Primitive buffer overflow: draws and clears the ordering table
-// Переповнення буфера примітивів: малює й очищує таблицю впорядкування
-void PrimBuf_Flush(void) {
+// Primitive buffer overflow (size bytes did not fit after p): draws and clears the ordering table
+// Переповнення буфера примітивів (size байт не вмістилися після p): малює й очищує таблицю впорядкування
+void PrimBuf_Flush(void* p, s32 size) {
     u32 v;
 
-    printf("ERROR: Patch polygons exceeded maximum %d: attempting to flush\n");
+    printf("ERROR: Patch polygons exceeded maximum %d: attempting to flush\n", size);
     DrawOTag(gDisp->ot + D_8005ADFC - 1);
     DrawSync(0);
     printf("ERROR: recovery full prim list flushed\n");
@@ -90,15 +90,8 @@ void PrimBuf_Flush(void) {
     gPrimFrameStart[D_8005AE00] = (u8*)v;
 }
 
-#ifdef NON_MATCHING
-// PrimBuf_Alloc (primbuf, restored 2026-10-29 from an old draft): 8 differences.
-// What remains is block layout: in the original the loop exit "gPrimEnd = …; done = 1" comes right after the first if
-// (before the loop check). Permuter (10 min) — only hacks
 // Frees frame buffers shown more than 60 VSyncs ago and moves on to the next occupied one after cur (D_8005AE04); see
 // the second loop of PrimBuf_NextFrame
-// PrimBuf_Alloc (primbuf, відновлено 2026-10-29 зі старої чернетки): 8 розбіжностей.
-// Лишилося розташування блоків: в оригіналі вихід із циклу «gPrimEnd = …; done = 1» стоїть одразу після першого if
-// (перед перевіркою циклу). Permuter (10 хв) — лише хаки
 // Звільняє буфери кадрів, показані понад 60 VSync тому, і переходить до наступного зайнятого після cur (D_8005AE04);
 // див. другий цикл PrimBuf_NextFrame
 static inline void Frame_Next(void) {
@@ -117,34 +110,33 @@ static inline void Frame_Next(void) {
         }
     }
 }
+
 // The primitive buffer overflowed: looks for room for size bytes after p (or from the start of the ring), waiting until
 // old frames are freed; if there is no room, resets everything (PrimBuf_Flush). Returns the new p
-// Checked against asm 2026-12-14: logic matches (block by block: operand order, signedness, entry sizes and offsets).
 // Буфер примітивів переповнився: шукає місце для size байт після p (або з початку кільця), чекаючи, поки звільняться
 // старі кадри; якщо місця немає, скидає все (PrimBuf_Flush). Повертає новий p
-// Звірено з asm 2026-12-14: логіка збігається (поблоково: порядок операндів, знаковість, розміри й зміщення записів).
 void* PrimBuf_Alloc(void* p, s32 size) {
     s32 done = 0;
-    u8* end;
 
     if (gPrimEnd == gPrimLast) {
     wrap:
         p = (void*)PHYS_ADDR(gDisp->unkF0);
-        end = (u8*)p + size;
-        if (end < gPrimFrameStart[D_8005AE04]) {
+        if ((u8*)p + size < gPrimFrameStart[D_8005AE04]) {
             gPrimEnd = gPrimFrameStart[D_8005AE04];
             return p;
         }
         while (D_8005AE04 != D_8005AE00) {
             Frame_Next();
-            if (end < gPrimFrameStart[D_8005AE04]) {
+            if ((u8*)p + size < gPrimFrameStart[D_8005AE04]) {
                 gPrimEnd = gPrimFrameStart[D_8005AE04];
                 done = 1;
                 break;
             }
         }
+        if (!done) {
+            PrimBuf_Flush(p, size);
+        }
     } else {
-        end = (u8*)p + size;
         while (D_8005AE04 != D_8005AE00) {
             Frame_Next();
             if (gPrimEnd != gPrimFrameStart[D_8005AE04]) {
@@ -152,14 +144,14 @@ void* PrimBuf_Alloc(void* p, s32 size) {
                     gPrimEnd = gPrimFrameStart[D_8005AE04];
                 } else {
                     gPrimEnd = gPrimLast;
-                    if (!(end < gPrimLast)) {
+                    if (!((u8*)p + size < gPrimLast)) {
                         goto wrap;
                     }
                     done = 1;
                     break;
                 }
             }
-            if (end < gPrimEnd) {
+            if ((u8*)p + size < gPrimEnd) {
                 done = 1;
                 break;
             }
@@ -181,15 +173,12 @@ void* PrimBuf_Alloc(void* p, s32 size) {
         if ((u8*)p + size < gPrimEnd) {
             done = 1;
         }
-    }
-    if (!done) {
-        ((void (*)(void*))PrimBuf_Flush)(p);
+        if (!done) {
+            PrimBuf_Flush(p, size);
+        }
     }
     return p;
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/primbuf", PrimBuf_Alloc);
-#endif
 
 // Sets the GTE projection distance H (SetGeomScreen) and caches it in gGeomScreen; a negative value is ignored
 // Задає відстань проєкції H для GTE (SetGeomScreen) і кешує її в gGeomScreen; від'ємне значення ігнорує
