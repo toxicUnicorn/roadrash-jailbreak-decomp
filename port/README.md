@@ -152,7 +152,7 @@ How it runs:
 |---|---|
 | `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval; on the Switch also the time the GPU took to draw the scene |
 | `RRJ_PROF=<s>[,<n>]` | sampling profiler: n seconds (5) from second s, writes the addresses to `prof.txt` |
-| `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds) |
+| `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds); with the Modern controls in races `cross`/`square` also push the triggers and `left`/`right` the stick |
 | `RRJ_AUTOPILOT=1` | the game's AI rides player 1's bike in races, as in the demo (it uses the "finished" flag, so race results are not meaningful) |
 | `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |
 | `RRJ_QUIT=<s>` | leaves the game at that second, as the settings menu's Quit does (tests of the exit path) |

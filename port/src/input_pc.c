@@ -213,11 +213,25 @@ int Port_PadRemap(int slot, SDL_GameController* c, unsigned short* buttons) {
     return 1;
 }
 
+unsigned short PsyX_ForcedButtons(void); // timer_pc.c
+
 int Port_PadAnalog(int slot, int* steer, int* pedal) {
     SDL_GameController* c;
 
     if (Port_ControlsGet() != CONTROLS_MODERN) return 0;
     c = PsyX_Pad_GetController(slot);
+    // RRJ_PAD (tests): Cross and Square are the triggers pushed all the way, Left and Right the stick; while the
+    // script holds none of them a real pad works as usual
+    // RRJ_PAD (перевірки): Cross і Square — до кінця натиснуті курки, Left і Right — стик; поки сценарій нічого з
+    // цього не тримає, справжній пад працює як звичайно
+    if (slot == 0 && SDL_getenv("RRJ_PAD") != NULL) {
+        unsigned short b = PsyX_ForcedButtons() & 0xC0A0;
+        if (b != 0 || c == NULL) {
+            *steer = b & 0x80 ? 0 : b & 0x20 ? 255 : 0x7F;
+            *pedal = b & 0x4000 ? 0 : b & 0x8000 ? 255 : 0x7F;
+            return 1;
+        }
+    }
     if (c == NULL) return 0;
     if (SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_LEFT) ||
         SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) {

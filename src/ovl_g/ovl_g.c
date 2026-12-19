@@ -8598,9 +8598,23 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
             if (gPads[*(u16*)(r + 0xAC)].analog != 0) {
                 *(u32*)(r + 0x230) |= 0x100000;
             }
+#ifdef PC_PORT
+            // MODERN: the left stick and the triggers work as an analog pad's (src/views.c Pad_Frame,
+            // port/src/input_pc.c); without this bit the race code ignores the throttle, the brake and the steering
+            // MODERN: лівий стик і курки працюють, як в аналогового пада (src/views.c Pad_Frame,
+            // port/src/input_pc.c); без цього біта код гонки не зважає на газ, гальмо й кермо
+            if (gPortAnalogSteer[*(u16*)(r + 0xAC)]) {
+                *(u32*)(r + 0x230) |= 0x100000;
+            }
+#endif
             if ((*(u8* P32*)(r + 0x354))[0x23C] & 0x10) {
                 if (gGameState->numPads >= 2) {
+#ifdef PC_PORT
+                    if (gPads[*(u16*)(r + 0xAC) + 1 + (gGameState->numPlayers >= 2 ? 1 : 0)].analog != 0 ||
+                        gPortAnalogSteer[*(u16*)(r + 0xAC) + 1 + (gGameState->numPlayers >= 2 ? 1 : 0)]) {
+#else
                     if (gPads[*(u16*)(r + 0xAC) + 1 + (gGameState->numPlayers >= 2 ? 1 : 0)].analog != 0) {
+#endif
                         *(u32*)(*(u8* P32*)(r + 0x358) + 0x230) |= 0x100000;
                     } else {
                         *(u32*)(*(u8* P32*)(r + 0x358) + 0x230) &= ~0x100000;
