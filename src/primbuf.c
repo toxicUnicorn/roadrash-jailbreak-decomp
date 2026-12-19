@@ -379,25 +379,18 @@ void TexCache_FreeSlot(s32 k, u32 key, s32 g) {
     }
 }
 
-#ifdef NON_MATCHING
 extern TexGrid D_80053254[][22];
 
 // Finds in thr (descending) the threshold for t->key, takes slot *tbl[i] (0 if there is no exact match) and writes into
 // t the slot's palette and the coordinates of cell t->cell in the grid of group g
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-16: uv as one expression without the x variable: vt 75 -> 47; remaining: n - 1 and the cell division are
-// scheduled differently, c->y is read with lhu (the original keeps lh), tbl is not copied to t0
 // Знаходить у thr (за спаданням) межу для t->key, бере слот *tbl[i] (0, якщо точного збігу немає) і записує в t палітру
 // слота й координати клітинки t->cell у сітці групи g
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: uv одним виразом без змінної x: vt 75 -> 47; лишилось: n - 1 і ділення клітинки сплановано інакше,
-// c->y читається через lhu (оригінал лишає lh), tbl не копіюється в t0
 void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     u32 n = gGameState->numPlayers;
     s32 i = 0;
-    s32 q;
-    s32 r;
+    s32 k;
     s32 y;
+    s32 page;
 
     while (t->key < thr[i]) {
         i++;
@@ -405,22 +398,14 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     if (t->key != thr[i]) {
         i = 0;
     }
-    i = tbl[i]->unk0;
-    t->clut = D_800D7710[g][i].val;
-    r = t->cell % D_80053254[n - 1][g].cols * D_80053254[n - 1][g].w;
-    q = t->cell / D_80053254[n - 1][g].cols;
-    // u of the cell: (clut page + VRAM page) * 64 + x of the column, in 16-pixel units
-    // u клітинки: (сторінка палітри + сторінка VRAM) * 64 + x стовпця, в одиницях по 16 пікселів
-    i &= 0xF;
-    i += gVramLayout[n - 1].slot[g].page & 0xF;
-    i <<= 6;
-    i += D_80053254[n - 1][g].x + r;
-    y = D_80053254[n - 1][g].y + q;
-    t->uv = (y << 6) | ((i >> 4) & 0x3F);
+    k = tbl[i]->unk0;
+    t->clut = D_800D7710[g][k].val;
+    page = gVramLayout[n - 1].slot[g].page & 0xF;
+    i = (((k & 0xF) + page) << 6)
+        + (D_80053254[n - 1][g].x + t->cell % D_80053254[n - 1][g].cols * D_80053254[n - 1][g].w);
+    y = (D_80053254[n - 1][g].y + t->cell / D_80053254[n - 1][g].cols) << 6;
+    t->uv = y | ((i >> 4) & 0x3F);
 }
-#else
-INCLUDE_ASM("asm/nonmatchings/primbuf", PtxTex_SetFromThreshold);
-#endif
 
 typedef struct {
     /* 0x0 */ s32 key;

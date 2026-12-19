@@ -1995,7 +1995,6 @@ void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     s32 a;
     s32 b;
     s32 t;
-    PtxSlot* e;
 
     v[0] = pl[g].rot[2][0];
     v[1] = pl[g].rot[2][1];
