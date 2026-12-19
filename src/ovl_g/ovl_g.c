@@ -17829,35 +17829,21 @@ void Racer_SnapToModel(Racer* r, s32* out) {
     }
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: logic matches.
-// 2026-12-16: the speed as one ternary `<= 0x4FFFF ? 0x50000 : x`: vt 65 -> 24; remaining: the d delay slot fill and
-// the b = q + 0x1F8 base before the subtraction
-// Places rider r relative to bike q (r+0x254 or, with bit 0x20 in 0x23C, its trailer 0x358) by animation frame 0x21C:
-// offsets kx/ky/kz in q's basis (with 0x10000 in 0x228, from q+0xB8/0x1F8 and a basis copy, otherwise ky interpolated
-// over the animation time), direction 0x1C2 = −0x1B6, speed 0x1E0 = max(q->0x1E0, 0x50000).
-// Draft (overlay G): 76 mismatched instructions. Control flow matches; r/d and q/ky1 are swapped in s-registers, and
-// the original computes q+0xB8 as (q+0x1F8) − 0x140 from a shared register (CSE of “related values”), while our GCC
-// folds the offset
-// 2026-12-13: b via block variable p = q + 0x1F8 (if: p − 0x50, else p): d becomes speculative in the slot, as in the
-// original, but p − 0x50 still folds into q + 0xB8 and the s-registers are worse: 143; b = …1F8; if (…) b -= 0x50: 143
-// Звірено з asm 2026-12-14: логіка збігається.
-// 2026-12-16: швидкість одним тернарним виразом `<= 0x4FFFF ? 0x50000 : x`: vt 65 -> 24; лишилось: заповнення слота
-// затримки d і база b = q + 0x1F8 до віднімання
-// Ставить вершника r відносно мотоцикла q (r+0x254 або, з бітом 0x20 у 0x23C, його причіп 0x358) за кадром анімації
-// 0x21C: зміщення kx/ky/kz у базисі q (з 0x10000 у 0x228 — від q+0xB8/0x1F8 і копія базису, інакше інтерполяція ky за
-// часом анімації), напрямок 0x1C2 = −0x1B6, швидкість 0x1E0 = max(q->0x1E0, 0x50000).
-// Чернетка (оверлей G): 76 розбіжних інструкцій. Керування збігається; r/d і q/ky1 у s-регістрах навпаки, а оригінал
-// рахує q+0xB8 як (q+0x1F8) − 0x140 від спільного регістра (CSE «пов'язаних значень»), у нас GCC згортає зміщення
-// 2026-12-13: b через змінну блоку p = q + 0x1F8 (if: p − 0x50, else p) — d стає спекулятивним у слоті, як в оригіналі,
-// але p − 0x50 усе одно згортається в q + 0xB8 і s-регістри гірші — 143; b = …1F8; if (…) b -= 0x50 — 143
+// Places rider r relative to bike q (r->rider or, with bit 0x20 in unk23C, its trailer unk358) by the animation frame:
+// offsets kx/ky/kz in q's basis (with 0x10000 in unk228, from q's position — x while q is in the air, otherwise unk1F8 — and a copy of
+// its basis, otherwise ky is interpolated over the animation time), direction rot[3] = −rot[1], speed = max(q->speed,
+// 0x50000)
+// Ставить вершника r відносно мотоцикла q (r->rider або, з бітом 0x20 в unk23C, його причіп unk358) за кадром анімації:
+// зміщення kx/ky/kz у базисі q (з 0x10000 в unk228 — від q->x, коли q у повітрі, інакше від unk1F8, з копією його
+// базису, інакше ky інтерполюють за часом анімації), напрямок rot[3] = −rot[1], швидкість = max(q->speed, 0x50000)
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 void Rider_PoseOnBike(Racer* r) {
     u8* o = ((u8*)r->inst);
     s32 t = (*(s32*)(o + 0x20) << 16) / *(s32*)(o + 0x18);
     Ev12* e = &(*(Ev12* P32*)(o + 4))[*(s32*)(o + 0xC)];
     s32 n = (s16)(*(u16*)((*(u8* P32* P32*)(*(u8* P32*)(o + 0x28) + 4))[e->id] + 0x10) - 1);
     s32 f = (*(s32*)(o + 0x10) << 16) + t;
-    u8* q;
+    Racer* q;
     s16* d;
     s32* b;
     s32 kx;
@@ -17865,34 +17851,30 @@ void Rider_PoseOnBike(Racer* r) {
     s32 ky1;
     s32 kz;
 
-    if (((u8*)r)[0x23C] & 0x20) {
+    if (r->unk23C & 0x20) {
         kx = 0x9041;
         ky1 = -0x20F76;
         kz = -0x54DD;
         ky0 = -0xA666;
-        q = *(u8* P32*)(((u8*)r->rider) + 0x358);
+        q = r->rider->unk358;
     } else {
+        q = r->rider;
         kx = -0x41;
         ky1 = -0x1DC36;
         kz = 0x1120;
-        q = ((u8*)r->rider);
         ky0 = -0xA666;
     }
     if (r->unk228 & 0x10000) {
-        ky1 = -0x29999;
-        d = (s16*)(q + 0x204);
+        d = q->unk204[0];
         kz = 0;
-        if (*(u32*)(q + 0x238) & 0x600) {
-            b = (s32*)(q + 0x1F8) - 0x50;
-        } else {
-            b = (s32*)(q + 0x1F8);
-        }
-        Mat3_CopyS(9, (u16*)(q + 0x1B0), (u16*)&r->rot[0][0]);
+        ky1 = -0x29999;
+        b = (s32*)(u32)SEL01((q->u238.flags & 0x600) != 0, (s32)q->unk1F8, (s32)&q->x);
+        Mat3_CopyS(9, (u16*)q->rot[0], (u16*)r->rot[0]);
     } else {
         d = r->rot[0];
-        r->x = *(s32*)(q + 0x1F8) + r->unk244;
-        r->y = *(s32*)(q + 0x1FC) + r->unk248;
-        r->z = *(s32*)(q + 0x200) + r->unk24C;
+        r->x = q->unk1F8[0] + r->unk244;
+        r->y = q->unk1F8[1] + r->unk248;
+        r->z = q->unk1F8[2] + r->unk24C;
         b = &r->x;
         ky1 = ky0 + Fix_Mul64(ky1 - ky0, f) / n;
     }
@@ -17905,11 +17887,9 @@ void Rider_PoseOnBike(Racer* r) {
     r->rot[3][0] = -r->rot[3][0];
     r->rot[3][1] = -r->rot[3][1];
     r->rot[3][2] = -r->rot[3][2];
-    r->speed = *(s32*)(q + 0x1E0) <= 0x4FFFF ? 0x50000 : *(s32*)(q + 0x1E0);
+    r->speed = q->speed <= 0x4FFFF ? 0x50000 : q->speed;
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Rider_PoseOnBike);
-#endif
+#undef SEL01
 
 // Places r at a point of model q = r+0x254 (with bit 0x20 in r+0x23C, q+0x358): r+0xB8 = q+0xB8 + d0·kx + d1·ky +
 // d2·kz, where kx and ky vary from kx0/ky0 to kx1/ky1 with fraction f of the current event of model r+0x21C (kx is
