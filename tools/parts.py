@@ -150,8 +150,10 @@ def map_symbols(path, plain=False):
 
 # --- C function definitions / визначення функцій C ---
 
-# A definition whose whole signature is on one line ending with «{» (the project style); group 1 is the name
-# Визначення, вся сигнатура якого в одному рядку, що закінчується на «{» (стиль проєкту); група 1 — ім'я
+# A definition whose signature ends with «{» on the same line; the parameters may continue after a comma on the next
+# line; group 1 is the name
+# Визначення, сигнатура якого закінчується на «{» у тому самому рядку; параметри можуть переходити після коми на
+# наступний рядок; група 1 — ім'я
 C_DEF = re.compile(r'^[\w \t*]+?\b(\w+)\([^;{}\n]*(?:,\r?\n[^;{}\n]*)*\)[ \t]*\{[ \t]*$', re.M)
 
 
@@ -161,7 +163,7 @@ def c_def_re(name):
 
     Регулярний вираз рядка визначення функції `name` (не прототип і не виклик у тілі:
     рядок починається з першої колонки й не з «#»)."""
-    return re.compile(r'^(?![\s#])[^\n;]*\b' + re.escape(name) + r'\([^;{}\n]*\)[ \t]*\{[ \t]*$', re.M)
+    return re.compile(r'^(?![\s#])[^\n;]*\b' + re.escape(name) + r'\([^;{}\n]*(?:,\r?\n[^;{}\n]*)*\)[ \t]*\{[ \t]*$', re.M)
 
 
 def c_func_span(text, name, comments=False):

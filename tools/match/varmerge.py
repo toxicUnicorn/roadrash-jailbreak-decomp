@@ -39,6 +39,7 @@ def main():
     for r in range(R):
         if time.time()>END: break
         N=[x for x in names(b) if x[1] not in no]; L=[((x,y),pre+merge(b,x,y)) for tx,x in N for ty,y in N if x!=y and ('*' in tx)==('*' in ty)]
+        if not L: print('no pairs left'); break
         C=[L[k:k+6] for k in range(0,len(L),6)]
         with mp.get_context('fork').Pool(int(os.environ.get('PROCS') or os.cpu_count())) as p:
             res=[]; random.Random(r).shuffle(C)
@@ -46,6 +47,7 @@ def main():
                 res+=x
                 if time.time()>END: break   # SECS: stop in the middle of a round, keep the best pair so far
             p.terminate(); res.sort()
+        if not res: break
         print('round',r+1,' | '.join('%d %s=%s'%x for x in res[:8]),flush=True)
         if res[0][0]>=base: break
         base,x,y=res[0]; b=merge(b,x,y); path.append(x+'='+y); open(O,'w',encoding='utf-8').write(pre+b)
