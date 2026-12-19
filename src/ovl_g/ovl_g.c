@@ -1407,17 +1407,7 @@ void Hud_DrawFrame(void) {
     *D_8005B5A0[0] = (u32)&D_800CCD60 & 0xFFFFFF;
 }
 
-#ifdef NON_MATCHING
-// Hud_DrawItemCount (G): draft, 452/513 instructions differ (mostly a shift of registers and addresses; opdiff does not
-// fit here — two identical copies of the digit block throw off the alignment). The digit block is in the original twice
-// (Hud_DrawCount), but our GCC merges the two copies by their tails (cross-jump), the original does not.
-// Prim_SetDigitUVT/Ot_AddChainAtT are copies of inline functions that are defined below in ovl_g.c (move them above
-// before inserting).
-// Hud_DrawItemCount (G): чернетка, 452/513 інструкцій із розбіжностями (переважно зсув регістрів і адрес; opdiff тут не
-// годиться — дві однакові копії блоку цифр збивають вирівнювання). Блок цифр в оригіналі двічі (Hud_DrawCount), але GCC
-// у нас зливає дві копії хвостами (cross-jump), в оригіналі — ні. Prim_SetDigitUVT/Ot_AddChainAtT — копії
-// inline-функцій, які в ovl_g.c визначено нижче (перед вставкою перенести вище).
-static inline void Prim_SetDigitUVT(u8* q, u8* e) {
+static inline void Prim_SetDigitUV(u8* q, u8* e) {
     s32 u;
     s32 v;
 
@@ -1435,9 +1425,30 @@ static inline void Prim_SetDigitUVT(u8* q, u8* e) {
     }
 }
 
-static inline void Ot_AddChainAtT(u32* ot, u8* last, u8* p, s32 i) {
+// The same for a chain starting from primitive i of array p (0x24 bytes each)
+// Те саме для ланцюжка, що починається з примітива i масиву p (по 0x24 байти)
+static inline void Ot_AddChainAt(u32* ot, u8* last, u8* p, s32 i) {
     *(u32*)last = (D_800CC68C[*(s8*)(last + 0x20)] << 24) | *ot;
     *ot = (u32)(p + i * 0x24) & 0xFFFFFF;
+}
+
+// SPRT at (x, y) with the texture, CLUT and size of primitive s into ot; +0x22 — semi-transparency
+// SPRT у точці (x, y) з текстурою, CLUT і розміром примітива s в ot; +0x22 — напівпрозорість
+static inline void Prim_DrawSprite(u32* ot, Prim24* s, s32 x, s32 y) {
+    u8* p = (u8*)s;
+    u32* q;
+
+    if (gDisp->primNext + 0x14 >= gPrimEnd) {
+        gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, 0x14);
+    }
+    q = (u32*)gDisp->primNext;
+    gDisp->primNext = (u8*)(q + 5);
+    q[1] = (*(s16*)(p + 0x22) << 25) | (*(s16*)(p + 0x22) == 0 ? 0x65000000 : 0x64000000);
+    q[0] = *ot | 0x4000000;
+    q[2] = x | (y << 16);
+    q[4] = *(s16*)(p + 0x10) | (*(s16*)(p + 0x12) << 16);
+    q[3] = p[0xC] | (p[0xD] << 8) | (*(u16*)(p + 0xE) << 16);
+    *ot = (u32)q & 0xFFFFFF;
 }
 
 extern u8 D_800D4710[];
@@ -1453,34 +1464,18 @@ typedef struct {
 
 extern Unk81F0 D_800D81F0[];
 
-// Number n (up to 29) as digits: tens (if any) in primitive p+0xD8, units in p+0xFC; together with frame p+0xB4 into ot
-// Число n (до 29) цифрами: десятки (якщо є) у примітиві p+0xD8, одиниці в p+0xFC; разом із рамкою p+0xB4 до ot
-static inline void Hud_DrawCount(u32* ot, u8* p, s32 n) {
-    s32 tens;
-    s32 ones;
-
-    Ot_AddChainAtT(ot, p + 0xB4, p, 5);
-    if (n >= 20) {
-        tens = 2;
-        ones = n - 20;
-    } else {
-        tens = 0;
-        ones = n;
-        if (n >= 10) {
-            ones = n - 10;
-            tens = 1;
-        }
-    }
+// Digits into the primitives: tens (if any) into 6, units into 7
+// Цифри в примітиви: десятки (якщо є) в 6, одиниці в 7
+static inline void Hud_SetDigits(u8* h, s32 tens, s32 ones) {
     if (tens != 0) {
-        Prim_SetDigitUVT(p + 0xD8, D_800D4710 + tens * 16);
+        Prim_SetDigitUV(h + 0xD8, D_800D4710 + tens * 16);
     }
-    Prim_SetDigitUVT(p + 0xFC, D_800D4710 + ones * 16);
-    Ot_AddChainAtT(ot, p + 0xFC, p, n < 10 ? 7 : 6);
+    Prim_SetDigitUV(h + 0xFC, D_800D4710 + ones * 16);
 }
 
-// Grey LINE_F2 line from a to b (packed xy) into ot
-// Лінія LINE_F2 сірого кольору від a до b (упаковані xy) у ot
-static inline void Prim_LineGrey(u32* ot, u32 a, u32 b) {
+// Grey LINE_F2 from (xa, ya) to (xb, yb) into ot
+// Сіра лінія LINE_F2 від (xa, ya) до (xb, yb) в ot
+static inline void Prim_LineGrey(u32* ot, s32 xa, s32 ya, s32 xb, s32 yb) {
     u32* q;
 
     if (gDisp->primNext + 0x10 >= gPrimEnd) {
@@ -1489,96 +1484,115 @@ static inline void Prim_LineGrey(u32* ot, u32 a, u32 b) {
     q = (u32*)gDisp->primNext;
     gDisp->primNext = (u8*)(q + 4);
     q[1] = 0x40808080;
-    q[2] = a;
-    q[3] = b;
     q[0] = *ot | 0x3000000;
+    q[2] = xa | (ya << 16);
+    q[3] = xb | (yb << 16);
     *ot = (u32)q & 0xFFFFFF;
 #ifdef PC_PORT
     Port_HudSpan(q, q + 4); // the HUD in a wide frame: each end to its own edge / HUD у широкому кадрі: кожен кінець до свого краю
 #endif
 }
 
-// Purpose: HUD counter of player i (D_800D81F0[i].unk1, with a partner at r+0x358 and r+0x440): in mode raceMode & 0x10
-// with D_8005AD14 == 2 or when n >= 6 — a two-digit number (Hud_DrawCount), for 1..5 — n sprites in a row and four grey
-// frame lines (LINE_F2). HUD rendering.
-// Checked against asm 2026-12-14: the logic matches.
-// Призначення: HUD-лічильник гравця i (D_800D81F0[i].unk1, з напарником при r+0x358 і r+0x440): у режимі raceMode &
-// 0x10 з D_8005AD14 == 2 чи за n >= 6 — двоцифрове число (Hud_DrawCount), за n від 1 до 5 — n спрайтів у ряд і чотири
-// сірі лінії рамки (LINE_F2). Малювання HUD.
-// Звірено з asm 2026-12-14: логіка збігається.
-void Hud_DrawItemCount(u32* ot, u8* p, u8* st, u8* r, s32 i, s32 skip) {
+// HUD counter of player i (D_800D81F0[i].unk1, plus the partner's one): in a mode with bit 0x10 and D_8005AD14 == 2, or
+// from 6 up — as a number; from 1 to 5 — a row of sprites (primitive 5) centred on primitive 3 and four grey lines that
+// join the row to the neighbouring HUD elements.
+// Лічильник HUD гравця i (D_800D81F0[i].unk1 плюс такий самий напарника): у режимі з бітом 0x10 і D_8005AD14 == 2 або
+// від 6 — числом; від 1 до 5 — ряд спрайтів (примітив 5) із центром у примітиві 3 і чотири сірі лінії, що з'єднують ряд
+// із сусідніми елементами HUD.
+void Hud_DrawItemCount(u32* ot, u8* h, u8* st, u8* r, s32 i, s32 skip) {
     Unk81F0* e;
     s32 n;
-    u32 w;
-    s32 half;
-    u32 x;
-    u32 x0;
-    u32 x1;
-    u16 y;
     s32 k;
-    u32* q;
-    s32 a;
+    s32 tens;
+    s32 ones;
+    Unk81F0* p;
+    u8* a;
+    u8* sp;
+    s32 w;
+    s32 y;
+    s32 x1;
     s32 y1;
     s32 y2;
+    s32 x0;
+    s32 sx;
+    s32 half;
+    s32 j;
+    s32 sum;
+    s32 top;
+    s32 xa;
+    s32 xb;
     u8* b;
-    u16 bx;
 
+    p = &D_800D81F0[i];
     e = NULL;
     if (*(s32*)(r + 0x358) != 0 && *(s32*)(r + 0x440) != 0) {
         e = &D_800D81F0[*(u16*)(r + 0xAC) + 2];
     }
-    n = D_800D81F0[i].unk1;
+    n = p->unk1;
     if (e != NULL) {
         n += e->unk1;
     }
+    k = n;
     if ((gGameState->raceMode & 0x10) && D_8005AD14 == 2) {
-        Hud_DrawCount(ot, p, n);
+        Ot_AddChainAt(ot, h + 0xB4, h, 5);
+        if (k >= 20) {
+            k -= 20;
+            tens = 2;
+        } else if (k >= 10) {
+            k -= 10;
+            tens = 1;
+        } else {
+            tens = 0;
+        }
+        ones = k;
+        Hud_SetDigits(h, tens, ones);
+        Ot_AddChainAt(ot, h + 0xFC, h, n < 10 ? 7 : 6);
     } else {
-        if (skip != 0 || *(s32*)(st + 0x8C) > 0 || n == 0) {
+        if (skip != 0 || *(s32*)(st + 0x8C) > 0 || n <= 0) {
             return;
         }
+        a = h + 0x6C;
+        w = *(u16*)(a + 0x1C);
+        sp = h + 0xB4;
         if (n >= 6) {
-            Hud_DrawCount(ot, p, n);
+            Ot_AddChainAt(ot, h + 0xB4, h, 5);
+            if (k >= 20) {
+                k -= 20;
+                tens = 2;
+            } else if (k >= 10) {
+                k -= 10;
+                tens = 1;
+            } else {
+                tens = 0;
+            }
+            ones = k;
+            Hud_SetDigits(h, tens, ones);
+            Ot_AddChainAt(ot, h + 0xFC, h, n < 10 ? 7 : 6);
         } else {
-            w = *(u16*)(p + 0x88);
             half = (n >> 1) * w;
-            x = *(u16*)(p + 0xCC);
-            x -= half;
-            x0 = *(u16*)(p + 0x84) - half;
+            sx = *(u16*)(sp + 0x18) - half;
+            x0 = *(u16*)(a + 0x18) - half;
             x1 = x0 + w * n - 1;
-            y = *(u16*)(p + 0xCE);
-            for (k = 0; k < n; k++) {
-                if (gDisp->primNext + 0x14 >= gPrimEnd) {
-                    gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, 0x14);
-                }
-                q = (u32*)gDisp->primNext;
-                q[1] = (*(s16*)(p + 0xD6) << 25) | (*(s16*)(p + 0xD6) != 0 ? 0x64000000 : 0x65000000);
-                gDisp->primNext = (u8*)(q + 5);
-                q[2] = x | (y << 16);
-                x += w;
-                q[0] = *ot | 0x4000000;
-                q[4] = *(s16*)(p + 0xC4) | (*(s16*)(p + 0xC6) << 16);
-                q[3] = *(u32*)(p + 0xC0);
-                *ot = (u32)q & 0xFFFFFF;
+            y = *(u16*)(sp + 0x1A);
+            for (j = 0; j < n; j++) {
+                Prim_DrawSprite(ot, (Prim24*)sp, sx, y);
+                sx += w;
             }
-            y1 = *(u16*)(p + 0x15E) + 1;
-            a = *(u16*)(p + 0x15C) + *(u16*)(p + 0x160);
-            y2 = *(u16*)(p + 0x15E) + 4;
-            Prim_LineGrey(ot, (a - 3) | (y1 << 16), x0 | (y1 << 16));
-            Prim_LineGrey(ot, x0 | (y2 << 16), (a - 1) | (y2 << 16));
-            b = p + 0x120;
-            if (gGameState->raceMode == 0x21) {
-                b = p + 0x708;
-            }
-            bx = *(u16*)(b + 0x18);
-            Prim_LineGrey(ot, (bx + 2) | (y1 << 16), x1 | (y1 << 16));
-            Prim_LineGrey(ot, x1 | (y2 << 16), bx | (y2 << 16));
+            sum = *(u16*)(h + 0x15C) + *(u16*)(h + 0x160);
+            top = *(u16*)(h + 0x15E);
+            xb = sum - 1;
+            y1 = top + 1;
+            y2 = top + 4;
+            Prim_LineGrey(ot, sum - 3, y1, x0, y1);
+            Prim_LineGrey(ot, x0, y2, xb, y2);
+            b = gGameState->raceMode == 0x21 ? h + 0x708 : h + 0x120;
+            xa = *(u16*)(b + 0x18);
+            xb = xa + 2;
+            Prim_LineGrey(ot, xb, y1, x1, y1);
+            Prim_LineGrey(ot, x1, y2, xa, y2);
         }
     }
 }
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Hud_DrawItemCount);
-#endif
 
 void Prim_ShiftY(s32 a, s16 v, s32 b, s32 c);
 
@@ -1681,26 +1695,6 @@ void func_8005FAC4(s32 a, u8* p, s32 k) {
 extern u8 D_800D45F0[];
 extern u8 D_800D4600[];
 extern u8 D_800D4940[];
-
-// Texture coordinates of a digit from entry e (16 bytes) into primitive q, if q+0x20 is zero
-// Текстурні координати цифри з запису e (16 байтів) у примітив q, якщо q+0x20 нуль
-static inline void Prim_SetDigitUV(u8* q, u8* e) {
-    s32 u;
-    s32 v;
-
-    if (*(s8*)(q + 0x20) == 0) {
-        *(u32*)(q + 0xC) = *(u32*)(e + 4);
-        u = e[2];
-        v = e[3];
-        *(u32*)(q + 8) = *(u32*)(q + 0x18);
-        if (*(s8*)(q + 0x20) == 0) {
-            *(u32*)(q + 0x10) = (v << 16) | u;
-        } else {
-            *(u32*)(q + 0xC) = (v << 16) | u;
-        }
-        *(u32*)(q + 0x1C) = (v << 16) | u;
-    }
-}
 
 // Button hint for player r (mode 1, without profile flag 0x40): selection sel — 4 (button 1), 3 (0x10) or 1 (0x40),
 // only when animClass (0x25C) < 2, D_8005B220 is zero and D_8005B288[i] is zero. Writes a change of sel to st+0x3C,
@@ -1957,13 +1951,6 @@ s32 Route_NextJunction(RoutePos* p, s32* outId, s32 mode);
 static inline void Ot_AddChain(u32* ot, u8* last, u8* first) {
     *(u32*)last = (D_800CC68C[*(s8*)(last + 0x20)] << 24) | *ot;
     *ot = (u32)first & 0xFFFFFF;
-}
-
-// The same for a chain starting from primitive i of array p (0x24 bytes each)
-// Те саме для ланцюжка, що починається з примітива i масиву p (по 0x24 байти)
-static inline void Ot_AddChainAt(u32* ot, u8* last, u8* p, s32 i) {
-    *(u32*)last = (D_800CC68C[*(s8*)(last + 0x20)] << 24) | *ot;
-    *ot = (u32)(p + i * 0x24) & 0xFFFFFF;
 }
 
 // Place of player r in HUD p (except a mode with bit 4 of gGameState->raceMode; only when D_8005B220 is zero and
@@ -2461,25 +2448,6 @@ static inline void Prim_GreyFrame(u32* ot, s32 x, s32 y, s32 w, s32 h) {
     *ot = (u32)q & 0xFFFFFF;
 }
 
-// SPRT at (x, y) with the texture, CLUT and size of primitive s into ot; +0x22 — semi-transparency
-// SPRT у точці (x, y) з текстурою, CLUT і розміром примітива s в ot; +0x22 — напівпрозорість
-static inline void Prim_DrawSprite(u32* ot, Prim24* s, s32 x, s32 y) {
-    u8* p = (u8*)s;
-    u32* q;
-
-    if (gDisp->primNext + 0x14 >= gPrimEnd) {
-        gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, 0x14);
-    }
-    q = (u32*)gDisp->primNext;
-    gDisp->primNext = (u8*)(q + 5);
-    q[1] = (*(s16*)(p + 0x22) << 25) | (*(s16*)(p + 0x22) == 0 ? 0x65000000 : 0x64000000);
-    q[0] = *ot | 0x4000000;
-    q[2] = x | (y << 16);
-    q[4] = *(s16*)(p + 0x10) | (*(s16*)(p + 0x12) << 16);
-    q[3] = p[0xC] | (p[0xD] << 8) | (*(u16*)(p + 0xE) << 16);
-    *ot = (u32)q & 0xFFFFFF;
-}
-
 // Number n (up to 19) into the digit primitives: tens (if any) into 6, units into 7
 // Число n (до 19) у примітиви цифр: десятки (якщо є) в 6, одиниці в 7
 static inline void Hud_SetQuotaDigits(u8* h, s32 n) {
@@ -2493,10 +2461,7 @@ static inline void Hud_SetQuotaDigits(u8* h, s32 n) {
         tens = 0;
     }
     ones = n;
-    if (tens != 0) {
-        Prim_SetDigitUV(h + 0xD8, D_800D4710 + tens * 16);
-    }
-    Prim_SetDigitUV(h + 0xFC, D_800D4710 + ones * 16);
+    Hud_SetDigits(h, tens, ones);
 }
 
 // Arrest quota of the police player: in a mode with bit 0x10 and D_8005AD14 == 2 — arrests made as a number; otherwise
