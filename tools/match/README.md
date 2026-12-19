@@ -1,5 +1,12 @@
 # Matching tools / Інструменти для точного збігу
 
+All 1717 game functions match since 2026-12-19, so there are no drafts left here: "all drafts" in the table means the
+functions still under `#ifdef NON_MATCHING`, and the scripts that go over them now find nothing to do. They are kept as
+a record of the method and for use in other projects.
+Від 2026-12-19 збігаються всі 1717 функцій гри, тож чернеток більше немає: «усі чернетки» в таблиці — це функції під
+`#ifdef NON_MATCHING`, і скриптам, що їх перебирають, тепер нема чого робити. Їх збережено як опис методу й для інших
+проєктів.
+
 Run from the repository root (WSL). Working data (bodies, score cache, index) stays in the untracked `local/dt/`.
 Запускати з кореня репозиторію (WSL). Робочі дані (тіла функцій, кеш оцінок, індекс) лишаються в `local/dt/` поза git.
 

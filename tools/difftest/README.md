@@ -1,5 +1,7 @@
 # Differential test of NON_MATCHING drafts (Unicorn)
 
+No drafts are left: all game functions match since 2026-12-19. The test is kept for history.
+
 Checks whether a function's C draft does the same as the original code, on a real memory state taken from the game.
 
 1. Dump the original at the function entry (DuckStation with GDB, the game at the right place):
@@ -18,6 +20,8 @@ everything is mapped at physical addresses.
 ---
 
 # Диференційний тест NON_MATCHING-чернеток (Unicorn)
+
+Чернеток більше немає: від 2026-12-19 збігаються всі функції гри. Тест збережено для історії.
 
 Перевіряє, чи C-чернетка функції робить те саме, що оригінальний код, на реальному стані пам'яті з гри.
 

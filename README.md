@@ -159,9 +159,10 @@ make         # builds and checks the SHA-1 of all four binaries: four lines endi
 
 Compiler: GCC 2.8.1 (PsyQ) `-O2 -G8` + maspsx.
 
-**Decompiling a function:** take `asm/nonmatchings/<file>/<function>.s`, replace its `INCLUDE_ASM(...)` line in
-`src/...c` with C, and run `make`. Useful tools: `tools/diff_func.py <function> [main|f|g|i]` (instruction diff
-against the original), `tools/cc_asm.sh`, `tools/try_flags.sh`.
+**Changing the code:** every game function already matches, so any edit in `src/` or `include/` (a clearer name, a
+better type) must keep it that way: run `make` and check for four lines ending in OK. If a function stops matching,
+`tools/diff_func.py <function> [main|f|g|i]` shows the instructions that differ from the original. The tools that were
+used to match the functions are described in [tools/match/README.md](tools/match/README.md).
 
 ### Ports
 
@@ -189,9 +190,9 @@ Details and debug environment variables: [port/README.md](port/README.md).
 | Path | Contents |
 |---|---|
 | `src/`, `include/` | decompiled C code and headers (EXE in `src/`, overlays in `src/ovl_*`) |
-| `nonmatching/` | older drafts, from before the functions matched |
+| `nonmatching/` | old drafts kept for history; nothing is built from them |
 | `splat.yaml`, `ovl_*.yaml`, `symbol_addrs*.txt` | splitting configs and symbol names |
-| `tools/` | helper scripts (diffing, renaming, statistics, emulator tests) |
+| `tools/` | helper scripts (diffing, renaming, statistics, emulator tests); `tools/match/` is the matching toolset |
 | `port/` | the PC and Switch ports: platform layer, PsyCross patch, build scripts |
 
 ## Credits and licences
