@@ -1,9 +1,9 @@
 # Status
 
-**Decompilation:** 1697 of 1718 game functions match the original byte for byte (93.7% of the code bytes).
+**Decompilation:** 1698 of 1718 game functions match the original byte for byte (93.9% of the code bytes).
 Every other function already has equivalent C under `#ifdef NON_MATCHING`, checked against the original assembly,
 so the whole game builds from C. See the table in [README.md](README.md#decompilation-status).
-On 2026-12-18 and 19 165 more functions matched; 20 drafts are left, 14 of them in overlay G (the race code).
+On 2026-12-18 and 19 166 more functions matched; 19 drafts are left, 13 of them in overlay G (the race code).
 
 **Ports 0.4-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
 movies, saves, sound and races at 60 fps work, with a Classic and a Modern (analog) control scheme. A settings menu (Esc,
