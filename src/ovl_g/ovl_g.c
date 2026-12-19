@@ -8652,13 +8652,6 @@ static inline s32 Fix_Atan2Inl(s32 a, s32 b) {
     return 0;
 }
 
-#ifdef NON_MATCHING
-// Ai_Steer (ovl_g): 436/560, 37 structural — the branches, the inlined Fix_Atan2 and the direction choice as in the
-// original. Remaining: register allocation and spills: the original keeps active in s8 (and uses it as shift 1 for
-// dist), rev in s7, lim and slow on the stack. Permuter (20 min) — only hacks (new_var for r+0x1E0, active = on).
-// Ai_Steer (ovl_g): 436/560, 37 структурних — гілки, вбудована Fix_Atan2 і вибір напрямку як в оригіналі. Лишилися
-// розподіл регістрів і збереження на стек: оригінал тримає active у s8 (і бере його як зсув 1 для dist), rev у s7, lim
-// і slow — на стеку. Permuter (20 хв) — лише штучні прийоми (new_var для r+0x1E0, active = on).
 extern s32 D_800CE540[][2];
 
 // Squared length of vector v (16.16)
@@ -8677,20 +8670,19 @@ static inline s32 Vec3_SqInl(s32* v) {
 // from table D_800CE540 (controller axis) by speed (bit 20). Comparing the steering with the limit (r+0x358 or r
 // itself, field 0x1E8) sets direction bits 0x100/0x200 and 0x80, in r+0xC4 — the steering, in r+0x248 — the turn force
 // by speed
-// Checked against asm 2026-12-14: the logic matches.
 // Кермо ШІ гонщика r (параметри моделі m = r+0x22C): у режимі погоні (біт 27 r+0x230) — до цілі r+0x370 щодо r+0x1F8:
 // бічне зміщення side уздовж 0x32E, ділене на половину квадрата відстані, × швидкість (у межах ±m+0xE8); кут цілі з
 // Fix_Atan2(side, fwd) вирішує, чи тримати біт 0x400000 (поворот на місці); інакше — кермо з таблиці D_800CE540 (вісь
 // контролера) за швидкістю (біт 20). Порівняння кермування з межею (r+0x358 або сам r, поле 0x1E8) ставить біти
 // напрямку 0x100/0x200 і 0x80, у r+0xC4 — кермо, у r+0x248 — сила повороту за швидкістю
-// Звірено з asm 2026-12-14: логіка збігається.
 void Ai_Steer(Racer* r, s32 dt) {
     u8* m;
     u32 rev;
-    u32 b20;
     s32 spd;
     s32 lim;
-    s32 active = 1;
+    s32 active;
+    s32 bot;
+    s32 gain;
     s32 steer;
     s32 k;
     s32 d[3];
@@ -8705,37 +8697,34 @@ void Ai_Steer(Racer* r, s32 dt) {
     u32 clr;
     s32 lat;
 
-    m = ((u8*)r->unk22C);
+    m = (u8*)r->unk22C;
     rev = F230 >> 27;
     rev &= 1;
-    b20 = F230 >> 20;
-    b20 &= 1;
+    bot = F230 >> 20;
+    bot &= 1;
     spd = Select01((r->u238.flags & 0x600) != 0, r->speed, r->unk240);
-    if (*(s32*)((u8*)r + 0x358) != 0) {
-        lim = *(s32*)(((u8*)r->unk358) + 0x1E8);
+    if (r->unk358 != NULL) {
+        lim = r->unk358->unk1E8;
     } else {
         lim = r->unk1E8;
     }
     if (rev != 0) {
+        active = 1;
         d[0] = r->unk370[0] - r->unk1F8[0];
         d[1] = r->unk370[1] - r->unk1F8[1];
         d[2] = r->unk370[2] - r->unk1F8[2];
-        side = Fix_MulInl(d[0], r->unk32E[0] << 4) + Fix_MulInl(d[1], r->unk32E[1] << 4) +
-               Fix_MulInl(d[2], r->unk32E[2] << 4);
+        side = Fix_MulInl(d[0], r->unk32E[0] << 4) + Fix_MulInl(d[1], r->unk32E[1] << 4)
+               + Fix_MulInl(d[2], r->unk32E[2] << 4);
         dist = Vec3_SqInl(d) >> 1;
-        if (!(F230 & 0x40000)) {
-            steer = 0;
-            if (dist > 0x10) {
-                if (dist < 0x1FFF8000) {
-                    steer = Fix_MulInl(Fix_SDivInl(side, dist), spd);
-                    steer = CLAMP_LOHI(steer, -M32(0xE8), M32(0xE8));
-                }
-            }
+        if (!(F230 & 0x40000) && dist > 0x10 && dist < 0x1FFF8000) {
+            steer = Fix_SDivInl(side, dist);
+            steer = Fix_MulInl(steer, spd);
+            steer = CLAMP_LOHI(steer, -M32(0xE8), M32(0xE8));
         } else {
             steer = 0;
         }
-        fwd = Fix_MulInl(d[0], r->rot[3][0] << 4) + Fix_MulInl(d[1], r->rot[3][1] << 4) +
-              Fix_MulInl(d[2], r->rot[3][2] << 4);
+        fwd = Fix_MulInl(d[0], r->rot[3][0] << 4) + Fix_MulInl(d[1], r->rot[3][1] << 4)
+              + Fix_MulInl(d[2], r->rot[3][2] << 4);
         slow = r->speed < M32(0xE0) >> 1;
         ang = Fix_Atan2Inl(side, fwd);
         ang = ABS(ang);
@@ -8748,19 +8737,21 @@ void Ai_Steer(Racer* r, s32 dt) {
             }
             F230 |= 0x400000;
         } else if (F230 & 0x400000) {
-            F230 = (F230 | 0x1000000) & ~0x400000;
+            F230 |= 0x1000000;
+            F230 &= ~0x400000;
         }
     } else {
-        if (b20) {
+        if (bot) {
             k = D_800CE540[r->unkAC][1];
             active = 1;
             if (spd < M32(0x164)) {
-                steer = Fix_MulInl(M32(0x184), k);
+                gain = M32(0x184);
             } else if (spd > M32(0x168)) {
-                steer = Fix_MulInl(M32(0x188), k);
+                gain = M32(0x188);
             } else {
-                steer = Fix_MulInl(Fix_MulInl(spd - M32(0x164), M32(0x18C)) + M32(0x184), k);
+                gain = Fix_MulInl(spd - M32(0x164), M32(0x18C)) + M32(0x184);
             }
+            steer = Fix_MulInl(gain, k);
         } else {
             steer = active = 0;
         }
@@ -8771,10 +8762,14 @@ void Ai_Steer(Racer* r, s32 dt) {
             dir += 0x200;
         }
         on = dir == 0;
-        dir = Select01(rev & on, 0x100, dir);
+        dir += -(rev & on) & (0x100 - dir);
         nw = 0;
         if (!on) {
-            nw = (F230 & dir) == 0;
+            if ((F230 & dir) == 0) {
+                nw = 1;
+            } else {
+                nw = 0;
+            }
         }
         clr = 0x300;
         F230 |= dir | (nw << 7);
@@ -8817,8 +8812,7 @@ void Ai_Steer(Racer* r, s32 dt) {
             r->unk248 = -r->unk248;
         }
         if ((F234 & 2) && lat > -M32(0x124)) {
-            r->unk248 =
-                Fix_MulInl(Fix_MulInl(lat + M32(0x124), M32(0x120)) + 0x10000, r->unk248);
+            r->unk248 = Fix_MulInl(Fix_MulInl(lat + M32(0x124), M32(0x120)) + 0x10000, r->unk248);
         }
         F230 &= ~0x8000;
     }
@@ -8827,9 +8821,6 @@ void Ai_Steer(Racer* r, s32 dt) {
 #undef F230
 #undef F234
 #undef M32
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Ai_Steer);
-#endif
 
 #ifdef NON_MATCHING
 void Ai_Steer(Racer* r, s32 dt);
