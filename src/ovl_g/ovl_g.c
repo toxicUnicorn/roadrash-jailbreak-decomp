@@ -14378,12 +14378,71 @@ void func_80085224(Racer* o, s32 g) {
 
 // Path (camera) keys: PathRec_LoadScript parses the script, CamPath_MirrorKeys mirrors them
 // Ключі шляху (камери): PathRec_LoadScript розбирає скрипт, CamPath_MirrorKeys дзеркалить
+// The whole record is a player (Player): the camera part; polar triples are {angle, height, distance}
+// Увесь запис — гравець (Player): частина камери; полярні трійки — {кут, висота, відстань}
 typedef struct {
-    /* 0x000 */ u8 pad0[0x21C];
+    /* 0x000 */ u8 pad0[0x24];
+    /* 0x024 */ u32 unk24;
+    /* 0x028 */ u8 pad28[0xB8 - 0x28];
+    /* 0x0B8 */ s32 pos[3]; // camera position / позиція камери
+    /* 0x0C4 */ u8 padC4[0x148 - 0xC4];
+    /* 0x148 */ RouteAt at;
+    /* 0x168 */ RoutePos route;
+    /* 0x174 */ s32 unk174;
+    /* 0x178 */ u8 pad178[0x184 - 0x178];
+    /* 0x184 */ u32 unk184;
+    /* 0x188 */ u8 pad188[2];
+    /* 0x18A */ u8 unk18A;
+    /* 0x18B */ u8 pad18B[0x190 - 0x18B];
+    /* 0x190 */ s32 unk190;
+    /* 0x194 */ u8 pad194[0x19C - 0x194];
+    /* 0x19C */ s32 unk19C;
+    /* 0x1A0 */ u8 pad1A0[0x1B0 - 0x1A0];
+    /* 0x1B0 */ s16 rot[4][3];
+    /* 0x1C8 */ s32 vel[3];
+    /* 0x1D4 */ u8 pad1D4[0x1E0 - 0x1D4];
+    /* 0x1E0 */ s32 speed;
+    /* 0x1E4 */ u8 pad1E4[0x216 - 0x1E4];
+    /* 0x216 */ u8 unk216;
+    /* 0x217 */ u8 pad217;
+    /* 0x218 */ s32 unk218;
     /* 0x21C */ s32 state;
-    /* 0x220 */ s32 unk220;
+    /* 0x220 */ s32 unk220; // state to return to / стан, до якого повернутися
     /* 0x224 */ u32 flags;
-    /* 0x228 */ u8 pad228[0x320 - 0x228];
+    /* 0x228 */ u32 unk228;
+    /* 0x22C */ s32 aim[3]; // point the camera looks at / точка, на яку дивиться камера
+    /* 0x238 */ Racer* P32 src; // racer the camera follows / гонщик, за яким іде камера
+    /* 0x23C */ s32 org[3]; // Player.followPos: origin of the polar triples / Player.followPos: початок відліку полярних трійок
+    /* 0x248 */ s32 unk248;
+    /* 0x24C */ s16 frame[3][3]; // Player.followRot: their axes / Player.followRot: їхні осі
+    /* 0x25E */ u8 pad25E[0x270 - 0x25E];
+    /* 0x270 */ s32 cur[3]; // position / позиція
+    /* 0x27C */ s32 tgt[3]; // where position goes to / куди йде позиція
+    /* 0x288 */ u8 pad288[0x294 - 0x288];
+    /* 0x294 */ s32 look[3]; // look-at point / точка погляду
+    /* 0x2A0 */ s32 lookTgt[3];
+    /* 0x2AC */ u8 pad2AC[0x2BC - 0x2AC];
+    /* 0x2BC */ s32 time; // time in the state / час у стані
+    /* 0x2C0 */ u8 pad2C0[0x2C8 - 0x2C0];
+    /* 0x2C8 */ s32 distAcc; // distance spring: acceleration / пружина відстані: прискорення
+    /* 0x2CC */ u8 pad2CC[0x2D4 - 0x2CC];
+    /* 0x2D4 */ s32 distVel;
+    /* 0x2D8 */ u8 pad2D8[4];
+    /* 0x2DC */ s32 unk2DC;
+    /* 0x2E0 */ s32 distOfs;
+    /* 0x2E4 */ s32 unk2E4;
+    /* 0x2E8 */ u8 pad2E8[0x2F0 - 0x2E8];
+    /* 0x2F0 */ s32* P32 obj; // position of the object the camera follows / позиція об'єкта, за яким стежить камера
+    /* 0x2F4 */ s16* P32 objVis; // its field 0x140 / його поле 0x140
+    /* 0x2F8 */ s32 prevAng;
+    /* 0x2FC */ u8 pad2FC[0x304 - 0x2FC];
+    /* 0x304 */ s32 onTrack; // the camera goes by the segments D_800D83B0 / камера йде за відрізками D_800D83B0
+    /* 0x308 */ s32 seg;
+    /* 0x30C */ s32 scriptPos;
+    /* 0x310 */ s32 script;
+    /* 0x314 */ s32 keyTime; // time of key keyIdx / час ключа keyIdx
+    /* 0x318 */ s32 endTime;
+    /* 0x31C */ s32 keyIdx;
     /* 0x320 */ s32 n;
     /* 0x324 */ s32 hold[6];
     /* 0x33C */ s32 key[2][6][6]; // [set][0..2: point, 3..5: direction][key number] / [набір][0..2 — точка, 3..5 — напрям][номер ключа]
@@ -14434,21 +14493,35 @@ void CamPath_MirrorKeys(PathRec* r) {
 // Коефіцієнти пружини D_800CD7B8 (по 0x38 байтів, індекс r+0x21C)
 typedef struct {
     /* 0x00 */ u8 pad0[4];
-    /* 0x04 */ s32 unk4;
-    /* 0x08 */ u8 pad8[4];
-    /* 0x0C */ s32 unkC;
-    /* 0x10 */ u8 pad10[4];
-    /* 0x14 */ s32 unk14;
-    /* 0x18 */ u8 pad18[0x2C - 0x18];
+    // Distance, height and distance of the look-at point: [0] — spring, [1] — fixed camera (bit 0 of Player.flags)
+    // Відстань, висота й відстань точки погляду: [0] — пружина, [1] — нерухома камера (біт 0 Player.flags)
+    /* 0x04 */ s32 dist[2];
+    /* 0x0C */ s32 height[2];
+    /* 0x14 */ s32 lookDist[2];
+    // Distance spring {stiffness, damping}: accelUp — the racer speeds up, accelDown — slows down
+    // Пружина відстані {жорсткість, згасання}: accelUp — гонщик прискорюється, accelDown — сповільнюється
+    /* 0x1C */ s32 accelUp[2];
+    /* 0x24 */ s32 accelDown[2];
     /* 0x2C */ s32 k2C;
     /* 0x30 */ s32 k30;
-    /* 0x34 */ u8 pad34[4];
+    /* 0x34 */ s32 shake; // camera shake at full speed / тремтіння камери на повній швидкості
 } Spring38;
 
 extern Spring38 D_800CD7B8[4];
 
+// Camera scripts of a track segment: up to the distance dist, num scripts of 2-byte commands {code, argument}; 7 starts
+// the next script
+// Скрипти камери для відрізка траси: до відстані dist, num скриптів із 2-байтових команд {код, аргумент}; 7 починає
+// наступний скрипт
 typedef struct {
-    /* 0x000 */ u8 pad0[0x20C];
+    /* 0x00 */ u16 dist;
+    /* 0x02 */ u8 num;
+    /* 0x03 */ s8 scripts[0x17]; // scripts[1] == 2 — one key at a point of D_800D83B0 / scripts[1] == 2 — один ключ у точці з D_800D83B0
+} TrackCam;
+
+typedef struct {
+    /* 0x000 */ s32 numSegs;
+    /* 0x004 */ TrackCam segs[20];
     /* 0x20C */ s16 base[4];
     /* 0x214 */ s16 pts[50][3];
 } KeyTbl;
@@ -14545,9 +14618,9 @@ void PathRec_LoadScript(PathRec* r, s8* s) {
             } else {
                 r->key[0][0][n] = r->key[0][3][n] = r->key[0][4][n] = 0;
                 sp = &D_800CD7B8[r->unk220];
-                r->key[0][1][n] = sp->unkC;
-                r->key[0][2][n] = sp->unk4;
-                r->key[0][5][n] = sp->unk14;
+                r->key[0][1][n] = sp->height[0];
+                r->key[0][2][n] = sp->dist[0];
+                r->key[0][5][n] = sp->lookDist[0];
             }
         }
         r->n = n + 1;
@@ -15334,25 +15407,6 @@ void func_80088140(u8* r) {
     ((Bits88140*)(r + 0x24))->b8 |= bit;
 }
 
-#ifdef NON_MATCHING
-// Checked against asm 2026-12-14: fixed the angle in state 0xC: DOT3 was computed from v (a stale vector), while the
-// original takes the freshly computed w = *(r+0x2F0) − r+0x23C; the downward key search is a j++ loop, as in the
-// original (was j--). The rest: logic matches (block by block).
-// Camera_Step (G): 876 structural mismatches (2026-10-29, draft from Ghidra). The call sequence already matches (also
-// in the drop to the ground: division via inline SDivInl gives 2 Fix_Div calls, as in the original), branch order
-// aligned. The rest is registers, the frame (200 instead of 208 bytes: the original saves more temporaries) and tail
-// merging.
-// The prototype in main.h is (void*, s32), hence r = p. State 0xD in Ghidra has no “dead” PATH_INIT branch (flag 4 has
-// just been set), but the code has it, so a shared macro is used here.
-// Звірено з asm 2026-12-14: виправлено кут у стані 0xC — DOT3 рахувався від v (застарілий вектор), а оригінал бере
-// щойно обчислене w = *(r+0x2F0) − r+0x23C; пошук ключа вниз — у циклі j++, як в оригіналі (було j--). Решта — логіка
-// збігається (поблоково).
-// Camera_Step (G): 876 структурних розбіжностей (2026-10-29, чернетка за Ghidra). Послідовність викликів уже збігається
-// (і в опусканні на землю: ділення через inline SDivInl дає 2 виклики Fix_Div, як в оригіналі), порядок гілок
-// вирівняно. Решта — регістри, кадр (200 замість 208 байтів: в оригіналі більше збережених тимчасових) і злиття
-// хвостів.
-// Прототип у main.h — (void*, s32), тому r = p. Стан 0xD у Ghidra без «мертвої» гілки PATH_INIT (прапорець 4 щойно
-// ввімкнено), але в коді вона є, тож тут спільний макрос.
 extern s32 D_8005B2B0;
 extern u8* P32 D_8005B330;
 extern s32 D_800CE5A8[];
@@ -15360,798 +15414,812 @@ void Spline_Solve(s32* d, s32* y, s32* m, s32 n);
 void func_8008A998(u8* r, u32 k);
 void func_8008AAB0(u8* p);
 
-#define R32(o) (*(s32*)((u8*)r + (o)))
-#define RU32(o) (*(u32*)((u8*)r + (o)))
-#define RS16(o) (*(s16*)((u8*)r + (o)))
-#define KEY (((PathRec*)r)->key)
-#define NSEG (*(s32*)&D_800D83B0)
-// Track segment i (0x1A bytes from D_800D83B0 + 4): +0 boundary (u16), +2 script count, +3 scripts of 2 bytes each, +4
-// key kind (2 is a point from D_800D83B0.pts), +5/+6 its type and number
-// Відрізок траси i (0x1A байтів від D_800D83B0 + 4): +0 межа (u16), +2 кількість скриптів, +3 скрипти по 2 байти, +4
-// вид ключа (2 — точка з D_800D83B0.pts), +5/+6 його тип і номер
-#define SEG(i) ((u8*)&D_800D83B0 + 4 + (i) * 0x1A)
-#define SEG_DIST(i) (*(u16*)SEG(i))
-#define DOT3(d, m) (Fix_MulInl((d)[0], *(s16*)((u8*)r + (m)) << 4) + Fix_MulInl((d)[1], *(s16*)((u8*)r + (m) + 2) << 4) + Fix_MulInl((d)[2], *(s16*)((u8*)r + (m) + 4) << 4))
+// Vector of the camera to its target; also holds the key intervals while the angle splines are being solved
+// Вектор від камери до цілі; під час розв'язування сплайнів кута в ньому лежать проміжки між ключами
+typedef struct {
+    s32 v[6];
+} CamVec;
 
-// Approximate distance in the XZ plane (integer units) from the key point of segment s to object o
-// Наближена відстань у площині XZ (цілі одиниці) від точки-ключа відрізка s до об'єкта o
-static inline s32 Seg_KeyDist(u8* s, u8* o) {
-    s32 t = (s8)s[5];
-    s32 k = (s8)s[6];
-    s16* p;
-    s32 dx;
-    s32 dz;
-    s32 lo;
-
-    p = D_800D83B0.pts[t < 2 ? D_800D83B0.base[t] + k * 2 : D_800D83B0.base[t] + k];
-    dx = (p[0] << 16) - *(s32*)(o + 0xB8);
-    dz = (p[2] << 16) - *(s32*)(o + 0xC0);
-    dx = ABS(dx >> 16);
-    dz = ABS(dz >> 16);
-    lo = dz;
-    if (dx < dz) {
-        lo = dx;
-        dx = dz;
+#define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a)))) // c ? b : a for c = 0 or 1 / для c = 0 або 1
+#define SUB3(d, a, b)             \
+    {                             \
+        (d)[0] = (a)[0] - (b)[0]; \
+        (d)[1] = (a)[1] - (b)[1]; \
+        (d)[2] = (a)[2] - (b)[2]; \
     }
-    lo += lo >> 1;
-    return dx - (dx >> 5) - (dx >> 7) + (lo >> 2) + (lo >> 6);
-}
+#define ADD3(d, a)        \
+    {                     \
+        (d)[0] += (a)[0]; \
+        (d)[1] += (a)[1]; \
+        (d)[2] += (a)[2]; \
+    }
+#define DOT3(d, m) \
+    (Fix_MulInl((d)[0], (m)[0] << 4) + Fix_MulInl((d)[1], (m)[1] << 4) + Fix_MulInl((d)[2], (m)[2] << 4))
+// Polar coordinates (angle, height, distance) that the path keys drive: current (0) or target (1)
+// Полярні координати (кут, висота, відстань), якими керують ключі шляху: поточні (0) чи цільові (1)
+#define POL(side) ((s32*)((u8*)r + SEL01(side, 0x270, 0x27C)))
 
-// Key spline step: time r+0x2BC from the start of segment r+0x314, segment r+0x31C of length hold[j]; r+0x270 (point)
-// and r+0x294 (direction) are Hermite interpolation between keys j and j + 1
-// Крок сплайна ключів: час r+0x2BC від початку відрізка r+0x314, відрізок r+0x31C завдовжки hold[j]; r+0x270 (точка) і
-// r+0x294 (напрям) — ермітова інтерполяція між ключами j і j + 1
-#define SPLINE_STEP()                                                                                       \
-    {                                                                                                       \
-        s32 h_[4];                                                                                          \
-                                                                                                            \
-        j = R32(0x31C);                                                                                     \
-        len = ((PathRec*)r)->hold[j];                                                                       \
-        t = R32(0x2BC) - R32(0x314);                                                                        \
-        if (len <= R32(0x2BC) - R32(0x314)) {                                                               \
-            R32(0x31C) = j + 1;                                                                             \
-            if (j + 1 < R32(0x320) - 1) {                                                                   \
-                j = R32(0x31C);                                                                             \
-                t = R32(0x2BC) - (R32(0x314) + len);                                                        \
-                R32(0x314) += len;                                                                          \
-                len = ((PathRec*)r)->hold[j];                                                               \
-            } else {                                                                                        \
-                R32(0x31C) = R32(0x320) - 2;                                                                \
-                t = len;                                                                                    \
-                if (R32(0x318) < R32(0x2BC)) {                                                              \
-                    RU32(0x228) |= 0x20;                                                                    \
-                }                                                                                           \
-            }                                                                                               \
-        }                                                                                                   \
-        Spline_Basis(FIX_DIV_SIGNED(t, len), &h_[0], &h_[1], &h_[2], &h_[3]);                                   \
-        for (k = 0; k < 3; k++) {                                                                           \
-            ((s32*)(r + 0x270))[k] = Fix_Mul64(KEY[0][k][j], h_[0]) + Fix_Mul64(KEY[0][k][j + 1], h_[1]) +   \
-                                     Fix_Mul64(len, Fix_Mul64(KEY[1][k][j], h_[2]) + Fix_Mul64(KEY[1][k][j + 1], h_[3])); \
-            ((s32*)(r + 0x294))[k] = Fix_Mul64(KEY[0][k + 3][j], h_[0]) + Fix_Mul64(KEY[0][k + 3][j + 1], h_[1]) + \
-                                     Fix_Mul64(len, Fix_Mul64(KEY[1][k + 3][j], h_[2]) + Fix_Mul64(KEY[1][k + 3][j + 1], h_[3])); \
-        }                                                                                                   \
+// Key point (kind 2) of script s: approximate XZ distance from racer tgt, 16.16
+// Точка-ключ (вид 2) скрипту s: наближена відстань у площині XZ до гонщика tgt, 16.16
+#define KEY_DIST(s, tgt, out)                                                        \
+    {                                                                                \
+        s32 type_ = (s)[2];                                                          \
+        s32 num_ = (s)[3];                                                           \
+        s32 base_ = D_800D83B0.base[type_];                                          \
+        s16* p_ = D_800D83B0.pts[type_ < 2 ? base_ + num_ * 2 : base_ + num_];       \
+        s32 dx_ = ((p_[0] << 16) - (tgt)->x) >> 16;                                  \
+        s32 dz_ = ((p_[2] << 16) - (tgt)->z) >> 16;                                  \
+                                                                                     \
+        dx_ = ABS(dx_);                                                              \
+        dz_ = ABS(dz_);                                                              \
+        if (dx_ < dz_) {                                                             \
+            (out) = dx_;                                                             \
+            dx_ = dz_;                                                               \
+            dz_ = (out);                                                             \
+        }                                                                            \
+        (out) = dz_ + (dz_ >> 1);                                                    \
+        (out) = (dx_ - (dx_ >> 5) - (dx_ >> 7) + ((out) >> 2) + ((out) >> 6)) << 16; \
     }
 
-// First path key as the current point and direction r+0x270/r+0x294
-// Перший ключ шляху як поточні точка й напрям r+0x270/r+0x294
-#define KEY_FIRST()                    \
-    {                                  \
-        R32(0x270) = KEY[0][0][0];     \
-        R32(0x274) = KEY[0][1][0];     \
-        R32(0x278) = KEY[0][2][0];     \
-        R32(0x294) = KEY[0][3][0];     \
-        R32(0x298) = KEY[0][4][0];     \
-        R32(0x29C) = KEY[0][5][0];     \
+// Look-at point from the first key
+// Точка погляду з першого ключа
+#define KEY_LOOK()                    \
+    {                                 \
+        r->look[0] = r->key[0][3][0]; \
+        r->look[1] = r->key[0][4][0]; \
+        r->look[2] = r->key[0][5][0]; \
     }
 
-// Targets r+0x27C/r+0x2A0 as the current r+0x270/r+0x294
-// Цілі r+0x27C/r+0x2A0 як поточні r+0x270/r+0x294
-#define TARGET_NOW()                   \
-    {                                  \
-        R32(0x270) = R32(0x27C);       \
-        R32(0x274) = R32(0x280);       \
-        R32(0x278) = R32(0x284);       \
-        R32(0x294) = R32(0x2A0);       \
-        R32(0x298) = R32(0x2A4);       \
-        R32(0x29C) = R32(0x2A8);       \
+// Position and look-at point from the first key
+// Позиція й точка погляду з першого ключа
+#define KEY_FIRST()                  \
+    {                                \
+        r->cur[0] = r->key[0][0][0]; \
+        r->cur[1] = r->key[0][1][0]; \
+        r->cur[2] = r->key[0][2][0]; \
+        KEY_LOOK();                  \
     }
 
-// Path init: the current point and direction become the first key (or the reverse with flag 4), key splines
-// Ініціалізація шляху: поточні точка й напрям стають першим ключем (або навпаки з прапорцем 4), сплайни ключів
-#define PATH_INIT()                                                                        \
-    {                                                                                      \
-        if (!(RU32(0x224) & 4)) {                                                          \
-            if (!(RU32(0x224) & 0x40)) {                                                   \
-                Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0xB8), (s32*)(r + 0x270));  \
-                Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0x22C), (s32*)(r + 0x294)); \
-                Vec3_ToPolarXZ((s32*)(r + 0x270));                                         \
-            }                                                                              \
-            f = RU32(0x224) | 0x3018;                                                      \
-            KEY[0][0][0] = R32(0x270);                                                     \
-            KEY[0][1][0] = R32(0x274);                                                     \
-            KEY[0][2][0] = R32(0x278);                                                     \
-            KEY[0][3][0] = R32(0x294);                                                     \
-            KEY[0][4][0] = R32(0x298);                                                     \
-            KEY[0][5][0] = R32(0x29C);                                                     \
-        } else {                                                                           \
-            KEY_FIRST();                                                                   \
-            f = RU32(0x224) & ~0x1018;                                                     \
-        }                                                                                  \
-        RU32(0x224) = f;                                                                   \
-        RU32(0x224) = (RU32(0x224) & ~0x20) | 0x40;                                        \
-        if (R32(0x320) > 2) {                                                              \
-            for (i = 0; i < 6; i++) {                                                      \
-                Spline_Solve(((PathRec*)r)->hold, KEY[0][i], KEY[1][i], R32(0x320) - 1);  \
-            }                                                                              \
-        }                                                                                  \
-        R32(0x31C) = 0;                                                                    \
-        R32(0x314) = 0;                                                                    \
-        RU32(0x228) &= ~0x20;                                                              \
+// Position and look-at point jump to their targets
+// Позиція й точка погляду одразу стають у свої цілі
+#define TARGET_NOW()                \
+    {                               \
+        r->cur[0] = r->tgt[0];      \
+        r->cur[1] = r->tgt[1];      \
+        r->cur[2] = r->tgt[2];      \
+        r->look[0] = r->lookTgt[0]; \
+        r->look[1] = r->lookTgt[1]; \
+        r->look[2] = r->lookTgt[2]; \
     }
 
-// Camera of player r over dt: choice of the track segment and path script (r+0x304: path active, r+0x308: segment),
-// spring following racer r+0x238 (states 0..3, 7..0xC) or path keys (0xC: angles around object r+0x2F0, 0xD/0xE:
-// relative to the racer); position r+0xB8, look-at point r+0x22C; with flag 0x80000, drop to the ground
-// Камера гравця r за dt: вибір відрізка траси й скрипту шляху (r+0x304 — шлях активний, r+0x308 — відрізок), пружина за
-// гонщиком r+0x238 (стани 0..3, 7..0xC) чи ключі шляху (0xC — кути навколо об'єкта r+0x2F0, 0xD/0xE — щодо гонщика);
-// позиція r+0xB8, точка погляду r+0x22C; з прапорцем 0x80000 — опускання на землю
+// Polar (angle r->cur[0], length len) → x, z of vector o
+// Полярні координати (кут r->cur[0], довжина len) → x, z вектора o
+#define POLAR(o, len)                                         \
+    {                                                         \
+        if (r->cur[0] != 0) {                                 \
+            s32 ang_ = (u32)(r->cur[0] * 0xA3) >> 14;         \
+                                                              \
+            ang_ &= 0xFFF;                                    \
+            (o)[0] = Fix_Mul64(len, Trig_SinCosInl(ang_, 0)); \
+            (o)[2] = Fix_Mul64(len, Trig_SinCosInl(ang_, 1)); \
+        } else {                                              \
+            (o)[0] = 0;                                       \
+            (o)[2] = len;                                     \
+        }                                                     \
+    }
 
-void Camera_Step(void* p, s32 dt) {
-    u8* r = p;
-    u32 upd;
-    s32 near;
-    s32 found;
-    s32 seg;
-    s32 st;
-    u8* tgt;
-    s32 d;
-    s32 chg;
-    u32 f;
-    u8* s;
-    u8* c;
-    s32 k;
-    s32 n;
-    s32 i;
+// Path start: the first key becomes the current point (flag 4) or the current point becomes the first key; key splines
+// Початок шляху: перший ключ стає поточною точкою (прапорець 4) або навпаки; сплайни ключів
+#define PATH_INIT()                                                            \
+    {                                                                          \
+        if (r->flags & 4) {                                                    \
+            KEY_FIRST();                                                       \
+            r->flags &= ~0x1018;                                               \
+        } else {                                                               \
+            if (!(r->flags & 0x40)) {                                          \
+                Racer_ToLocal((Racer*)r, r->org, r->pos, r->cur);              \
+                Racer_ToLocal((Racer*)r, r->org, r->aim, r->look);             \
+                Vec3_ToPolarXZ(r->cur);                                        \
+            }                                                                  \
+            r->key[0][0][0] = r->cur[0];                                       \
+            r->key[0][1][0] = r->cur[1];                                       \
+            r->key[0][2][0] = r->cur[2];                                       \
+            r->key[0][3][0] = r->look[0];                                      \
+            r->key[0][4][0] = r->look[1];                                      \
+            r->key[0][5][0] = r->look[2];                                      \
+            r->flags |= 0x3018;                                                \
+        }                                                                      \
+        r->flags = (r->flags & ~0x20) | 0x40;                                  \
+        if (r->n > 2) {                                                        \
+            s32 c_;                                                            \
+                                                                               \
+            for (c_ = 0; c_ < 6; c_++) {                                       \
+                Spline_Solve(r->hold, r->key[0][c_], r->key[1][c_], r->n - 1); \
+            }                                                                  \
+        }                                                                      \
+        r->keyIdx = 0;                                                         \
+        r->keyTime = 0;                                                        \
+        r->unk228 &= ~0x20;                                                    \
+    }
+
+// Key spline step: Hermite interpolation of the position (channels 0..2) and the look-at point (channels 3..5) between
+// keys j and j + 1
+// Крок сплайна ключів: ермітова інтерполяція позиції (канали 0..2) і точки погляду (канали 3..5) між ключами j і j + 1
+#define SPLINE_STEP()                                                                                                       \
+    {                                                                                                                       \
+        s32 h0_;                                                                                                            \
+        s32 h1_;                                                                                                            \
+        s32 h2_;                                                                                                            \
+        s32 h3_;                                                                                                            \
+        s32 len_;                                                                                                           \
+        s32 t_;                                                                                                             \
+        s32 c_;                                                                                                             \
+        s32 k_;                                                                                                             \
+                                                                                                                            \
+        j = r->keyIdx;                                                                                                      \
+        len_ = r->hold[j];                                                                                                  \
+        t_ = r->time - r->keyTime;                                                                                          \
+        if (t_ >= len_) {                                                                                                   \
+            r->keyIdx++;                                                                                                    \
+            if (r->keyIdx >= r->n - 1) {                                                                                    \
+                t_ = len_;                                                                                                  \
+                r->keyIdx = r->n - 2;                                                                                       \
+                if (r->time > r->endTime) {                                                                                 \
+                    r->unk228 |= 0x20;                                                                                      \
+                }                                                                                                           \
+            } else {                                                                                                        \
+                r->keyTime += len_;                                                                                         \
+                t_ = r->time - r->keyTime;                                                                                  \
+                j = r->keyIdx;                                                                                              \
+                len_ = r->hold[j];                                                                                          \
+            }                                                                                                               \
+        }                                                                                                                   \
+        Spline_Basis(FIX_DIV_SIGNED(t_, len_), &h0_, &h1_, &h2_, &h3_);                                                     \
+        for (c_ = 0, k_ = 0; c_ < 3; c_++, k_++) {                                                                          \
+            r->cur[k_] = Fix_Mul64(r->key[0][c_][j], h0_) + Fix_Mul64(r->key[0][k_][j + 1], h1_) +                          \
+                          Fix_Mul64(len_, Fix_Mul64(r->key[1][c_][j], h2_) + Fix_Mul64(r->key[1][k_][j + 1], h3_));         \
+            r->look[k_] = Fix_Mul64(r->key[0][k_ + 3][j], h0_) + Fix_Mul64(r->key[0][k_ + 3][j + 1], h1_) +                 \
+                          Fix_Mul64(len_, Fix_Mul64(r->key[1][k_ + 3][j], h2_) + Fix_Mul64(r->key[1][k_ + 3][j + 1], h3_)); \
+        }                                                                                                                   \
+    }
+// Camera on a scripted path over dt; the XZ offset from the origin goes to ofs. State 0xC: keys are angles around the
+// object r->obj, toObj is the vector to it
+// Камера на шляху зі скрипту за dt; зсув у площині XZ від початку координат — в ofs. Стан 0xC: ключі — кути навколо
+// об'єкта r->obj, toObj — вектор до нього
+static inline void Camera_TrackStep(PathRec* r, s32 dt, CamVec* toObj, s32* ofs) {
+    s32* out = ofs;
+    s32 h0;
+    s32 h1;
+    s32 h2;
+    s32 h3;
     s32 j;
-    s32 a;
-    s32 t;
     s32 len;
     s32 side;
-    s32 h[4];
-    s32 v[3];
-    s32 w[6];
-    s32 o[3];
-    s32 e;
-    s32 last;
-    s32* kp;
-    s32 y1;
-    s32 t1;
-    s32 z1;
-    s32 t2;
-    s32 res;
-    u8* q;
-    u8* sg;
 
-    upd = 1;
-    if (R32(0x304) != 0) {
+    if (r->state == 0xC) {
+        s32* pol;
+        s32 ang;
+
+        if (r->flags & 2) {
+            if (r->flags & 4) {
+                KEY_FIRST();
+                r->flags &= ~0x1018;
+            } else {
+                Racer_ToLocal((Racer*)r, r->org, r->aim, r->look);
+                if (!(r->flags & 0x40)) {
+                    Racer_ToLocal((Racer*)r, r->org, r->pos, r->cur);
+                    Vec3_ToPolarXZ(r->cur);
+                }
+                r->flags |= 0x3018;
+            }
+            r->flags = (r->flags & ~0x20) | 0x40;
+            if (r->n > 2) {
+                s32 m;
+
+                for (m = 0; m < r->n - 1; m++) {
+                    toObj->v[m] = r->key[0][0][m + 1] - r->key[0][0][m];
+                }
+                Spline_Solve(toObj->v, r->key[0][1], r->key[1][1], r->n - 1);
+                Spline_Solve(toObj->v, r->key[0][2], r->key[1][2], r->n - 1);
+            }
+            r->unk228 &= ~0x20;
+        }
+        Camera_FollowRacer((Racer*)r, dt);
+        if (r->obj != NULL) {
+            SUB3(toObj->v, r->obj, r->org);
+            ang = Fix_Atan2(DOT3(toObj->v, r->frame[0]), DOT3(toObj->v, r->frame[2])) * 0x6488 >> 8;
+        } else {
+            ang = 0;
+        }
+        side = r->flags >> 3;
+        side &= 1;
+        pol = POL(side);
+        pol[0] = ang;
+        if (r->flags & 2) {
+            r->prevAng = ang;
+        }
+        if (r->n > 1) {
+            s32 last;
+            s32 e;
+            s32 b;
+            s32 da;
+            s32 y1;
+            s32 ty;
+            s32 z1;
+            s32 tz;
+
+            pol = r->key[0][0];
+            j = r->keyIdx;
+            last = r->n - 1;
+            if (ang < pol[0]) {
+                ang += 0x6487E;
+                j = last;
+            } else {
+                e = pol[j];
+                if (j == last) {
+                    j = 0;
+                    e = pol[0];
+                }
+                if (ang >= e) {
+                    for (j++; j < last; j++) {
+                        if (ang < pol[j]) {
+                            break;
+                        }
+                    }
+                    j--;
+                } else {
+                    for (j--; j >= 0; j++) {
+                        if (ang >= pol[j]) {
+                            break;
+                        }
+                    }
+                }
+            }
+            r->keyIdx = j;
+            b = pol[j];
+            da = ang - b;
+            if (j < last) {
+                y1 = r->key[0][1][j + 1];
+                ty = r->key[1][1][j + 1];
+                z1 = r->key[0][2][j + 1];
+                tz = r->key[1][2][j + 1];
+                len = pol[j + 1] - b;
+            } else {
+                y1 = r->key[0][1][0];
+                ty = r->key[1][1][0];
+                z1 = r->key[0][2][0];
+                tz = r->key[1][2][0];
+                len = pol[0] + 0x6487E - b;
+            }
+            Spline_Basis(FIX_DIV_SIGNED(da, len), &h0, &h1, &h2, &h3);
+            pol = POL(side);
+            pol[1] = Fix_Mul64(r->key[0][1][j], h0) + Fix_Mul64(y1, h1) +
+                     Fix_Mul64(len, Fix_Mul64(r->key[1][1][j], h2) + Fix_Mul64(ty, h3));
+            pol[2] = Fix_Mul64(r->key[0][2][j], h0) + Fix_Mul64(z1, h1) +
+                     Fix_Mul64(len, Fix_Mul64(r->key[1][2][j], h2) + Fix_Mul64(tz, h3));
+            if (side) {
+                r->lookTgt[0] = r->lookTgt[1] = 0;
+                r->lookTgt[2] = Vec_ApproxLen(toObj->v[0] >> 16, toObj->v[1] >> 16, toObj->v[2] >> 16) << 16;
+            } else {
+                KEY_LOOK();
+            }
+        } else if (side) {
+            r->tgt[1] = r->key[0][1][0];
+            r->tgt[2] = r->key[0][2][0];
+            r->lookTgt[0] = r->lookTgt[1] = 0;
+            r->lookTgt[2] = Vec_ApproxLen(toObj->v[0] >> 16, toObj->v[1] >> 16, toObj->v[2] >> 16) << 16;
+        }
+        if (side) {
+            Cam_BlendToTarget((u8*)r, dt);
+            if (!(r->flags & 8)) {
+                KEY_LOOK();
+            }
+        }
+    } else {
+        if (r->flags & 2) {
+            PATH_INIT();
+        }
+        if (r->n > 1) {
+            SPLINE_STEP();
+        }
+        Camera_FollowRacer((Racer*)r, dt);
+    }
+    POLAR(out, r->cur[2]);
+}
+
+// Camera of player p over dt: choice of the track segment and path script (onTrack: path active, seg: segment), spring
+// following racer src (states 0..3, 7..0xC) or path keys (0xC: angles around the object obj, 0xD/0xE: relative to the
+// racer); position pos, look-at point aim; with flag 0x80000, drop to the ground
+// Камера гравця p за dt: вибір відрізка траси й скрипту шляху (onTrack — шлях активний, seg — відрізок), пружина за
+// гонщиком src (стани 0..3, 7..0xC) чи ключі шляху (0xC — кути навколо об'єкта obj, 0xD/0xE — щодо гонщика); позиція
+// pos, точка погляду aim; з прапорцем 0x80000 — опускання на землю
+void Camera_Step(void* p, s32 dt) {
+    PathRec* r = p;
+    s32 v[3];
+    s32 o[3];
+    CamVec w;
+    s32 upd; // change of the script, its number, and later the speed difference / зміна скрипту, його номер, далі різниця швидкостей
+    s32 found;
+    s32 near;
+    s32 i;
+    s32 j;
+    s32 k;
+    s32 t;
+
+    if (r->onTrack != 0) {
+        Racer* tgt;
+        TrackCam* sg;
+        s32 st;
+        s8* s;
+        s16 d;
+        s32 pos;
+
+        upd = 1;
         found = 0;
-        seg = R32(0x308);
-        sg = SEG(seg);
-        st = R32(0x21C);
-        tgt = *(u8* P32*)(r + 0x238);
-        d = *(s16*)(tgt + 0x172);
+        st = r->state;
+        tgt = r->src;
+        pos = *(s16*)((u8*)&tgt->route.pos + 2);
+        d = pos;
+        sg = &D_800D83B0.segs[r->seg];
         near = (u32)(st - 7) < 4;
         if (!near) {
             upd = 0;
-            if ((u32)(st - 0xD) < 2) {
-                v[0] = *(s32*)(tgt + 0xB8) - R32(0xB8);
-                v[1] = *(s32*)(tgt + 0xBC) - R32(0xBC);
-                v[2] = *(s32*)(tgt + 0xC0) - R32(0xC0);
-                upd = DOT3(v, 0x258) > 0x3C0000;
-            } else if (st == 0xC) {
+            if ((u32)(r->state - 0xD) < 2) {
+                s32 dist;
+
+                SUB3(v, &tgt->x, r->pos);
+                dist = DOT3(v, r->frame[2]);
+                upd = dist > 0x3C0000;
+            } else if (r->state == 0xC) {
+                s32 chg;
+
                 if (gGameState->raceMode == 0x2C) {
-                    if (R32(0x318) < 1 || R32(0x318) < R32(0x2BC)) {
-                        if (seg == 5) {
-                            chg = (RU32(0x228) >> 4) & 1;
-                        } else if (seg < 6) {
+                    if (r->endTime <= 0 || r->endTime < r->time) {
+                        switch (r->seg) {
+                        case 4:
+                            chg = gPlayer1Racer->speed == 0;
+                            break;
+                        case 5:
+                            chg = r->unk228 >> 4;
+                            chg &= 1;
+                            break;
+                        case 6:
+                            chg = gPlayer1Racer->unk230 >> 27;
+                            chg ^= 1;
+                            chg &= 1;
+                            break;
+                        default:
                             chg = 0;
-                            if (seg == 4) {
-                                chg = *(s32*)((u8*)gPlayer1Racer + 0x1E0) == 0;
-                            }
-                        } else if (seg == 6) {
-                            chg = ((*(u32*)((u8*)gPlayer1Racer + 0x230) >> 27) ^ 1) & 1;
-                        } else {
-                            chg = 0;
+                            break;
                         }
                     } else {
                         chg = 0;
                     }
                 } else {
-                    chg = 0;
-                    if (R32(0x318) != 0) {
-                        chg = R32(0x318) < R32(0x2BC);
-                    }
+                    chg = r->endTime != 0 && r->endTime < r->time;
                 }
-                if ((*(s16* P32*)(r + 0x2F4) != NULL && **(s16* P32*)(r + 0x2F4) == 0) || chg) {
-                    k = 1;
+                if ((r->objVis != NULL && *r->objVis == 0) || chg) {
+                    s32 go = 1;
+
                     if (gGameState->raceMode == 0x2C) {
-                        k = 0;
-                        if (R32(0x308) == 4) {
-                            q = *(u8* P32*)(*(u8* P32*)((u8*)gPlayer1Racer + 0x358) + 0x354);
-                            *(s32* P32*)(r + 0x2F0) = D_800CE5A8;
-                            *(s16* P32*)(r + 0x2F4) = NULL;
-                            *(u8* P32*)(r + 0x238) = q;
-                        } else if (R32(0x308) == 5) {
-                            *(Racer* P32*)(r + 0x238) = gPlayer1Racer;
-                            *(u8* P32*)(r + 0x2F0) = D_8005B330 + 0xB8;
-                            *(u8* P32*)(r + 0x2F4) = D_8005B330 + 0x140;
-                        } else {
-                            k = 1;
-                            RU32(0x224) |= 4;
-                            RU32(0x228) &= ~2;
+                        go = 0;
+                        switch (r->seg) {
+                        case 4:
+                            r->src = gPlayer1Racer->unk358->model;
+                            r->obj = D_800CE5A8;
+                            r->objVis = NULL;
+                            break;
+                        case 5:
+                            r->src = gPlayer1Racer;
+                            r->obj = (s32*)(D_8005B330 + 0xB8);
+                            r->objVis = (s16*)(D_8005B330 + 0x140);
+                            break;
+                        default:
+                            go = 1;
+                            r->flags |= 4;
+                            r->unk228 &= ~2;
+                            break;
                         }
                     }
-                    if (k) {
-                        func_8008A998(r, R32(0x220));
-                        func_80086AF8(r);
-                        RU32(0x228) &= ~0x10;
+                    if (go) {
+                        func_8008A998((u8*)r, r->unk220);
+                        func_80086AF8((u8*)r);
+                        r->unk228 &= ~0x10;
                     } else {
                         upd = 1;
-                        RU32(0x228) |= 2;
+                        r->unk228 |= 2;
                     }
                 }
-            } else if (RU32(0x228) & 7) {
+            } else if (r->unk228 & 7) {
                 if (gGameState->raceMode != 0x2C || gGameState->unk39 < 4) {
-                    upd = RU32(0x228) >> 5;
+                    upd = r->unk228 >> 5;
                     upd &= 1;
                 }
             } else {
-                if (*(u16*)sg < d) {
-                    upd = seg < NSEG - 1;
-                } else {
-                    upd = 0;
-                    if (seg > 0) {
-                        upd = d < SEG_DIST(seg - 1);
-                    }
+                upd = d > sg->dist;
+                if (upd) {
+                    upd = r->seg < D_800D83B0.numSegs - 1;
+                } else if (r->seg > 0) {
+                    upd = d < D_800D83B0.segs[r->seg - 1].dist;
                 }
                 if (!upd) {
-                    if ((s8)sg[4] == 2) {
+                    if (sg->scripts[1] == 2) {
+                        s32 dist;
+
+                        KEY_DIST(sg->scripts, tgt, dist);
                         found = 1;
-                        upd = (Seg_KeyDist(sg, tgt) << 16) <= 0x3BFFFF;
+                        upd = dist < 0x3C0000;
                     }
                 }
             }
         }
-        if (upd || (RU32(0x228) & 0x10)) {
-            f = RU32(0x228);
-            if (f & 1) {
-                R32(0x304) = 0;
-                R32(0x21C) = R32(0x220);
-                RU32(0x228) = f & ~1;
-                RU32(0x224) |= 0x102;
-            } else if (f & 0xC) {
-                RU32(0x228) = (f & ~4) | 8;
-                R32(0x21C) = 6;
+        if (upd || (r->unk228 & 0x10)) {
+            if (r->unk228 & 1) {
+                r->onTrack = 0;
+                r->state = r->unk220;
+                r->unk228 &= ~1;
+                r->flags |= 0x102;
+            } else if (r->unk228 & 0xC) {
+                r->unk228 = (r->unk228 & ~4) | 8;
+                r->state = 6;
             } else {
-                RU32(0x228) = f & ~0x10;
+                u32 f = r->unk228;
+
+                r->unk228 = f & ~0x10;
                 if (f & 2) {
-                    R32(0x308)++;
+                    r->seg++;
                     if (gGameState->raceMode & 1) {
-                        RU32(0x228) = (RU32(0x228) & ~2) | 1;
+                        r->unk228 = (r->unk228 & ~2) | 1;
                         Sfx_Pause(0);
-                        *(u8* P32*)(r + 0x2F0) = *(u8* P32*)(r + 0x238) + 0x1F8;
-                        *(u8* P32*)(r + 0x2F4) = *(u8* P32*)(r + 0x238) + 0x140;
-                        if (r == (u8*)gPlayers) {
-                            *(Racer* P32*)(r + 0x238) = gPlayer1Racer;
+                        r->obj = r->src->unk1F8;
+                        r->objVis = &r->src->unk140;
+                        if (r == (PathRec*)&gPlayers[0]) {
+                            r->src = gPlayer1Racer;
                         } else {
-                            *(Racer* P32*)(r + 0x238) = gPlayer2Racer;
+                            r->src = gPlayer2Racer;
                         }
                     }
-                } else {
-                    if (near) {
-                        if ((gGameState->raceMode & 1) && R32(0x21C) == 7) {
-                            R32(0x308) = D_8005B2B0 == 1 ? 6 : 4;
-                            f = RU32(0x228) | 2;
-                        } else {
-                            R32(0x308) = R32(0x21C) - 7;
-                            f = RU32(0x228) | 4;
-                            if (R32(0x21C) == 7) {
-                                f = RU32(0x228) | 1;
-                            }
-                        }
-                        RU32(0x228) = f;
-                    } else if (SEG_DIST(R32(0x308)) < d) {
-                        do {
-                            chg = R32(0x308) < NSEG - 1;
-                            R32(0x308) += chg;
-                        } while (chg && SEG_DIST(R32(0x308)) < d);
-                    } else if (R32(0x308) > 0) {
-                        while (d < SEG_DIST(R32(0x308) - 1)) {
-                            if (--R32(0x308) < 1) {
-                                break;
-                            }
-                        }
-                    }
-                }
-                sg = SEG(R32(0x308));
-                if (RU32(0x228) & 7) {
-                    R32(0x318) = *(u16*)sg << 16;
-                } else {
-                    R32(0x318) = 0;
-                }
-                s = sg + 3;
-                k = 0;
-                if (sg[2] > 1) {
-                    if ((s8)sg[4] == 2) {
-                        found = 1;
-                        if ((s8)sg[4] == 2 && (Seg_KeyDist(sg, tgt) << 16) < 0x3C0000) {
-                            goto load;
-                        }
-                    }
-                    n = sg[2];
-                    if (n - found == 1) {
-                        k = 1;
+                } else if (near) {
+                    if ((gGameState->raceMode & 1) && r->state == 7) {
+                        r->seg = D_8005B2B0 == 1 ? 6 : 4;
+                        r->unk228 |= 2;
                     } else {
-                        do {
-                            k = found + ((s32)((n - found + 1) * (GetRCnt(0xF2000002) & 0xFF)) >> 8);
-                        } while (k == R32(0x310));
+                        r->seg = r->state - 7;
+                        r->unk228 |= r->state == 7 ? 1 : 4;
                     }
-                    i = 0;
-                    if (k > 0) {
-                        c = sg + 5;
-                        do {
-                            s = c;
+                } else if (d > sg->dist) {
+                    s32 chg;
+
+                    do {
+                        chg = r->seg < D_800D83B0.numSegs - 1;
+                        r->seg += chg;
+                    } while (chg && D_800D83B0.segs[r->seg].dist < d);
+                } else if (r->seg > 0) {
+                    do {
+                        if (d >= D_800D83B0.segs[r->seg - 1].dist) {
+                            break;
+                        }
+                        r->seg--;
+                    } while (r->seg > 0);
+                }
+                sg = &D_800D83B0.segs[r->seg];
+                if (r->unk228 & 7) {
+                    r->endTime = sg->dist << 16;
+                } else {
+                    r->endTime = 0;
+                }
+                s = sg->scripts;
+                upd = 0;
+                if (sg->num > 1) {
+                    s32 dist;
+
+                    if (s[1] == 2) {
+                        KEY_DIST(s, tgt, dist);
+                        found = 1;
+                    }
+                    if (s[1] != 2 || dist >= 0x3C0000) {
+                        s32 n = sg->num - found;
+                        s32 m;
+
+                        if (n == 1) {
+                            upd = 1;
+                        } else {
+                            do {
+                                upd = found + ((n + 1) * (GetRCnt(0xF2000002) & 0xFF) >> 8);
+                            } while (upd == r->script);
+                        }
+                        m = 0;
+                        while (m < upd) {
+                            s += 2;
                             if (*s == 7) {
-                                i++;
+                                m++;
                             }
-                            c = s + 2;
-                        } while (i < k);
+                        }
                     }
                 }
-            load:
-                PathRec_LoadScript((PathRec*)r, (s8*)s);
-                R32(0x30C) = (s - (sg + 3)) >> 1;
-                R32(0x310) = k;
-                R32(0x2BC) = 0;
+                PathRec_LoadScript(r, s);
+                r->scriptPos = (s - sg->scripts) >> 1;
+                r->script = upd;
+                r->time = 0;
             }
         }
-        RU32(0x224) &= ~0x600000;
+        r->flags &= ~0x600000;
     }
-    t = R32(0x2BC);
+    t = r->time;
     if (t < 0x27100000) {
         t += dt;
     }
-    st = R32(0x21C);
-    R32(0x2BC) = t;
-    if ((u32)st < 4 || (u32)(st - 7) < 6) {
-        if (R32(0x304) != 0) {
-            if (st == 0xC) {
-                // Angles around object r+0x2F0 from path keys
-                // Кути навколо об'єкта r+0x2F0 за ключами шляху
-                if (RU32(0x224) & 2) {
-                    if (RU32(0x224) & 4) {
-                        KEY_FIRST();
-                        f = RU32(0x224) & ~0x1018;
-                    } else {
-                        Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0x22C), (s32*)(r + 0x294));
-                        if (!(RU32(0x224) & 0x40)) {
-                            Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0xB8), (s32*)(r + 0x270));
-                            Vec3_ToPolarXZ((s32*)(r + 0x270));
-                        }
-                        f = RU32(0x224) | 0x3018;
-                    }
-                    RU32(0x224) = f;
-                    RU32(0x224) = (RU32(0x224) & ~0x20) | 0x40;
-                    if (R32(0x320) > 2) {
-                        for (i = 0; i < R32(0x320) - 1; i++) {
-                            w[i] = KEY[0][0][i + 1] - KEY[0][0][i];
-                        }
-                        Spline_Solve(w, KEY[0][1], KEY[1][1], R32(0x320) - 1);
-                        Spline_Solve(w, KEY[0][2], KEY[1][2], R32(0x320) - 1);
-                    }
-                    RU32(0x228) &= ~0x20;
-                }
-                Camera_FollowRacer(r, dt);
-                if (*(s32* P32*)(r + 0x2F0) != NULL) {
-                    kp = *(s32* P32*)(r + 0x2F0);
-                    w[0] = kp[0] - R32(0x23C);
-                    w[1] = kp[1] - R32(0x240);
-                    w[2] = kp[2] - R32(0x244);
-                    a = Fix_Atan2(DOT3(w, 0x24C), DOT3(w, 0x258));
-                    a = (a * 0x6488) >> 8;
-                } else {
-                    a = 0;
-                }
-                side = (RU32(0x224) >> 3) & 1;
-                *(s32*)(r + (-side & 0xC) + 0x270) = a;
-                if (RU32(0x224) & 2) {
-                    R32(0x2F8) = a;
-                }
-                kp = KEY[0][0];
-                if (R32(0x320) >= 2) {
-                    j = R32(0x31C);
-                    last = R32(0x320) - 1;
-                    if (a < kp[0]) {
-                        a += 0x6487E;
-                        j = last;
-                    } else {
-                        e = kp[j];
-                        if (j == last) {
-                            j = 0;
-                            e = kp[0];
-                        }
-                        if (a >= e) {
-                            for (j++; j < last; j++) {
-                                if (a < kp[j]) {
-                                    break;
-                                }
-                            }
-                            j--;
-                        } else {
-                            // As in the original (addiu s2,s2,1 in the loop): after j-- the search goes up, not down;
-                            // looks like a game bug (for increasing kp[] the loop runs past the keys), but the behavior
-                            // is kept
-                            // Так в оригіналі (addiu s2,s2,1 у циклі): після j-- пошук іде вгору, а не вниз; схоже на
-                            // ваду гри (для kp[], що зростають, цикл виходить за межі ключів), але поведінку збережено
-                            for (j--; j >= 0; j++) {
-                                if (kp[j] <= a) {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    R32(0x31C) = j;
-                    e = kp[j];
-                    a -= e;
-                    if (j < last) {
-                        y1 = KEY[0][1][j + 1];
-                        t1 = KEY[1][1][j + 1];
-                        z1 = KEY[0][2][j + 1];
-                        t2 = KEY[1][2][j + 1];
-                        len = kp[j + 1] - e;
-                    } else {
-                        y1 = KEY[0][1][0];
-                        t1 = KEY[1][1][0];
-                        z1 = KEY[0][2][0];
-                        t2 = KEY[1][2][0];
-                        len = kp[0] - (e - 0x6487E);
-                    }
-                    Spline_Basis(FIX_DIV_SIGNED(a, len), &h[0], &h[1], &h[2], &h[3]);
-                    *(s32*)(r + (-side & 0xC) + 0x274) = Fix_Mul64(KEY[0][1][j], h[0]) + Fix_Mul64(y1, h[1]) +
-                                                         Fix_Mul64(len, Fix_Mul64(KEY[1][1][j], h[2]) + Fix_Mul64(t1, h[3]));
-                    *(s32*)(r + (-side & 0xC) + 0x278) = Fix_Mul64(KEY[0][2][j], h[0]) + Fix_Mul64(z1, h[1]) +
-                                                         Fix_Mul64(len, Fix_Mul64(KEY[1][2][j], h[2]) + Fix_Mul64(t2, h[3]));
-                    if (side) {
-                        R32(0x2A4) = 0;
-                        R32(0x2A0) = 0;
-                        goto dist;
-                    }
-                    R32(0x294) = KEY[0][3][0];
-                    R32(0x298) = KEY[0][4][0];
-                    R32(0x29C) = KEY[0][5][0];
-                } else {
-                    if (side == 0) {
-                        goto polar;
-                    }
-                    R32(0x2A4) = 0;
-                    R32(0x2A0) = 0;
-                    R32(0x280) = KEY[0][1][0];
-                    R32(0x284) = KEY[0][2][0];
-                dist:
-                    R32(0x2A8) = Vec_ApproxLen(w[0] >> 16, w[1] >> 16, w[2] >> 16) << 16;
-                }
-                if (side) {
-                    Cam_BlendToTarget(r, dt);
-                    if (!(RU32(0x224) & 8)) {
-                        R32(0x294) = KEY[0][3][0];
-                        R32(0x298) = KEY[0][4][0];
-                        R32(0x29C) = KEY[0][5][0];
-                    }
-                }
-            } else {
-                // Position from path keys
-                // Позиція за ключами шляху
-                if (RU32(0x224) & 2) {
-                    PATH_INIT();
-                }
-                if (R32(0x320) > 1) {
-                    SPLINE_STEP();
-                }
-                Camera_FollowRacer(r, dt);
-            }
-        polar:
-            if (R32(0x270) != 0) {
-                a = (u32)(R32(0x270) * 0xA3) >> 14;
-                a &= 0xFFF;
-                o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
-                o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
-            } else {
-                o[0] = 0;
-                o[2] = R32(0x278);
-            }
+    r->time = t;
+    if ((u32)r->state < 4 || (u32)(r->state - 7) < 6) {
+        if (r->onTrack != 0) {
+            Camera_TrackStep(r, dt, &w, o);
         } else {
-            // Spring following racer tgt
-            // Пружина за гонщиком tgt
-            tgt = *(u8* P32*)(r + 0x238);
-            q = *(u8* P32*)(tgt + 0x354);
-            if ((RU32(0x224) & 0x48000) && *(u32*)(q + 0x25C) > 2 && !(*(u32*)(q + 0x228) & 0x80000) &&
-                Vec_ApproxLen((*(s32*)(q + 0xB8) - R32(0xB8)) >> 16, (*(s32*)(q + 0xBC) - R32(0xBC)) >> 16,
-                              (*(s32*)(q + 0xC0) - R32(0xC0)) >> 16) > 0x3C) {
-                if (RU32(0x224) & 0x40000) {
-                    v[0] = *(s32*)(q + 0xB8) - R32(0xB8);
-                    v[1] = *(s32*)(q + 0xBC) - R32(0xBC);
-                    v[2] = *(s32*)(q + 0xC0) - R32(0xC0);
-                    k = DOT3(v, 0x1BC) > 0;
+            s32* out = o;
+            Spring38* sp;
+            s32 side;
+            Racer* tgt;
+            Racer* q;
+
+            tgt = r->src;
+            q = tgt->model;
+            if ((r->flags & 0x48000) && q->u25C.animClass > 2 && !(q->unk228 & 0x80000) &&
+                Vec_ApproxLen((q->x - r->pos[0]) >> 16, (q->y - r->pos[1]) >> 16, (q->z - r->pos[2]) >> 16) > 0x3C) {
+                s32 go;
+
+                if (r->flags & 0x40000) {
+                    SUB3(w.v, &q->x, r->pos);
+                    go = DOT3(w.v, r->rot[2]) > 0;
                 } else {
-                    k = 1;
+                    go = 1;
                 }
-                if (k) {
-                    func_8008AAB0(r);
+                if (go) {
+                    func_8008AAB0((u8*)r);
                 }
             }
-            st = R32(0x21C);
-            R32(0x2A0) = 0;
-            R32(0x27C) = 0;
-            side = RU32(0x224);
-            side &= 1;
-            if ((RU32(0x224) & 0x800000) && (*(u32*)(tgt + 0x184) & 1) && *(s32*)(tgt + 0x1E0) >= 0x23C37) {
-                n = ((GetRCnt(0xF2000002) & 0xFF) * 0x1010101) >> 24;
-                a = *(s32*)(tgt + 0x1E0);
-                if (a < 1) {
-                    a = -Fix_Div(-a, 0x3C0000);
-                } else {
-                    a = Fix_Div(a, 0x3C0000);
-                }
-                e = (&D_800CD7B8[st].unkC)[side];
-                a = ABS(Fix_Mul64(n, Fix_Mul64(a, *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x34))));
-                R32(0x2A4) = a;
-                R32(0x280) = e + a;
+            sp = &D_800CD7B8[r->state];
+            side = r->flags & 1;
+            r->lookTgt[0] = 0;
+            r->tgt[0] = 0;
+            if ((r->flags & 0x800000) && (tgt->u184.flags & 1) && tgt->speed > 0x23C36) {
+                s32 n = (u32)((GetRCnt(0xF2000002) & 0xFF) * 0x1010101) >> 24;
+
+                k = FIX_DIV_SIGNED(tgt->speed, 0x3C0000);
+                n = ABS(Fix_Mul64(n, Fix_Mul64(k, D_800CD7B8[r->state].shake)));
+                r->tgt[1] = sp->height[side] + n;
+                r->lookTgt[1] = n;
             } else {
-                Racer_SpringStep(r, dt, (*(u32*)(tgt + 0x234) & 0x800) ? R32(0x2E4) : R32(0x2DC));
-                a = (&D_800CD7B8[st].unkC)[side];
-                R32(0x2A4) = 0;
-                R32(0x280) = a - R32(0x2DC);
+                Racer_SpringStep((Racer*)r, dt, (tgt->unk234 & 0x800) ? r->unk2E4 : r->unk2DC);
+                r->tgt[1] = sp->height[side] - r->unk2DC;
+                r->lookTgt[1] = 0;
             }
-            if (!(RU32(0x224) & 1)) {
-                if (*(s32*)(tgt + 0x1E4) >= 1) {
-                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x20);
-                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x1C);
+            if (!(r->flags & 1)) {
+                s32 c;
+
+                if (tgt->unk1E4 > 0) {
+                    c = D_800CD7B8[r->state].accelUp[1];
+                    k = D_800CD7B8[r->state].accelUp[0];
                 } else {
-                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x28);
-                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x24);
+                    c = D_800CD7B8[r->state].accelDown[1];
+                    k = D_800CD7B8[r->state].accelDown[0];
                 }
-                R32(0x2C8) = -Fix_Mul64(R32(0x2D4) - *(s32*)(tgt + 0x1E0), e) - Fix_Mul64(a, R32(0x2E0));
-                if (R32(0x2E0) > 0) {
-                    R32(0x2C8) -= Fix_Mul64(R32(0x2E0), a << 1);
+                upd = r->distVel - tgt->speed;
+                r->distAcc = -Fix_Mul64(c, r->distOfs) - Fix_Mul64(upd, k);
+                if (r->distOfs > 0) {
+                    r->distAcc -= Fix_Mul64(r->distOfs, c << 1);
                 }
-                R32(0x2D4) += Fix_Mul64(R32(0x2C8), dt);
-                a = R32(0x2E0) + Fix_Mul64(R32(0x2D4) - *(s32*)(tgt + 0x1E0), dt);
-                a = CLAMP_LOHI(a, -0x640000, 0xCCCC);
-                R32(0x2E0) = a;
-                a += (&D_800CD7B8[st].unk4)[side];
+                r->distVel += Fix_Mul64(r->distAcc, dt);
+                r->distOfs += Fix_Mul64(r->distVel - tgt->speed, dt);
+                r->distOfs = CLAMP_LOHI(r->distOfs, -0x640000, 0xCCCC);
+                r->tgt[2] = sp->dist[side] + r->distOfs;
             } else {
-                a = (&D_800CD7B8[st].unk4)[side];
+                r->tgt[2] = sp->dist[side];
             }
-            R32(0x284) = a;
-            f = RU32(0x224);
-            R32(0x2A8) = (&D_800CD7B8[st].unk14)[side];
-            if (f & 2) {
-                if (f & 4) {
+            r->lookTgt[2] = sp->lookDist[side];
+            if (r->flags & 2) {
+                if (r->flags & 4) {
                     TARGET_NOW();
-                    f = (RU32(0x224) & ~0x1058) | 0x20;
+                    r->flags = (r->flags & ~0x1058) | 0x20;
                 } else {
-                    if (RU32(0x228) & 0x80) {
-                        a = R32(0x270);
-                        f = RU32(0x228) & ~0x300;
-                        RU32(0x228) = f;
-                        if (ABS(a) < 0x1921F) {
-                            f |= a < 1 ? 0x100 : 0x200;
+                    if (r->unk228 & 0x80) {
+                        r->unk228 &= ~0x300;
+                        if (ABS(r->cur[0]) < 0x1921F) {
+                            r->unk228 |= r->cur[0] > 0 ? 0x200 : 0x100;
                         } else {
-                            f |= a <= R32(0x2F8) ? 0x200 : 0x100;
+                            r->unk228 |= r->cur[0] > r->prevAng ? 0x100 : 0x200;
                         }
-                        RU32(0x228) = f;
-                        kp = *(s32* P32*)(r + 0x2F0);
-                        v[0] = kp[0] - R32(0x23C);
-                        v[1] = kp[1] - R32(0x240);
-                        v[2] = kp[2] - R32(0x244);
-                        R32(0x294) = 0;
-                        R32(0x29C) = Vec_ApproxLen(v[0] >> 16, v[1] >> 16, v[2] >> 16) << 16;
-                    } else {
-                        if (!(f & 0x40)) {
-                            Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0xB8), (s32*)(r + 0x270));
-                            Racer_ToLocal(r, (s32*)(r + 0x23C), (s32*)(r + 0x22C), (s32*)(r + 0x294));
-                            Vec3_ToPolarXZ((s32*)(r + 0x270));
-                            RU32(0x224) = (RU32(0x224) & ~0x20) | 0x40;
-                        }
+                        SUB3(w.v, r->obj, r->org);
+                        r->look[0] = 0;
+                        r->look[2] = Vec_ApproxLen(w.v[0] >> 16, w.v[1] >> 16, w.v[2] >> 16) << 16;
+                    } else if (!(r->flags & 0x40)) {
+                        Racer_ToLocal((Racer*)r, r->org, r->pos, r->cur);
+                        Racer_ToLocal((Racer*)r, r->org, r->aim, r->look);
+                        Vec3_ToPolarXZ(r->cur);
+                        r->flags = (r->flags & ~0x20) | 0x40;
                     }
-                    f = RU32(0x224) | 0x3018;
+                    r->flags |= 0x3018;
                 }
-                RU32(0x224) = f;
-                RU32(0x224) &= ~0x1000000;
+                r->flags &= ~0x1000000;
             }
-            if (RU32(0x224) & 8) {
-                if (RU32(0x224) & 0x40) {
-                    R32(0x27C) = 0;
+            if (r->flags & 8) {
+                if (r->flags & 0x40) {
+                    r->tgt[0] = 0;
                 }
-                Cam_BlendToTarget(r, dt);
+                Cam_BlendToTarget((u8*)r, dt);
             } else {
                 TARGET_NOW();
             }
-            if (RU32(0x224) & 0x20) {
-                o[0] = R32(0x270);
-                o[2] = R32(0x278);
+            if (r->flags & 0x20) {
+                out[0] = r->cur[0];
+                out[2] = r->cur[2];
             } else {
-                if (R32(0x270) != 0) {
-                    a = (u32)(R32(0x270) * 0xA3) >> 14;
-                    a &= 0xFFF;
-                    o[0] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 0));
-                    o[2] = Fix_Mul64(R32(0x278), Trig_SinCosInl(a, 1));
-                } else {
-                    o[0] = 0;
-                    o[2] = R32(0x278);
-                }
-                if (!(RU32(0x224) & 8)) {
-                    RU32(0x224) = (RU32(0x224) & ~0x40) | 0x20;
+                POLAR(out, r->cur[2]);
+                if (!(r->flags & 8)) {
+                    r->flags = (r->flags & ~0x40) | 0x20;
                 }
             }
-            Camera_FollowRacer(r, dt);
+            Camera_FollowRacer((Racer*)r, dt);
         }
-        if ((RU32(0x224) & 0x40004) != 0x40000) {
-            if (RU32(0x224) & 0x1000000) {
+        if ((r->flags & 0x40004) != 0x40000) {
+            if (r->flags & 0x1000000) {
                 o[0] = -o[0];
             }
-            Vec3S_Combine(r + 0x258, r + 0x24C, r + 0xB8, o[2], o[0]);
-            Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x252), R32(0x274), o);
-            R32(0xB8) = R32(0x23C) + o[0];
-            R32(0xBC) = R32(0x240) + o[1];
-            R32(0xC0) = R32(0x244) + o[2];
+            Vec3S_Combine((u8*)r->frame[2], (u8*)r->frame[0], (u8*)r->pos, o[2], o[0]);
+            Vec3_AddScaledS(r->pos, r->frame[1], r->cur[1], o);
+            r->pos[0] = r->org[0] + o[0];
+            r->pos[1] = r->org[1] + o[1];
+            r->pos[2] = r->org[2] + o[2];
         }
-        if (!(RU32(0x224) & 8) || (!(RU32(0x228) & 0x80) && R32(0x21C) != 0xC)) {
-            o[0] = R32(0x294);
-            o[2] = R32(0x29C);
-        } else if (R32(0x270) != 0) {
-            a = (u32)(R32(0x270) * 0xA3) >> 14;
-            a &= 0xFFF;
-            o[0] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 0));
-            o[2] = Fix_Mul64(R32(0x29C), Trig_SinCosInl(a, 1));
+        if ((r->flags & 8) && ((r->unk228 & 0x80) || r->state == 0xC)) {
+            POLAR(o, r->look[2]);
         } else {
-            o[0] = 0;
-            o[2] = R32(0x29C);
+            o[0] = r->look[0];
+            o[2] = r->look[2];
         }
-        if (RU32(0x224) & 0x1000000) {
+        if (r->flags & 0x1000000) {
             o[0] = -o[0];
         }
-        Vec3S_Combine(r + 0x258, r + 0x24C, r + 0x22C, o[2], o[0]);
-        if (R32(0x298) != 0) {
-            Vec3_AddScaledS((s32*)(r + 0x22C), (s16*)(r + 0x252), R32(0x298), (s32*)(r + 0x22C));
+        Vec3S_Combine((u8*)r->frame[2], (u8*)r->frame[0], (u8*)r->aim, o[2], o[0]);
+        if (r->look[1] != 0) {
+            Vec3_AddScaledS(r->aim, r->frame[1], r->look[1], r->aim);
         }
-        if (R32(0x21C) == 0xC && !(RU32(0x224) & 8)) {
-            kp = *(s32* P32*)(r + 0x2F0);
-            R32(0x22C) += kp[0];
-            R32(0x230) += kp[1];
-            R32(0x234) += kp[2];
-            goto end;
+        if (r->state == 0xC && !(r->flags & 8)) {
+            r->aim[0] += r->obj[0];
+            r->aim[1] += r->obj[1];
+            r->aim[2] += r->obj[2];
+        } else {
+            ADD3(r->aim, r->org);
         }
-    } else {
-        if ((u32)(st - 0xD) > 1) {
-            goto end;
-        }
-        // States 0xD/0xE: keys relative to racer tgt
-        // Стани 0xD/0xE: ключі щодо гонщика tgt
-        tgt = *(u8* P32*)(r + 0x238);
-        if (RU32(0x224) & 2) {
-            if (st == 0xD) {
-                RU32(0x224) |= 4;
+    } else if ((u32)(r->state - 0xD) < 2) {
+        Racer* tgt = r->src;
+
+        if (r->flags & 2) {
+            if (r->state == 0xD) {
+                r->flags |= 4;
                 PATH_INIT();
             } else {
-                a = (u32)(KEY[0][0][0] * 0xA3) >> 14;
-                a &= 0xFFF;
-                Vec3S_Combine(tgt + 0x1C2, tgt + 0x32E, r + 0xB8, Fix_Mul64(KEY[0][2][0], Trig_SinCosInl(a, 1)),
-                              Fix_Mul64(KEY[0][2][0], Trig_SinCosInl(a, 0)));
-                Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(tgt + 0x20A), KEY[0][1][0], (s32*)(r + 0xB8));
-                R32(0xB8) += R32(0x23C);
-                R32(0xBC) += R32(0x240);
-                R32(0xC0) += R32(0x244);
-                for (i = 0; i < 3; i++) {
-                    ((s32*)(r + 0x294))[i] = KEY[0][i + 3][0];
+                s32 ang = (u32)(r->key[0][0][0] * 0xA3) >> 14;
+                s32 m;
+                s32 c;
+
+                Vec3S_Combine((u8*)tgt->rot[3], (u8*)tgt->unk32E, (u8*)r->pos,
+                              Fix_Mul64(r->key[0][2][0], Trig_CosInl(ang)), Fix_Mul64(r->key[0][2][0], Trig_SinInl(ang)));
+                Vec3_AddScaledS(r->pos, tgt->unk204[1], r->key[0][1][0], r->pos);
+                ADD3(r->pos, r->org);
+                for (m = 0, c = 3; m < 3; m++, c++) {
+                    r->look[m] = r->key[0][c][0];
                 }
             }
-            RS16(0x258) = *(s16*)(*(u8* P32*)(tgt + 0x154) + 0xE);
-            RS16(0x25A) = *(s16*)(*(u8* P32*)(tgt + 0x154) + 0x10);
-            RS16(0x25C) = *(s16*)(*(u8* P32*)(tgt + 0x154) + 0x12);
-            if (*(s32*)(tgt + 0x16C) < 0) {
-                RS16(0x258) = -RS16(0x258);
-                RS16(0x25C) = -RS16(0x25C);
-                RS16(0x25A) = -RS16(0x25A);
+            r->frame[2][0] = tgt->at.node->r1[0];
+            r->frame[2][1] = tgt->at.node->r1[1];
+            r->frame[2][2] = tgt->at.node->r1[2];
+            if (tgt->route.dir < 0) {
+                r->frame[2][0] = -r->frame[2][0];
+                r->frame[2][1] = -r->frame[2][1];
+                r->frame[2][2] = -r->frame[2][2];
             }
-            RU32(0x224) &= ~0x60;
+            r->flags &= ~0x60;
         }
-        Camera_FollowRacer(r, dt);
-        if (R32(0x21C) == 0xD) {
-            if (R32(0x320) > 1) {
+        Camera_FollowRacer((Racer*)r, dt);
+        if (r->state == 0xD) {
+            if (r->n > 1) {
                 SPLINE_STEP();
             }
-            R32(0xB8) = KEY[0][0][R32(0x320)] + R32(0x270);
-            R32(0xBC) = KEY[0][1][R32(0x320)] + R32(0x274);
-            R32(0xC0) = KEY[0][2][R32(0x320)] + R32(0x278);
+            r->pos[0] = r->key[0][0][r->n] + r->cur[0];
+            r->pos[1] = r->key[0][1][r->n] + r->cur[1];
+            r->pos[2] = r->key[0][2][r->n] + r->cur[2];
         }
-        Vec3S_Combine(r + 0x258, r + 0x24C, r + 0x22C, R32(0x29C), R32(0x294));
-        Vec3_AddScaledS((s32*)(r + 0x22C), (s16*)(r + 0x252), R32(0x298), (s32*)(r + 0x22C));
+        Vec3S_Combine((u8*)r->frame[2], (u8*)r->frame[0], (u8*)r->aim, r->look[2], r->look[0]);
+        Vec3_AddScaledS(r->aim, r->frame[1], r->look[1], r->aim);
+        ADD3(r->aim, r->org);
     }
-    R32(0x22C) += R32(0x23C);
-    R32(0x230) += R32(0x240);
-    R32(0x234) += R32(0x244);
-end:
-    RU32(0x224) &= ~6;
-    if (R32(0x21C) != 6) {
+    r->flags &= ~6;
+    if (r->state != 6) {
         Cam_UpdateAim((Player*)r);
     }
     func_800374D4((Unk36614*)r, 1);
-    func_80088140(r);
-    if (RU32(0x224) & 0x80000) {
-        // Dropping the camera to the ground (up to 10 attempts)
-        // Опускання камери на землю (до 10 спроб)
-        a = 0x20000;
-        if (!((RU32(0x24) >> 8) & 1)) {
-            a = (Rand_Next() & 0x1FFFF) + 0x20000;
+    func_80088140((u8*)r);
+    if (r->flags & 0x80000) {
+        s32 y = 0x20000;
+        s32 on;
+        s32 res;
+        s32 x;
+
+        if (!((r->unk24 >> 8) & 1)) {
+            y = (Rand_Next() & 0x1FFFF) + 0x20000;
         }
-        f = 0;
-        if ((RU32(0x24) >> 8) & 1) {
-            f = RU32(0x184) & 1;
+        on = 0;
+        if ((r->unk24 >> 8) & 1) {
+            on = r->unk184 & 1;
         }
         i = 0;
-        if (R32(0x158) >= 1) {
-            t = R32(0x19C);
+        if (r->at.unk10 > 0) {
+            x = r->unk19C;
         } else {
-            t = R32(0x190);
+            x = r->unk190;
         }
         do {
-            if (f) {
-                q = *(u8* P32*)(r + 0x154);
-                R32(0xB8) = *(s32*)(q + 0x14) + Fix_Mul64(*(s16*)(q + 0xE) << 4, R32(0x15C));
-                R32(0x158) = t;
-                R32(0xC0) = *(s32*)(q + 0x1C) + Fix_Mul64(*(s16*)(q + 0x12) << 4, R32(0x15C));
-                R32(0xB8) += Fix_Mul64(*(s16*)(q + 2) << 4, t);
-                R32(0xC0) += Fix_Mul64(*(s16*)(q + 6) << 4, R32(0x158));
+            s32 dot;
+            s32 slope;
+            s32 ground;
+
+            if (on) {
+                r->pos[0] = r->at.node->org[0] + Fix_Mul64(r->at.node->r1[0] << 4, r->at.unk14);
+                r->pos[2] = r->at.node->org[2] + Fix_Mul64(r->at.node->r1[2] << 4, r->at.unk14);
+                r->at.unk10 = x;
+                r->pos[0] += Fix_Mul64(r->at.node->r0[0] << 4, x);
+                r->pos[2] += Fix_Mul64(r->at.node->r0[2] << 4, r->at.unk10);
             }
-            q = *(u8* P32*)(r + 0x154);
-            v[0] = R32(0xB8) - *(s32*)(q + 0x14);
-            v[1] = -*(s32*)(q + 0x18);
-            v[2] = R32(0xC0) - *(s32*)(q + 0x1C);
-            k = *(s16*)(q + 0xA) << 4;
-            if (k > -0x1999) {
-                k = -0x1999;
+            v[0] = r->pos[0] - r->at.node->org[0];
+            v[1] = -r->at.node->org[1];
+            v[2] = r->pos[2] - r->at.node->org[2];
+            slope = r->at.node->dir[1] << 4;
+            if (slope > -0x1999) {
+                slope = -0x1999;
             }
-            n = Fix_MulInl(v[0], *(s16*)(q + 8) << 4) + Fix_MulInl(v[1], *(s16*)(q + 0xA) << 4) +
-                Fix_MulInl(v[2], *(s16*)(q + 0xC) << 4);
-            R32(0xBC) = SDivInl(n, -k) - a;
+            dot = DOT3(v, r->at.node->dir);
+            ground = -y - FIX_DIV_SIGNED(dot, slope);
+            r->pos[1] = ground;
             func_800374D4((Unk36614*)r, 1);
-            func_80088140(r);
-            if (RU32(0x184) & 1) {
-                res = Road_FindContact(r, 0, v, (s16*)o, R32(0x218));
-                R32(0x218) = res;
+            func_80088140((u8*)r);
+            if (r->unk184 & 1) {
+                res = Road_FindContact((u8*)r, 0, v, (s16*)o, r->unk218);
+                r->unk218 = res;
             } else {
                 res = 0;
-                if (R32(0x174) != 0) {
-                    r[0x216] = r[0x18A];
+                if (r->unk174 != 0) {
+                    r->unk216 = r->unk18A;
                 } else {
-                    r[0x216] = 1;
+                    r->unk216 = 1;
                 }
-                R32(0x218) = 0;
+                r->unk218 = 0;
             }
-            if (res < 0 && R32(0x1E0) == 0) {
-                R32(0x1E0) = 0x1C9C4;
-                Vec3_ScaleS(0x1C9C4, (s16*)(r + 0x1C2), (s32*)(r + 0x1C8));
+            if (res <= 0) {
+                if (res < 0 && r->speed == 0) {
+                    r->speed = 0x1C9C4;
+                    Vec3_ScaleS(0x1C9C4, r->rot[3], r->vel);
+                }
             }
-            t += t > 0 ? -0x10000 : 0x10000;
-            f = 1;
+            x += x > 0 ? -0x10000 : 0x10000;
+            on = 1;
             i++;
         } while (res < 0 && i < 10);
         Cam_UpdateAim((Player*)r);
-        RU32(0x224) &= ~0x80000;
+        r->flags &= ~0x80000;
     }
-    RU32(0x224) &= ~0x4000;
+    r->flags &= ~0x4000;
 }
+#undef SEL01
+#undef SUB3
+#undef ADD3
+#undef DOT3
+#undef POL
+#undef KEY_DIST
+#undef KEY_LOOK
+#undef KEY_FIRST
+#undef TARGET_NOW
+#undef POLAR
+#undef PATH_INIT
+#undef SPLINE_STEP
 #undef R32
 #undef RU32
 #undef RS16
@@ -16164,9 +16232,6 @@ end:
 #undef KEY_FIRST
 #undef TARGET_NOW
 #undef PATH_INIT
-#else
-INCLUDE_ASM("asm/ovl_g/nonmatchings/ovl_g", Camera_Step);
-#endif
 
 void func_8008A998(u8* r, u32 k) {
     s32 same = k == *(u32*)(r + 0x220);
