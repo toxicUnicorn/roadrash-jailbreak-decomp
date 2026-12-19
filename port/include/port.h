@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.4-alpha"
+#define RRJ_VERSION "0.5-alpha"
 
 // P32 marks a pointer that is 4 bytes wide, as on the PS1, also in a 64-bit port build (x64 Windows, Switch):
 // structures in PS1 RAM keep their layout. Clang's __ptr32 __uptr (-fms-extensions) zero-extends it on use, so
