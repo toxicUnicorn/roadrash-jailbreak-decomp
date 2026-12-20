@@ -22,10 +22,10 @@ void func_8005E9A0(s32 n) {
         for (j = 0, x = 8; j < 24; j++, x += 2) {
             r.x = ((gVramLayout[k].slot[21].page & 0xF) << 6) + x;
             for (i = 0; i < 4; i++) {
-                buf[i] = (func_8005E930() << 16) | 0x1111;
+                buf[i] = (NoiseTex_RandomTexels() << 16) | 0x1111;
             }
             for (i = 4; i < 8; i++) {
-                buf[i] = func_8005E930() | 0x11110000;
+                buf[i] = NoiseTex_RandomTexels() | 0x11110000;
             }
             LoadImage(&r, buf);
         }

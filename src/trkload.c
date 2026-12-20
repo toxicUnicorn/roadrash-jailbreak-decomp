@@ -73,7 +73,7 @@ RouteNode* Route_AdvanceTo(RacerSub* o, RouteAt* at, s32* pos) {
             }
             node = at->node;
             if ((o->trk.flags & 0x80) && node->mark != 0) {
-                Racer* r = &gRacerTbl[o->unk0]; // o->unk0 here is the racer index (type 0) / o->unk0 тут — індекс гонщика (тип 0)
+                Racer* r = &gRacerTbl[o->id]; // o->unk0 here is the racer index (type 0) / o->unk0 тут — індекс гонщика (тип 0)
 
                 r->markNode = node;
             }
@@ -87,7 +87,7 @@ RouteNode* Route_AdvanceTo(RacerSub* o, RouteAt* at, s32* pos) {
                     cur.node = p;
                 }
                 if (Route_IsEndInDir(&cur, dir) != 0) {
-                    if (o->unk0 < gGameState->numPlayers) {
+                    if (o->id < gGameState->numPlayers) {
                         gPlayerAtRouteEnd = 1;
                     }
                     break;
@@ -106,7 +106,7 @@ RouteNode* Route_AdvanceTo(RacerSub* o, RouteAt* at, s32* pos) {
             }
             node = at->node;
             if ((o->trk.flags & 0x80) && node->mark != 0) {
-                Racer* r = &gRacerTbl[o->unk0];
+                Racer* r = &gRacerTbl[o->id];
 
                 r->markNode = node;
             }
@@ -116,14 +116,14 @@ RouteNode* Route_AdvanceTo(RacerSub* o, RouteAt* at, s32* pos) {
     return node;
 }
 
-// If unk150->unk6 changed after Route_AdvanceTo, route.dir is reset to ±5 (the sign is kept)
-// Якщо після Route_AdvanceTo змінилося unk150->unk6, route.dir скидається до ±5 (знак зберігається)
-void Obj_SyncRoute(Unk36614* p) {
-    s16 old = p->unk150->unk6;
-    RouteNode* lim = p->unk154;
-    RouteNode* r = Route_AdvanceTo((RacerSub*)&p->unkAC, (RouteAt*)&p->unk148, (s32*)p->unkB8);
+// If seg->unk6 changed after Route_AdvanceTo, route.dir is reset to ±5 (the sign is kept)
+// Якщо після Route_AdvanceTo змінилося seg->unk6, route.dir скидається до ±5 (знак зберігається)
+void Obj_SyncRoute(RouteMover* p) {
+    s16 old = p->seg->unk6;
+    RouteNode* lim = p->node;
+    RouteNode* r = Route_AdvanceTo((RacerSub*)&p->id, (RouteAt*)&p->unk148, (s32*)p->pos);
     s32 v = p->route.dir;
-    s32 mask = p->unk150->unk6 == old ? -1 : 0;
+    s32 mask = p->seg->unk6 == old ? -1 : 0;
     s32 sign = -5;
     s32 d;
 
@@ -132,8 +132,8 @@ void Obj_SyncRoute(Unk36614* p) {
     }
     d = p->route.dir > 0 ? p->route.dir - 5 : p->route.dir + 5;
     p->route.dir = sign + (mask & d);
-    RouteNode_Project((s32*)p->unkB8, r, &p->unk158, &p->unk15C);
-    RoutePos_FromAt(p->unk1C2, (RouteAt*)&p->unk148, &p->route);
+    RouteNode_Project((s32*)p->pos, r, &p->side, &p->unk15C);
+    RoutePos_FromAt(p->moveDir, (RouteAt*)&p->unk148, &p->route);
     if (r == lim) {
         p->flags &= ~0x40;
     } else {
@@ -141,111 +141,115 @@ void Obj_SyncRoute(Unk36614* p) {
     }
 }
 
-// Movement step of racer r. The predicted point unkF4 lies ahead along unk204[2]: from r->x by unk134 if bits 0x600 of
-// unk238 are set, otherwise from unk1F8 by twice that step. Route_AdvanceTo moves the route position to that point and
-// the resulting node goes into unk100. Then positions the linked object m (r->unk358), offset from r along unk204[0]
-// (from r->x, or from unk1F8 moved one step ahead), and updates m's route
-// Крок руху гонщика r. Прогнозна точка unkF4 лежить попереду вздовж unk204[2]: від r->x на unk134, якщо встановлено
-// біти 0x600 unk238, інакше від unk1F8 на подвоєний крок. Route_AdvanceTo переводить положення на маршруті до цієї
-// точки, а отриманий вузол іде в unk100. Далі ставить пов'язаний об'єкт m (r->unk358) зі зміщенням від r уздовж
-// unk204[0] (від r->x або від unk1F8, просунутого на крок уперед) й оновлює маршрут m
+// Movement step of racer r. The predicted point unkF4 lies ahead along baseRot[2]: from r->x by halfLength if bits
+// 0x600 of unk238 are set, otherwise from basePos by twice that step. Route_AdvanceTo moves the route position to that
+// point and the resulting node goes into routeEnt. Then positions the linked object m (r->partner), offset from r along
+// baseRot[0] (from r->x, or from basePos moved one step ahead), and updates m's route
+// Крок руху гонщика r. Прогнозна точка unkF4 лежить попереду вздовж baseRot[2]: від r->x на halfLength, якщо
+// встановлено біти 0x600 unk238, інакше від basePos на подвоєний крок. Route_AdvanceTo переводить положення на маршруті
+// до цієї точки, а отриманий вузол іде в routeEnt. Далі ставить пов'язаний об'єкт m (r->partner) зі зміщенням від r
+// уздовж baseRot[0] (від r->x або від basePos, просунутого на крок уперед) й оновлює маршрут m
 void Racer_StepMove(Racer* r) {
     RouteAt at;
     s32 fl;
     Racer* m;
 
-    at.list = (Ent20List*)r->at.list;
+    at.list = (RouteList*)r->at.list;
     at.route = (RouteEnt*)r->at.route;
     at.seg = (RouteSeg*)r->at.seg;
     at.node = (RouteNode*)r->at.node;
     at.grp = NULL;
     at.item = NULL;
-    at.unk10 = 0;
-    at.unk14 = 0;
+    at.side = 0;
+    at.along = 0;
     fl = (r->u238.flags & 0x600) != 0;
     if (fl) {
-        Vec_AddScaledInl(r->unk204[2], r->unk134, &r->x, r->unkF4);
+        Vec_AddScaledInl(r->baseRot[2], r->halfLength, &r->x, r->nextPos);
     } else {
-        Vec_AddScaledInl(r->unk204[2], r->unk134 * 2, r->unk1F8, r->unkF4);
+        Vec_AddScaledInl(r->baseRot[2], r->halfLength * 2, r->basePos, r->nextPos);
     }
-    Route_AdvanceTo((RacerSub*)&r->unkAC, &at, r->unkF4);
-    r->unk100 = (s32)at.node;
-    if (r->unk358 != NULL && r->listNext != 0) {
-        m = r->unk358;
+    Route_AdvanceTo((RacerSub*)&r->id, &at, r->nextPos);
+    r->groundNode = (s32)at.node;
+    if (r->partner != NULL && r->listNext != 0) {
+        m = r->partner;
         if (fl) {
-            Vec3_AddScaledS(&r->x, r->unk204[0], r->unk130 + m->unk130, &m->x);
+            Vec3_AddScaledS(&r->x, r->baseRot[0], r->halfWidth + m->halfWidth, &m->x);
         } else {
-            Vec3_AddScaledS(r->unk1F8, r->unk204[2], r->unk134, m->unk1F8);
-            Vec3_AddScaledS(m->unk1F8, r->unk204[0], r->unk130 + m->unk130, &m->x);
+            Vec3_AddScaledS(r->basePos, r->baseRot[2], r->halfLength, m->basePos);
+            Vec3_AddScaledS(m->basePos, r->baseRot[0], r->halfWidth + m->halfWidth, &m->x);
         }
-        if (r->unk230 & 0x08000000) {
-            ((Unk36614*)m)->flags &= ~0x20;
+        if (r->input & 0x08000000) {
+            ((RouteMover*)m)->flags &= ~0x20;
         } else {
-            Route_ChooseFork((Unk36614*)m);
-            ((Unk36614*)m)->flags |= 0x20;
+            Route_ChooseFork((RouteMover*)m);
+            ((RouteMover*)m)->flags |= 0x20;
         }
-        Obj_SyncRoute((Unk36614*)m);
+        Obj_SyncRoute((RouteMover*)m);
     }
 }
 
 // Updates the flags of all objects in the scratchpad
 // Оновлює прапорці всіх об'єктів у scratchpad
 void Obj_UpdateRouteFlags(void) {
-    Unk36614* P32* pp;
-    Unk36614* o;
+    RouteMover* P32* pp;
+    RouteMover* o;
 
-    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
+    for (pp = (RouteMover* P32*)0x1F800004; o = *pp, pp < *(RouteMover* P32* P32*)0x1F800000; pp++) {
         if (o->markNode != NULL) {
             o->flags &= ~0x80;
-            o->unk234 &= ~0x4000000;
+            o->rideFlags &= ~0x4000000;
         } else {
             o->flags |= 0x80;
-            o->unk234 |= 0x4000000;
+            o->rideFlags |= 0x4000000;
         }
-        if (o->unk230 & 0x8000000) {
+        if (o->input & 0x8000000) {
             o->flags &= ~0x20;
         } else {
             Route_ChooseFork(o);
             o->flags |= 0x20;
         }
         Obj_SyncRoute(o);
-        if (o->unk234 & 0x40000) {
+        if (o->rideFlags & 0x40000) {
             o->route.dir = o->unk340->unkC0;
         }
         Racer_StepMove((Racer*)o);
     }
 }
 
-s32 func_80037450(Unk36614* p) {
+// Moves the object along the route: position, sections, distance, shade. Returns bit 6 of flags
+// Просуває об'єкт маршрутом: позиція, ділянки, відстань, тінь. Повертає біт 6 прапорців
+s32 Obj_StepRoute(RouteMover* p) {
     Obj_SyncRoute(p);
-    if ((p->unkAC >> 5) == 0) {
+    if ((p->id >> 5) == 0) {
         Racer_StepMove((Racer*)p);
     }
-    RouteObj_Step((Obj1F0*)p);
-    Obj_SetRouteEnt((Unk3AF9C*)&p->unkAC, 1, 0);
-    p->unk144 = Racer_TrackDist((RacerSub*)&p->unkAC);
-    func_8003A9D8((Obj3A9D8*)p);
+    RouteObj_Step((RouteObj*)p);
+    Obj_SetRouteEnt((RouteEntObj*)&p->id, 1, 0);
+    p->trackDist = Racer_TrackDist((RacerSub*)&p->id);
+    Obj_UpdateShade((ShadeObj*)p);
     return (p->flags >> 6) & 1;
 }
 
-s32 func_800374D4(Unk36614* p, s32 on) {
+// Obj_StepRoute; if on is set, first chooses the way at a fork
+// Obj_StepRoute; якщо on не 0, спершу вибирає шлях на розвилці
+s32 Obj_StepRouteFork(RouteMover* p, s32 on) {
     if (on) {
         Route_ChooseFork(p);
         p->flags |= 0x20;
     } else {
         p->flags &= ~0x20;
     }
-    return func_80037450(p);
+    return Obj_StepRoute(p);
 }
 
 // Shifts position at by dist along the route: finds the section node by the marks (50 units each); outside the route
 // sets the first or the last node
 // Зсуває положення at на dist уздовж маршруту: знаходить вузол ділянки за позначками (по 50 одиниць); за межами
 // маршруту ставить перший або останній вузол
-RouteNode* func_80037524(RouteAt* at, s32 dist) {
+RouteNode* RouteAt_MoveBy(RouteAt* at, s32 dist) {
     RouteNode* r = NULL;
     RouteSeg* seg;
-    Ent20List* l;
+    RouteList* l;
     RouteEnt* route;
     RouteNode* last;
     struct RouteMark* marks;
@@ -294,17 +298,17 @@ RouteNode* func_80037524(RouteAt* at, s32 dist) {
             }
             if (last >= r) {
                 at->node = r;
-                at->unk14 = d - r->start;
+                at->along = d - r->start;
             } else {
                 at->node = last;
-                at->unk14 = last->len;
+                at->along = last->len;
             }
         } else if ((d >> 16) >= ((s16*)&route->len)[1]) {
             at->node = last;
-            at->unk14 = last->len;
+            at->along = last->len;
         } else {
             r = &l->nodes[seg->first];
-            at->unk14 = 0;
+            at->along = 0;
             at->node = r;
         }
     }
@@ -342,9 +346,9 @@ RouteNode* Route_AdvanceBy(void* o, RouteAt* at, s32 d) {
         dir = d > 0 ? 1 : -1;
     }
     if (dir > 0) {
-        left = node->len - at->unk14;
+        left = node->len - at->along;
     } else {
-        left = at->unk14;
+        left = at->along;
     }
     d = ABS(d);
     x[0] = dir;
@@ -381,19 +385,21 @@ RouteNode* Route_AdvanceBy(void* o, RouteAt* at, s32 d) {
             }
         }
     } else {
-        rem = at->unk14;
+        rem = at->along;
         if (dir <= 0) {
             rem -= d;
         } else {
             rem += d;
         }
     }
-    at->unk14 = rem;
+    at->along = rem;
     return node;
 }
 
-Ent20List* RouteGrp_FwdRoutes(RacerSub* unused, Ent20List* l, s32 x);
+RouteList* RouteGrp_FwdRoutes(RacerSub* unused, RouteList* l, s32 x);
 
+// First (dir >= 0) or last node of seg
+// Перший (dir >= 0) чи останній вузол seg
 static inline s32 RouteSeg_EdgeIdx(RouteSeg* seg, s32 dir) {
     s32 i = seg->first;
 
@@ -412,7 +418,7 @@ static inline RouteNode* RouteSeg_EdgeNode(RouteNode* nodes, RouteSeg* seg, s32 
 
 // The same for a fork element f: its kind is the direction
 // Те саме для елемента розгалуження f: напрямок — його kind
-static inline RouteNode* RouteSeg_EntryNodeFwd(Ent20List* l, RouteSeg* seg, Ent12* f) {
+static inline RouteNode* RouteSeg_EntryNodeFwd(RouteList* l, RouteSeg* seg, RouteGroup* f) {
     s32 i = seg->first;
     RouteNode* nodes = l->nodes;
 
@@ -426,7 +432,7 @@ static inline RouteNode* RouteSeg_EntryNodeFwd(Ent20List* l, RouteSeg* seg, Ent1
 
 // The same for the opposite direction
 // Те саме для протилежного напрямку
-static inline RouteNode* RouteSeg_EntryNodeBack(Ent20List* l, RouteSeg* seg, Ent12* f) {
+static inline RouteNode* RouteSeg_EntryNodeBack(RouteList* l, RouteSeg* seg, RouteGroup* f) {
     s32 i = seg->first;
     RouteNode* nodes = l->nodes;
 
@@ -440,7 +446,7 @@ static inline RouteNode* RouteSeg_EntryNodeBack(Ent20List* l, RouteSeg* seg, Ent
 
 // Link id of element ref on the side that f leads to
 // id зв'язку елемента ref з того боку, куди веде f
-static inline s32 Ent12_FwdId(Ent12* ref, Ent12* f) {
+static inline s32 Ent12_FwdId(RouteGroup* ref, RouteGroup* f) {
     s32 id = ref->kind;
 
     if (f->kind > 0) {
@@ -451,7 +457,7 @@ static inline s32 Ent12_FwdId(Ent12* ref, Ent12* f) {
 
 // The same for the opposite side
 // Те саме для протилежного боку
-static inline s32 Ent12_BackId(Ent12* ref, Ent12* f) {
+static inline s32 Ent12_BackId(RouteGroup* ref, RouteGroup* f) {
     s32 id = ref->unkA;
 
     if (f->kind > 0) {
@@ -461,27 +467,27 @@ static inline s32 Ent12_BackId(Ent12* ref, Ent12* f) {
 }
 
 // The next position after at in the direction of movement (dir > 0): the next node of the section; otherwise the
-// section that the track file leads to (RouteGrp_FwdRoutes), an Ent104 node boundary or a fork (up to mode variants via
-// IdTables). Writes the variants into nx (x — directions), returns their count
+// section that the track file leads to (RouteGrp_FwdRoutes), an TrkLinks node boundary or a fork (up to mode variants
+// via IdTables). Writes the variants into nx (x — directions), returns their count
 // Наступне положення за at у напрямку руху (dir > 0): наступний вузол ділянки; інакше ділянка, на яку веде файл траси
-// (RouteGrp_FwdRoutes), межа вузла Ent104 або розгалуження (до mode варіантів за IdTables). Варіанти пише в nx (x —
+// (RouteGrp_FwdRoutes), межа вузла TrkLinks або розгалуження (до mode варіантів за IdTables). Варіанти пише в nx (x —
 // напрямки), повертає їх кількість
 s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
-    Ent20List* l = at->list;
+    RouteList* l = at->list;
     RouteEnt* r = at->route;
     RouteNode* node = NULL;
     s32 n = 0;
     RouteSeg* seg = at->seg;
-    Ent12* ref = at->item;
+    RouteGroup* ref = at->item;
     RouteNode* orig = at->node;
     s32 st = 0;
-    Ent20List* old;
-    Ent104* t;
-    Ent24* lk;
-    Ent12* g;
-    Ent12* f;
+    RouteList* old;
+    TrkLinks* t;
+    TrkLink* lk;
+    RouteGroup* g;
+    RouteGroup* f;
     RouteAt* d;
-    Ent12* P32 buf[4];
+    RouteGroup* P32 buf[4];
     s32 cnt;
     s32 i;
     s32 k;
@@ -490,52 +496,52 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         r = NULL;
         node = orig + 1;
         st = 1;
-    } else if (old = l, l->unk10 == 0) {
+    } else if (old = l, l->keyType == 0) {
         l = RouteGrp_FwdRoutes(o, l, -1);
         if (l != NULL) {
-            r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, old->unk8);
+            r = l->keyType == 0 ? l->routes : (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, old->forkId);
             if (r != NULL) {
                 st = 1;
             }
         }
     } else {
-        t = func_80039AFC(l->unk0);
+        t = TrkLinks_Get(l->blockId);
         if (t != NULL) {
-            if (l->unkC == 1) {
-                lk = func_8003A37C(t, r->lo);
+            if (l->isFork == 1) {
+                lk = TrkLinks_FindRoute(t, r->lo);
                 if (lk != NULL) {
                     l = RouteGrp_FwdRoutes(o, l, r->lo);
                     if (l != NULL) {
-                        r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                        r = l->keyType == 0 ? l->routes : (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                         if (r != NULL) {
                             st = 1;
                         }
                     }
                 }
             } else if (r->hi == 0) {
-                lk = func_8003A37C(t, r->lo);
+                lk = TrkLinks_FindRoute(t, r->lo);
                 if (lk != NULL) {
-                    if (lk->unk2 > 0) {
+                    if (lk->dir > 0) {
                         l = RouteGrp_FwdRoutes(o, l, r->lo);
                         r = NULL;
                         if (l != NULL) {
-                            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                            r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                         }
                         if (r != NULL) {
                             st = 1;
                         }
                     } else {
-                        g = IdTables_FindInList(l->unk0);
+                        g = IdTables_FindInList(l->blockId);
                         if (g != NULL) {
                             cnt = IdTables_CollectKind((ItemGroup*)g, lk->id, buf, mode);
                             if (cnt > 0 && cnt < mode) {
                                 for (i = 0; i < cnt; i++) {
                                     ref = buf[i];
-                                    f = func_80039C38((RefHolder*)ref);
+                                    f = IdTables_GetRef((RefHolder*)ref);
                                     if (f != NULL) {
-                                        r = &l->routes[f->unk2];
-                                        seg = &l->segs[r->seg + f->unk4];
-                                        if (ref->unk6 > 0) {
+                                        r = &l->routes[f->ref];
+                                        seg = &l->segs[r->seg + f->segOfs];
+                                        if (ref->dir > 0) {
                                             node = RouteSeg_EntryNodeFwd(l, seg, f);
                                             x[n] = f->kind;
                                         } else {
@@ -543,8 +549,8 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                                             x[n] = -f->kind;
                                         }
                                         d = &nx->at[n];
-                                        d->unk14 = at->unk14;
-                                        d->unk10 = at->unk10;
+                                        d->along = at->along;
+                                        d->side = at->side;
                                         d->list = l;
                                         d->route = r;
                                         d->seg = seg;
@@ -560,18 +566,18 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                     }
                 }
             } else if (ref != NULL) {
-                f = func_80039C38((RefHolder*)ref);
+                f = IdTables_GetRef((RefHolder*)ref);
                 if (f != NULL) {
-                    k = ref->unk6 > 0 ? Ent12_FwdId(ref, f) : Ent12_BackId(ref, f);
+                    k = ref->dir > 0 ? Ent12_FwdId(ref, f) : Ent12_BackId(ref, f);
                     r = NULL;
-                    lk = func_8003A37C(t, k);
+                    lk = TrkLinks_FindRoute(t, k);
                     if (lk != NULL) {
-                        r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                        r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                     }
                     if (r != NULL) {
                         seg = &l->segs[r->seg];
-                        node = RouteSeg_EdgeNode(l->nodes, seg, lk->unk2);
-                        *x = lk->unk2;
+                        node = RouteSeg_EdgeNode(l->nodes, seg, lk->dir);
+                        *x = lk->dir;
                         st = 2;
                     }
                 }
@@ -591,8 +597,8 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                     node = RouteSeg_EdgeNode(l->nodes, seg, 1);
                     *x = 1;
                 }
-                d->unk14 = at->unk14;
-                d->unk10 = at->unk10;
+                d->along = at->along;
+                d->side = at->side;
                 d->list = l;
                 d->route = r;
                 d->seg = seg;
@@ -610,8 +616,10 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
     return n;
 }
 
-Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x);
+RouteList* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x);
 
+// First (dir > 0) or last node of seg
+// Перший (dir > 0) чи останній вузол seg
 static inline s32 RouteSeg_EdgeIdxBack(RouteSeg* seg, s32 dir) {
     s32 i = seg->first;
 
@@ -629,27 +637,27 @@ static inline RouteNode* RouteSeg_EdgeNodeBack(RouteNode* nodes, RouteSeg* seg, 
 }
 
 // Mirror of Route_StepFwd for moving backwards (dir < 0): the previous node of the section; otherwise the section that
-// the track file leads to (RouteGrp_BackRoutes), an Ent104 node boundary or a fork (up to mode variants via IdTables).
-// Writes the variants into nx (x — directions), returns their count
+// the track file leads to (RouteGrp_BackRoutes), an TrkLinks node boundary or a fork (up to mode variants via
+// IdTables). Writes the variants into nx (x — directions), returns their count
 // Дзеркало Route_StepFwd для руху назад (dir < 0): попередній вузол ділянки; інакше ділянка, на яку веде файл траси
-// (RouteGrp_BackRoutes), межа вузла Ent104 або розгалуження (до mode варіантів за IdTables). Варіанти пише в nx (x —
+// (RouteGrp_BackRoutes), межа вузла TrkLinks або розгалуження (до mode варіантів за IdTables). Варіанти пише в nx (x —
 // напрямки), повертає їх кількість
 s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
-    Ent20List* l = at->list;
+    RouteList* l = at->list;
     RouteEnt* r = at->route;
     RouteNode* node = NULL;
     s32 n = 0;
-    Ent24* lk = (Ent24*)-1; // also holds the link id until the search below / також тримає id зв'язку до пошуку нижче
+    TrkLink* lk = (TrkLink*)-1; // also holds the link id until the search below / також тримає id зв'язку до пошуку нижче
     s32 st = 0;
     RouteSeg* seg = at->seg;
     RouteNode* orig = at->node;
-    Ent12* ref = at->item;
-    Ent20List* old;
-    Ent104* t;
-    Ent12* g;
-    Ent12* f;
+    RouteGroup* ref = at->item;
+    RouteList* old;
+    TrkLinks* t;
+    RouteGroup* g;
+    RouteGroup* f;
     RouteAt* d;
-    Ent12* P32 buf[4];
+    RouteGroup* P32 buf[4];
     s32 cnt;
     s32 i;
 
@@ -658,43 +666,43 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         node--;
         r = NULL;
         st = 1;
-    } else if (old = l, l->unk10 == 0) {
-        l = RouteGrp_BackRoutes((s32)o, &l->unk0, -1);
+    } else if (old = l, l->keyType == 0) {
+        l = RouteGrp_BackRoutes((s32)o, &l->blockId, -1);
         if (l != NULL) {
-            r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, old->unk8);
+            r = l->keyType == 0 ? l->routes : (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, old->forkId);
             if (r != NULL) {
                 st = 1;
             }
         }
     } else {
-        t = func_80039AFC(l->unk0);
+        t = TrkLinks_Get(l->blockId);
         if (t != NULL) {
-            if (l->unkC == 1) {
-                lk = func_8003A37C(t, r->lo);
+            if (l->isFork == 1) {
+                lk = TrkLinks_FindRoute(t, r->lo);
                 if (lk != NULL) {
-                    l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
+                    l = RouteGrp_BackRoutes((s32)o, &l->blockId, r->lo);
                 }
                 if (l != NULL && lk != NULL) {
-                    r = l->unk10 == 0 ? l->routes : (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                    r = l->keyType == 0 ? l->routes : (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                     if (r != NULL) {
                         st = 1;
                     }
                 }
             } else if (r->hi == 0) {
-                lk = func_8003A37C(t, r->lo);
+                lk = TrkLinks_FindRoute(t, r->lo);
                 if (lk != NULL) {
-                    if (lk->unk2 > 0) {
-                        g = IdTables_FindInList(l->unk0);
+                    if (lk->dir > 0) {
+                        g = IdTables_FindInList(l->blockId);
                         if (g != NULL) {
                             cnt = IdTables_CollectKind((ItemGroup*)g, lk->id, buf, mode);
                             if (cnt > 0 && cnt < mode) {
                                 for (i = 0; i < cnt; i++) {
                                     ref = buf[i];
-                                    f = func_80039C38((RefHolder*)ref);
+                                    f = IdTables_GetRef((RefHolder*)ref);
                                     if (f != NULL) {
-                                        r = &l->routes[f->unk2];
-                                        seg = &l->segs[r->seg + f->unk4];
-                                        if (ref->unk6 > 0) {
+                                        r = &l->routes[f->ref];
+                                        seg = &l->segs[r->seg + f->segOfs];
+                                        if (ref->dir > 0) {
                                             node = RouteSeg_EntryNodeFwd(l, seg, f);
                                             x[n] = f->kind;
                                         } else {
@@ -702,8 +710,8 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                                             x[n] = -f->kind;
                                         }
                                         d = &nx->at[n];
-                                        d->unk14 = at->unk14;
-                                        d->unk10 = at->unk10;
+                                        d->along = at->along;
+                                        d->side = at->side;
                                         d->list = l;
                                         d->route = r;
                                         d->seg = seg;
@@ -717,10 +725,10 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                             }
                         }
                     } else {
-                        l = RouteGrp_BackRoutes((s32)o, &l->unk0, r->lo);
+                        l = RouteGrp_BackRoutes((s32)o, &l->blockId, r->lo);
                         r = NULL;
                         if (l != NULL) {
-                            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                            r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                         }
                         if (r != NULL) {
                             st = 1;
@@ -729,28 +737,28 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                 }
             } else {
                 if (ref != NULL) {
-                    f = func_80039C38((RefHolder*)ref);
-                    if (ref->unk6 > 0) {
-                        lk = (Ent24*)(ref->unkA);
+                    f = IdTables_GetRef((RefHolder*)ref);
+                    if (ref->dir > 0) {
+                        lk = (TrkLink*)(ref->unkA);
                         if (f->kind > 0) {
-                            lk = (Ent24*)(ref->kind);
+                            lk = (TrkLink*)(ref->kind);
                         }
                     } else {
-                        lk = (Ent24*)(ref->kind);
+                        lk = (TrkLink*)(ref->kind);
                         if (f->kind > 0) {
-                            lk = (Ent24*)(ref->unkA);
+                            lk = (TrkLink*)(ref->unkA);
                         }
                     }
                 }
                 r = NULL;
-                lk = func_8003A37C(t, (s32)lk);
+                lk = TrkLinks_FindRoute(t, (s32)lk);
                 if (lk != NULL) {
-                    r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+                    r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, lk->id);
                 }
                 if (r != NULL) {
                     seg = &l->segs[r->seg];
-                    node = RouteSeg_EdgeNodeBack(l->nodes, seg, lk->unk2);
-                    *x = lk->unk2;
+                    node = RouteSeg_EdgeNodeBack(l->nodes, seg, lk->dir);
+                    *x = lk->dir;
                     st = 2;
                 }
             }
@@ -769,8 +777,8 @@ s32 Route_StepBack(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
                     node = &l->nodes[seg->first + seg->count - 1];
                     *x = -1;
                 }
-                d->unk14 = at->unk14;
-                d->unk10 = at->unk10;
+                d->along = at->along;
+                d->side = at->side;
                 d->list = l;
                 d->route = r;
                 d->seg = seg;
@@ -1033,13 +1041,13 @@ void Route_PointAhead(void* o, s32 dist, s32 ofs, s32 dir, RouteAt* at, s32* out
     at->node = saved;
 }
 
-extern Obj200 D_800CF660[];
+extern TrafficObj gTraffic[];
 // The object avoids sections 11, 12, 20 and 26 in the gGameState->raceMode & 0x10 mode
 // Ділянки 11, 12, 20 і 26 об'єкт оминає в режимі gGameState->raceMode & 0x10
 #define SEG_ALLOWED(id) (((id) < 0xB || (id) > 0xC) && (id) != 0x14 && (id) != 0x1A)
-Ent120* Route_FindBySeg(s32 id);
+RouteEntry* Route_FindBySeg(s32 id);
 extern s32 gNumRacers;
-s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n);
+s32 Racer_PickBranch(RouteMover* o, RouteAt* at, s32 n);
 
 // Chooses one of k forks nx (x[i] — the direction of each) for object o and puts it into at: a racer repeats the
 // remembered choice or asks Racer_PickBranch, an object of kind 3 — the branch to the target racer or one with a route,
@@ -1050,8 +1058,8 @@ s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n);
 RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt* at, s32* dir) {
     s32 sel = -1;
     s32 kind = 6;
-    Unk36614* r = NULL;
-    Obj200* p;
+    RouteMover* r = NULL;
+    TrafficObj* p;
     s32 want;
     s32 found;
     Racer* q;
@@ -1060,9 +1068,9 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
     s16 w;
 
     if (o != NULL) {
-        kind = o->unk0 >> 5;
+        kind = o->id >> 5;
         if (kind == 0) {
-            r = (Unk36614*)&gRacerTbl[o->unk0];
+            r = (RouteMover*)&gRacerTbl[o->id];
         }
     }
     if (nx->at[0].item != NULL) {
@@ -1070,7 +1078,7 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
             if (kind != 0) {
                 if (kind == 3) {
                     want = found = -1;
-                    p = &D_800CF660[o->unk0 & 0x1F];
+                    p = &gTraffic[o->id & 0x1F];
                     if (Route_Find(nx->at[0].route->lo) != NULL) {
                         if ((gGameState->raceMode & 1) && p->unkB4 == 0 && p->target < gNumRacers) {
                             q = &gRacerTbl[p->target];
@@ -1109,14 +1117,14 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
                     sel = Rand_Next() % k;
                 }
             } else {
-                if (r != NULL && (r->unkAC < gGameState->numPlayers || (r->unk43C->unk1 & 0xF) != 2) &&
-                    r->unk3B4 != NULL) {
-                    if (r->unk3B4->unk2 == nx->at[0].grp->unk2) {
-                        sel = r->unk3B3;
+                if (r != NULL && (r->id < gGameState->numPlayers || (r->slot->classRank & 0xF) != 2) &&
+                    r->forkGrp != NULL) {
+                    if (r->forkGrp->ref == nx->at[0].grp->ref) {
+                        sel = r->forkChoice;
                     } else {
-                        r->unk3B3 = -1;
-                        r->unk3B4 = NULL;
-                        r->unk3B8 = 0;
+                        r->forkChoice = -1;
+                        r->forkGrp = NULL;
+                        r->forkItem = 0;
                     }
                 }
                 if (r != NULL && sel == -1) {
@@ -1125,10 +1133,10 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
             }
             Mem_Copy32(at, &nx->at[sel], 0x20);
             *dir = x[sel];
-            if (r != NULL && r->unk3B4 == NULL) {
-                r->unk3B3 = sel;
-                r->unk3B4 = at->grp;
-                r->unk3B8 = at->item;
+            if (r != NULL && r->forkGrp == NULL) {
+                r->forkChoice = sel;
+                r->forkGrp = at->grp;
+                r->forkItem = at->item;
             }
         } else {
             if (at->seg == nx->at[0].seg) {
@@ -1140,9 +1148,9 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
         }
     } else {
         if (r != NULL && r->unk164 != 0) {
-            r->unk3B3 = -1;
-            r->unk3B4 = NULL;
-            r->unk3B8 = 0;
+            r->forkChoice = -1;
+            r->forkGrp = NULL;
+            r->forkItem = 0;
         }
         if (at->seg == nx->at[0].seg) {
             at->node = nx->at[0].node;
@@ -1159,18 +1167,18 @@ RouteNode* Route_ChooseBranch(RacerSub* o, RouteNext* nx, s32* x, s32 k, RouteAt
 // Whether it is the route end in direction dir for position at: 1 — there is no group, no neighbour (−1) or the
 // neighbouring group is not loaded; 0 — the node is not the last one in this direction, the route is of kind 1, the
 // boundary direction does not match or there is a neighbour.
-// Takes the neighbour from Ent8 (fwd/back) for a group with one route, otherwise from the func_8003A37C boundary of the
-// Ent104 group
+// Takes the neighbour from RouteLinkEnt (fwd/back) for a group with one route, otherwise from the TrkLinks_FindRoute
+// boundary of the TrkLinks group
 // Чи кінець маршруту в напрямку dir для положення at: 1 — групи немає, сусіда немає (−1) або сусідня група не
 // завантажена; 0 — вузол не крайній у цьому напрямку, маршрут виду 1, напрямок межі не збігається або сусід є. Сусіда
-// бере з Ent8 (fwd/back) для групи з одним маршрутом, інакше з межі func_8003A37C групи Ent104
+// бере з RouteLinkEnt (fwd/back) для групи з одним маршрутом, інакше з межі TrkLinks_FindRoute групи TrkLinks
 s32 Route_IsEndInDir(RouteAt* at, s32 dir) {
-    Ent20List* l;
-    Ent8* t;
-    Ent104* n;
-    Ent24* b;
+    RouteList* l;
+    RouteLinkEnt* t;
+    TrkLinks* n;
+    TrkLink* b;
     s32 id;
-    Unk39A08* g;
+    TrkEnt* g;
 
     if (at->list == NULL) {
         return 1;
@@ -1187,8 +1195,8 @@ s32 Route_IsEndInDir(RouteAt* at, s32 dir) {
         }
     }
     l = at->list;
-    if (l->unk10 == 0) {
-        t = IdTables_Find(l->unk0);
+    if (l->keyType == 0) {
+        t = IdTables_Find(l->blockId);
         if (t == NULL) {
             return 1;
         }
@@ -1197,27 +1205,27 @@ s32 Route_IsEndInDir(RouteAt* at, s32 dir) {
             id = t->fwd;
         }
     } else {
-        n = func_80039AFC(l->unk0);
+        n = TrkLinks_Get(l->blockId);
         if (n == NULL) {
             return 1;
         }
-        b = func_8003A37C(n, at->route->lo);
+        b = TrkLinks_FindRoute(n, at->route->lo);
         if (b == NULL) {
             return 1;
         }
-        if (l->unkC == 1) {
+        if (l->isFork == 1) {
             if (dir > 0) {
                 id = n->next;
-                if (b->unk2 > 0) {
+                if (b->dir > 0) {
                     id = b->link;
                 }
             } else {
                 id = b->link;
-                if (b->unk2 > 0) {
+                if (b->dir > 0) {
                     id = n->next;
                 }
             }
-        } else if ((dir ^ b->unk2) < 0) {
+        } else if ((dir ^ b->dir) < 0) {
             return 0;
         } else {
             id = n->next;
@@ -1226,14 +1234,14 @@ s32 Route_IsEndInDir(RouteAt* at, s32 dir) {
     if (id == -1) {
         return 1;
     }
-    g = func_80039A08(id);
+    g = TrkEnt_Get(id);
     if (g == NULL || g->list == NULL) {
         return 1;
     }
     return 0;
 }
 
-void Obj_SwitchToNearerSeg(Unk36614* p);
+void Obj_SwitchToNearerSeg(RouteMover* p);
 
 #define SIGN5(x) ((x) > 0 ? 5 : -5)
 
@@ -1248,28 +1256,28 @@ static inline s32 Vec_ApproxDistXZ(s32* a, s32* b) {
     return dx + dz - (dx < dz ? dx : dz) / 2;
 }
 
-// Transition of racer p between route sections at a fork: among the boundaries of the route node (Ent104) takes the one
-// nearest to position 0xB8 (approximate distance in the xz plane), and if p is already past it (the dot product with
-// the boundary normal is less than -0x83), moves at = p+0x148 onto the route beyond the boundary: the first or the last
-// node of the section. Resets the movement direction 0x16C to ±5 if the section's field 6 changed
-// Перехід гонщика p між ділянками маршруту на розвилці: серед меж вузла маршруту (Ent104) бере найближчу до позиції
+// Transition of racer p between route sections at a fork: among the boundaries of the route node (TrkLinks) takes the
+// one nearest to position 0xB8 (approximate distance in the xz plane), and if p is already past it (the dot product
+// with the boundary normal is less than -0x83), moves at = p+0x148 onto the route beyond the boundary: the first or the
+// last node of the section. Resets the movement direction 0x16C to ±5 if the section's field 6 changed
+// Перехід гонщика p між ділянками маршруту на розвилці: серед меж вузла маршруту (TrkLinks) бере найближчу до позиції
 // 0xB8 (наближена відстань у площині xz), і якщо p уже за нею (скалярний добуток з нормаллю межі менший за -0x83),
 // переводить at = p+0x148 на маршрут за межею: перший або останній вузол ділянки. Напрям руху 0x16C скидає до ±5, якщо
 // значення поля 6 ділянки змінилося
-void Route_ChooseFork(Unk36614* p) {
-    s16 tag = p->unk150->unk6;
+void Route_ChooseFork(RouteMover* p) {
+    s16 tag = p->seg->unk6;
 
     if (*(u16*)((u8*)p + 0x16A) == 0) {
         Obj_SwitchToNearerSeg(p);
     } else {
         RouteAt* at = (RouteAt*)&p->unk148;
         RouteEnt* r = at->route;
-        Ent20List* list = at->list;
+        RouteList* list = at->list;
 
         if (r->hi == 1 && *(s16*)r == 0) {
-            Ent104* b = func_80039AFC(list->unk0);
-            Ent24* e;
-            Ent24* best;
+            TrkLinks* b = TrkLinks_Get(list->blockId);
+            TrkLink* e;
+            TrkLink* best;
             s32 bestDist;
             s32 i;
             s32 d[3];
@@ -1285,13 +1293,13 @@ void Route_ChooseFork(Unk36614* p) {
             for (i = 0, e = b->ents; i < b->count; e++, i++) {
                 s32 dist;
 
-                d[0] = ((s32*)p->unkB8)[0] - e->pt[0];
-                d[1] = ((s32*)p->unkB8)[1] - e->pt[1];
-                d[2] = ((s32*)p->unkB8)[2] - e->pt[2];
+                d[0] = ((s32*)p->pos)[0] - e->pt[0];
+                d[1] = ((s32*)p->pos)[1] - e->pt[1];
+                d[2] = ((s32*)p->pos)[2] - e->pt[2];
                 if (ABS(d[0]) > 0x5A8000 || ABS(d[2]) > 0x5A8000) {
                     dist = 0x7FFF0000;
                 } else {
-                    dist = Vec_ApproxDistXZ((s32*)p->unkB8, e->pt);
+                    dist = Vec_ApproxDistXZ((s32*)p->pos, e->pt);
                 }
                 if (bestDist == 0xFFFF0000 || dist < bestDist) {
                     best = e;
@@ -1307,13 +1315,13 @@ void Route_ChooseFork(Unk36614* p) {
             if (Fix_MulInl(bd[0], best->n[0] << 4) + Fix_MulInl(bd[1], best->n[1] << 4)
                     + Fix_MulInl(bd[2], best->n[2] << 4)
                 < -0x83) {
-                r = (RouteEnt*)func_80039C90((Ent32Holder*)list, best->id);
+                r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)list, best->id);
                 if (r == NULL) {
                     return;
                 }
                 seg = &list->segs[r->seg];
-                node = &list->nodes[seg->first + (best->unk2 > 0 ? 0 : seg->count - 1)];
-                RouteNode_Project((s32*)p->unkB8, node, &at->unk10, &at->unk14);
+                node = &list->nodes[seg->first + (best->dir > 0 ? 0 : seg->count - 1)];
+                RouteNode_Project((s32*)p->pos, node, &at->side, &at->along);
                 at->route = r;
                 at->seg = seg;
                 at->node = node;
@@ -1324,12 +1332,14 @@ void Route_ChooseFork(Unk36614* p) {
     }
     *(s32*)((u8*)p + 0x16C) =
         SIGN5(*(s32*)((u8*)p + 0x16C))
-        + (-(p->unk150->unk6 == tag) & (*(s32*)((u8*)p + 0x16C) - SIGN5(*(s32*)((u8*)p + 0x16C))));
+        + (-(p->seg->unk6 == tag) & (*(s32*)((u8*)p + 0x16C) - SIGN5(*(s32*)((u8*)p + 0x16C))));
 }
 
-Unk39A08* func_80039A08(s32 id) {
+// Entry of gIdTables->tbl32 by id, or NULL
+// Запис gIdTables->tbl32 за id або NULL
+TrkEnt* TrkEnt_Get(s32 id) {
     s32 k;
-    Unk39A08* e;
+    TrkEnt* e;
 
     if (id < 0 || id >= gIdTables->tbl32Count) {
         return NULL;
@@ -1348,10 +1358,12 @@ Unk39A08* func_80039A08(s32 id) {
     return NULL;
 }
 
-Ent8* IdTables_Find(s32 id) {
+// Entry of gIdTables->ents by id, or NULL
+// Запис gIdTables->ents за id або NULL
+RouteLinkEnt* IdTables_Find(s32 id) {
     IdTables* t = gIdTables;
     s32 k = id - t->base;
-    Ent8* e;
+    RouteLinkEnt* e;
 
     if (id < 0 || k >= t->count) {
         return NULL;
@@ -1363,8 +1375,10 @@ Ent8* IdTables_Find(s32 id) {
     return NULL;
 }
 
-Ent104* func_80039AFC(s32 id) {
-    Ent104* e;
+// Entry of gIdTables->tbl104 by id, or NULL
+// Запис gIdTables->tbl104 за id або NULL
+TrkLinks* TrkLinks_Get(s32 id) {
+    TrkLinks* e;
 
     if (id < 0 || id >= gIdTables->base) {
         return NULL;
@@ -1376,9 +1390,11 @@ Ent104* func_80039AFC(s32 id) {
     return NULL;
 }
 
-Ent12* IdTables_FindInList(s32 id) {
+// Entry of gIdTables->list by id, or NULL
+// Запис gIdTables->list за id або NULL
+RouteGroup* IdTables_FindInList(s32 id) {
     IdTables* t;
-    Ent12* e;
+    RouteGroup* e;
     s32 i;
 
     if (id >= 0) {
@@ -1397,10 +1413,10 @@ Ent12* IdTables_FindInList(s32 id) {
 // + 1 entries end up in out (the buffer must hold max + 1)
 // Збирає в out записи групи g типу kind; -1 — переповнення; перевірка стоїть до запису, тож у out потрапляє до max + 1
 // записів (буфер має бути на max + 1)
-s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12* P32* out, s32 max) {
+s32 IdTables_CollectKind(ItemGroup* g, s32 kind, RouteGroup* P32* out, s32 max) {
     s32 n = 0;
     s32 i;
-    Ent12* e;
+    RouteGroup* e;
     IdTables* t;
 
     if (g != NULL && n < g->count) {
@@ -1420,8 +1436,10 @@ s32 IdTables_CollectKind(ItemGroup* g, s32 kind, Ent12* P32* out, s32 max) {
     return n;
 }
 
-Ent12* func_80039C38(RefHolder* p) {
-    Ent12* r = NULL;
+// The entry of gIdTables->refs that p points to, or NULL
+// Запис gIdTables->refs, на який вказує p, або NULL
+RouteGroup* IdTables_GetRef(RefHolder* p) {
+    RouteGroup* r = NULL;
     s32 i;
 
     if (p != NULL) {
@@ -1434,9 +1452,11 @@ Ent12* func_80039C38(RefHolder* p) {
     return r;
 }
 
-Ent32* func_80039C90(Ent32Holder* h, s32 x) {
-    Ent32* e;
-    Ent32* end;
+// Route x in list h, or NULL
+// Маршрут x у списку h або NULL
+RouteFindEnt* RouteList_FindRoute(RouteFinder* h, s32 x) {
+    RouteFindEnt* e;
+    RouteFindEnt* end;
 
     if (h != NULL && h->unk10 == 1) {
         e = h->ents;
@@ -1454,27 +1474,27 @@ typedef struct {
     /* 0x00 */ u8 pad0[4];
     /* 0x04 */ s16 hi16; // upper half of the key / старша половина ключа
     /* 0x06 */ u8 pad6[6];
-    /* 0x0C */ Ent32Holder* P32 holder;
+    /* 0x0C */ RouteFinder* P32 holder;
     /* 0x10 */ u16 lo16; // lower half of the key / молодша половина ключа
     /* 0x12 */ u8 pad12[4];
     /* 0x16 */ s16 lo;
     /* 0x18 */ u8 pad18[2];
     /* 0x1A */ s16 hi;
     /* 0x1C */ s32 unk1C;
-} Unk39CFC;
+} TrkMatchRef;
 
 typedef struct {
     /* 0x0 */ s32 key;
     /* 0x4 */ u8 pad4[6];
     /* 0xA */ s16 pos;
-} Unk39CFCb;
+} TrkMatchPos;
 
 // Whether b corresponds to object a: the key matches and the position is in range (its own or from the holder entry)
 // Чи відповідає b об'єкту a: збіг ключа й позиція в діапазоні (власному або з запису holder)
-s32 TrkObj_Matches(Unk39CFC* a, Unk39CFCb* b) {
+s32 TrkObj_Matches(TrkMatchRef* a, TrkMatchPos* b) {
     s32 key;
     s32 pos;
-    Ent32* e;
+    RouteFindEnt* e;
 
     if (b == NULL) {
         return 0;
@@ -1491,7 +1511,7 @@ s32 TrkObj_Matches(Unk39CFC* a, Unk39CFCb* b) {
     } else if (key == b->key) {
         return a->unk1C == 0;
     } else {
-        e = func_80039C90(a->holder, b->key & 0xFFFF);
+        e = RouteList_FindRoute(a->holder, b->key & 0xFFFF);
         if (e != NULL && e->unk2 == 0 && pos >= e->lo && pos <= e->hi) {
             return 1;
         }
@@ -1503,29 +1523,29 @@ s32 TrkObj_Matches(Unk39CFC* a, Unk39CFCb* b) {
 // For an object that does not belong to an on-screen player the current entry takes priority
 // Шукає запис, що відповідає b: спершу поточний запис o, далі всі записи gTrkSlots.
 // Для об'єкта, що не належить гравцю на екрані, поточний запис має перевагу
-Ent20List* func_80039DFC(Unk39DFC* o, void* b) {
-    Unk39A08* p;
+RouteList* RouteList_ForPos(RouteListObj* o, void* b) {
+    TrkEnt* p;
     s32 skip = -1;
-    Ent20List* res = NULL;
+    RouteList* res = NULL;
     s32 i;
 
-    if (o != NULL && o->unk94 != 0) {
-        p = func_80039A08(*o->unk9C);
+    if (o != NULL && o->active != 0) {
+        p = TrkEnt_Get(*o->list);
         if (p == NULL) {
             return NULL;
         }
-        if (((o->unk0 >> 5) < 2 & (o->unk0 & 0x1F) < (s32)gGameState->numPlayers) || TrkObj_Matches((Unk39CFC*)p, b)) {
+        if (((o->id >> 5) < 2 & (o->id & 0x1F) < (s32)gGameState->numPlayers) || TrkObj_Matches((TrkMatchRef*)p, b)) {
             return p->list;
         }
         res = p->list;
-        skip = *o->unk9C;
+        skip = *o->list;
     }
-    for (i = 0; i <= D_8005B31C; i++) {
+    for (i = 0; i <= gLastTrkSlot; i++) {
         if (gTrkSlots[i].id == -1 || skip == gTrkSlots[i].id) {
             continue;
         }
-        p = func_80039A08(gTrkSlots[i].id);
-        if (p != NULL && TrkObj_Matches((Unk39CFC*)p, b)) {
+        p = TrkEnt_Get(gTrkSlots[i].id);
+        if (p != NULL && TrkObj_Matches((TrkMatchRef*)p, b)) {
             if (skip == -1) {
                 return p->list;
             }
@@ -1536,24 +1556,25 @@ Ent20List* func_80039DFC(Unk39DFC* o, void* b) {
 }
 
 // Whether object o is visible to the players: looks up its track file (0 — none), puts point pt onto the route
-// (func_8003A700), then checks the distance to the players (Player_IsNear). For an invisible racer far from the players
-// along the track (> 200) sets bit 5 in unk3A0
-// Чи видно об'єкт o гравцям: шукає його файл траси (0 — немає), ставить на маршрут точку pt (func_8003A700), далі
+// (RouteAt_Set), then checks the distance to the players (Player_IsNear). For an invisible racer far from the players
+// along the track (> 200) sets bit 5 in botFlags
+// Чи видно об'єкт o гравцям: шукає його файл траси (0 — немає), ставить на маршрут точку pt (RouteAt_Set), далі
 // перевіряє відстань до гравців (Player_IsNear). Невидимому гонщику, далекому від гравців уздовж траси (> 200), ставить
-// біт 5 в unk3A0
+// біт 5 в botFlags
 #ifdef PC_PORT
-// Player_IsNear by the draw distance (Port_ObjRadius). Cops keep the original's distance: it decides who chases the player
+// Player_IsNear by the draw distance (Port_ObjRadius). Cops keep the original's distance: it decides who chases the
+// player
 // Player_IsNear за дальністю промальовування (Port_ObjRadius). Копи лишаються з відстанню оригіналу: вона вирішує, хто
 // женеться за гравцем
 static s32 Obj_PortIsNear(RacerSub* o, s32 player, s32 add, s32 far) {
-    u32 kind = o->unk0 >> 5;
+    u32 kind = o->id >> 5;
     s32 r = Port_ObjRadius();
 
     if (Player_IsNear(kind, &o->pt, player, add, far)) {
-        Port_PropSeen(o->unk0);
+        Port_PropSeen(o->id);
         return 1;
     }
-    if (r == 0 || kind >= 6 || (kind < 2 && (gRacerTbl[o->unk0 & 0x1F].unk43C->unk1 & 0xF) == 2)) {
+    if (r == 0 || kind >= 6 || (kind < 2 && (gRacerTbl[o->id & 0x1F].slot->classRank & 0xF) == 2)) {
         return 0;
     }
     return Port_PlayerDist(&o->pt) < (far ? r + 30 : r);
@@ -1561,8 +1582,12 @@ static s32 Obj_PortIsNear(RacerSub* o, s32 player, s32 add, s32 far) {
 #define Player_IsNear(kind, pt, player, add, far) Obj_PortIsNear(o, player, add, far)
 #endif
 
+// Whether object o is near a player and must be on the track; for one that was not, first computes its place from the
+// route. A police racer more than 200 units from every player gets bit 0x20 in botFlags
+// Чи об'єкт o поруч із гравцем і має бути на трасі; якщо його там не було, спершу обчислює місце за маршрутом.
+// Поліцейський, що далі за 200 одиниць від усіх гравців, отримує біт 0x20 в botFlags
 s32 Obj_CheckVisible(RacerSub* o) {
-    Ent20List* l;
+    RouteList* l;
     s32 vis = 0;
     s32 near = 0;
     RouteNode* n;
@@ -1578,23 +1603,23 @@ s32 Obj_CheckVisible(RacerSub* o) {
     s32 t;
     s32 d[2];
 
-    l = func_80039DFC((Unk39DFC*)o, &o->route);
+    l = RouteList_ForPos((RouteListObj*)o, &o->route);
     if (l != NULL) {
-        vis = o->unk94;
-        if ((o->unk0 >> 5) < 2 && vis == 0) {
-            if (!func_8003A700(l, &o->route, &o->at)) {
+        vis = o->active;
+        if ((o->id >> 5) < 2 && vis == 0) {
+            if (!RouteAt_Set(l, &o->route, &o->at)) {
                 return 0;
             }
             n = o->at.node;
-            Vec3_AddScaledS(n->org, n->r1, o->at.unk14, (s32*)&o->pt);
-            Vec3_AddScaledS((s32*)&o->pt, n->r0, o->at.unk10, (s32*)&o->pt);
+            Vec3_AddScaledS(n->org, n->r1, o->at.along, (s32*)&o->pt);
+            Vec3_AddScaledS((s32*)&o->pt, n->r0, o->at.side, (s32*)&o->pt);
         }
-        if ((o->unk0 >> 5) < 2 & (o->unk0 & 0x1F) < (s32)gGameState->numPlayers) {
-            if ((o->unk0 >> 5) == 0) {
-                r = &gRacerTbl[o->unk0];
+        if ((o->id >> 5) < 2 & (o->id & 0x1F) < (s32)gGameState->numPlayers) {
+            if ((o->id >> 5) == 0) {
+                r = &gRacerTbl[o->id];
                 if (r != NULL) {
                     if (r->listNext == 0) {
-                        r = r->unk358;
+                        r = r->partner;
                     }
                     if (r != NULL && r->model->u25C.animClass < 3) {
                         vis = 1;
@@ -1629,29 +1654,29 @@ s32 Obj_CheckVisible(RacerSub* o) {
         } while (j < gGameState->numPlayers);
         if (vis) {
             for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-                near |= Player_IsNear(o->unk0 >> 5, &o->pt, i, 0x140000, 1);
+                near |= Player_IsNear(o->id >> 5, &o->pt, i, 0x140000, 1);
             }
             vis = near;
         }
-        if (o->unk94 == 0) {
+        if (o->active == 0) {
             for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-                near |= Player_IsNear(o->unk0 >> 5, &o->pt, i, 0, 0);
+                near |= Player_IsNear(o->id >> 5, &o->pt, i, 0, 0);
             }
             vis = near;
         }
     }
-    if (vis && (o->unk0 >> 5) == 0) {
-        q = &gRacerTbl[o->unk0];
-        if (q->unkAC >= gGameState->numPlayers && (q->unk43C->unk1 & 0xF) == 2) {
+    if (vis && (o->id >> 5) == 0) {
+        q = &gRacerTbl[o->id];
+        if (q->id >= gGameState->numPlayers && (q->slot->classRank & 0xF) == 2) {
             for (i = 0; i < (s32)gGameState->numPlayers; i++) {
-                d[i] = abs((q->unk144 - gRacers[i]->unk144) >> 12);
+                d[i] = abs((q->trackDist - gRacers[i]->trackDist) >> 12);
             }
             if (gGameState->numPlayers == 2) {
                 if (d[0] > 200 && d[1] > 200) {
-                    q->unk3A0 |= 0x20;
+                    q->botFlags |= 0x20;
                 }
             } else if (d[0] > 200) {
-                q->unk3A0 |= 0x20;
+                q->botFlags |= 0x20;
             }
         }
     }
@@ -1662,8 +1687,10 @@ s32 Obj_CheckVisible(RacerSub* o) {
 #undef Player_IsNear
 #endif
 
-Ent24* func_8003A37C(Ent104* l, s32 id) {
-    Ent24* e;
+// Link of l that belongs to route id, or NULL
+// Зв'язок із l, що належить маршруту id, або NULL
+TrkLink* TrkLinks_FindRoute(TrkLinks* l, s32 id) {
+    TrkLink* e;
     s32 i;
 
     if (l != NULL && l->count < 5) {
@@ -1679,13 +1706,13 @@ Ent24* func_8003A37C(Ent104* l, s32 id) {
 
 // A random id from the object's list; -1 if there is no list
 // Випадковий id зі списку об'єкта; -1, якщо списку немає
-s32 Route_RandomSeg(Obj1F0* o, s32 id) {
+s32 Route_RandomSeg(RouteObj* o, s32 id) {
     s32 r = -1;
     u32 i = 0;
-    Ent120* l;
+    RouteEntry* l;
 
-    if (D_800D6170.count != -1) {
-        l = Route_FindLinked(o->unk1AC, id);
+    if (gRaceCfg.count != -1) {
+        l = Route_FindLinked(o->routeEnt, id);
         if (l != NULL) {
             if (l->count >= 2) {
                 i = Rand_Next() % l->count;
@@ -1696,26 +1723,26 @@ s32 Route_RandomSeg(Obj1F0* o, s32 id) {
     return r;
 }
 
-RouteNode* func_80037524(RouteAt* at, s32 d);
+RouteNode* RouteAt_MoveBy(RouteAt* at, s32 d);
 
-// Sets position at from position p: the route group func_80039DFC, in it the route entry (the only one or the one with
-// key p->key if its upper half is 0), the section and the first node; the distance p->pos − start, clamped to 0…len, is
-// converted into a node via func_80037524. 0 — there is no group or the route does not fit, otherwise 1
-// Ставить положення at за позицією p: група маршрутів func_80039DFC, у ній запис маршруту (єдиний або з ключем p->key,
-// якщо його старша половина 0), ділянка й перший вузол; відстань p->pos − start, обмежена 0…len, переходить у вузол
-// через func_80037524. 0 — групи немає або маршрут не підходить, інакше 1
+// Sets position at from position p: the route group RouteList_ForPos, in it the route entry (the only one or the one
+// with key p->key if its upper half is 0), the section and the first node; the distance p->pos − start, clamped to
+// 0…len, is converted into a node via RouteAt_MoveBy. 0 — there is no group or the route does not fit, otherwise 1
+// Ставить положення at за позицією p: група маршрутів RouteList_ForPos, у ній запис маршруту (єдиний або з ключем
+// p->key, якщо його старша половина 0), ділянка й перший вузол; відстань p->pos − start, обмежена 0…len, переходить у
+// вузол через RouteAt_MoveBy. 0 — групи немає або маршрут не підходить, інакше 1
 s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
     s32 r = 0;
     RouteEnt* e = NULL;
-    Ent20List* l;
+    RouteList* l;
     RouteSeg* seg;
     RouteNode* node;
     s32 i;
     s32 d;
 
-    l = func_80039DFC(NULL, p);
+    l = RouteList_ForPos(NULL, p);
     if (l != NULL) {
-        if (l->unk10 == 0) {
+        if (l->keyType == 0) {
             e = l->routes;
         } else {
             for (i = 0; i < l->numRoutes; i++) {
@@ -1739,7 +1766,7 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
         at->route = e;
         at->seg = seg;
         at->node = node;
-        at->unk10 = at->unk14 = 0;
+        at->side = at->along = 0;
         at->grp = NULL;
         at->item = NULL;
         d = p->pos - e->start;
@@ -1749,7 +1776,7 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
         if (d > e->len) {
             d = e->len;
         }
-        func_80037524(at, d);
+        RouteAt_MoveBy(at, d);
         r = 1;
     }
     return r;
@@ -1792,20 +1819,20 @@ out:
     return r;
 }
 
-// Fills position at on route l from position p: for a key of type 0 — the route entry and the node (func_80037524), for
-// type 1 — the section from Route_Find and the entry of group id that refers to it.
+// Fills position at on route l from position p: for a key of type 0 — the route entry and the node (RouteAt_MoveBy),
+// for type 1 — the section from Route_Find and the entry of group id that refers to it.
 // The locals k and segs of the type 0 block make re->seg and l->segs be read before the at->list/route stores, as in
 // the original
-// Заповнює положення at на маршруті l за позицією p: для ключа типу 0 — запис маршруту й вузол (func_80037524), для
+// Заповнює положення at на маршруті l за позицією p: для ключа типу 0 — запис маршруту й вузол (RouteAt_MoveBy), для
 // типу 1 — ділянку з Route_Find і запис групи id, що на неї посилається.
 // Завдяки локальним k і segs у блоці типу 0 re->seg і l->segs читаються до записів at->list/route, як в оригіналі
-s32 func_8003A700(Ent20List* l, RoutePos* p, RouteAt* at) {
+s32 RouteAt_Set(RouteList* l, RoutePos* p, RouteAt* at) {
     RouteEnt* re;
     RouteSeg* seg;
-    Ent120* e;
-    Ent12* g;
-    Ent12* it = NULL;
-    Ent12* r;
+    RouteEntry* e;
+    RouteGroup* g;
+    RouteGroup* it = NULL;
+    RouteGroup* r;
     s32 val;
     s32 j;
 
@@ -1813,10 +1840,10 @@ s32 func_8003A700(Ent20List* l, RoutePos* p, RouteAt* at) {
         return 0;
     }
     if ((p->key >> 16) == 0) {
-        if (l->unk10 == 0) {
+        if (l->keyType == 0) {
             re = l->routes;
         } else {
-            re = (RouteEnt*)func_80039C90((Ent32Holder*)l, p->key & 0xFFFF);
+            re = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, p->key & 0xFFFF);
         }
         if (re == NULL) {
             return 0;
@@ -1829,45 +1856,45 @@ s32 func_8003A700(Ent20List* l, RoutePos* p, RouteAt* at) {
             at->route = re;
             at->seg = &segs[k];
             at->node = &l->nodes[at->seg->first];
-            at->unk10 = 0;
-            at->unk14 = 0;
+            at->side = 0;
+            at->along = 0;
             at->grp = NULL;
             at->item = NULL;
-            func_80037524(at, p->pos - re->start);
+            RouteAt_MoveBy(at, p->pos - re->start);
             return 1;
         }
     }
-    if (l->unk10 != (p->key >> 16) || l->unk8 != (p->key & 0xFFFF)) {
+    if (l->keyType != (p->key >> 16) || l->forkId != (p->key & 0xFFFF)) {
         return 0;
     }
-    if (l->unkC != 0) {
+    if (l->isFork != 0) {
         return 0;
     }
     re = l->routes;
     seg = l->segs;
-    e = Route_Find(l->unk8);
+    e = Route_Find(l->forkId);
     if (e == NULL) {
         return 0;
     }
     if (e->count > 0) {
         at->list = l;
         at->route = re;
-        seg = (RouteSeg*)TrkData_FindAtPos((Unk3BD2C*)at, e->unk8, e->ids[0], &val);
+        seg = (RouteSeg*)TrkData_FindAtPos((TrkDataAt*)at, e->junctionPos, e->ids[0], &val);
     }
     if (seg != NULL) {
         at->list = l;
         at->route = re;
         at->seg = seg;
         at->node = &l->nodes[seg->first];
-        g = IdTables_FindInList(l->unk0);
+        g = IdTables_FindInList(l->blockId);
         if (g != NULL) {
             for (j = 0; j < ((ItemGroup*)g)->count; j++) {
                 RouteSeg* rs;
 
                 it = &gIdTables->items[((ItemGroup*)g)->first + j];
-                r = &gIdTables->refs[it->unk2];
-                rs = &l->segs[r->unk4];
-                if (r->unk6 != 0 && rs == seg) {
+                r = &gIdTables->refs[it->ref];
+                rs = &l->segs[r->segOfs];
+                if (r->dir != 0 && rs == seg) {
                     break;
                 }
             }
@@ -1877,14 +1904,16 @@ s32 func_8003A700(Ent20List* l, RoutePos* p, RouteAt* at) {
             at->grp = NULL;
             at->item = NULL;
         }
-        at->unk14 = 0;
-        at->unk10 = 0;
+        at->along = 0;
+        at->side = 0;
         return 1;
     }
     return 0;
 }
 
-s32 func_8003A98C(s32 v, Unk3A98C* o) {
+// Distance v with a sign: negative for a slow object (below 0x83) and for a faster one in half the cases
+// Відстань v зі знаком: від'ємна для повільного об'єкта (менше 0x83), а для швидшого — у половині випадків
+s32 Rival_PickDistance(s32 v, SpeedObj* o) {
     if (o->speed < 0x83 || (Rand_Next() & 1)) {
         v = -v;
     }
@@ -1893,13 +1922,14 @@ s32 func_8003A98C(s32 v, Unk3A98C* o) {
 
 s32 Obj_SegmentSidesDiffer(u8* o, u8* e);
 
-// Updates the road-zone state of object p: goes through the line segments (Bsdt28) of its current ZoneRef or of the list
-// 0x1EC and, for each one the object has crossed, sets bits b8/b9 by the segment kind and st (1 - always, 2 - flickers:
-// the higher the speed, the fewer frames it stays on, cnt counts them). Then copies st along both attachment chains
+// Updates the road-zone state of object p: goes through the line segments (Bsdt28) of its current ZoneRef or of the
+// list 0x1EC and, for each one the object has crossed, sets bits b8/b9 by the segment kind and st (1 - always, 2 -
+// flickers: the higher the speed, the fewer frames it stays on, cnt counts them). Then copies st along both attachment
+// chains
 // Оновлює стан дорожньої зони для об'єкта p: проходить відрізки (Bsdt28) поточного ZoneRef або списку 0x1EC і для
 // кожного, який об'єкт перетнув, ставить біти b8/b9 за видом відрізка та st (1 — завжди, 2 — блимає: що більша
 // швидкість, то менше кадрів він увімкнений, їх рахує cnt). Потім копіює st уздовж обох ланцюгів причеплених об'єктів
-void func_8003A9D8(Obj3A9D8* p) {
+void Obj_UpdateShade(ShadeObj* p) {
     s32 tbl[6] = {15, 15, 15, 7, 1, 1};
     s32 st;
     u8* e;
@@ -1910,22 +1940,22 @@ void func_8003A9D8(Obj3A9D8* p) {
     Bsdt28* b;
     s32 k;
     u32 lim;
-    Obj3A9D8* o;
+    ShadeObj* o;
 
     st = p->st;
     e = NULL;
     p->st = 0;
     p->b8 = 0;
     p->b9 = 0;
-    if (p->unk1F0 != NULL) {
-        z = p->unk1F0;
+    if (p->zoneRef != NULL) {
+        z = p->zoneRef;
         n = 1;
     } else {
-        if (p->unk1EC == NULL) {
+        if (p->zoneList == NULL) {
             return;
         }
-        e = p->unk1EC;
-        if (p->unk158 >= 0) {
+        e = p->zoneList;
+        if (p->side >= 0) {
             e += 2;
         }
         n = e[1];
@@ -1933,10 +1963,10 @@ void func_8003A9D8(Obj3A9D8* p) {
     }
     if (n > 0) {
         if (z == NULL && e != NULL) {
-            z = (ZoneRef*)&p->unk148->unk64[e[0] * 4];
+            z = (ZoneRef*)&p->list->zoneRefTbl[e[0] * 4];
         }
         for (i = 0; i < n; i++) {
-            b = &p->unk148->unk60[z->idx];
+            b = &p->list->zoneLines[z->idx];
             for (j = 0; j < z->count; j++) {
                 if (Obj_SegmentSidesDiffer(p, b) != 0) {
                     switch (b->kind & 0xF) {
@@ -1953,7 +1983,7 @@ void func_8003A9D8(Obj3A9D8* p) {
                     case 6:
                     case 7:
                     case 8:
-                        if (((p->unkAC >> 5) != 4) | ((p->unkAC & 0x1F) < 0x1E)) {
+                        if (((p->id >> 5) != 4) | ((p->id & 0x1F) < 0x1E)) {
                             if ((p->speed >> 16) != 0) {
                                 k = p->speed >> 20;
                                 lim = tbl[(~(k >> 31) & k) + (((5 - k) >> 31) & (5 - k))];
@@ -1999,9 +2029,9 @@ void func_8003A9D8(Obj3A9D8* p) {
     }
 }
 
-// For all objects in the scratchpad: updates the position on the track and sets bit 7 in unk43C->unk0
+// For all objects in the scratchpad: updates the position on the track and sets bit 7 in slot->unk0
 // if the object moves against the direction of its section
-// Для всіх об'єктів у scratchpad: оновлює положення на трасі й ставить біт 7 у unk43C->unk0,
+// Для всіх об'єктів у scratchpad: оновлює положення на трасі й ставить біт 7 у slot->unk0,
 // якщо об'єкт рухається проти напрямку своєї ділянки
 void Obj_UpdateRoutePosAll(void) {
     Racer* P32* pp;
@@ -2009,30 +2039,32 @@ void Obj_UpdateRoutePosAll(void) {
     TrackDirEnt* d;
 
     for (pp = (Racer* P32*)0x1F800004; o = *pp, pp < *(Racer* P32* P32*)0x1F800000; pp++) {
-        Obj_SetRouteEnt((Unk3AF9C*)&o->unkAC, 1, 0);
-        if (o->unk358 != NULL) {
-            o->unk358->unk1AC = o->unk1AC;
+        Obj_SetRouteEnt((RouteEntObj*)&o->id, 1, 0);
+        if (o->partner != NULL) {
+            o->partner->routeEnt = o->routeEnt;
         }
-        o->unk43C->unk0 &= 0x7F;
-        if (D_800D6170.count != -1 && o->model->u25C.animClass < 3 &&
-            (o->unkAC < gGameState->numPlayers || (o->unk43C->unk1 & 0xF) != 2) && (o->route.key >> 16) == 0 &&
-            (d = Route_FindDir(o->unk1AC, o->route.key & 0xFFFF)) != NULL && (d->dir ^ o->route.dir) < 0) {
-            o->unk43C->unk0 |= 0x80;
+        o->slot->flags &= 0x7F;
+        if (gRaceCfg.count != -1 && o->model->u25C.animClass < 3 &&
+            (o->id < gGameState->numPlayers || (o->slot->classRank & 0xF) != 2) && (o->route.key >> 16) == 0 &&
+            (d = Route_FindDir(o->routeEnt, o->route.key & 0xFFFF)) != NULL && (d->dir ^ o->route.dir) < 0) {
+            o->slot->flags |= 0x80;
         }
-        func_8003A9D8((void*)o);
+        Obj_UpdateShade((void*)o);
     }
 }
 
-void Obj_SetRouteEnt(Unk3AF9C* p, s32 flag, Racer* x) {
+// Finds (flag 0 or none yet) or updates the route entry of object p
+// Знаходить (flag 0 або його ще немає) чи оновлює запис маршруту об'єкта p
+void Obj_SetRouteEnt(RouteEntObj* p, s32 flag, Racer* x) {
     Racer* e = NULL;
     u32 k;
 
     if (p != NULL) {
-        k = p->unk0 >> 5;
+        k = p->id >> 5;
         if (k == 0) {
-            e = &gRacerTbl[p->unk0];
+            e = &gRacerTbl[p->id];
         }
-        if (p->unk100 == NULL || flag == 0) {
+        if (p->routeEnt == NULL || flag == 0) {
             Obj_InitRouteEnt(p, e, k, x);
         } else {
             Obj_UpdateRouteEnt((RacerSub*)p, k, e, x);
@@ -2040,64 +2072,64 @@ void Obj_SetRouteEnt(Unk3AF9C* p, s32 flag, Racer* x) {
     }
 }
 
-// Initially assigns the route entry (Ent120) to p->unk100: by racer e (and marks it in the entry),
+// Initially assigns the route entry (RouteEntry) to p->routeEnt: by racer e (and marks it in the entry),
 // for k == 1 — by the slot's racer, otherwise by direction p->unkBC or by the entry of object x
-// Початково призначає p->unk100 запис маршруту (Ent120): за гонщиком e (і позначає його в записі),
+// Початково призначає p->routeEnt запис маршруту (RouteEntry): за гонщиком e (і позначає його в записі),
 // для k == 1 — за гонщиком слота, інакше за напрямком p->unkBC або за записом об'єкта x
-void Obj_InitRouteEnt(Unk3AF9C* p, Racer* e, u32 k, Racer* x) {
+void Obj_InitRouteEnt(RouteEntObj* p, Racer* e, u32 k, Racer* x) {
     Racer* o = x;
     void* v = NULL;
-    Ent120* w;
+    RouteEntry* w;
     Passenger* r;
 
     if (p == NULL) {
         return;
     }
     if (e != NULL) {
-        if (e->unkAC < gGameState->numPlayers || (e->unk43C->unk1 & 0xF) != 2) {
-            p->unk100 = &D_800D6170.ents[D_800D6170.count];
+        if (e->id < gGameState->numPlayers || (e->slot->classRank & 0xF) != 2) {
+            p->routeEnt = &gRaceCfg.ents[gRaceCfg.count];
         } else if (o != NULL) {
-            p->unk100 = o->unk1AC;
+            p->routeEnt = o->routeEnt;
         } else {
-            w = Route_FindByDir(p->unkBC);
+            w = Route_FindByDir(p->routeKey);
             if (w != NULL) {
-                p->unk100 = w;
+                p->routeEnt = w;
             }
         }
-        e->unk1AC->players |= 1 << e->unkAC;
+        e->routeEnt->players |= 1 << e->id;
         return;
     }
     if (k == 1) {
-        r = gPassengers + (p->unk0 & 0x1F);
+        r = gPassengers + (p->id & 0x1F);
         if (r != NULL) {
-            p->unk100 = r->rider->unk1AC;
+            p->routeEnt = r->rider->routeEnt;
         } else {
-            p->unk100 = NULL;
+            p->routeEnt = NULL;
         }
         return;
     }
     if (o != NULL) {
-        v = Route_FindDir(o->unk1AC, p->unkBC);
+        v = Route_FindDir(o->routeEnt, p->routeKey);
     }
     if (v == NULL) {
-        w = Route_FindByDir(p->unkBC);
+        w = Route_FindByDir(p->routeKey);
         if (w != NULL) {
-            p->unk100 = w;
+            p->routeEnt = w;
             return;
         }
         if (o == NULL) {
             return;
         }
     }
-    p->unk100 = o->unk1AC;
+    p->routeEnt = o->routeEnt;
 }
 
-// Updates the route entry p->unk100 (Ent120) after p->route changes: for a route of kind 1 looks for it among the
+// Updates the route entry p->routeEnt (RouteEntry) after p->route changes: for a route of kind 1 looks for it among the
 // neighbours of the current entry and marks racer e, otherwise — by direction or by the nearest node
-// Оновлює запис маршруту p->unk100 (Ent120) після зміни p->route: для маршруту виду 1 шукає його серед сусідів
+// Оновлює запис маршруту p->routeEnt (RouteEntry) після зміни p->route: для маршруту виду 1 шукає його серед сусідів
 // поточного запису й позначає гонщика e, інакше — за напрямком або за найближчим вузлом
 void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
-    Ent120* s;
+    RouteEntry* s;
     u32 key;
     s32 i;
     s32 id;
@@ -2106,14 +2138,14 @@ void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
     key = p->route.key;
     if ((key >> 16) == 1) {
         if (k == 1 || (k == 0 && e != NULL)) {
-            s = p->unk100;
+            s = p->routeEnt;
             if (s == NULL || s->count <= 0) {
                 return;
             }
             key &= 0xFFFF;
             if (s->id == key) {
                 if (e != NULL) {
-                    s->players |= 1 << e->unkAC;
+                    s->players |= 1 << e->id;
                 }
                 return;
             }
@@ -2122,14 +2154,14 @@ void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
                 if (link != -1 && key == link) {
                     s = Route_Find(link);
                     if (s != NULL) {
-                        p->unk100 = s;
+                        p->routeEnt = s;
                     }
                     if (e != NULL) {
                         // goto to the shared store in the branch below: this is how the original merges two identical
                         // tails
                         // goto на спільний запис у гілці нижче: так в оригіналі злито два однакові хвости
                         if (s == NULL) {
-                            p->unk100->players &= ~(1 << e->unkAC);
+                            p->routeEnt->players &= ~(1 << e->id);
                         } else {
                             goto set;
                         }
@@ -2138,26 +2170,26 @@ void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
                 }
             }
             if (e != NULL) {
-                p->unk100->players &= ~(1 << e->unkAC);
+                p->routeEnt->players &= ~(1 << e->id);
             }
             return;
         }
         s = Route_Find((u16)p->route.key);
         if (s != NULL) {
-            p->unk100 = s;
+            p->routeEnt = s;
         }
-    } else if (!Route_FindDir(p->unk100, key & 0xFFFF)) {
-        if (k >= 2 || (e != NULL && k == 0 && (e->unk43C->unk1 & 0xF) != 2 && e->unkAC >= gGameState->numPlayers)) {
+    } else if (!Route_FindDir(p->routeEnt, key & 0xFFFF)) {
+        if (k >= 2 || (e != NULL && k == 0 && (e->slot->classRank & 0xF) != 2 && e->id >= gGameState->numPlayers)) {
             s = Route_FindByDir((u16)p->route.key);
             if (s != NULL) {
-                p->unk100 = s;
+                p->routeEnt = s;
             }
             return;
         set:
-            p->unk100->players |= 1 << e->unkAC;
+            p->routeEnt->players |= 1 << e->id;
             return;
         }
-        s = p->unk100;
+        s = p->routeEnt;
         if (s == NULL || e == NULL || s->count <= 0) {
             return;
         }
@@ -2169,7 +2201,7 @@ void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
             if (link != -1 && link == id) {
                 s = Route_Find(link);
                 if (s != NULL && Route_HasSeg(s, (u16)e->route.key)) {
-                    p->unk100 = s;
+                    p->routeEnt = s;
                 }
                 return;
             }
@@ -2177,12 +2209,14 @@ void Obj_UpdateRouteEnt(RacerSub* p, u32 k, Racer* e, Racer* x) {
     }
 }
 
-TrackDirEnt* Route_FindDir(Ent120* l, s32 id) {
+// Direction of route entry l that leads along section id, or NULL
+// Напрямок запису маршруту l, що веде ділянкою id, або NULL
+TrackDirEnt* Route_FindDir(RouteEntry* l, s32 id) {
     TrackDirEnt* r = NULL;
     TrackDirEnt* e;
     s32 i;
 
-    if (D_800D6170.count == -1) {
+    if (gRaceCfg.count == -1) {
         return r;
     }
     if (l != NULL) {
@@ -2198,41 +2232,41 @@ TrackDirEnt* Route_FindDir(Ent120* l, s32 id) {
 }
 
 // Recomputes the distance along the track for all objects; if an object jumped back
-// over the lap mark, sets bit 0 in unk43C->unk44
+// over the lap mark, sets bit 0 in slot->unk44
 // Перераховує відстань уздовж траси для всіх об'єктів; якщо об'єкт перескочив
-// через позначку кола назад, ставить біт 0 в unk43C->unk44
+// через позначку кола назад, ставить біт 0 в slot->unk44
 void Track_UpdateDists(void) {
-    Unk36614* P32* pp;
-    Unk36614* o;
+    RouteMover* P32* pp;
+    RouteMover* o;
     s32 prev;
     s32 lim;
 
-    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
-        prev = o->unk144;
-        o->unk144 = Racer_TrackDist((RacerSub*)&o->unkAC);
+    for (pp = (RouteMover* P32*)0x1F800004; o = *pp, pp < *(RouteMover* P32* P32*)0x1F800000; pp++) {
+        prev = o->trackDist;
+        o->trackDist = Racer_TrackDist((RacerSub*)&o->id);
         lim = 0x649581;
-        while (o->unk144 < lim && !(o->unk43C->unk44 & 1)) {
+        while (o->trackDist < lim && !(o->slot->unk44 & 1)) {
             if (lim < prev) {
-                o->unk43C->unk44 |= 1;
+                o->slot->unk44 |= 1;
             } else {
                 lim += -0x192560;
             }
         }
-        if (o->unk358 != NULL) {
-            o->unk358->unk144 = o->unk144;
+        if (o->partner != NULL) {
+            o->partner->trackDist = o->trackDist;
         }
     }
 }
 
 // Racer's distance along the track (>> 4, at least 0): within section l (key >> 16 == 1) counts from its start via
-// TrkData_FindAtPos/Route_AdvanceTo, near the D_800D6170.finish mark — |lim - pos|, otherwise by the direction entry
+// TrkData_FindAtPos/Route_AdvanceTo, near the gRaceCfg.finish mark — |lim - pos|, otherwise by the direction entry
 // and the offset of the next section
 // Відстань гонщика вздовж траси (>> 4, не менше 0): у межах секції l (key >> 16 == 1) рахує від її початку через
-// TrkData_FindAtPos/Route_AdvanceTo, біля позначки D_800D6170.finish — |lim - pos|, інакше за записом напрямку й
+// TrkData_FindAtPos/Route_AdvanceTo, біля позначки gRaceCfg.finish — |lim - pos|, інакше за записом напрямку й
 // зміщенням наступної секції
 s32 Racer_TrackDist(RacerSub* p) {
     RoutePos* r = &p->route;
-    Ent120* l = p->unk100;
+    RouteEntry* l = p->routeEnt;
     u32 key;
     u32 hi;
     s32 d;
@@ -2245,7 +2279,7 @@ s32 Racer_TrackDist(RacerSub* p) {
     TrackDirEnt* e;
     s32 nx;
 
-    if (D_800D6170.count == -1) {
+    if (gRaceCfg.count == -1) {
         return 0;
     }
     if (l == NULL) {
@@ -2258,9 +2292,9 @@ s32 Racer_TrackDist(RacerSub* p) {
         if (l == NULL) {
             goto def;
         }
-        d = l->unk4;
+        d = l->dist;
         if (l->count > 0) {
-            seg = (RouteSeg*)TrkData_FindAtPos((Unk3BD2C*)&p->at, l->unk8, l->ids[0], &val);
+            seg = (RouteSeg*)TrkData_FindAtPos((TrkDataAt*)&p->at, l->junctionPos, l->ids[0], &val);
             if (seg != NULL) {
                 if (seg == p->at.seg) {
                     x = p->route.pos;
@@ -2271,25 +2305,25 @@ s32 Racer_TrackDist(RacerSub* p) {
                     at.node = &p->at.list->nodes[seg->first];
                     at.grp = NULL;
                     at.item = NULL;
-                    at.unk14 = 0;
-                    at.unk10 = 0;
+                    at.along = 0;
+                    at.side = 0;
                     n = Route_AdvanceTo(p, &at, (s32*)&p->pt);
                     x = n->start + Plane_SignedDist((u8*)&p->pt, (u8*)n->r1, (u8*)n->org);
                 }
                 if (val > 0) {
-                    d = d - l->unk8 + ((seg->unkC - x) >> 4);
+                    d = d - l->junctionPos + ((seg->unkC - x) >> 4);
                 } else {
-                    d = d - l->unk8 + (x >> 4);
+                    d = d - l->junctionPos + (x >> 4);
                 }
             }
         }
     } else {
-        q = D_800D6170.finish;
+        q = gRaceCfg.finish;
         if ((q->seg == l->id || q->seg == -1) && hi == 0 && (key & 0xFFFF) == q->id) {
             if ((q->dir > 0 && r->pos >= q->pos) || (q->dir < 0 && r->pos <= q->pos)) {
                 d = 0;
             } else {
-                d = ABS(-r->pos + D_800D6170.finish->pos) >> 4;
+                d = ABS(-r->pos + gRaceCfg.finish->pos) >> 4;
             }
         } else {
             e = Route_FindDir(l, (u16)r->key);
@@ -2306,7 +2340,7 @@ s32 Racer_TrackDist(RacerSub* p) {
             if (nx != -1) {
                 l = Route_FindLinked(l, nx);
                 if (l != NULL) {
-                    d += l->unk4;
+                    d += l->dist;
                 }
             }
         }
@@ -2323,31 +2357,37 @@ def:
     return d;
 }
 
+// Whether p is on the known route: at its junction or on one of its sections
+// Чи p на відомому маршруті: на його перехресті або на одній із його ділянок
 s32 Racer_HasRouteDir(RacerSub* p) {
     s32 r = 0;
     u32 k;
 
-    if (p != NULL && p->unk100 != NULL) {
+    if (p != NULL && p->routeEnt != NULL) {
         k = p->route.key;
         if ((k >> 16) == 1) {
-            if ((u16)k == p->unk100->id) {
+            if ((u16)k == p->routeEnt->id) {
                 r = 1;
             }
-        } else if (Route_FindDir(p->unk100, k & 0xFFFF)) {
+        } else if (Route_FindDir(p->routeEnt, k & 0xFFFF)) {
             r = 1;
         }
     }
     return r;
 }
 
-s32 func_8003B96C(Racer* r) {
-    return Racer_HasRouteDir((RacerSub*)&r->unkAC) ? r->unk144 : 0x7FFFF000;
+// The racer's distance along the track, or a very large one off the known route
+// Відстань гонщика трасою або дуже велике число поза відомим маршрутом
+s32 Racer_DistOrMax(Racer* r) {
+    return Racer_HasRouteDir((RacerSub*)&r->id) ? r->trackDist : 0x7FFFF000;
 }
 
-Unk39A08* func_8003B9A8(s32 a, s32 b) {
-    Unk39A08* r = NULL;
+// Entry of kind 1 in tbl32 with the pair (unk10, unk1C), or NULL
+// Запис виду 1 у tbl32 з парою (unk10, unk1C) або NULL
+TrkEnt* TrkEnt_FindByPair(s32 a, s32 b) {
+    TrkEnt* r = NULL;
     IdTables* t;
-    Unk39A08* e;
+    TrkEnt* e;
     s32 i;
 
     if (a >= 0) {
@@ -2355,7 +2395,7 @@ Unk39A08* func_8003B9A8(s32 a, s32 b) {
         if (t->tbl32Count > 0 && t->base > 0) {
             e = &t->tbl32[t->count];
             for (i = t->count; i < t->tbl32Count; i++, e++) {
-                if (e->kind == 1 && e->unk10 == a && e->unk1C == b) {
+                if (e->kind == 1 && e->pairA == a && e->pairB == b) {
                     r = e;
                     break;
                 }
@@ -2370,22 +2410,22 @@ Unk39A08* func_8003B9A8(s32 a, s32 b) {
 // Знаходить записи виду kind у групі об'єкта id і переводить їх у положення на маршруті at та напрями dirs (знак — бік
 // руху); повертає кількість або 0
 s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
-    Ent12* P32 found[4];
+    RouteGroup* P32 found[4];
     s32 n = 0;
-    Unk39A08* p;
-    Ent20List* l;
-    Ent12* g;
-    Ent12* e;
-    Ent12* r;
+    TrkEnt* p;
+    RouteList* l;
+    RouteGroup* g;
+    RouteGroup* e;
+    RouteGroup* r;
     RouteEnt* route;
     RouteSeg* seg;
     RouteNode* node;
     s32 i;
 
-    p = func_8003B9A8(id, 0);
+    p = TrkEnt_FindByPair(id, 0);
     if (p != NULL && p->list != NULL) {
         l = p->list;
-        g = IdTables_FindInList(l->unk0);
+        g = IdTables_FindInList(l->blockId);
         if (g != NULL) {
             n = IdTables_CollectKind((ItemGroup*)g, kind, found, max);
             if (n < 0 || max < n) {
@@ -2393,21 +2433,21 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
             }
             for (i = 0; i < n; i++) {
                 e = found[i];
-                r = func_80039C38((RefHolder*)e);
+                r = IdTables_GetRef((RefHolder*)e);
                 if (r == NULL) {
                     return 0;
                 }
-                route = &l->routes[r->unk2];
-                seg = &l->segs[route->seg + r->unk4];
-                if (e->unk6 > 0) {
+                route = &l->routes[r->ref];
+                seg = &l->segs[route->seg + r->segOfs];
+                if (e->dir > 0) {
                     node = &l->nodes[seg->first + (r->kind > 0 ? 0 : seg->count - 1)];
                     dirs[i] = r->kind;
                 } else {
                     node = &l->nodes[seg->first + (r->kind <= 0 ? 0 : seg->count - 1)];
                     dirs[i] = -r->kind;
                 }
-                at[i].unk14 = 0;
-                at[i].unk10 = 0;
+                at[i].along = 0;
+                at[i].side = 0;
                 at[i].list = l;
                 at[i].route = route;
                 at[i].seg = seg;
@@ -2423,18 +2463,18 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
 // Writes into out the unkA field of entries of type kind from the group of object id; the count or 0
 // Записує в out поле unkA записів типу kind із групи об'єкта id; кількість або 0
 s32 IdTables_CollectValsById(s32 id, s32 kind, s32* out, s32 max) {
-    Ent12* P32 found[4];
+    RouteGroup* P32 found[4];
     s32 n = 0;
-    Unk39A08* p;
-    Ent12* g;
+    TrkEnt* p;
+    RouteGroup* g;
     s32 i;
 
     if (id < 0 || kind < 0) {
         return 0;
     }
-    p = func_8003B9A8(id, 0);
+    p = TrkEnt_FindByPair(id, 0);
     if (p != NULL && p->list != NULL) {
-        g = IdTables_FindInList(p->list->unk0);
+        g = IdTables_FindInList(p->list->blockId);
         if (g == NULL) {
             return 0;
         }
@@ -2453,18 +2493,18 @@ s32 IdTables_CollectValsById(s32 id, s32 kind, s32* out, s32 max) {
 // returns the data address (0x1C bytes each) or 0
 // Шукає в групі запис (kind, sub): у *val його значення з refs, у *found сам запис;
 // повертає адресу даних (по 0x1C байти) або 0
-u8* TrkGrp_FindEntry(Unk3BD2C* a, s32 kind, s32 sub, s32* val, Ent12* P32* found) {
+u8* TrkGrp_FindEntry(TrkDataAt* a, s32 kind, s32 sub, s32* val, RouteGroup* P32* found) {
     u8* res = NULL;
     s32 i;
-    Ent12* e;
-    Ent12* r;
+    RouteGroup* e;
+    RouteGroup* r;
 
     if (a != NULL && a->grp != NULL) {
         for (i = 0; i < a->grp->count; i++) {
             e = &gIdTables->items[a->grp->first + i];
             if (e->kind == kind && e->unkA == sub) {
-                r = &gIdTables->refs[e->unk2];
-                res = a->unk0->data + (a->unk4->base + r->unk4) * 0x1C;
+                r = &gIdTables->refs[e->ref];
+                res = a->unk0->data + (a->unk4->base + r->segOfs) * 0x1C;
                 *val = r->kind;
                 *found = e;
                 break;
@@ -2479,14 +2519,14 @@ u8* TrkGrp_FindEntry(Unk3BD2C* a, s32 kind, s32 sub, s32* val, Ent12* P32* found
 // address or 0
 // Шукає серед записів даних a той, чия позиція (+0xC, округлена до цілих) дорівнює pos >> 12 і на який посилається
 // запис sub групи; у *val — значення з refs зі знаком напрямку; повертає адресу запису або 0
-u8* TrkData_FindAtPos(Unk3BD2C* a, s32 pos, s32 sub, s32* val) {
+u8* TrkData_FindAtPos(TrkDataAt* a, s32 pos, s32 sub, s32* val) {
     u8* res = NULL;
-    Unk3BD2C4* h;
-    Unk3BD2C0* d;
+    TrkDataBase* h;
+    TrkDataList* d;
     u8* e;
-    Ent12* g;
-    Ent12* it;
-    Ent12* r;
+    RouteGroup* g;
+    RouteGroup* it;
+    RouteGroup* r;
     s32 i;
     s32 j;
 
@@ -2501,10 +2541,10 @@ u8* TrkData_FindAtPos(Unk3BD2C* a, s32 pos, s32 sub, s32* val) {
                     for (j = 0; j < ((ItemGroup*)g)->count; j++) {
                         it = &gIdTables->items[((ItemGroup*)g)->first + j];
                         if (it->unkA == sub) {
-                            r = &gIdTables->refs[it->unk2];
-                            if (e == d->data + (h->base + r->unk4) * 0x1C) {
+                            r = &gIdTables->refs[it->ref];
+                            if (e == d->data + (h->base + r->segOfs) * 0x1C) {
                                 res = e;
-                                if (it->unk6 > 0) {
+                                if (it->dir > 0) {
                                     *val = r->kind;
                                 } else {
                                     *val = -r->kind;
@@ -2521,12 +2561,12 @@ u8* TrkData_FindAtPos(Unk3BD2C* a, s32 pos, s32 sub, s32* val) {
 }
 
 // If the object is on a regular route near a node (Route_NextJunction), tries the neighbouring sections of the node
-// (Ent104 of the track file): switches to the first one where its node is closer than on the current one
-// Якщо об'єкт стоїть на звичайному маршруті неподалік вузла (Route_NextJunction), пробує сусідні ділянки вузла (Ent104
-// файлу траси): переходить на першу, де до її вузла ближче, ніж на поточній
-void Obj_SwitchToNearerSeg(Unk36614* p) {
-    Ent104* t = NULL;
-    Ent20List* list;
+// (TrkLinks of the track file): switches to the first one where its node is closer than on the current one
+// Якщо об'єкт стоїть на звичайному маршруті неподалік вузла (Route_NextJunction), пробує сусідні ділянки вузла
+// (TrkLinks файлу траси): переходить на першу, де до її вузла ближче, ніж на поточній
+void Obj_SwitchToNearerSeg(RouteMover* p) {
+    TrkLinks* t = NULL;
+    RouteList* list;
     RouteAt at;
     RoutePos pos;
     s32 v[3];
@@ -2534,16 +2574,16 @@ void Obj_SwitchToNearerSeg(Unk36614* p) {
     s32 id;
     s32 best;
     s32 i;
-    Ent24* e;
-    Ent32* r;
+    TrkLink* e;
+    RouteFindEnt* r;
     RouteSeg* seg;
     RouteNode* n;
     s32 len;
-    Ent120* s;
+    RouteEntry* s;
     s32 k;
     s32 dist;
 
-    if (p->route.key >> 16 != 0 || p->unk174 == 0 || !(p->flags & 1)) {
+    if (p->route.key >> 16 != 0 || p->road == 0 || !(p->flags & 1)) {
         return;
     }
     list = p->unk148;
@@ -2553,14 +2593,14 @@ void Obj_SwitchToNearerSeg(Unk36614* p) {
     if (id == -1 || dist > 0x31FFFF) {
         return;
     }
-    n = p->unk154;
+    n = p->node;
     Vec3_AddScaledS(n->org, n->r1, p->unk15C, v);
-    dv[0] = ((s32*)p->unkB8)[0] - v[0];
-    dv[1] = ((s32*)p->unkB8)[1] - v[1];
-    dv[2] = ((s32*)p->unkB8)[2] - v[2];
+    dv[0] = ((s32*)p->pos)[0] - v[0];
+    dv[1] = ((s32*)p->pos)[1] - v[1];
+    dv[2] = ((s32*)p->pos)[2] - v[2];
     best = Vec_ApproxLen(dv[0] >> 16, dv[1] >> 16, dv[2] >> 16);
-    if (list->unk10 == 1 && list->unkC == 0) {
-        t = func_80039AFC(list->unk0);
+    if (list->keyType == 1 && list->isFork == 0) {
+        t = TrkLinks_Get(list->blockId);
     }
     if (t == NULL) {
         return;
@@ -2570,12 +2610,12 @@ void Obj_SwitchToNearerSeg(Unk36614* p) {
         if (p->route.key >> 16 == 0 && (p->route.key & 0xFFFF) == e->id) {
             continue;
         }
-        r = func_80039C90((Ent32Holder*)list, e->id);
+        r = RouteList_FindRoute((RouteFinder*)list, e->id);
         if (r == NULL) {
             return;
         }
         seg = &list->segs[r->seg];
-        if (e->unk2 > 0) {
+        if (e->dir > 0) {
             n = &list->nodes[seg->first];
             len = 0;
         } else {
@@ -2585,52 +2625,52 @@ void Obj_SwitchToNearerSeg(Unk36614* p) {
         at.route = (RouteEnt*)r;
         at.seg = seg;
         at.node = n;
-        at.unk14 = len;
-        n = Route_AdvanceTo((RacerSub*)&p->unkAC, &at, (s32*)p->unkB8);
-        at.unk10 = Plane_SignedDist(p->unkB8, (u8*)n->r0, (u8*)n->org);
-        at.unk14 = Plane_SignedDist(p->unkB8, (u8*)n->r1, (u8*)n->org);
-        RoutePos_FromAt(p->unk1C2, &at, &pos);
-        Vec3_AddScaledS(n->org, n->r1, at.unk14, v);
-        dv[0] = ((s32*)p->unkB8)[0] - v[0];
-        dv[1] = ((s32*)p->unkB8)[1] - v[1];
-        dv[2] = ((s32*)p->unkB8)[2] - v[2];
+        at.along = len;
+        n = Route_AdvanceTo((RacerSub*)&p->id, &at, (s32*)p->pos);
+        at.side = Plane_SignedDist(p->pos, (u8*)n->r0, (u8*)n->org);
+        at.along = Plane_SignedDist(p->pos, (u8*)n->r1, (u8*)n->org);
+        RoutePos_FromAt(p->moveDir, &at, &pos);
+        Vec3_AddScaledS(n->org, n->r1, at.along, v);
+        dv[0] = ((s32*)p->pos)[0] - v[0];
+        dv[1] = ((s32*)p->pos)[1] - v[1];
+        dv[2] = ((s32*)p->pos)[2] - v[2];
         if (Vec_ApproxLen(dv[0] >> 16, dv[1] >> 16, dv[2] >> 16) < best && p->route.key >> 16 == 0
             && pos.key >> 16 == 0 && p->route.key != pos.key) {
             Mem_Copy32(&p->unk148, &at, sizeof(at));
             Mem_Copy32(&p->route, &pos, sizeof(pos));
-            Route_UpdateMove((Obj1F0*)p, 1, NULL, -1);
-            func_8003DF54((Obj1F0*)p, 1, -1);
+            Route_UpdateMove((RouteObj*)p, 1, NULL, -1);
+            Obj_UpdateZones((RouteObj*)p, 1, -1);
             s = Route_Find(id);
             if (s != NULL) {
-                p->unk1AC = s;
+                p->routeEnt = s;
             }
-            if (p->unk1AC != NULL && (p->unkAC >> 5) < 2) {
-                k = p->unkAC & 0x1F;
+            if (p->routeEnt != NULL && (p->id >> 5) < 2) {
+                k = p->id & 0x1F;
                 if (k >= gNumRacers) {
                     k -= gNumRacers;
                 }
                 if (s != NULL) {
-                    p->unk1AC->players |= 1 << k;
+                    p->routeEnt->players |= 1 << k;
                 } else {
-                    p->unk1AC->players &= ~(1 << k);
+                    p->routeEnt->players &= ~(1 << k);
                 }
             }
-            Obj_SetRouteEnt((Unk3AF9C*)&p->unkAC, 1, 0);
-            p->unk144 = Racer_TrackDist((RacerSub*)&p->unkAC);
+            Obj_SetRouteEnt((RouteEntObj*)&p->id, 1, 0);
+            p->trackDist = Racer_TrackDist((RacerSub*)&p->id);
             return;
         }
     }
 }
 
-// Writes into out up to max ids of active (unk0 != -1) entries gTrkSlots[0..D_8005B31C]; returns the count
-// Записує в out до max id активних (unk0 != -1) записів gTrkSlots[0..D_8005B31C]; повертає кількість
+// Writes into out up to max ids of active (unk0 != -1) entries gTrkSlots[0..gLastTrkSlot]; returns the count
+// Записує в out до max id активних (unk0 != -1) записів gTrkSlots[0..gLastTrkSlot]; повертає кількість
 s32 TrkSlot_ListActive(s32* out, s32 max) {
     TrkSlot* e;
     s32 n = 0;
     s32 i;
 
     if (out != NULL) {
-        for (i = 0; i <= D_8005B31C; i++) {
+        for (i = 0; i <= gLastTrkSlot; i++) {
             e = &gTrkSlots[i];
             if (e->id != -1) {
                 if (n >= max) {
@@ -2644,14 +2684,16 @@ s32 TrkSlot_ListActive(s32* out, s32 max) {
     return n;
 }
 
-Ent20* func_8003C494(s32 id, s32 key) {
-    Ent20* r = NULL;
-    Unk39A08* v;
-    Ent20List* l;
-    Ent20* e;
+// Item id in the list of entry key, or NULL
+// Елемент id у списку запису key або NULL
+TrkItem* TrkEnt_FindItem(s32 id, s32 key) {
+    TrkItem* r = NULL;
+    TrkEnt* v;
+    RouteList* l;
+    TrkItem* e;
     s32 i;
 
-    v = func_80039A08(key);
+    v = TrkEnt_Get(key);
     if (v != NULL && (l = v->list) != NULL) {
         e = l->ents;
         for (i = 0; i < l->count; i++, e++) {
@@ -2664,7 +2706,9 @@ Ent20* func_8003C494(s32 id, s32 key) {
     return r;
 }
 
-s32 func_8003C520(UnkC520* p) {
+// Length of the section p refers to, 16.16
+// Довжина ділянки, на яку вказує p, 16.16
+s32 SegRef_Length(SegLenRef* p) {
     s32 r = 0;
     TrackSeg* e;
 
@@ -2679,33 +2723,33 @@ s32 func_8003C520(UnkC520* p) {
     return r;
 }
 
-s32 func_80095410(Unk36614* o);
-extern s32 D_800531A0[]; // distance threshold to a node by difficulty / поріг відстані до вузла за складністю
+s32 Racer_IsOffRoute(RouteMover* o);
+extern s32 gHudRouteLimits[]; // distance threshold to a node by difficulty / поріг відстані до вузла за складністю
 
-// State flags of object o: 0x80 — route of kind 1; 1 — moves against its section (bit 7 of unk43C->unk0) nearly
-// parallel to the section direction while func_80095410 returns 0; 2 — func_80095410 returns nonzero; 0x10/0x40 —
+// State flags of object o: 0x80 — route of kind 1; 1 — moves against its section (bit 7 of slot->unk0) nearly
+// parallel to the section direction while Racer_IsOffRoute returns 0; 2 — Racer_IsOffRoute returns nonzero; 0x10/0x40 —
 // close to the junction ahead, its first/second neighbouring section is in the object's list
-// Прапорці стану об'єкта o: 0x80 — маршрут виду 1; 1 — рухається проти своєї ділянки (біт 7 unk43C->unk0) майже
-// паралельно її напрямку, а func_80095410 повертає 0; 2 — func_80095410 повертає не 0; 0x10/0x40 — поблизу розвилки
-// попереду її перша/друга сусідня ділянка є в списку об'єкта
-s32 Obj_RouteHudFlags(Unk36614* o) {
+// Прапорці стану об'єкта o: 0x80 — маршрут виду 1; 1 — рухається проти своєї ділянки (біт 7 slot->unk0) майже
+// паралельно її напрямку, а Racer_IsOffRoute повертає 0; 2 — Racer_IsOffRoute повертає не 0; 0x10/0x40 — поблизу
+// розвилки попереду її перша/друга сусідня ділянка є в списку об'єкта
+s32 Obj_RouteHudFlags(RouteMover* o) {
     s32 fl = (((u16*)&o->route.key)[1] == 1) << 7;
     s32 n;
     s32 id;
     s32 pair[3];
-    Ent120* l;
+    RouteEntry* l;
 
-    if (!func_80095410(o) && (o->unk43C->unk0 & 0x80) &&
-        ABS(Vec3_DotS((s16*)o->unk1C2, o->unk154->r1)) > 0xC000) {
+    if (!Racer_IsOffRoute(o) && (o->slot->flags & 0x80) &&
+        ABS(Vec3_DotS((s16*)o->moveDir, o->node->r1)) > 0xC000) {
         fl |= 1;
     }
-    if (!(fl & 1) && func_80095410(o)) {
+    if (!(fl & 1) && Racer_IsOffRoute(o)) {
         fl |= 2;
     }
     if ((fl & 3) == 0 && ((u16*)&o->route.key)[1] == 0) {
         n = Route_NextJunction(&o->route, &id, 1);
-        if (id != -1 && D_800531A0[gGameState->difficulty] >= n) {
-            l = Route_FindLinked(o->unk1AC, id);
+        if (id != -1 && gHudRouteLimits[gGameState->difficulty] >= n) {
+            l = Route_FindLinked(o->routeEnt, id);
             if (l != NULL && IdTables_CollectValsById(id, (u16)o->route.key, pair, 3) == 2) {
                 if (Route_HasSeg(l, pair[0])) {
                     fl |= 0x10;
@@ -2750,36 +2794,36 @@ Seg34* SegCursor_Advance(SegCursor* c, void* pt) {
     return cur;
 }
 
-// Neighbour of group l past the end of the route (the side of greater pos, Ent8.fwd; for an Ent104 node — beyond
-// boundary x): the list of its routes or NULL
-// Сусід групи l за кінцем маршруту (бік більшого pos, Ent8.fwd; для вузла Ent104 — за межею x): список його маршрутів
-// або NULL
-Ent20List* RouteGrp_FwdRoutes(RacerSub* unused, Ent20List* l, s32 x) {
+// Neighbour of group l past the end of the route (the side of greater pos, RouteLinkEnt.fwd; for an TrkLinks node —
+// beyond boundary x): the list of its routes or NULL
+// Сусід групи l за кінцем маршруту (бік більшого pos, RouteLinkEnt.fwd; для вузла TrkLinks — за межею x): список його
+// маршрутів або NULL
+RouteList* RouteGrp_FwdRoutes(RacerSub* unused, RouteList* l, s32 x) {
     s32 id = -1;
-    Ent20List* r = NULL;
-    Unk39A08* o = func_80039A08(l->unk0);
-    Unk39A08* p;
-    Ent8* e;
-    Ent104* t;
-    Ent24* y;
+    RouteList* r = NULL;
+    TrkEnt* o = TrkEnt_Get(l->blockId);
+    TrkEnt* p;
+    RouteLinkEnt* e;
+    TrkLinks* t;
+    TrkLink* y;
 
     if (o == NULL) {
         return r;
     }
     if (o->kind == 0) {
-        e = IdTables_Find(l->unk0);
+        e = IdTables_Find(l->blockId);
         if (e != NULL) {
             id = e->fwd;
         }
     } else {
-        t = func_80039AFC(l->unk0);
+        t = TrkLinks_Get(l->blockId);
         if (t != NULL) {
-            if (o->unk1C != 0) {
-                y = func_8003A37C(t, x);
+            if (o->pairB != 0) {
+                y = TrkLinks_FindRoute(t, x);
                 if (y == NULL) {
                     goto done;
                 }
-                if (y->unk2 > 0) {
+                if (y->dir > 0) {
                     id = y->link;
                     goto done;
                 }
@@ -2788,23 +2832,23 @@ Ent20List* RouteGrp_FwdRoutes(RacerSub* unused, Ent20List* l, s32 x) {
         }
     }
 done:
-    p = func_80039A08(id);
+    p = TrkEnt_Get(id);
     if (p != NULL) {
         r = p->list;
     }
     return r;
 }
 
-// The same for the neighbour before the start of the route (the side of smaller pos, Ent8.back)
-// Те саме для сусіда перед початком маршруту (бік меншого pos, Ent8.back)
-Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x) {
+// The same for the neighbour before the start of the route (the side of smaller pos, RouteLinkEnt.back)
+// Те саме для сусіда перед початком маршруту (бік меншого pos, RouteLinkEnt.back)
+RouteList* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x) {
     s32 id = -1;
-    Ent20List* r = NULL;
-    Unk39A08* o = func_80039A08(*idp);
-    Unk39A08* p;
-    Ent8* e;
-    Ent104* t;
-    Ent24* y;
+    RouteList* r = NULL;
+    TrkEnt* o = TrkEnt_Get(*idp);
+    TrkEnt* p;
+    RouteLinkEnt* e;
+    TrkLinks* t;
+    TrkLink* y;
 
     if (o == NULL) {
         return r;
@@ -2815,16 +2859,16 @@ Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x) {
             id = e->back;
         }
     } else {
-        t = func_80039AFC(*idp);
+        t = TrkLinks_Get(*idp);
         if (t != NULL) {
-            if (o->unk1C == 0) {
+            if (o->pairB == 0) {
                 id = t->next;
             } else {
-                y = func_8003A37C(t, x);
+                y = TrkLinks_FindRoute(t, x);
                 if (y == NULL) {
                     goto done;
                 }
-                if (y->unk2 > 0) {
+                if (y->dir > 0) {
                     id = t->next;
                 } else {
                     id = y->link;
@@ -2833,7 +2877,7 @@ Ent20List* RouteGrp_BackRoutes(s32 unused, s32* idp, s32 x) {
         }
     }
 done:
-    p = func_80039A08(id);
+    p = TrkEnt_Get(id);
     if (p != NULL) {
         r = p->list;
     }
@@ -2842,10 +2886,10 @@ done:
 
 // Registers id in the gTrkSlots table with value val for side side. If id is already there: in two-side mode (bit 0x10
 // in gGameState->raceMode) the other side adds its value (-1), otherwise -3. A new id goes into a free entry (1; the
-// second side — 0, counter D_8005B320, highest index D_8005B31C); without a free entry — 0
+// second side — 0, counter gNumTrkSlots, highest index gLastTrkSlot); without a free entry — 0
 // Реєструє id у таблиці gTrkSlots зі значенням val для сторони side. Якщо id уже є: у режимі двох сторін (біт 0x10 у
 // gGameState->raceMode) інша сторона дописує своє значення (-1), інакше -3. Новий id іде у вільний запис (1; друга
-// сторона — 0, лічильник D_8005B320, найбільший індекс D_8005B31C); без вільного запису — 0
+// сторона — 0, лічильник gNumTrkSlots, найбільший індекс gLastTrkSlot); без вільного запису — 0
 s32 TrkSlot_Register(s32 id, s32 val, s32 side) {
     s32 free = -1;
     s32 i;
@@ -2868,9 +2912,9 @@ s32 TrkSlot_Register(s32 id, s32 val, s32 side) {
     gTrkSlots[free].side = side;
     gTrkSlots[free].buf[side] = val;
     gTrkSlots[free].buf[side ^ 1] = 0;
-    D_8005B320++;
-    if (free >= D_8005B31C) {
-        D_8005B31C = free;
+    gNumTrkSlots++;
+    if (free >= gLastTrkSlot) {
+        gLastTrkSlot = free;
     }
     return 1;
 set:
@@ -2891,7 +2935,7 @@ fail:
 s32 TrkSlot_Release(s32 id, s32 side) {
     s32 i;
 
-    for (i = 0; i <= D_8005B31C; i++) {
+    for (i = 0; i <= gLastTrkSlot; i++) {
         if (gTrkSlots[i].id != -1 && gTrkSlots[i].id == id) {
             if (gTrkSlots[i].buf[side ^ 1] != 0) {
                 gTrkSlots[i].buf[side] = 0;
@@ -2910,10 +2954,10 @@ s32 TrkSlot_Release(s32 id, s32 side) {
             gTrkSlots[i].id = -1;
             gTrkSlots[i].buf[0] = 0;
             gTrkSlots[i].buf[1] = 0;
-            D_8005B320--;
-            if (i >= D_8005B31C) {
-                while (D_8005B31C != -1 && gTrkSlots[D_8005B31C].id == -1) {
-                    D_8005B31C--;
+            gNumTrkSlots--;
+            if (i >= gLastTrkSlot) {
+                while (gLastTrkSlot != -1 && gTrkSlots[gLastTrkSlot].id == -1) {
+                    gLastTrkSlot--;
                 }
             }
             return -1;
@@ -2922,23 +2966,23 @@ s32 TrkSlot_Release(s32 id, s32 side) {
     return -1;
 }
 
-// Picks one of the n positions at: an opponent (not a player, mode 2 in unk43C->unk1, speed < 0x83) takes the one that
+// Picks one of the n positions at: an opponent (not a player, mode 2 in slot->unk1, speed < 0x83) takes the one that
 // leads to the section of the last racer in its list unk3BE; otherwise — the one that leads to a random section from
 // the linked route entry. Returns its index, or n - 2 if none fits (with no route entries and n == 2 — a random index)
-// Вибирає одне з n положень at: суперник (не гравець, режим 2 в unk43C->unk1, швидкість < 0x83) бере те, що веде на
+// Вибирає одне з n положень at: суперник (не гравець, режим 2 в slot->unk1, швидкість < 0x83) бере те, що веде на
 // ділянку останнього гонщика зі свого списку unk3BE; інакше — те, що веде на випадкову ділянку з пов'язаного запису
 // маршруту. Повертає його індекс або n - 2, якщо жодне не підходить (без записів маршруту і з n == 2 — випадковий)
-s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n) {
+s32 Racer_PickBranch(RouteMover* o, RouteAt* at, s32 n) {
     s32 res = n - 2;
     s32 id = -1;
-    Ent120* l;
+    RouteEntry* l;
     u32 k;
     s32 i;
     u16 v;
     Racer* r;
 
-    if (o->unkAC >= gGameState->numPlayers && (o->unk43C->unk1 & 0xF) == 2 && o->speed < 0x83) {
-        v = o->unk3BE[o->unk3B2 - 1].id;
+    if (o->id >= gGameState->numPlayers && (o->slot->classRank & 0xF) == 2 && o->speed < 0x83) {
+        v = o->unk3BE[o->numHits - 1].id;
         if (v != 0xE0 && (v >> 5) == 0) {
             r = &gRacerTbl[v];
             if (r != NULL) {
@@ -2946,8 +2990,8 @@ s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n) {
             }
         }
     }
-    if (D_800D6170.count != -1) {
-        l = Route_FindLinked(o->unk1AC, at[0].list->unk8);
+    if (gRaceCfg.count != -1) {
+        l = Route_FindLinked(o->routeEnt, at[0].list->forkId);
         if (l == NULL) {
             return res;
         }
@@ -2956,7 +3000,7 @@ s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n) {
             k = Rand_Next() % n;
         }
         for (i = 0; i < n; i++) {
-            if (o->unkAC >= gGameState->numPlayers && (o->unk43C->unk1 & 0xF) == 2 && id != -1) {
+            if (o->id >= gGameState->numPlayers && (o->slot->classRank & 0xF) == 2 && id != -1) {
                 if (at[i].item->unkA == id) {
                     res = i;
                     break;
@@ -2972,32 +3016,32 @@ s32 Racer_PickBranch(Unk36614* o, RouteAt* at, s32 n) {
     return res;
 }
 
-void func_80093E6C(void);
-void func_800950E8(void);
+void Racers_UpdateVisible(void);
+void Racers_StepMounting(void);
 #ifndef PC_PORT
 int strncmp(const char* a, const char* b, int n);
 #endif
 s32 TrkFile_Parse(s32 a, u16 id);
-extern char D_8005AEEC[]; // "GRPT"
-extern char D_8005AEF4[]; // "SUBT"
-extern char D_8005AEFC[]; // "SLCT"
-extern char D_8005AF04[]; // "XSIH"
-extern char D_8005AF0C[]; // "XSDH"
-extern char D_8005AF14[]; // "XSAI"
-extern char D_8005AF1C[]; // "DIST"
-extern char D_8005AF24[]; // "SEG_"
-extern char D_8005AF2C[]; // "BGDT"
-extern char D_8005AF34[]; // "BSDT"
-extern char D_8005AF3C[]; // "BZDT"
-extern char D_8005AF44[]; // "NMBD"
-extern Ent20List* P32 D_8005AD54; // first loaded track file / перший завантажений файл траси
+extern char gTagGrpt[]; // "GRPT"
+extern char gTagSubt[]; // "SUBT"
+extern char gTagSlct[]; // "SLCT"
+extern char gTagXsih[]; // "XSIH"
+extern char gTagXsdh[]; // "XSDH"
+extern char gTagXsai[]; // "XSAI"
+extern char gTagDist[]; // "DIST"
+extern char gTagSeg[]; // "SEG_"
+extern char gTagBgdt[]; // "BGDT"
+extern char gTagBsdt[]; // "BSDT"
+extern char gTagBzdt[]; // "BZDT"
+extern char gTagNmbd[]; // "NMBD"
+extern RouteList* P32 gTrkDataList; // first loaded track file / перший завантажений файл траси
 
 // Registers track file a under id for side side and parses it. Returns 2 if id is outside the table; |result of
 // TrkSlot_Register| if that result is not positive; 0 if TrkFile_Parse failed; otherwise 1. On success, if either
-// player's racer has not finished yet (unk43C->unk28 == 0), calls the overlay code
+// player's racer has not finished yet (slot->unk28 == 0), calls the overlay code
 // Реєструє файл траси a під id для сторони side і розбирає його. Повертає 2, якщо id поза таблицею; |результат
 // TrkSlot_Register|, якщо він не додатний; 0, якщо TrkFile_Parse не вдалася; інакше 1. У разі успіху, якщо гонщик
-// котрогось із гравців ще не фінішував (unk43C->unk28 == 0), викликає код оверлея
+// котрогось із гравців ще не фінішував (slot->unk28 == 0), викликає код оверлея
 s32 TrkSlot_Load(s32 a, u16 id, s32 side) {
     s32 r;
 
@@ -3012,10 +3056,10 @@ s32 TrkSlot_Load(s32 a, u16 id, s32 side) {
         return 0;
     }
     if (gPlayer1Racer != NULL || gPlayer2Racer != NULL) {
-        if ((gPlayer1Racer != NULL && gPlayer1Racer->unk43C->unk28 == 0)
-            || (gPlayer2Racer != NULL && gPlayer2Racer->unk43C->unk28 == 0)) {
-            func_80093E6C();
-            func_800950E8();
+        if ((gPlayer1Racer != NULL && gPlayer1Racer->slot->finishTime == 0)
+            || (gPlayer2Racer != NULL && gPlayer2Racer->slot->finishTime == 0)) {
+            Racers_UpdateVisible();
+            Racers_StepMounting();
         }
     }
     return 1;
@@ -3028,83 +3072,83 @@ s32 TrkSlot_Load(s32 a, u16 id, s32 side) {
 // +8; невідомий тег завершує розбір. Прив'язує файл до запису id і латає точки BSDT для трас 11 і 105. 0 — запису id
 // немає
 s32 TrkFile_Parse(s32 a, u16 id) {
-    Ent20List* l;
-    Unk39A08* o;
+    RouteList* l;
+    TrkEnt* o;
     u8* c;
     s32* ch;
     u8* end;
     Bsdt28* e;
 
-    o = func_80039A08(id);
+    o = TrkEnt_Get(id);
     if (o == NULL) {
         return 0;
     }
-    l = (Ent20List*)(u32)a;
+    l = (RouteList*)(u32)a;
     c = (u8*)l + 0x6C;
     end = (u8*)l + 0x4000;
     for (; c < end; c += ch[1]) {
         ch = (s32*)c;
-        if (strncmp((char*)ch, D_8005AEEC, 4) == 0) {
+        if (strncmp((char*)ch, gTagGrpt, 4) == 0) {
             l->routes = (struct RouteEnt*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AEF4, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagSubt, 4) == 0) {
             l->segs = (RouteSeg*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AEFC, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagSlct, 4) == 0) {
             l->nodes = (RouteNode*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF04, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagXsih, 4) == 0) {
             l->zones = (RouteZone*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF0C, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagXsdh, 4) == 0) {
             l->blocks = (RoadSect*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF14, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagXsai, 4) == 0) {
             l->xsai = (Xsai14*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF1C, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagDist, 4) == 0) {
             l->marks = (struct RouteMark*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF24, 4) == 0) {
-            l->ents = (Ent20*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF2C, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagSeg, 4) == 0) {
+            l->ents = (TrkItem*)(c + 8);
+        } else if (strncmp((char*)ch, gTagBgdt, 4) == 0) {
             l->edges = (struct Edge14*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF34, 4) == 0) {
-            l->unk60 = (Bsdt28*)(c + 8);
-        } else if (strncmp((char*)ch, D_8005AF3C, 4) == 0) {
-            l->unk64 = c + 8;
-        } else if (strncmp((char*)ch, D_8005AF44, 4) == 0) {
+        } else if (strncmp((char*)ch, gTagBsdt, 4) == 0) {
+            l->zoneLines = (Bsdt28*)(c + 8);
+        } else if (strncmp((char*)ch, gTagBzdt, 4) == 0) {
+            l->zoneRefTbl = c + 8;
+        } else if (strncmp((char*)ch, gTagNmbd, 4) == 0) {
             l->edgeList = (struct Edge18List*)(c + 8);
         } else {
             break;
         }
     }
     o->list = l;
-    if (D_8005AD54 == NULL) {
-        D_8005AD54 = l;
+    if (gTrkDataList == NULL) {
+        gTrkDataList = l;
     }
-    if ((gGameState->raceMode & 0x10) && l != NULL && l->unk0 == 11) {
-        e = &l->unk60[39];
+    if ((gGameState->raceMode & 0x10) && l != NULL && l->blockId == 11) {
+        e = &l->zoneLines[39];
         e->p0[0] = 0xB897B7D;
         e->p0[1] = -0xF23AC;
         e->p0[2] = 0x1538BC84;
-        e = &l->unk60[10];
+        e = &l->zoneLines[10];
         e->p0[0] = 0xB775E29;
         e->p0[1] = -0xF44B7;
         e->p0[2] = 0x1515ACCF;
-        e = &l->unk60[25];
+        e = &l->zoneLines[25];
         e->p0[0] = 0xB38FCEC;
         e->p0[1] = -0xF44B7;
         e->p0[2] = 0x15361E79;
-        e = &l->unk60[34];
+        e = &l->zoneLines[34];
         e->p0[1] = e->p1[1];
     }
-    if (l != NULL && l->unk0 == 105) {
-        e = &l->unk60[63];
+    if (l != NULL && l->blockId == 105) {
+        e = &l->zoneLines[63];
         e->p0[0] = -0x12DBCE53;
         e->p0[1] = -0x1F9D800;
         e->p0[2] = -0x1438987C;
-        e = &l->unk60[62];
+        e = &l->zoneLines[62];
         e->p1[0] = -0x12DBCE53;
         e->p1[1] = -0x1F9D800;
         e->p1[2] = -0x1438987C;
         e->p0[0] = -0x12F72736;
         e->p0[1] = -0x1F5C2B3;
         e->p0[2] = -0x1439B963;
-        e = &l->unk60[61];
+        e = &l->zoneLines[61];
         e->p1[0] = -0x12F72736;
         e->p1[1] = -0x1F5C2B3;
         e->p1[2] = -0x1439B963;
@@ -3130,84 +3174,86 @@ void TrkFile_Relocate(s32 new, s32 old) {
 
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         pl = &gPlayers[i];
-        if (pl->unk148[0] == old) {
-            func_8003D7C4((Obj1F0*)((u8*)pl + 0xAC), d);
-            Obj_RelocateZoneRefs((Obj1F0*)pl, d);
+        if (pl->at[0] == old) {
+            TrkBlock_Relocate((RouteObj*)((u8*)pl + 0xAC), d);
+            Obj_RelocateZoneRefs((RouteObj*)pl, d);
         }
     }
     list = gRacerList;
     for (i = *list->lastIndex, r = list->first; i >= 0; i--, r = (Racer*)((u8*)r + list->stride)) {
-        if (r->unk140 != 0 && r->at.list == old) {
-            func_8003D7C4((Obj1F0*)&r->unkAC, d);
-            Obj_RelocateZoneRefs((Obj1F0*)r, d);
-            if (r->unk358 != NULL && r->listNext != 0) {
-                func_8003D7C4((Obj1F0*)&r->unk358->unkAC, d);
-                Obj_RelocateZoneRefs((Obj1F0*)r->unk358, d);
+        if (r->active != 0 && r->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)&r->id, d);
+            Obj_RelocateZoneRefs((RouteObj*)r, d);
+            if (r->partner != NULL && r->listNext != 0) {
+                TrkBlock_Relocate((RouteObj*)&r->partner->id, d);
+                Obj_RelocateZoneRefs((RouteObj*)r->partner, d);
             }
         }
-        if ((r->model->u25C.animClass == 3 || r->model->u25C.animClass == 4) && r->model->unk140 != 0
+        if ((r->model->u25C.animClass == 3 || r->model->u25C.animClass == 4) && r->model->active != 0
             && r->model->at.list == old) {
             m = r->model;
-            func_8003D7C4((Obj1F0*)&m->unkAC, d);
-            Obj_RelocateZoneRefs((Obj1F0*)m, d);
+            TrkBlock_Relocate((RouteObj*)&m->id, d);
+            Obj_RelocateZoneRefs((RouteObj*)m, d);
         }
-        if (r->unk358 != NULL && r->listNext != 0 && (r->model->unk23C & 0x10)) {
-            if (r->unk358->model->u25C.animClass == 3 || r->unk358->model->u25C.animClass == 4) {
-                m = r->unk358->model;
-                if (m->unk140 != 0 && m->at.list == old) {
-                    func_8003D7C4((Obj1F0*)&m->unkAC, d);
-                    Obj_RelocateZoneRefs((Obj1F0*)m, d);
+        if (r->partner != NULL && r->listNext != 0 && (r->model->modelBits & 0x10)) {
+            if (r->partner->model->u25C.animClass == 3 || r->partner->model->u25C.animClass == 4) {
+                m = r->partner->model;
+                if (m->active != 0 && m->at.list == old) {
+                    TrkBlock_Relocate((RouteObj*)&m->id, d);
+                    Obj_RelocateZoneRefs((RouteObj*)m, d);
                 }
             }
         }
     }
     list = &gRacerList[2];
     for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-        if (m->unkAC != 0 && m->at.list == old) {
-            func_8003D7C4((Obj1F0*)&m->unkAC, d);
-            Obj_RelocateZoneRefs((Obj1F0*)m, d);
+        if (m->id != 0 && m->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)&m->id, d);
+            Obj_RelocateZoneRefs((RouteObj*)m, d);
         }
     }
     list = &gRacerList[3];
     for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-        if (m->unkAC != 0 && m->at.list == old) {
-            func_8003D7C4((Obj1F0*)&m->unkAC, d);
-            Obj_RelocateZoneRefs((Obj1F0*)m, d);
+        if (m->id != 0 && m->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)&m->id, d);
+            Obj_RelocateZoneRefs((RouteObj*)m, d);
         }
     }
     list = &gRacerList[4];
     for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-        if (m->unkAC != 0 && m->at.list == old) {
-            func_8003D7C4((Obj1F0*)&m->unkAC, d);
-            Obj_RelocateZoneRefs((Obj1F0*)m, d);
+        if (m->id != 0 && m->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)&m->id, d);
+            Obj_RelocateZoneRefs((RouteObj*)m, d);
         }
     }
     list = &gRacerList[5];
     for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-        if (m->unkAC != 0 && m->at.list == old) {
-            func_8003D7C4((Obj1F0*)&m->unkAC, d);
+        if (m->id != 0 && m->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)&m->id, d);
         }
     }
     list = &gRacerList[6];
     for (i = *list->lastIndex, q = (RacerSub*)list->first; i >= 0; i--, q = (RacerSub*)((u8*)q + list->stride)) {
-        if (q->unk0 != 0 && (s32)q->at.list == old) {
-            func_8003D7C4((Obj1F0*)q, d);
+        if (q->id != 0 && (s32)q->at.list == old) {
+            TrkBlock_Relocate((RouteObj*)q, d);
         }
     }
 }
 
-// Shifts pointer unk1EC by d (after the block is moved in memory)
-// Зсуває вказівник unk1EC на d (після переміщення блоку в пам'яті)
-void Obj_RelocateZoneRefs(Obj1F0* o, s32 d) {
-    u8* v = o->unk1EC;
+// Shifts pointer zoneList by d (after the block is moved in memory)
+// Зсуває вказівник zoneList на d (після переміщення блоку в пам'яті)
+void Obj_RelocateZoneRefs(RouteObj* o, s32 d) {
+    u8* v = o->zoneList;
 
     if (v != NULL) {
         v += d;
     }
-    o->unk1EC = v;
+    o->zoneList = v;
 }
 
-void func_8003D7C4(Obj1F0* o, s32 d) {
+// Adds d to the addresses of a track block; the four optional ones may be 0
+// Додає d до адрес блока траси; чотири необов'язкові можуть бути 0
+void TrkBlock_Relocate(RouteObj* o, s32 d) {
     s32 a = o->optPtrs[0];
     s32 b;
     s32 c;
@@ -3238,9 +3284,9 @@ void func_8003D7C4(Obj1F0* o, s32 d) {
     o->optPtrs[3] = e;
 }
 
-extern s32 D_8005AD48;
+extern s32 gCopStartFlags;
 s32 TrkSlot_Release(s32 id, s32 side);
-void func_8008C000(void* o, s32 kind);
+void ObjPool_Free(void* o, s32 kind);
 
 // Loads track file id for player side: 2 — not needed (id outside the table, no file, or the player or their racer is
 // already on it), 0 — TrkFile_Parse failed, 1 — done. With two players the file is moved into a slot of gTrkSlots
@@ -3249,25 +3295,25 @@ void func_8008C000(void* o, s32 kind);
 // на ньому), 0 — TrkFile_Parse не вдалася, 1 — готово. У грі вдвох файл переносять у слот gTrkSlots
 // (TrkFile_Relocate), інакше скидають і заново перевіряють видимість об'єктів списків
 s32 TrkFile_LoadForPlayer(u16 id, s32 side) {
-    Unk39A08* o;
+    TrkEnt* o;
     Racer* r;
     s32 k;
     s32 buf;
-    Ent20List* old;
+    RouteList* old;
     RacerList* list;
     s32 i;
     Racer* m;
     RacerSub* q;
 
     if (id < gIdTables->tbl32Count) {
-        o = func_80039A08(id);
+        o = TrkEnt_Get(id);
         if (o != NULL && o->list != NULL) {
             r = gRacers[side];
-            if (!((gPlayers[side].unk148[0] != 0 && ((Ent20List*)(u32)gPlayers[side].unk148[0])->unk0 == id)
-                || (r != NULL && r->model->u25C.animClass < 3 && r->at.list != 0 && ((Ent20List*)r->at.list)->unk0 == id)
+            if (!((gPlayers[side].at[0] != 0 && ((RouteList*)(u32)gPlayers[side].at[0])->blockId == id)
+                || (r != NULL && r->model->u25C.animClass < 3 && r->at.list != 0 && ((RouteList*)r->at.list)->blockId == id)
                 || (r != NULL && (r->model->u25C.animClass == 3 || r->model->u25C.animClass == 4) && r->model->at.list != 0
-                    && ((Ent20List*)r->model->at.list)->unk0 == id)
-                || ((gGameState->raceMode & 1) && gPlayers[side].unk304 != 0 && D_8005AD48 == 1))) {
+                    && ((RouteList*)r->model->at.list)->blockId == id)
+                || ((gGameState->raceMode & 1) && gPlayers[side].specialView != 0 && gCopStartFlags == 1))) {
                 k = TrkSlot_Release(id, side);
                 if (k >= 0 && gGameState->numPlayers == 2) {
                     if (k == 6) {
@@ -3285,37 +3331,37 @@ s32 TrkFile_LoadForPlayer(u16 id, s32 side) {
                 if (gPlayer1Racer == NULL && gPlayer2Racer == NULL) {
                     return 1;
                 }
-                func_80093E6C();
-                func_800950E8();
+                Racers_UpdateVisible();
+                Racers_StepMounting();
                 list = &gRacerList[2];
                 for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-                    if (m->unkAC != 0 && (m->unk140 = Obj_CheckVisible((RacerSub*)&m->unkAC)) == 0) {
-                        func_8008C000(&m->unkAC, 2);
+                    if (m->id != 0 && (m->active = Obj_CheckVisible((RacerSub*)&m->id)) == 0) {
+                        ObjPool_Free(&m->id, 2);
                     }
                 }
                 list = &gRacerList[3];
                 for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-                    if (m->unkAC != 0 && (m->unk140 = Obj_CheckVisible((RacerSub*)&m->unkAC)) == 0) {
-                        func_8008C000(&m->unkAC, 3);
+                    if (m->id != 0 && (m->active = Obj_CheckVisible((RacerSub*)&m->id)) == 0) {
+                        ObjPool_Free(&m->id, 3);
                     }
                 }
                 list = &gRacerList[4];
                 for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-                    if (m->unkAC != 0 && (m->unk140 = Obj_CheckVisible((RacerSub*)&m->unkAC)) == 0) {
-                        func_8008C000(&m->unkAC, 4);
+                    if (m->id != 0 && (m->active = Obj_CheckVisible((RacerSub*)&m->id)) == 0) {
+                        ObjPool_Free(&m->id, 4);
                     }
                 }
                 list = &gRacerList[5];
                 for (i = *list->lastIndex, m = list->first; i >= 0; i--, m = (Racer*)((u8*)m + list->stride)) {
-                    if (m->unkAC != 0 && (m->unk140 = Obj_CheckVisible((RacerSub*)&m->unkAC)) == 0) {
-                        func_8008C000(&m->unkAC, 5);
+                    if (m->id != 0 && (m->active = Obj_CheckVisible((RacerSub*)&m->id)) == 0) {
+                        ObjPool_Free(&m->id, 5);
                     }
                 }
                 list = &gRacerList[6];
                 for (i = *list->lastIndex, q = (RacerSub*)list->first; i >= 0;
                      i--, q = (RacerSub*)((u8*)q + list->stride)) {
-                    if (q->unk0 != 0 && (q->unk94 = Obj_CheckVisible(q)) == 0) {
-                        func_8008C000(q, 6);
+                    if (q->id != 0 && (q->active = Obj_CheckVisible(q)) == 0) {
+                        ObjPool_Free(q, 6);
                     }
                 }
                 return 1;
@@ -3343,75 +3389,79 @@ s32 Obj_SegmentSidesDiffer(u8* o, u8* e) {
     return ((a ^ b) >> 31) != 0;
 }
 
-s32 func_8003DDB0(Obj1F0* o) {
+// Interval of the junction the object is at; -1 — it is not at a junction
+// Проміжок перехрестя, на якому стоїть об'єкт; -1 — об'єкт не на перехресті
+s32 Obj_FindInterval(RouteObj* o) {
     s32 r = -1;
     void* e;
 
     if (o != NULL) {
-        if (o->unk16A != 1) {
+        if (o->keyType != 1) {
             return r;
         }
-        e = func_80039AFC(o->unk148->unk0);
+        e = TrkLinks_Get(o->list->blockId);
         if (e != NULL) {
-            r = Route_FindInterval(o->unkB8, e, 0, 0, r);
+            r = Route_FindInterval(o->pos, e, 0, 0, r);
         }
     }
     return r;
 }
 
-s32 func_8003EE68(Obj1F0* o, UnkEE68* a, UnkEE68b* b, s32 c);
-s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d);
+s32 Obj_LocateAtJunction(RouteObj* o, RouteTrack* a, RouteAtRaw* b, s32 c);
+s32 Route_UpdateZone(RouteAt* a, RoutePos* b, RouteTrack* c, s32 d);
 
 // Updates the object's movement along the route (reset == 1 — from scratch); 1 if the object was or is on a node with
 // flag 1
 // Оновлює рух об'єкта маршрутом (reset == 1 — з нуля); 1, якщо об'єкт був або є на вузлі з прапорцем 1
-u8 Route_UpdateMove(Obj1F0* o, s32 reset, UnkEE68b* b, s32 c) {
+u8 Route_UpdateMove(RouteObj* o, s32 reset, RouteAtRaw* b, s32 c) {
     s32 had = 0;
     s32 r;
 
-    if (o->trk.unk0 != 0) {
+    if (o->trk.sect != 0) {
         had = o->trk.flags & 1;
     }
     if (reset == 1) {
-        o->trk.unk0 = 0;
+        o->trk.sect = 0;
         o->trk.zone = NULL;
-        o->trk.unk8 = 0;
-        o->trk.unkC = 0;
+        o->trk.seg = 0;
+        o->trk.node = 0;
     }
-    if (o->unk16A == 1) {
+    if (o->keyType == 1) {
         if (o->trk.zone != NULL && o->trk.zone->block >= 0) {
             o->trk.zone = NULL;
         }
-        r = func_8003EE68(o, &o->trk, b, c);
+        r = Obj_LocateAtJunction(o, &o->trk, b, c);
     } else {
         if (o->trk.zone != NULL && o->trk.zone->block < 0) {
             o->trk.zone = NULL;
         }
-        r = Route_UpdateZone((RouteAt*)&o->unk148, (RoutePos*)&o->unk168, &o->trk, c);
+        r = Route_UpdateZone((RouteAt*)&o->list, (RoutePos*)&o->route, &o->trk, c);
         if (b != NULL) {
             b->unkC = 0;
         }
     }
-    if (o->trk.unk0 != 0 && ((o->trk.flags & 1) || had)) {
+    if (o->trk.sect != 0 && ((o->trk.flags & 1) || had)) {
         r = 1;
     }
     return r;
 }
 
-void func_8003DF54(Obj1F0* o, s32 reset, s32 x) {
+// Finds the road zones for the object's place; reset clears the old ones first
+// Знаходить зони дороги для місця об'єкта; reset спершу скидає попередні
+void Obj_UpdateZones(RouteObj* o, s32 reset, s32 x) {
     if (reset == 1) {
-        Mem_Set32(&o->unk1EC, 0, 12);
+        Mem_Set32(&o->zoneList, 0, 12);
     }
-    if (o->unk16A == 1) {
-        o->unk1EC = NULL;
-        if (o->unk1F0 == (ZoneRef*)-1) {
-            o->unk1F0 = NULL;
+    if (o->keyType == 1) {
+        o->zoneList = NULL;
+        if (o->zoneRef == (ZoneRef*)-1) {
+            o->zoneRef = NULL;
         }
         Obj_FindRouteEdge(o, x);
     } else {
-        o->unk1F0 = NULL;
-        if (o->unk1EC == (u8*)-1) {
-            o->unk1EC = NULL;
+        o->zoneRef = NULL;
+        if (o->zoneList == (u8*)-1) {
+            o->zoneList = NULL;
         }
         Obj_SetNodeZoneRefs(o);
     }
@@ -3421,38 +3471,38 @@ void func_8003DF54(Obj1F0* o, s32 reset, s32 x) {
 // and sets flag 0x40 if the object is on a node
 // Крок об'єкта на маршруті: оновлює рух, за потреби переходить на сусідній маршрут
 // і ставить прапорець 0x40, якщо об'єкт на вузлі
-void RouteObj_Step(Obj1F0* o) {
-    UnkEE68b tmp;
+void RouteObj_Step(RouteObj* o) {
+    RouteAtRaw tmp;
     s32 r;
     s32 hit;
 
-    r = func_8003DDB0(o);
+    r = Obj_FindInterval(o);
     hit = Route_UpdateMove(o, 0, &tmp, r);
-    if ((o->unkAC >> 5) < 2 && ((o->trk.flags & 0x20) || (o->trk.unk0 != 0 && (o->trk.flags & 1)))
-        && o->unk16A == 1 && o->unk14C[1] == 1 && tmp.unkC != 0 && o->unk150 != tmp.unk8 && tmp.unk4 != NULL
+    if ((o->id >> 5) < 2 && ((o->trk.flags & 0x20) || (o->trk.sect != 0 && (o->trk.flags & 1)))
+        && o->keyType == 1 && o->unk14C[1] == 1 && tmp.unkC != 0 && o->seg != tmp.unk8 && tmp.unk4 != NULL
         && tmp.unk4[1] == o->unk14C[1]) {
-        Mem_Copy32(&o->unk148, &tmp, sizeof(tmp));
-        RoutePos_FromAt(o->unk1C2, (RouteAt*)&o->unk148, (RoutePos*)&o->unk168);
+        Mem_Copy32(&o->list, &tmp, sizeof(tmp));
+        RoutePos_FromAt(o->moveDir, (RouteAt*)&o->list, (RoutePos*)&o->route);
     }
     if (o->trk.flags & 0x41) {
         hit = 1;
     }
-    func_8003DF54(o, 0, r);
+    Obj_UpdateZones(o, 0, r);
     o->trk.flags |= -hit & 0x40;
 }
 
-// For each object of the list in the scratchpad (0x1F800000 — the end) — RouteObj_Step (and for o->unk358); for an
+// For each object of the list in the scratchpad (0x1F800000 — the end) — RouteObj_Step (and for o->partner); for an
 // object with bit 0x800 in unk238 sets bit 0x40 in flags
-// Для кожного об'єкта списку в scratchpad (0x1F800000 — кінець) — RouteObj_Step (і для o->unk358); об'єкту з бітом
+// Для кожного об'єкта списку в scratchpad (0x1F800000 — кінець) — RouteObj_Step (і для o->partner); об'єкту з бітом
 // 0x800 в unk238 ставить біт 0x40 у flags
 void Obj_StepRouteAll(void) {
-    Unk36614* P32* pp;
-    Unk36614* o;
+    RouteMover* P32* pp;
+    RouteMover* o;
 
-    for (pp = (Unk36614* P32*)0x1F800004; o = *pp, pp < *(Unk36614* P32* P32*)0x1F800000; pp++) {
-        RouteObj_Step((Obj1F0*)o);
-        if (o->unk358 != NULL) {
-            RouteObj_Step((Obj1F0*)o->unk358);
+    for (pp = (RouteMover* P32*)0x1F800004; o = *pp, pp < *(RouteMover* P32* P32*)0x1F800000; pp++) {
+        RouteObj_Step((RouteObj*)o);
+        if (o->partner != NULL) {
+            RouteObj_Step((RouteObj*)o->partner);
         }
         if (o->unk238 & 0x800) {
             o->flags |= 0x40;
@@ -3461,36 +3511,36 @@ void Obj_StepRouteAll(void) {
 }
 
 // The road block (RoadSect) at the edge of route section id in list l (only for l with one neighbour in the edge
-// direction, unk10 == 1, unkC == 0): the first zone of the section if the Ent24 boundary leads forward (unk2 > 0),
+// direction, unk10 == 1, unkC == 0): the first zone of the section if the TrkLink boundary leads forward (unk2 > 0),
 // otherwise the last one; *dir — the boundary direction. NULL — there is no block
 // Блок дороги (RoadSect) на краю ділянки маршруту id у списку l (лише для l з одним сусідом за напрямком ребра, unk10
-// == 1, unkC == 0): перша зона ділянки, якщо межа Ent24 веде вперед (unk2 > 0), інакше остання; *dir — напрямок межі.
+// == 1, unkC == 0): перша зона ділянки, якщо межа TrkLink веде вперед (unk2 > 0), інакше остання; *dir — напрямок межі.
 // NULL — блоку немає
-RoadSect* func_8003E1E8(Ent20List* l, s32 id, s32* dir) {
-    Ent104* t = NULL;
+RoadSect* RouteList_EdgeBlock(RouteList* l, s32 id, s32* dir) {
+    TrkLinks* t = NULL;
     RoadSect* res = NULL;
-    Ent24* lk;
+    TrkLink* lk;
     RouteEnt* r;
     RouteSeg* seg;
     RouteZone* z;
 
-    if (l != NULL && l->unk10 == 1 && l->unkC == 0) {
-        t = func_80039AFC(l->unk0);
+    if (l != NULL && l->keyType == 1 && l->isFork == 0) {
+        t = TrkLinks_Get(l->blockId);
     }
     if (t != NULL) {
-        lk = func_8003A37C(t, id);
+        lk = TrkLinks_FindRoute(t, id);
         if (lk != NULL) {
-            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, id);
+            r = (RouteEnt*)RouteList_FindRoute((RouteFinder*)l, id);
             if (r != NULL) {
                 seg = &l->segs[r->seg];
                 if (seg != NULL) {
-                    if (lk->unk2 > 0) {
+                    if (lk->dir > 0) {
                         z = &l->zones[seg->firstZone];
                     } else {
                         z = &l->zones[seg->firstZone + seg->numZones - 1];
                     }
                     if (z->block >= 0) {
-                        *dir = lk->unk2;
+                        *dir = lk->dir;
                         res = &l->blocks[z->block];
                     }
                 }
@@ -3500,7 +3550,7 @@ RoadSect* func_8003E1E8(Ent20List* l, s32 id, s32* dir) {
     return res;
 }
 
-// Ent20List.edgeList
+// RouteList.edgeList
 typedef struct Edge18List {
     /* 0x00 */ u8 pad0[2];
     /* 0x02 */ s16 count;
@@ -3509,30 +3559,30 @@ typedef struct Edge18List {
 
 // The edge from the object's route list that connects the two nearest nodes (via Route_FindInterval), or NULL
 // Ребро зі списку маршруту об'єкта, що з'єднує два найближчі вузли (за Route_FindInterval), або NULL
-Edge18* Route_FindEdge(Obj1F0* o) {
+Edge18* Route_FindEdge(RouteObj* o) {
     s32 r = -1;
     s32 i;
     void* t;
-    Ent24* P32 n1;
-    Ent24* P32 n2;
+    TrkLink* P32 n1;
+    TrkLink* P32 n2;
     Edge18List* l;
     Edge18* e;
 
     if (o != NULL) {
-        if (o->unk140 == 0) {
+        if (o->active == 0) {
             return NULL;
         }
-        if (o->unk148 == NULL || o->unk148->edgeList == NULL) {
+        if (o->list == NULL || o->list->edgeList == NULL) {
             return NULL;
         }
-        t = func_80039AFC(o->unk148->unk0);
+        t = TrkLinks_Get(o->list->blockId);
         if (t != NULL) {
-            r = Route_FindInterval(o->unkB8, t, &n1, &n2, r);
+            r = Route_FindInterval(o->pos, t, &n1, &n2, r);
         }
         if (r < 0) {
             return NULL;
         }
-        l = o->unk148->edgeList;
+        l = o->list->edgeList;
         for (i = 0, e = l->ent; i < l->count; e++, i++) {
             if ((e->a == n1->id && e->b == n2->id) || (e->b == n1->id && e->a == n2->id)) {
                 return e;
@@ -3610,7 +3660,10 @@ s32 Fix_Lerp(s32 t, s32 a, s32 b) {
     return Fix_MulInl(0x10000 - t, a) + Fix_MulInl(t, b);
 }
 
-s32 func_8003E67C(RoadSect* t, s32 v, s32 kind, s16* out) {
+// What lies at lateral offset v of road block t on the side of kind: out gets the surface kind and its parameter. 1 —
+// beyond the road
+// Що лежить на бічному зміщенні v блока дороги t з боку kind: в out — вид поверхні та її параметр. 1 — за межами дороги
+s32 RoadSect_Classify(RoadSect* t, s32 v, s32 kind, s16* out) {
     RoadSide* p;
     s32 r = 0;
     s32 lim;
@@ -3652,7 +3705,7 @@ s32 func_8003E67C(RoadSect* t, s32 v, s32 kind, s16* out) {
     return r;
 }
 
-s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* sb, s32 x, s32 t, UnkEE68* out, s32 sgn);
+s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* sb, s32 x, s32 t, RouteTrack* out, s32 sgn);
 
 // Position of object o on the road between the two nearest boundaries of node e: the route section between them, the
 // node and the projections onto it (at), the zone and the pair of road sections from XSAI and the fraction t of the way
@@ -3660,14 +3713,14 @@ s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* s
 // Положення об'єкта o на дорозі між двома найближчими межами вузла e: ділянка маршруту між ними, вузол і проєкції на
 // нього (at), зона й пара ділянок дороги з XSAI і частка t шляху по ділянці; заповнює a (RoadSect_InterpState), а b —
 // положенням на маршруті, якщо маршрут виду 1
-u8 Obj_LocateOnRoad(Obj1F0* o, Ent104* e, UnkEE68* a, RouteAt* b, s32 c) {
+u8 Obj_LocateOnRoad(RouteObj* o, TrkLinks* e, RouteTrack* a, RouteAt* b, s32 c) {
     RouteAt at;
     s16 dir[3];
     RoutePos rp;
-    Ent24* P32 n1;
-    Ent24* P32 n2;
+    TrkLink* P32 n1;
+    TrkLink* P32 n2;
     s32 sgn;
-    Ent12* P32 found;
+    RouteGroup* P32 found;
     s32 x;
     s32 y;
     RouteSeg* seg;
@@ -3677,7 +3730,7 @@ u8 Obj_LocateOnRoad(Obj1F0* o, Ent104* e, UnkEE68* a, RouteAt* b, s32 c) {
     RouteZone* z;
     s32 da;
     s32 db;
-    Ent20List* l;
+    RouteList* l;
     Xsai14* xs;
     s32 len;
     s32 t;
@@ -3691,26 +3744,26 @@ u8 Obj_LocateOnRoad(Obj1F0* o, Ent104* e, UnkEE68* a, RouteAt* b, s32 c) {
     da = 0;
     db = 0;
     sgn = 1;
-    l = o->unk148;
+    l = o->list;
     t = 0;
     if (e == NULL || l->xsai == NULL) {
         goto done;
     }
-    if (Route_FindInterval(o->unkB8, e, &n1, &n2, c) < 0) {
+    if (Route_FindInterval(o->pos, e, &n1, &n2, c) < 0) {
         goto done;
     }
-    seg = (RouteSeg*)TrkGrp_FindEntry((Unk3BD2C*)&o->unk148, n1->id, n2->id, &sgn, &found);
+    seg = (RouteSeg*)TrkGrp_FindEntry((TrkDataAt*)&o->list, n1->id, n2->id, &sgn, &found);
     len = seg->unkC;
-    Mem_Copy32(&at, &o->unk148, 0x20);
+    Mem_Copy32(&at, &o->list, 0x20);
     at.seg = seg;
     at.node = &l->nodes[seg->first];
-    node = Route_AdvanceTo((RacerSub*)&o->unkAC, &at, (s32*)o->unkB8);
-    RouteNode_Project((s32*)o->unkB8, node, &x, &y);
+    node = Route_AdvanceTo((RacerSub*)&o->id, &at, (s32*)o->pos);
+    RouteNode_Project((s32*)o->pos, node, &x, &y);
     if (e->count == 2) {
         x = ABS(x);
     }
-    at.unk10 = x;
-    at.unk14 = y;
+    at.side = x;
+    at.along = y;
     dir[0] = node->r1[0];
     dir[1] = node->r1[1];
     dir[2] = node->r1[2];
@@ -3724,15 +3777,15 @@ u8 Obj_LocateOnRoad(Obj1F0* o, Ent104* e, UnkEE68* a, RouteAt* b, s32 c) {
         goto done;
     }
     if (n1->id == xs->idA && n2->id == xs->idB) {
-        da = n1->unk2;
-        db = n2->unk2;
+        da = n1->dir;
+        db = n2->dir;
         sa = &(l->blocks)[xs->sectA];
         sb = &(l->blocks)[xs->sectB];
     } else {
         sa = &(l->blocks)[xs->sectB];
         sb = &(l->blocks)[xs->sectA];
-        da = n2->unk2;
-        db = n1->unk2;
+        da = n2->dir;
+        db = n1->dir;
     }
     t = Fix_SDivInl(Clamp0(rp.pos, len), len);
 done:
@@ -3744,8 +3797,8 @@ done:
                 b->route = at.route;
                 b->seg = seg;
                 b->node = node;
-                b->unk10 = x;
-                b->unk14 = y;
+                b->side = x;
+                b->along = y;
                 b->grp = at.grp;
                 b->item = found;
             } else {
@@ -3754,7 +3807,7 @@ done:
         }
     } else {
         r = 1;
-        a->unk0 = 0;
+        a->sect = 0;
         a->flags &= ~0xF;
         if (b != NULL) {
             b->node = NULL;
@@ -3767,13 +3820,13 @@ done:
 // the next one. hint >= 0 — a ready boundary number. a/b get the boundaries; returns the number or -1
 // Знаходить, між якими межами t лежить pos: перша межа i, від якої pos позаду (<= 0), а від наступної — попереду.
 // hint >= 0 — готовий номер межі. У a/b — межі; повертає номер або -1
-s32 Route_FindInterval(void* pos, Ent104* t, Ent24* P32* a, Ent24* P32* b, s32 hint) {
+s32 Route_FindInterval(void* pos, TrkLinks* t, TrkLink* P32* a, TrkLink* P32* b, s32 hint) {
     s32 d[4];
     s16 v[3];
     s32 idx = -1;
     s32 nb = 0;
     s32 i;
-    Ent24* e;
+    TrkLink* e;
 
     if (hint >= 0 && hint < t->count) {
         idx = hint;
@@ -3822,12 +3875,12 @@ s32 Road_ClassifyOffset(RoadSect* sa, RoadSect* sb, s32 t, s32 x, s32 ka, s32 kb
 // Заповнює стан руху out між перетинами sa і sb (t — частка шляху, 16.16): бік дороги за знаками da і db,
 // інтерпольована ширина краю в ent[1], unk34 — з unk4 перетинів, у молодших 4 бітах flags — результат
 // Road_ClassifyOffset для точки x (її вихідні дані — в out->unk14); z — зона маршруту. Повертає 0
-s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* sb, s32 x, s32 t, UnkEE68* out, s32 sgn) {
+s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* sb, s32 x, s32 t, RouteTrack* out, s32 sgn) {
     RoadSide* a;
     RoadSide* b;
     s32 ka;
     s32 kb;
-    UnkEE68Ent tmp;
+    RoadLanes tmp;
     s32 res;
     s32 v;
 
@@ -3846,37 +3899,39 @@ s32 RoadSect_InterpState(RoadSect* sa, RouteZone* z, s32 da, s32 db, RoadSect* s
         kb = 1;
     }
     tmp.unk0 = Fix_Lerp(t, ABS(a->w), ABS(b->w));
-    tmp.unk8 = a->unk4;
-    res = Road_ClassifyOffset(sa, sb, t, x, ka, kb, sgn, (RoadHit*)out->unk14);
+    tmp.numLanes = a->numLanes;
+    res = Road_ClassifyOffset(sa, sb, t, x, ka, kb, sgn, (RoadHit*)out->hit);
     v = Fix_Lerp(t, sa->unk4, sb->unk4);
     out->ent[0].unk0 = 0;
-    out->ent[0].unk8 = 0;
+    out->ent[0].numLanes = 0;
     out->ent[1].unk0 = tmp.unk0;
-    out->ent[1].unk8 = tmp.unk8;
-    out->unk34 = v;
-    out->unk0 = (s32)sa;
+    out->ent[1].numLanes = tmp.numLanes;
+    out->laneWidth = v;
+    out->sect = (s32)sa;
     out->zone = z;
-    out->unk8 = (s32)sb;
-    out->unkC = (s32)z;
+    out->seg = (s32)sb;
+    out->node = (s32)z;
     out->flags = (out->flags & ~0xF) | res;
     return 0;
 }
 
-s32 func_8003EE68(Obj1F0* o, UnkEE68* a, UnkEE68b* b, s32 c) {
+// Looks for the object among the routes of its junction; if it is on none of them, clears a and b->unkC
+// Шукає об'єкт серед маршрутів його перехрестя; якщо його немає на жодному, очищає a та b->unkC
+s32 Obj_LocateAtJunction(RouteObj* o, RouteTrack* a, RouteAtRaw* b, s32 c) {
     u8 r = 0;
-    Ent20List* p = o->unk148;
+    RouteList* p = o->list;
     s32 v = 0;
-    Ent104* e;
+    TrkLinks* e;
 
     if (o->unk14C[1] == 1) {
-        e = func_80039AFC(p->unk0);
+        e = TrkLinks_Get(p->blockId);
         if (e != NULL) {
             r = Obj_LocateOnRoad(o, e, a, (RouteAt*)b, c);
-            v = a->unk0;
+            v = a->sect;
         }
     }
     if (v == 0) {
-        a->unk0 = 0;
+        a->sect = 0;
         a->flags &= ~0xF;
         if (b != NULL) {
             b->unkC = 0;
@@ -3887,16 +3942,16 @@ s32 func_8003EE68(Obj1F0* o, UnkEE68* a, UnkEE68b* b, s32 c) {
 
 // Route zone for position b: clamps the position to the first and the last node of the section, keeps the current zone
 // c->zone if the position is within it, otherwise searches among the section's zones (by the upper 16 bits). Copies the
-// zone block into the tail of c (0x1C..0x34) and computes the func_8003E67C flags. Returns 1 if it searched
+// zone block into the tail of c (0x1C..0x34) and computes the RoadSect_Classify flags. Returns 1 if it searched
 // Зона маршруту для позиції b: позицію обмежує першим і останнім вузлом ділянки, поточну зону c->zone лишає, якщо
 // позиція в її межах, інакше шукає серед зон ділянки (за старшими 16 бітами). Блок зони копіює в хвіст c (0x1C..0x34) і
-// рахує прапорці func_8003E67C. Повертає 1, якщо шукав
-s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d) {
+// рахує прапорці RoadSect_Classify. Повертає 1, якщо шукав
+s32 Route_UpdateZone(RouteAt* a, RoutePos* b, RouteTrack* c, s32 d) {
     s32 n = 0;
     s32 fl = 0;
     RoadSect* res = NULL;
     s32 ret = 0;
-    Ent20List* list = a->list;
+    RouteList* list = a->list;
     RouteSeg* seg = a->seg;
     RouteNode* node = a->node;
     RouteZone* cur;
@@ -3914,7 +3969,7 @@ s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d) {
     cur = c->zone;
     last = &list->nodes[seg->first + seg->count - 1];
     pos = b->pos;
-    v = a->unk10;
+    v = a->side;
     if ((node->idx == 0 && pos < node->start) || (node == last && node->start + node->len < pos)) {
         s32 st = node->start;
         s32 end = st + node->len;
@@ -3923,12 +3978,12 @@ s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d) {
         pos = end < pos ? end : pos;
         pos = st < pos ? pos : st;
     }
-    if (n == 0 || c->unk0 == 0) {
+    if (n == 0 || c->sect == 0) {
         cur = NULL;
     }
     if (cur != NULL) {
         if (cur->start <= b->pos && b->pos <= cur->end && cur->block >= 0) {
-            res = (RoadSect*)(u32)c->unk0;
+            res = (RoadSect*)(u32)c->sect;
         } else {
             cur = NULL;
         }
@@ -3954,29 +4009,29 @@ s32 Route_UpdateZone(RouteAt* a, RoutePos* b, UnkEE68* c, s32 d) {
         ret = 1;
     }
     if (res != NULL) {
-        c->unk34 = res->unk4;
+        c->laneWidth = res->unk4;
         c->ent[1].unk0 = res->side[1].w;
-        c->ent[1].unk8 = res->side[1].unk4;
+        c->ent[1].numLanes = res->side[1].numLanes;
         c->ent[0].unk0 = res->side[0].w;
-        c->ent[0].unk8 = res->side[0].unk4;
-        fl = func_8003E67C(res, v, v >= 0 ? 2 : 1, c->unk14);
+        c->ent[0].numLanes = res->side[0].numLanes;
+        fl = RoadSect_Classify(res, v, v >= 0 ? 2 : 1, c->hit);
     }
-    c->unk0 = (s32)res;
+    c->sect = (s32)res;
     c->zone = cur;
-    c->unk8 = 0;
-    c->unkC = 0;
+    c->seg = 0;
+    c->node = 0;
     c->flags = (c->flags & ~0xF) | fl;
     return ret;
 }
 
-// Puts into unk1EC the pairs {first ZoneRef, count} of the current route node (RouteNode.zoneRefs)
-// Ставить у unk1EC пари {перший ZoneRef, кількість} поточного вузла маршруту (RouteNode.zoneRefs)
-void Obj_SetNodeZoneRefs(Obj1F0* o) {
-    o->unk1EC = o->unk154->zoneRefs[0];
+// Puts into zoneList the pairs {first ZoneRef, count} of the current route node (RouteNode.zoneRefs)
+// Ставить у zoneList пари {перший ZoneRef, кількість} поточного вузла маршруту (RouteNode.zoneRefs)
+void Obj_SetNodeZoneRefs(RouteObj* o) {
+    o->zoneList = o->node->zoneRefs[0];
 }
 
-// Route graph edge (0x14 bytes), Ent20List.edges
-// Ребро графа маршруту (0x14 байт), Ent20List.edges
+// Route graph edge (0x14 bytes), RouteList.edges
+// Ребро графа маршруту (0x14 байт), RouteList.edges
 typedef struct Edge14 {
     /* 0x00 */ u8 unk0;
     /* 0x01 */ u8 pad1;
@@ -3990,8 +4045,8 @@ typedef struct Edge14 {
     /* 0x0A */ u8 padA[0x14 - 0xA];
 } Edge14;
 
-// Obj1F0 + 0x1EC: the found edge
-// Obj1F0 + 0x1EC: знайдене ребро
+// RouteObj + 0x1EC: the found edge
+// RouteObj + 0x1EC: знайдене ребро
 typedef struct {
     /* 0x0 */ s32 unk0;
     /* 0x4 */ u16* P32 p; // &v or NULL / &v або NULL
@@ -4006,14 +4061,14 @@ typedef struct {
 // Шукає серед перших (не більше 3) ребер графа маршруту об'єкта o ребро виду 1 між двома найближчими вузлами
 // (Route_FindInterval з x) або ребро без кінців (a == 0xFF), що веде до знайденого вузла; знайдене копіює в o + 0x1EC
 // (Hit1EC), інакше скидає Hit1EC.p
-void Obj_FindRouteEdge(Obj1F0* o, s32 x) {
+void Obj_FindRouteEdge(RouteObj* o, s32 x) {
     s32 r = -1;
     s32 found = 0;
     Hit1EC* h;
     void* t;
-    Ent24* P32 n1;
-    Ent24* P32 n2;
-    Ent20List* l;
+    TrkLink* P32 n1;
+    TrkLink* P32 n2;
+    RouteList* l;
     Edge14* e;
     s32 n;
     s32 i;
@@ -4021,15 +4076,15 @@ void Obj_FindRouteEdge(Obj1F0* o, s32 x) {
     if (o == NULL) {
         return;
     }
-    h = (Hit1EC*)&o->unk1EC;
-    t = func_80039AFC(o->unk148->unk0);
+    h = (Hit1EC*)&o->zoneList;
+    t = TrkLinks_Get(o->list->blockId);
     if (t != NULL) {
-        r = Route_FindInterval(o->unkB8, t, &n1, &n2, x);
+        r = Route_FindInterval(o->pos, t, &n1, &n2, x);
     }
     if (r < 0) {
         return;
     }
-    l = o->unk148;
+    l = o->list;
     n = l->numEdges < 4 ? l->numEdges : 3;
     e = l->edges;
     if (e != NULL && n > 0) {
@@ -4058,27 +4113,29 @@ void Obj_FindRouteEdge(Obj1F0* o, s32 x) {
     h->b = e->unk6;
 }
 
-Ent120* Route_Find(s32 id) {
+// Route entry by id, or NULL
+// Запис маршруту за id або NULL
+RouteEntry* Route_Find(s32 id) {
     s32 i;
-    Ent120* r = NULL;
+    RouteEntry* r = NULL;
 
-    for (i = 0; i < D_800D6170.count; i++) {
-        if (D_800D6170.ents[i].id == id) {
-            r = &D_800D6170.ents[i];
+    for (i = 0; i < gRaceCfg.count; i++) {
+        if (gRaceCfg.ents[i].id == id) {
+            r = &gRaceCfg.ents[i];
             break;
         }
     }
     return r;
 }
 
-// Searches for id in list l: l itself or the linked D_800D6170 entry
-// Шукає id у списку l: сам l або пов'язаний запис D_800D6170
-Ent120* Route_FindLinked(Ent120* l, s32 id) {
-    Ent120* r = NULL;
+// Searches for id in list l: l itself or the linked gRaceCfg entry
+// Шукає id у списку l: сам l або пов'язаний запис gRaceCfg
+RouteEntry* Route_FindLinked(RouteEntry* l, s32 id) {
+    RouteEntry* r = NULL;
     s32 i;
     s32 j;
 
-    if (D_800D6170.count == -1) {
+    if (gRaceCfg.count == -1) {
         return r;
     }
     if (l != NULL && id != -1) {
@@ -4087,9 +4144,9 @@ Ent120* Route_FindLinked(Ent120* l, s32 id) {
         } else {
             for (i = 0; i < l->count; i++) {
                 if (l->links[i] == id) {
-                    for (j = 0; j < D_800D6170.count; j++) {
-                        if (D_800D6170.ents[j].id == id) {
-                            r = &D_800D6170.ents[j];
+                    for (j = 0; j < gRaceCfg.count; j++) {
+                        if (gRaceCfg.ents[j].id == id) {
+                            r = &gRaceCfg.ents[j];
                             break;
                         }
                     }
@@ -4100,15 +4157,15 @@ Ent120* Route_FindLinked(Ent120* l, s32 id) {
     return r;
 }
 
-// The first D_800D6170 entry whose list contains id
-// Перший запис D_800D6170, у списку якого є id
-Ent120* Route_FindByDir(s32 id) {
+// The first gRaceCfg entry whose list contains id
+// Перший запис gRaceCfg, у списку якого є id
+RouteEntry* Route_FindByDir(s32 id) {
     s32 i;
-    Ent120* r = NULL;
-    Ent120* e;
+    RouteEntry* r = NULL;
+    RouteEntry* e;
 
-    for (i = 0; i < D_800D6170.count; i++) {
-        e = &D_800D6170.ents[i];
+    for (i = 0; i < gRaceCfg.count; i++) {
+        e = &gRaceCfg.ents[i];
         if (Route_FindDir(e, id)) {
             r = e;
             break;
@@ -4117,7 +4174,9 @@ Ent120* Route_FindByDir(s32 id) {
     return r;
 }
 
-s32 Route_HasSeg(Ent120* p, s32 id) {
+// Whether entry p has segment id
+// Чи має запис p сегмент id
+s32 Route_HasSeg(RouteEntry* p, s32 id) {
     s32 r = 0;
     s32 i;
 
@@ -4132,15 +4191,15 @@ s32 Route_HasSeg(Ent120* p, s32 id) {
     return r;
 }
 
-// The first D_800D6170 entry, including the extra one at index count, whose list contains id
-// Перший запис D_800D6170 (разом із додатковим записом за індексом count), у списку якого є id
-Ent120* Route_FindBySeg(s32 id) {
+// The first gRaceCfg entry, including the extra one at index count, whose list contains id
+// Перший запис gRaceCfg (разом із додатковим записом за індексом count), у списку якого є id
+RouteEntry* Route_FindBySeg(s32 id) {
     s32 i;
-    Ent120* r = NULL;
-    Ent120* e;
+    RouteEntry* r = NULL;
+    RouteEntry* e;
 
-    for (i = 0; i < D_800D6170.count + 1; i++) {
-        e = &D_800D6170.ents[i];
+    for (i = 0; i < gRaceCfg.count + 1; i++) {
+        e = &gRaceCfg.ents[i];
         if (Route_HasSeg(e, id)) {
             r = e;
             break;

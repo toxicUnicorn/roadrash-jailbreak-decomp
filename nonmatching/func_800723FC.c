@@ -1,14 +1,14 @@
-// func_800723FC (ovl_g, resetting the racer state by the 0x238 flags: 0x40 — angle 0x290/0x294 and speeds via
+// Racer_StartFallAngles (ovl_g, resetting the racer state by the 0x238 flags: 0x40 — angle 0x290/0x294 and speeds via
 // Fix_Mul64, 0x20 — angle 0x2B0 and rotation 0x2A8/0x27C, 0x80 — copying the direction to the bike, 0x100 — turnaround
 // by Vec3_DotS): 43 structural (2026-10-29; was 60). The 0x40 branch matches (the 0x290 clamp is inline Max_S32, bit 15
 // is a bitfield); branches 0x20, 0x80, 0x100 — per Ghidra: if with separate variables instead of ternaries. Remaining
 // in 0x20: the original's chain of copies (move a3,a0 etc.) — looks like inline helpers for the ±0x20000 clamp.
-// func_800723FC (ovl_g, скидання стану гонщика за прапорцями 0x238: 0x40 — кут 0x290/0x294 і швидкості через Fix_Mul64,
+// Racer_StartFallAngles (ovl_g, скидання стану гонщика за прапорцями 0x238: 0x40 — кут 0x290/0x294 і швидкості через Fix_Mul64,
 // 0x20 — кут 0x2B0 і поворот 0x2A8/0x27C, 0x80 — копія напряму в мотоцикл, 0x100 — розворот за Vec3_DotS): 43
 // структурні (2026-10-29; було 60). Гілка 0x40 збігається (обмеження 0x290 — inline Max_S32, біт 15 — бітове поле);
 // гілки 0x20, 0x80, 0x100 — за Ghidra: if з окремими змінними замість тернарних. Лишилося в 0x20: ланцюг копій
 // оригіналу (move a3,a0 тощо) — схоже на inline-помічники обмеження ±0x20000.
-extern u8 D_800531F1;
+extern u8 gFallLean;
 
 #define I32(o) (*(s32*)(r + (o)))
 #define HALF_PI 0x1921F
@@ -26,7 +26,7 @@ typedef struct {
     u32 b15 : 1;
 } Bits238b;
 
-void func_800723FC(u8* r) {
+void Racer_StartFallAngles(u8* r) {
     u8* m;
     u32 f;
     s32 k;
@@ -54,7 +54,7 @@ void func_800723FC(u8* r) {
         if (*(u32*)(r + 0x238) & 0x18000) {
             k = 0x1AAAA;
             I32(0x248) = 0;
-            I32(0x290) = D_800531F1 << 10;
+            I32(0x290) = gFallLean << 10;
             I32(0x290) = Max_S32(I32(0x290), 0x3333);
             flag = ((Bits238b*)(r + 0x238))->b15;
             if (flag ? I32(0x28C) > 0 : I32(0x28C) < 0) {

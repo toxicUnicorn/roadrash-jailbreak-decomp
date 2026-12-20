@@ -1,7 +1,7 @@
 extern char D_8005BD04[];
-extern u8 D_8005AF4C;
-extern u8 D_800CCC10;
-extern s32 D_800CCC14;
+extern u8 gResultsNoPlace;
+extern u8 gVersusLineSet;
+extern s32 gVersusLine;
 
 void Results_DrawVersus(void) {
     static const char fmt2p[] = "%s %d  %s %d %s %02d:%02d.%02d";
@@ -33,8 +33,8 @@ void Results_DrawVersus(void) {
         Results_DrawPlayerRow(r, p);
         return;
     }
-    if (D_8005AF4C) {
-        D_8005AF4C = 0;
+    if (gResultsNoPlace) {
+        gResultsNoPlace = 0;
         (*(u8**)(p + 0x43C))[0x27] = 0xFF;
         Results_SavePlayer(p, 0);
         Results_DrawPlayerRow(r, p);
@@ -46,42 +46,42 @@ void Results_DrawVersus(void) {
     min = t / 18000;
     sec -= min * 60;
     if (place == 0xFC) {
-        a = D_8005B544[0x95];
-        b = D_8005B544[0x8E];
-        if (!D_800CCC10) {
-            D_800CCC10 = 1;
-            D_800CCC14 = Rand_Next() % 6;
+        a = gStrings[0x95];
+        b = gStrings[0x8E];
+        if (!gVersusLineSet) {
+            gVersusLineSet = 1;
+            gVersusLine = Rand_Next() % 6;
         }
-        msg = D_8005B544[0x96 + D_800CCC14];
+        msg = gStrings[0x96 + gVersusLine];
         sprintf(buf, D_8005BD04, a, b, min, sec, cs);
         r.y = 0x65;
-        Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
+        Font_DrawStr(gGameFont, buf, &r, gHudOt, 0x14506E, 2);
         r.y = 0x74;
-        Font_DrawStr(D_8005AD2C, msg, &r, D_8005B598, 0x6E5050, 2);
+        Font_DrawStr(gGameFont, msg, &r, gHudOt, 0x6E5050, 2);
     } else if (place == 0xFD) {
-        a = D_8005B544[0x8C];
-        c = D_8005B544[0x8D];
-        b = D_8005B544[0x8E];
+        a = gStrings[0x8C];
+        c = gStrings[0x8D];
+        b = gStrings[0x8E];
         sprintf(buf, fmt2p, a, gGameState->arrestQuota, c, gGameState->arrestQuota, b, min, sec, cs);
-        if (!D_800CCC10) {
-            D_800CCC10 = 1;
-            D_800CCC14 = Rand_Next() % 6;
+        if (!gVersusLineSet) {
+            gVersusLineSet = 1;
+            gVersusLine = Rand_Next() % 6;
         }
-        sprintf(buf2, fmtS, D_8005B544[0x8F + D_800CCC14]);
+        sprintf(buf2, fmtS, gStrings[0x8F + gVersusLine]);
         r.y = 0x65;
-        Font_DrawStr(D_8005AD2C, buf, &r, D_8005B598, 0x14506E, 2);
+        Font_DrawStr(gGameFont, buf, &r, gHudOt, 0x14506E, 2);
         r.y = 0x74;
-        Font_DrawStr(D_8005AD2C, buf2, &r, D_8005B598, 0x6E5050, 2);
+        Font_DrawStr(gGameFont, buf2, &r, gHudOt, 0x6E5050, 2);
     } else {
-        a = D_8005B544[0x86];
-        if (!D_800CCC10) {
-            D_800CCC10 = 1;
-            D_800CCC14 = Rand_Next() % 5;
+        a = gStrings[0x86];
+        if (!gVersusLineSet) {
+            gVersusLineSet = 1;
+            gVersusLine = Rand_Next() % 5;
         }
-        msg = D_8005B544[0x87 + D_800CCC14];
+        msg = gStrings[0x87 + gVersusLine];
         r.y = 0x65;
-        Font_DrawStr(D_8005AD2C, a, &r, D_8005B598, 0x14506E, 2);
+        Font_DrawStr(gGameFont, a, &r, gHudOt, 0x14506E, 2);
         r.y = 0x74;
-        Font_DrawStr(D_8005AD2C, msg, &r, D_8005B598, 0x6E5050, 2);
+        Font_DrawStr(gGameFont, msg, &r, gHudOt, 0x6E5050, 2);
     }
 }

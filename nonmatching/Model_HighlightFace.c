@@ -1,19 +1,19 @@
 // Draft (solo, 2026-10-29): 223 structural out of 574. Highlight of the selected face (gActiveMark: +0x14 part, +0x18
 // face) with a 32×32 square of the player texture (VRAM row — gVramLayout[np − 1].slot[21], as in primbuf.c).
 // A far face (z of the first vertex ≥ 0x1000) — one POLY_GT4 (13 words, OT directly from gDisp+0x108), a near one —
-// vertex lighting llv0bk (0x4A4A2012) from D_800CCE28, projection into the subdivision vertices 0x1F800100 and
+// vertex lighting llv0bk (0x4A4A2012) from gModelVerts, projection into the subdivision vertices 0x1F800100 and
 // func_80069784(4, 0x03020100, 4).
-// Remaining: the frame (0x28 in the original: s2 holds D_800D4CA8), GCC folds the −1 in the gVramLayout index (in the
+// Remaining: the frame (0x28 in the original: s2 holds gFadeTables), GCC folds the −1 in the gVramLayout index (in the
 // original addiu −1 before the multiplication), load order at the start.
 // Чернетка (соло, 2026-10-29): 223 структурних з 574. Підсвічування вибраної грані (gActiveMark: +0x14 частина, +0x18
 // грань) квадратом 32×32 текстури гравця (рядок VRAM — gVramLayout[np − 1].slot[21], як у primbuf.c). Далека грань (z
 // першої вершини ≥ 0x1000) — один POLY_GT4 (13 слів, OT напряму з gDisp+0x108), близька — освітлення вершин llv0bk
-// (0x4A4A2012) із D_800CCE28, проєкція у вершини поділу 0x1F800100 і func_80069784(4, 0x03020100, 4).
-// Лишилися: кадр (в оригіналі 0x28: s2 тримає D_800D4CA8), GCC згортає −1 в індексі gVramLayout (в оригіналі addiu −1
+// (0x4A4A2012) із gModelVerts, проєкція у вершини поділу 0x1F800100 і func_80069784(4, 0x03020100, 4).
+// Лишилися: кадр (в оригіналі 0x28: s2 тримає gFadeTables), GCC згортає −1 в індексі gVramLayout (в оригіналі addiu −1
 // перед множенням), порядок завантажень на початку.
-extern u32* D_800CCE2C;
-extern u8* D_800CCE28;
-extern u8* D_800CCE34;
+extern u32* gFaceOt;
+extern u8* gModelVerts;
+extern u8* gFaceVerts;
 extern u32* D_1F800020;
 extern u32* D_1F800028;
 extern u32 D_1F800034;
@@ -43,7 +43,7 @@ typedef struct {
 
 #define SP_Q ((SpQuad*)0x1F80003C)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+#define VCOL(v) gFadeTables[*(u8*)(gFaceVerts + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
 // Texture VRAM row for the current player count
 // Рядок текстури в VRAM для поточної кількості гравців
@@ -79,13 +79,13 @@ void Model_HighlightFace(u8* o) {
     if (n <= gActiveMark->chkFace) {
         gActiveMark->chkFace = n - 1;
     }
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
+    gFaceOt = *(u32**)((u8*)gDisp + 0x108);
     D_1F800020 = (u32*)gDisp->primNext;
-    D_800CCE34 = *(u8**)(*(u8**)o + 0x34) + 4;
+    gFaceVerts = *(u8**)(*(u8**)o + 0x34) + 4;
     w = (u32*)(*(u8**)(*(u8**)o + 0x3C) + *(s32*)(*(u8**)(*(u8**)o + 0x28) + g) + gActiveMark->chkFace * 0x18);
     *(u32*)0x1F80004C = w[4];
     *(u32*)0x1F800050 = w[5];
-    D_800CCE28 = *(u8**)(*(u8**)o + 0x34) + 4;
+    gModelVerts = *(u8**)(*(u8**)o + 0x34) + 4;
     for (i = 0; i < 4; i++) {
         f &= gVertClip[SP_Q->v[i]];
     }
@@ -138,12 +138,12 @@ void Model_HighlightFace(u8* o) {
         vi = SP_Q->v;
         v = SUB_VTX;
         for (i = 0; i < 4; i++, vi++, v++) {
-            u32 c = *(u8*)(D_800CCE34 + *vi * 8 + 6);
+            u32 c = *(u8*)(gFaceVerts + *vi * 8 + 6);
             s32 m;
 
             v->shade = c;
-            v->c.rgb = (v->c.rgb & 0xFF000000) | (D_800D4CA8[c] & 0xFFFFFF);
-            gte_ldv0(D_800CCE28 + *vi * 8);
+            v->c.rgb = (v->c.rgb & 0xFF000000) | (gFadeTables[c] & 0xFFFFFF);
+            gte_ldv0(gModelVerts + *vi * 8);
             gte_llv0bk();
             gte_stlvnl(&v->x);
             v->z <<= 8;
@@ -159,10 +159,10 @@ void Model_HighlightFace(u8* o) {
         }
         SUB_VTX[3].uv = *(u16*)0x1F80004A;
         D_1F800034 = *(u16*)0x1F800042 << 16;
-        D_1F800028 = (u32*)D_800CCE2C[k];
+        D_1F800028 = (u32*)gFaceOt[k];
         D_1F800038 = *(u16*)0x1F800046 << 16;
         func_80069784(4, 0x03020100, 4);
-        D_800CCE2C[k] = (u32)D_1F800028;
+        gFaceOt[k] = (u32)D_1F800028;
     }
     gDisp->primNext = (u8*)D_1F800020;
 }

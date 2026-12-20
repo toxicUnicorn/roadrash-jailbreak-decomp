@@ -10,7 +10,7 @@ void func_800C569C(Racer* r_, s32 g, s32 ang, s32 k) {
     RacerList* l = gRacerList;
     u8* e = (u8*)l->first;
     s32 n = *l->lastIndex;
-    u8* b = (u8*)&D_800D6198[k];
+    u8* b = (u8*)&gDashRects[k];
     s32 v[3];
     s32 sz;
     u8 fl;

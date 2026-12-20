@@ -29,8 +29,8 @@ s32 Vlc_Decode(u16* src, u16* dst) {
 
     bits = 0;
     start = dst;
-    lenA = D_8005ADAC;
-    lenB = D_8005ADB0;
+    lenA = gVlcOutA;
+    lenB = gVlcOutB;
     valA = (u16*)(lenA + 0x2000);
     valB = (u16*)(lenB + 0x200);
     *dst++ = src[0];

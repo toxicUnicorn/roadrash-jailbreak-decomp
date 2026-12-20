@@ -198,11 +198,11 @@
 #define gte_stlvnl1(r0) __asm__ volatile("swc2\t$26, 0(%0)" : : "r"(r0) : "memory")
 #define gte_stlvnl2(r0) __asm__ volatile("swc2\t$27, 0(%0)" : : "r"(r0) : "memory")
 
-// Vector normalization with the table D_8005B560 (RsqrtTbl_Init), the game's own versions of VectorNormal and
+// Vector normalization with the table gRsqrtTbl (RsqrtTbl_Init), the game's own versions of VectorNormal and
 // VectorNormalS. The asm changes t0..t3 and, as the saved $ra of the functions without calls shows, lists $31 too
-// Нормування векторів за таблицею D_8005B560 (RsqrtTbl_Init) - власні версії VectorNormal і VectorNormalS. Вставки
+// Нормування векторів за таблицею gRsqrtTbl (RsqrtTbl_Init) - власні версії VectorNormal і VectorNormalS. Вставки
 // змінюють t0..t3, а ще, як видно зі збереженого $ra у функціях без викликів, у їхньому списку є $31
-extern u16* P32 D_8005B560;
+extern u16* P32 gRsqrtTbl;
 
 // IR1..IR3 from three s32
 // IR1..IR3 з трьох s32
@@ -216,7 +216,7 @@ extern u16* P32 D_8005B560;
 // 1/sqrt(s): out = the factor in 4.12, s gets the table value before the final shift
 // 1/sqrt(s): out - множник у 4.12, у s лишається табличне значення до останнього зсуву
 #define gte_InvSqrt(out, s)                                                                                                                        \
-    __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+    __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, gRsqrtTbl\n\tand\t$10, $10, $8\n\t" \
                      "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
                      "srav\t%1, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t%1, %1, 1\n\tadd\t$11, $11, %1\n\t"                                            \
                      "lhu\t%1, 0($11)\n\tnop\n\tandi\t$9, %1, 0x1F\n\tsra\t%1, %1, 5\n\t"                                                          \
@@ -235,7 +235,7 @@ extern u16* P32 D_8005B560;
                          : "=r"(sq)                                                                                                                    \
                          :                                                                                                                             \
                          : "$8", "$9", "$10");                                                                                                         \
-        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, gRsqrtTbl\n\tand\t$10, $10, $8\n\t" \
                          "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
                          "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"                                            \
                          "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"                                      \
@@ -257,7 +257,7 @@ extern u16* P32 D_8005B560;
                          : "=r"(sq)                                                                                                                    \
                          :                                                                                                                             \
                          : "$8", "$9", "$10");                                                                                                         \
-        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, D_8005B560\n\tand\t$10, $10, $8\n\t" \
+        __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\tlw\t$11, gRsqrtTbl\n\tand\t$10, $10, $8\n\t" \
                          "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\taddiu\t$10, $0, 0\n1:\n\t"                                                             \
                          "srav\t$8, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"                                            \
                          "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"                                      \

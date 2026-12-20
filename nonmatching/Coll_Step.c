@@ -4,50 +4,50 @@
 // original: corners c[0..3] and the o/cur pair on the stack, addresses passed in registers (sp+0x20…0x2C,
 // sp+0x30/0x34). Remaining: frame 104 instead of 112 (in the original the first-phase node counter shares slot sp+0x20
 // with c[0], and there are more spills), the build is ~90 instructions longer, so the jump tables are 8 bytes shorter
-// and everything shifts. D_800CCE48 here is addressed from D_800CCE38 + 0x10 because HitRec is declared further down in
+// and everything shifts. gCollHits here is addressed from gCollDt + 0x10 because HitRec is declared further down in
 // ovl_g.c; when moving to src the declaration must be raised.
 // Coll_Step (G): 1148 розбіжних рядків за GNU diff нормалізованих опкодів (2026-10-29, нарис з Ghidra; структурна міра
 // opdiff тут нестійка — стрибає на сотні від однієї інструкції). Порядок викликів збігається повністю. Пошук вузла в
 // клітинці (Grid_Find) і вибір найменшого id (Grid_Next) в оригіналі — вбудовані функції: кути c[0..3] і пара o/cur на
 // стеку, адреси передано в регістрах (sp+0x20…0x2C, sp+0x30/0x34). Лишилось: кадр 104 замість 112 (в оригіналі
 // лічильник вузлів першої фази ділить слот sp+0x20 з c[0] і більше спілів), збірка довша на ~90 інструкцій, через що
-// таблиці переходів коротші на 8 байтів і все зсувається. D_800CCE48 тут адресовано від D_800CCE38 + 0x10, бо HitRec
+// таблиці переходів коротші на 8 байтів і все зсувається. gCollHits тут адресовано від gCollDt + 0x10, бо HitRec
 // оголошено нижче в ovl_g.c; при перенесенні в src оголошення треба підняти.
-extern s32 D_800CCF98[2];
-extern s32 D_800CCFA0[2];
-extern u8 D_800CD0B0[48][24];
-extern s32 D_800CCA8C[];
-extern s32 D_800CCF68;
-extern u32 D_800CCF70[];
-extern s32 D_800CCF80;
-void func_800B09C4(u8* r, u8* o);
-void func_800B0D8C(u8* r, u8* o);
+extern s32 gGridOriginX[2];
+extern s32 gGridOriginZ[2];
+extern u8 gCollGrid[48][24];
+extern s32 gCollRanges[];
+extern s32 gNumCollHits;
+extern u32 gCollMasksCopy[];
+extern s32 gCollGroup3Mask;
+void Coll_RacerOneSided(u8* r, u8* o);
+void Coll_RacerProp(u8* r, u8* o);
 s32 func_800AB7A0(u8* r, u8* q, s32 noRec);
 void Coll_RacerVsRacer(u8* r, u8* o);
-void func_800AC5BC(u8* r, u8* q);
+void Coll_RacerTraffic(u8* r, u8* q);
 void func_800AE794(u8* r, u8* o);
 void func_800B208C(u8* r);
-void func_800B2AF8();
-void func_800B2844(u8* r, u8* o);
+void Coll_Stub();
+void Coll_TrafficPair(u8* r, u8* o);
 void Coll_ModelObject(u8* r, u8* o);
-void func_800B2D44(s32 a, s32 b);
-void func_800B2D88(u8* a, u8* b);
+void Coll_PushApart(s32 a, s32 b);
+void Coll_PushProp(u8* a, u8* b);
 void Racer_HitRumble(u8* r, u8* a, s32 b, s32 c, s32 d);
 void Racer_CollideGround(u8* r);
 void Coll_ProcessTable(void);
-s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode);
-#define D_800CCE48_ADDR ((u8*)&D_800CCE38 + 0x10)
+s32 Prop_BounceOffPlane(u8* r, u8* p, s16* n, s32 mode);
+#define D_800CCE48_ADDR ((u8*)&gCollDt + 0x10)
 
-// Grid cell 24×24 (per player) for point p: from the start of D_800CCF98/D_800CCFA0 of the first player, and outside
+// Grid cell 24×24 (per player) for point p: from the start of gGridOriginX/gGridOriginZ of the first player, and outside
 // his square in the two-player game — from the second, in the lower half of the grid (rows 24–47)
-// Клітинка сітки 24×24 (на гравця) для точки p: від початку D_800CCF98/D_800CCFA0 першого гравця, а поза його квадратом
+// Клітинка сітки 24×24 (на гравця) для точки p: від початку gGridOriginX/gGridOriginZ першого гравця, а поза його квадратом
 // у грі вдвох — від другого, у нижній половині сітки (рядки 24–47)
 #define GRID_CELL(p, cx, cz)                                                                                           \
-    cx = ((((s32*)(p))[0] - D_800CCF98[0]) >> 21) + 11;                                                                \
-    cz = ((((s32*)(p))[2] - D_800CCFA0[0]) >> 21) + 11;                                                                \
+    cx = ((((s32*)(p))[0] - gGridOriginX[0]) >> 21) + 11;                                                                \
+    cz = ((((s32*)(p))[2] - gGridOriginZ[0]) >> 21) + 11;                                                                \
     if (gGameState->numPlayers != 1 && (cx >= 24 || (u32)cz >= 24)) {                                                       \
-        cx = ((((s32*)(p))[0] - D_800CCF98[1]) >> 21) + 11;                                                            \
-        cz = ((((s32*)(p))[2] - D_800CCFA0[1]) >> 21) + 11;                                                            \
+        cx = ((((s32*)(p))[0] - gGridOriginX[1]) >> 21) + 11;                                                            \
+        cz = ((((s32*)(p))[2] - gGridOriginZ[1]) >> 21) + 11;                                                            \
         cz += 24 << (cz >> 31);                                                                                        \
     }
 
@@ -60,11 +60,11 @@ static inline void Grid_Find(s32* p, u32 id, u32* out) {
 
     GRID_CELL(p, cx, cz)
     if (cx < 24 && (u32)cz < (u32)(24 << (gGameState->numPlayers - 1))) {
-        n = D_800CD0B0[cz][cx];
-        while (n != 0x80 && D_800CCFA8[n * 2 + 1] != id) {
-            n = D_800CCFA8[n * 2];
+        n = gCollGrid[cz][cx];
+        while (n != 0x80 && gGridNodes[n * 2 + 1] != id) {
+            n = gGridNodes[n * 2];
         }
-        *out = D_800CCFA8[n * 2];
+        *out = gGridNodes[n * 2];
     } else {
         *out = 0x80;
     }
@@ -78,8 +78,8 @@ static inline void Grid_Find(s32* p, u32 id, u32* out) {
     Grid_Find((s32*)(p) + 6, id, &c[2]);                                                                               \
     Grid_Find((s32*)(p) + 9, id, &c[3]);
 
-#define NODE_ID(k) D_800CCFA8[(k) * 2 + 1]
-#define NODE_NEXT(k) D_800CCFA8[(k) * 2]
+#define NODE_ID(k) gGridNodes[(k) * 2 + 1]
+#define NODE_NEXT(k) gGridNodes[(k) * 2]
 #define MIN_ID(a, b) ((a) + (((b) - (a)) & ((s32)((b) - (a)) >> 31)))
 
 // Smallest id among the heads of the four lists c (sentinel 0x80 has id 0xFF) — into *cur, its object — into *out;
@@ -144,26 +144,26 @@ static inline s32* Grid_Next(u32* c, u32* cur, u8** out) {
 #define HARD_HIT(r)                                                                                                    \
     ((*(u32*)((r) + 0x238) & 0x1E0) && ((*(u32*)((r) + 0x238) & 0x200000) || ABS(*(s32*)((r) + 0x28C)) > 0xB2B8))
 
-// Frame collision grid (dt — in D_800CCE38). Resets grid D_800CD0B0 (48×24 list heads, 0x80 — empty) and puts into it
-// D_800CCFA8 nodes {next, id} for the points of active objects of groups 6..0 of the gRacerList list (id — group << 5 |
+// Frame collision grid (dt — in gCollDt). Resets grid gCollGrid (48×24 list heads, 0x80 — empty) and puts into it
+// gGridNodes nodes {next, id} for the points of active objects of groups 6..0 of the gRacerList list (id — group << 5 |
 // number; group 6 — pool gPoolObj118.items with 1 or 4 points, the rest — 4 corners from 0xC4), at most 0x80 nodes. For
 // racers of group 0 it first clears bit 0x02000000 in 0x238 (and sets bit 24 if 0x268 or 0x2A4 is nonzero) and clears
 // 0x228.
-// Then, if there is at least one node, it resets the collision table D_800CCE48 and counters D_800CCF68–D_800CCF90 and
+// Then, if there is at least one node, it resets the collision table gCollHits and counters gNumCollHits–gNumCollObjs and
 // for each object of groups 0–4 walks the four lists of its corners together (by increasing id, starting after its own
-// node): for neighbors closer than D_800CCA8C[group] (0xA0000 more in state 0x184 bit 0 or 0x174 when 0x188 ≠ 4) calls
+// node): for neighbors closer than gCollRanges[group] (0xA0000 more in state 0x184 bit 0 or 0x174 when 0x188 ≠ 4) calls
 // the collision handler for the group pair; group 0 first goes separately with racers only (func_800AB7A0 or the
-// one-sided func_800B09C4 by HARD_HIT and a zero 0x220 of the owner). After the group 0 pass, Coll_ProcessTable
+// one-sided Coll_RacerOneSided by HARD_HIT and a zero 0x220 of the owner). After the group 0 pass, Coll_ProcessTable
 // processes the table
-// Сітка зіткнень кадру (dt — у D_800CCE38). Скидає сітку D_800CD0B0 (48×24 голів списків, 0x80 — порожньо) і заносить у
-// неї вузли D_800CCFA8 {наступний, id} для точок активних об'єктів груп 6..0 списку gRacerList (id — група << 5 |
+// Сітка зіткнень кадру (dt — у gCollDt). Скидає сітку gCollGrid (48×24 голів списків, 0x80 — порожньо) і заносить у
+// неї вузли gGridNodes {наступний, id} для точок активних об'єктів груп 6..0 списку gRacerList (id — група << 5 |
 // номер; група 6 — пул gPoolObj118.items з 1 або 4 точками, решта — 4 кути від 0xC4), не більше 0x80 вузлів. Гонщикам
 // групи 0 спершу знімає біт 0x02000000 у 0x238 (і ставить біт 24, якщо 0x268 чи 0x2A4 ненульові) та чистить 0x228.
-// Тоді, якщо є хоч один вузол, скидає таблицю зіткнень D_800CCE48 і лічильники D_800CCF68–D_800CCF90 і для кожного
+// Тоді, якщо є хоч один вузол, скидає таблицю зіткнень gCollHits і лічильники gNumCollHits–gNumCollObjs і для кожного
 // об'єкта груп 0–4 обходить разом чотири списки його кутів (за зростанням id, починаючи після власного вузла): для
-// сусідів, ближчих за D_800CCA8C[група] (на 0xA0000 більше в стані 0x184 біт 0 або 0x174 при 0x188 ≠ 4), викликає
+// сусідів, ближчих за gCollRanges[група] (на 0xA0000 більше в стані 0x184 біт 0 або 0x174 при 0x188 ≠ 4), викликає
 // обробник зіткнення за парою груп; група 0 спершу проходить окремо лише з гонщиками (func_800AB7A0 або однобічний
-// func_800B09C4 за HARD_HIT і нульовим 0x220 власника). Після обходу групи 0 таблицю обробляє Coll_ProcessTable
+// Coll_RacerOneSided за HARD_HIT і нульовим 0x220 власника). Після обходу групи 0 таблицю обробляє Coll_ProcessTable
 void Coll_Step(s32 dt) {
     u8* r;
     s32* p;
@@ -191,20 +191,20 @@ void Coll_Step(s32 dt) {
     s16 nv[3];
 
     p = NULL;
-    D_800CCE38 = dt;
+    gCollDt = dt;
     for (i = 0; i < 0x30; i++) {
-        ((u32*)D_800CD0B0[i])[0] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[1] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[2] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[3] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[4] = 0x80808080;
-        ((u32*)D_800CD0B0[i])[5] = 0x80808080;
+        ((u32*)gCollGrid[i])[0] = 0x80808080;
+        ((u32*)gCollGrid[i])[1] = 0x80808080;
+        ((u32*)gCollGrid[i])[2] = 0x80808080;
+        ((u32*)gCollGrid[i])[3] = 0x80808080;
+        ((u32*)gCollGrid[i])[4] = 0x80808080;
+        ((u32*)gCollGrid[i])[5] = 0x80808080;
     }
-    D_800CCF98[0] = *(s32*)((u8*)gPlayer1Racer + 0xB8) + 0xF0000;
-    D_800CCFA0[0] = *(s32*)((u8*)gPlayer1Racer + 0xC0) + 0xF0000;
+    gGridOriginX[0] = *(s32*)((u8*)gPlayer1Racer + 0xB8) + 0xF0000;
+    gGridOriginZ[0] = *(s32*)((u8*)gPlayer1Racer + 0xC0) + 0xF0000;
     if (gGameState->numPlayers >= 2) {
-        D_800CCF98[1] = *(s32*)((u8*)gPlayer2Racer + 0xB8) + 0xF0000;
-        D_800CCFA0[1] = *(s32*)((u8*)gPlayer2Racer + 0xC0) + 0xF0000;
+        gGridOriginX[1] = *(s32*)((u8*)gPlayer2Racer + 0xB8) + 0xF0000;
+        gGridOriginZ[1] = *(s32*)((u8*)gPlayer2Racer + 0xC0) + 0xF0000;
     }
 
     cnt = 0;
@@ -254,11 +254,11 @@ void Coll_Step(s32 dt) {
             for (j = 0; j != k; j++) {
                 GRID_CELL(p + j * 3, cx, cz)
                 if (cx < 24 && (u32)cz < (u32)(24 << (gGameState->numPlayers - 1))) {
-                    n = D_800CD0B0[cz][cx];
+                    n = gCollGrid[cz][cx];
                     if (n == 0x80 || NODE_ID(n) != id) {
                         NODE_NEXT(cnt) = n;
                         NODE_ID(cnt) = id;
-                        D_800CD0B0[cz][cx] = cnt;
+                        gCollGrid[cz][cx] = cnt;
                         cnt++;
                         if (cnt == 0x80) {
                             goto full;
@@ -272,15 +272,15 @@ full:
     if (cnt == 0) {
         return;
     }
-    D_800CCF68 = 0;
+    gNumCollHits = 0;
     Mem_Set32(D_800CCE48_ADDR, 0, 0x120);
-    D_800CCF70[0] = D_800CCF78[0];
-    D_800CCF70[1] = D_800CCF78[1];
-    D_800CCF78[0] = 1;
-    D_800CCF80 = 0;
-    D_800CCF90 = 0;
-    D_800CCF78[1] = 0;
-    Mem_Set32(D_800CCF88, 0, 8);
+    gCollMasksCopy[0] = gCollMasks[0];
+    gCollMasksCopy[1] = gCollMasks[1];
+    gCollMasks[0] = 1;
+    gCollGroup3Mask = 0;
+    gNumCollObjs = 0;
+    gCollMasks[1] = 0;
+    Mem_Set32(gCollObjs, 0, 8);
 
     // Racer vs racer
     // Гонщик з гонщиком
@@ -293,7 +293,7 @@ full:
                 continue;
             }
             id = *(u16*)(r + 0xAC);
-            range = D_800CCA8C[0];
+            range = gCollRanges[0];
             GRID_FIND4(p, id)
             while (GRID_ANY()) {
                 GRID_NEXT(r)
@@ -307,9 +307,9 @@ full:
                         b = 1;
                     }
                     if ((!b && a) || *(s16*)(*(u8**)(r + 0x354) + 0x220) == 0) {
-                        func_800B09C4(o, r + 0xAC);
+                        Coll_RacerOneSided(o, r + 0xAC);
                     } else if ((!a && b) || *(s16*)(*(u8**)(o + 0x354) + 0x220) == 0) {
-                        func_800B09C4(r, o + 0xAC);
+                        Coll_RacerOneSided(r, o + 0xAC);
                     } else {
                         func_800AB7A0(r, o, 0);
                     }
@@ -337,7 +337,7 @@ full:
                 a = 1;
             }
             id = *(u16*)(r + 0xAC);
-            range = D_800CCA8C[g] + (-a & 0xA0000);
+            range = gCollRanges[g] + (-a & 0xA0000);
             switch (g) {
             case 0:
                 GRID_FIND4(p, id)
@@ -354,28 +354,28 @@ full:
                             }
                             break;
                         case 3:
-                            func_800AC5BC(r, o);
+                            Coll_RacerTraffic(r, o);
                             break;
                         case 4:
                             if ((*(u16*)(*(u8**)o + 0xE) & 2) && !(*(u32*)(o + 0x250) & 0x1A06)) {
                                 func_800AE794(r, o + 0xAC);
                             } else {
-                                func_800B09C4(r, o + 0xAC);
+                                Coll_RacerOneSided(r, o + 0xAC);
                             }
                             break;
                         case 5:
                             if (*(s32*)(o + 0x130) > 0x10000 && *(s32*)(o + 0x134) > 0x10000) {
-                                func_800B0D8C(r, o + 0xAC);
+                                Coll_RacerProp(r, o + 0xAC);
                             } else {
-                                func_800B09C4(r, o + 0xAC);
+                                Coll_RacerOneSided(r, o + 0xAC);
                             }
                             break;
                         case 6:
                             if (*(s32*)(o + 8) == 0) {
                                 if (*(s32*)(o + 0x84) > 0x10000 && *(s32*)(o + 0x88) > 0x10000) {
-                                    func_800B0D8C(r, o);
+                                    Coll_RacerProp(r, o);
                                 } else {
-                                    func_800B09C4(r, o);
+                                    Coll_RacerOneSided(r, o);
                                 }
                             } else {
                                 func_800AE794(r, o);
@@ -398,7 +398,7 @@ full:
                         Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), (*(u32*)(r + 0x234) & 0xE) ? 0x11 : 3,
                                       0);
                         if (*(u16*)(r + 0xAC) < gGameState->numPlayers &&
-                            *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2 && D_8005B220 == 0) {
+                            *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2 && gDemoMode == 0) {
                             Racer_HitRumble(r, NULL, *(s32*)(r + 0x1E0), 0x165A1C, 1);
                         }
                     }
@@ -418,10 +418,10 @@ full:
                         switch (cur >> 5) {
                         case 1:
                         case 2:
-                            func_800B2AF8(r, o);
+                            Coll_Stub(r, o);
                             break;
                         case 3:
-                            func_800B2844(r, o);
+                            Coll_TrafficPair(r, o);
                             break;
                         case 4:
                         case 5:
@@ -446,9 +446,9 @@ full:
                     GRID_NEXT(r)
                     if (d < range) {
                         if ((cur >> 5) == 3) {
-                            func_800B2D44((s32)r, (s32)o);
+                            Coll_PushApart((s32)r, (s32)o);
                         } else if ((cur >> 5) == 4) {
-                            func_800B2D88(r, o);
+                            Coll_PushProp(r, o);
                         }
                     }
                     GRID_ADVANCE()
@@ -475,12 +475,12 @@ full:
                     nv[0] = -*(s16*)(r + 0x20A);
                     nv[1] = -*(s16*)(r + 0x20C);
                     nv[2] = -*(s16*)(r + 0x20E);
-                    func_800B3344(r, r + 0x1F8, nv, 1);
+                    Prop_BounceOffPlane(r, r + 0x1F8, nv, 1);
                 }
                 break;
             }
         }
-        if (g == 0 && D_800CCF68 != 0) {
+        if (g == 0 && gNumCollHits != 0) {
             Coll_ProcessTable();
         }
     }

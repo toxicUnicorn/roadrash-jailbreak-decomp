@@ -1,24 +1,24 @@
 // Draft (solo, 2026-10-28): 21 structural of 705 (was 29; 2026-10-29 — the minus in 0x204–0x208 in natural order). The
-// first part (the plane ahead — D_800D43C0 or 0x154/ Route_FindEdge) is shared with func_800976C4 and has the same
+// first part (the plane ahead — gResElemStates or 0x154/ Route_FindEdge) is shared with func_800976C4 and has the same
 // flaw: GCC keeps e + 0x10 in an s-register across the Vec3_DotS call, the original computes the address twice (the
 // argument and nrm after the branches merge). Also: the original re-reads 0x228 after `|= 2`.
 // The branches (0x800, &1, 0x10) are in the original's order.
 // Wall hit of r: if there is a plane ahead — bit 2 in 0x228, normal in 0x26E, speed 0; without 0x800 and 0x100000 — a
 // new bounce (0x258 = 0.5, 0x204 = ±normal, direction 0x20000/0x40000); in state 0x25C = 3 — sound, speed and
 // func_8008F754/Model_StepAnim; otherwise rotation of 0x204 by 0x1E8·dt, the basis, a direction check towards 0x254,
-// movement or func_800986D0; after the hit (or state 4) — basis 0x1B0 from 0x210
+// movement or Model_StepSlide; after the hit (or state 4) — basis 0x1B0 from 0x210
 // Чернетка (соло, 2026-10-28): 21 структурна з 705 (було 29; 2026-10-29 — мінус у 0x204–0x208 у природному порядку).
-// Перша частина (площина попереду — D_800D43C0 чи 0x154/ Route_FindEdge) спільна з func_800976C4 і має ту саму ваду:
+// Перша частина (площина попереду — gResElemStates чи 0x154/ Route_FindEdge) спільна з func_800976C4 і має ту саму ваду:
 // GCC тримає e + 0x10 у s-регістрі через виклик Vec3_DotS, оригінал рахує адресу двічі (аргумент і nrm після злиття
 // гілок). Ще: оригінал перечитує 0x228 після `|= 2`. Гілки (0x800, &1, 0x10) — у порядку оригіналу.
 // Удар об стіну r: якщо площина попереду — біт 2 у 0x228, нормаль у 0x26E, швидкість 0; без 0x800 і 0x100000 — новий
 // відскок (0x258 = 0.5, 0x204 = ±нормаль, напрям 0x20000/0x40000); у стані 0x25C = 3 — звук, швидкість і
 // func_8008F754/Model_StepAnim; інакше поворот 0x204 на 0x1E8·dt, базис, перевірка напрямку до 0x254, рух або
-// func_800986D0; після удару (чи стану 4) — базис 0x1B0 з 0x210
+// Model_StepSlide; після удару (чи стану 4) — базис 0x1B0 з 0x210
 void func_8008F754(u8* r, s32 dt, s32* p);
-s32 func_800986D0(u8* r);
+s32 Model_StepSlide(u8* r);
 void Racer_AnalogSteer(u8* r, s32 x);
-void func_8009A038(u8* r);
+void Model_StartSlide(u8* r);
 
 void func_80097BCC(u8* r, s32 dt) {
     s32 face;
@@ -44,7 +44,7 @@ void func_80097BCC(u8* r, s32 dt) {
         hit = 0;
         nrm = NULL;
         if (((*(u16*)(r + 0xAC) >> 5) == 1) & ((*(u16*)(r + 0xAC) & 0x1F) < (s32)gGameState->numPlayers)) {
-            e = D_800D43C0 + *(u16*)(*(u8**)(r + 0x254) + 0xAC) * 28;
+            e = gResElemStates + *(u16*)(*(u8**)(r + 0x254) + 0xAC) * 28;
             if (*(s16*)(e + 0x16) != 0 && *(s32*)e == *(s32*)(r + 0x168)) {
                 dx = (*(s32*)(e + 4) - *(s32*)(r + 0xB8)) >> 16;
                 dz = (*(s32*)(e + 0xC) - *(s32*)(r + 0xC0)) >> 16;
@@ -159,7 +159,7 @@ void func_80097BCC(u8* r, s32 dt) {
             gte_op12();
             gte_stsv(r + 0x210);
             if (Vec3S_Normalize((s16*)(r + 0x210)) == 0) {
-                func_8008CF74(r);
+                Racer_ResetBasis(r);
             }
             gte_ldopv1SV(r + 0x20A);
             gte_ldopv2SV(r + 0x210);
@@ -169,11 +169,11 @@ void func_80097BCC(u8* r, s32 dt) {
                                                      + Fix_Mul64(*(s16*)(r + 0x1C6) << 4, *(s16*)(r + 0x20E) << 4),
                                                  *(s16*)(r + 0x20C) << 4) >> 4;
             if (Vec3S_Normalize((s16*)(r + 0x1C2)) == 0) {
-                func_8008CF74(r);
+                Racer_ResetBasis(r);
             }
         } else if (*(s32*)(r + 0x1E8) != 0) {
             if (Vec3S_Normalize((s16*)(r + 0x204)) == 0) {
-                func_8008CF74(r);
+                Racer_ResetBasis(r);
             }
             gte_ldopv1SV(r + 0x204);
             gte_ldopv2SV(r + 0x20A);
@@ -202,14 +202,14 @@ void func_80097BCC(u8* r, s32 dt) {
                     *(u32*)(r + 0x228) = f & ~0x60000;
                 }
             }
-            if (D_800541D4[*(u16*)(r + 0x220)][1] == 8) {
+            if (gAnimDefs[*(u16*)(r + 0x220)][1] == 8) {
                 Racer_AnalogSteer(r, dt);
             }
         }
-        res = func_800986D0(r);
+        res = Model_StepSlide(r);
     }
     if (res != 0) {
-        func_8009A038(*(u8**)(r + 0x254));
+        Model_StartSlide(*(u8**)(r + 0x254));
     }
     if (*(s32*)(r + 0x25C) == 4 || res != 0) {
         *(s16*)(r + 0x1B2) = 0;

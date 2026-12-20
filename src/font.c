@@ -3,28 +3,34 @@
 #include "main.h"
 #include "cddir.h"
 
-void* P32 D_8005AE78;
-void* P32 * P32 D_8005B544;
+void* P32 gStrTbl;
+void* P32 * P32 gStrings;
 
+// Frees the string table
+// Звільняє таблицю рядків
 void Font_FreeStrings(void) {
-    if (D_8005AE78 != NULL) {
-        Mem_Free(D_8005AE78);
-        D_8005AE78 = NULL;
+    if (gStrTbl != NULL) {
+        Mem_Free(gStrTbl);
+        gStrTbl = NULL;
     }
-    D_8005B544 = NULL;
+    gStrings = NULL;
 }
 
+// Frees font i
+// Звільняє шрифт i
 void Font_Free(s32 i) {
-    if (gFonts[i].unk0 && gFonts[i].unk4 != NULL) {
-        Mem_Free(gFonts[i].unk4);
+    if (gFonts[i].used && gFonts[i].file != NULL) {
+        Mem_Free(gFonts[i].file);
     }
-    gFonts[i].unk0 = 0;
+    gFonts[i].used = 0;
     gFonts[i].unk1 = 0;
     gFonts[i].unk2 = 0;
-    gFonts[i].unk4 = NULL;
+    gFonts[i].file = NULL;
 }
 
-void func_8002CA5C(void) {
+// Empty in the original; called after the HUD of each frame
+// В оригіналі порожня; її викликано після HUD кожного кадру
+void Hud_FrameStub(void) {
 }
 
 u16 gClutIds[4]; // CLUT ids of loaded palettes / CLUT-ідентифікатори завантажених палітр
@@ -60,24 +66,24 @@ u16 Clut_Upload(u16* clut, s32 x0, s32 y) {
 
 void Text_DrawStrId(s32 font, s32 i, Rect16* r, s32 d, u32* e, s32 f);
 
-// String i from table D_8005B544 in rectangle r (align as in Font_DrawStr);
+// String i from table gStrings in rectangle r (align as in Font_DrawStr);
 // align 3 goes through overlay 0x10 if it is loaded
-// Рядок i з таблиці D_8005B544 у прямокутнику r (align як у Font_DrawStr);
+// Рядок i з таблиці gStrings у прямокутнику r (align як у Font_DrawStr);
 // align 3 — через оверлей 0x10, якщо він завантажений
 void Font_DrawStrId(s32 font, s32 i, Rect16* r, u32* e, s32 f, u32 align) {
     s32 w;
 
     switch (align) {
         case 0:
-            Font_DrawString(font, D_8005B544[i], r->x, r->y, e, f);
+            Font_DrawString(font, gStrings[i], r->x, r->y, e, f);
             break;
         case 1:
-            w = Font_StrWidth(font, D_8005B544[i]);
-            Font_DrawString(font, D_8005B544[i], (s16)(r->x + r->w - w), r->y, e, f);
+            w = Font_StrWidth(font, gStrings[i]);
+            Font_DrawString(font, gStrings[i], (s16)(r->x + r->w - w), r->y, e, f);
             break;
         case 2:
-            w = Font_StrWidth(font, D_8005B544[i]);
-            Font_DrawString(font, D_8005B544[i], (s16)(r->x + (r->w >> 1) - (w >> 1)), r->y, e, f);
+            w = Font_StrWidth(font, gStrings[i]);
+            Font_DrawString(font, gStrings[i], (s16)(r->x + (r->w >> 1) - (w >> 1)), r->y, e, f);
             break;
         case 3:
             if (gLoadedOverlays & 0x10) {
@@ -107,9 +113,11 @@ void Font_DrawStr(s32 font, char* s, Rect16* r, u32* e, s32 f, u32 align) {
     }
 }
 
+// Draws string number i at point (x, y)
+// Малює рядок номер i у точці (x, y)
 void Font_DrawStrIdAt(s32 a, s32 i, s16 x, s16 y, u32* e, s32 f) {
-    if (D_8005B544 != NULL) {
-        Font_DrawString(a, D_8005B544[i], x, y, e, f);
+    if (gStrings != NULL) {
+        Font_DrawString(a, gStrings[i], x, y, e, f);
     }
 }
 
@@ -143,7 +151,7 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
     clut = gClutIds[f->clut];
     tpage = f->tpage;
     n = strlen(s);
-    g = Font_FindGlyph(' ', f->unk4, f->unk8);
+    g = Font_FindGlyph(' ', f->file, f->glyphs);
     if (g != NULL) {
         sp = (s8)g[8];
     } else {
@@ -163,7 +171,7 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
             x += sp;
             continue;
         }
-        g = Font_FindGlyph(c, f->unk4, f->unk8);
+        g = Font_FindGlyph(c, f->file, f->glyphs);
         if (g == NULL) {
             continue;
         }
@@ -198,8 +206,10 @@ void Font_DrawString(s32 font, char* s, s16 x, s16 y, u32* ot, u32 col) {
 #endif
 }
 
+// Width of string number i in pixels
+// Ширина рядка номер i в пікселях
 s32 Font_StrIdWidth(s32 a, s32 i) {
-    return Font_StrWidth(a, D_8005B544[i]);
+    return Font_StrWidth(a, gStrings[i]);
 }
 
 #ifndef PORT_64 // 64-bit port: size_t is 8 bytes, the C library declares it / 64-бітний порт: size_t має 8 байтів, оголошення дає бібліотека C
@@ -219,7 +229,7 @@ s32 Font_StrWidth(s32 font, char* s) {
         f = &gFonts[font];
         n = strlen(s);
         for (i = 0; i < n; i++) {
-            g = Font_FindGlyph(s[i], f->unk4, f->unk8);
+            g = Font_FindGlyph(s[i], f->file, f->glyphs);
             if (g != NULL) {
                 w += (s8)g[8];
             }
@@ -260,6 +270,8 @@ u8* BSearch_U8Key(u8 key, u8* base, s32 n, s32 size) {
     return NULL;
 }
 
+// No courses are won
+// Жодної траси не виграно
 void Progress_ClearCoursesWon(void) {
     s32 i;
 
@@ -268,6 +280,8 @@ void Progress_ClearCoursesWon(void) {
     }
 }
 
+// No fugitives are caught
+// Жодного втікача не спіймано
 void Progress_ClearFugitivesCaught(void) {
     s32 i;
 

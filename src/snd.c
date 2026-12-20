@@ -30,6 +30,8 @@ void* Snd_Alloc(s32 size) {
     return p;
 }
 
+// Frees p with the user's function or Mem_Free
+// Звільняє p функцією користувача або Mem_Free
 s32 Snd_Free(void* p) {
     s32 r = 0;
 
@@ -63,6 +65,8 @@ end:
     return r;
 }
 
+// Empty state of the sound module
+// Порожній стан звукового модуля
 void Snd_ResetState(void) {
     s32 i;
 
@@ -70,13 +74,13 @@ void Snd_ResetState(void) {
     gSnd.samples = NULL;
     gSnd.numSlots = 0;
     gSnd.chans = NULL;
-    gSnd.unk10 = 0;
+    gSnd.allocated = 0;
     gSnd.flags = 0;
-    gSnd.unk18 = 0;
+    gSnd.keyOffMask = 0;
     for (i = 2; i >= 0; i--) {
-        gSnd.unk1C[i].unk0 = 0;
+        gSnd.rawVoices[i].unk0 = 0;
     }
-    gSnd.unk180 = 0x7F;
+    gSnd.masterVol = 0x7F;
     gSnd.mono = 0;
     Snd_ResetVoiceTables();
 }
@@ -115,6 +119,8 @@ s32 Snd_AllocTables(KeyVal* tags) {
     return r;
 }
 
+// Frees the samples and the channel table
+// Звільняє семпли й таблицю каналів
 void Snd_FreeAll(void) {
     if (gSnd.samples != NULL) {
         Snd_FreeSamples();
@@ -152,6 +158,8 @@ s32 KeyVal_Find(KeyVal* p, s32 key, s32* val, s32* idx) {
     return found;
 }
 
+// Releases all samples
+// Звільняє всі семпли
 void Snd_FreeSamples(void) {
     s32 i;
 
@@ -160,6 +168,8 @@ void Snd_FreeSamples(void) {
     }
 }
 
+// Group i of bank b, or NULL
+// Група i банку b або NULL
 SndBankGroup* SndBank_GetGroup(SndBank* b, s32 i) {
     s32 ok = i < b->count;
     SndBankGroup* g;
@@ -176,9 +186,13 @@ SndBankGroup* SndBank_GetGroup(SndBank* b, s32 i) {
     return g;
 }
 
-void func_8001E8BC(void) {
+// Empty in the original
+// В оригіналі порожня
+void Snd_Stub(void) {
 }
 
+// Full master volume; CD and external input are silent
+// Повна загальна гучність; CD і зовнішній вхід вимкнено
 void Snd_InitCommonAttr(void) {
     SpuCommonAttr attr;
 
@@ -200,6 +214,8 @@ void Snd_InitCommonAttr(void) {
     SpuSetCommonAttr(&attr);
 }
 
+// The bank has reached the SPU
+// Банк уже в SPU
 void Snd_UploadDoneCb(void) {
     gSndUploadDone = 1;
 }
@@ -247,6 +263,8 @@ end:
     return r;
 }
 
+// Frees the SPU memory of sample i
+// Звільняє пам'ять SPU семпла i
 void Snd_FreeSample(s32 i) {
     SndSample* smp = gSnd.samples[i];
 
@@ -276,18 +294,26 @@ void SndBank_Relocate(SndBank* b, s32 delta) {
     }
 }
 
+// Channels m will be keyed on by Snd_FlushKeys
+// Канали m увімкне Snd_FlushKeys
 void Snd_SetFlags(s32 m) {
     gSnd.flags |= m;
 }
 
-void func_8001EB44(s32 m) {
-    gSnd.unk18 |= m;
+// Voices m will be keyed off by Snd_FlushKeys
+// Голоси m вимкне Snd_FlushKeys
+void Snd_QueueKeyOff(s32 m) {
+    gSnd.keyOffMask |= m;
 }
 
-void func_8001EB60(s32 m) {
-    gSnd.unk18 |= m;
+// The same for Snd_StopAll (a separate copy)
+// Те саме для Snd_StopAll (окрема копія)
+void Snd_QueueKeyOffAll(s32 m) {
+    gSnd.keyOffMask |= m;
 }
 
+// Sets the voice of channel c: sample, envelope, pitch and volume
+// Налаштовує голос каналу c: семпл, обвідна, висота й гучність
 void Snd_VoiceStart(SndChan* c, s32 pitch, s32 volL, s32 volR) {
     SpuVoiceAttr a;
     SndSample* smp = c->sample;
@@ -303,10 +329,12 @@ void Snd_VoiceStart(SndChan* c, s32 pitch, s32 volL, s32 volR) {
     SpuNSetVoiceAttr(c->voice, &a);
 }
 
+// Starts the SPU and its memory manager
+// Запускає SPU та його розподіл пам'яті
 void Snd_SpuInit(void) {
     SsUtReverbOff();
     SpuStart();
-    SpuInitMalloc(12, D_800D6A38);
+    SpuInitMalloc(12, gSpuMallocTbl);
     Snd_InitCommonAttr();
 }
 
@@ -347,6 +375,8 @@ s32 Snd_Init(s32 tag, ...) {
     return r;
 }
 
+// Stops the sounds, the SPU and frees everything
+// Зупиняє звуки й SPU та звільняє все
 void Snd_Shutdown(void) {
     Snd_StopAll();
     SpuQuit();
@@ -393,6 +423,8 @@ end:
     return r;
 }
 
+// Frees sample i and its table cell
+// Звільняє семпл i та його комірку в таблиці
 void Snd_ReleaseSample(s32 i) {
     // The original checks i <= numSamples, not i < numSamples
     // Оригінал перевіряє i <= numSamples, а не i < numSamples
@@ -410,13 +442,13 @@ void Snd_FlushKeys(void) {
     s32 n;
     SndChan* c;
 
-    if (gSnd.unk10 != 0) {
+    if (gSnd.allocated != 0) {
         return;
     }
-    gSnd.unk10 = 1;
-    if (gSnd.unk18 != 0) {
-        SpuSetKey(0, gSnd.unk18);
-        gSnd.unk18 = 0;
+    gSnd.allocated = 1;
+    if (gSnd.keyOffMask != 0) {
+        SpuSetKey(0, gSnd.keyOffMask);
+        gSnd.keyOffMask = 0;
     }
     if (gSnd.flags != 0) {
         c = gSnd.chans;
@@ -433,27 +465,33 @@ void Snd_FlushKeys(void) {
         }
     }
     gSnd.flags = 0;
-    gSnd.unk10 = 0;
+    gSnd.allocated = 0;
 }
 
+// Master volume, limited to 0..0x7F
+// Загальна гучність, обмежена до 0..0x7F
 void Snd_SetMasterVol(s32 v) {
     SndState* st = &gSnd;
 
     if (v >= 0) {
         if (v < 0x80) {
-            st->unk180 = v;
+            st->masterVol = v;
         } else {
-            st->unk180 = 0x7F;
+            st->masterVol = 0x7F;
         }
     } else {
-        st->unk180 = 0;
+        st->masterVol = 0;
     }
 }
 
+// Mono or stereo
+// Моно чи стерео
 void Snd_SetMono(s32 v) {
     gSnd.mono = v;
 }
 
+// Turns reverb (mode 3) on for all voices, or off
+// Вмикає реверберацію (режим 3) для всіх голосів або вимикає її
 void Snd_SetReverb(s32 on) {
     SpuReverbAttr r;
 
@@ -470,6 +508,8 @@ void Snd_SetReverb(s32 on) {
     }
 }
 
+// Reverb depth, left and right
+// Глибина реверберації, ліворуч і праворуч
 void Snd_SetReverbDepth(s32 l, s32 r) {
     SpuReverbAttr a;
 
@@ -479,6 +519,8 @@ void Snd_SetReverbDepth(s32 l, s32 r) {
     SpuSetReverbDepth(&a);
 }
 
+// Silences all 24 voices
+// Вимикає звук усіх 24 голосів
 void Snd_ResetVoices(void) {
     SpuVoiceAttr a;
 
@@ -492,6 +534,8 @@ void Snd_ResetVoices(void) {
     SpuSetKey(1, a.voice);
 }
 
+// Stops all sounds at once
+// Одразу зупиняє всі звуки
 void Snd_StopAll(void) {
     s32 n = gSnd.numSlots;
     SndChan* c = gSnd.chans;
@@ -503,7 +547,7 @@ void Snd_StopAll(void) {
             Snd_ReleaseVoice(c);
         }
     }
-    func_8001EB60(mask);
+    Snd_QueueKeyOffAll(mask);
     Snd_FlushKeys();
 }
 
@@ -565,10 +609,10 @@ s32 Sfx_Play(s32 i, s32 grp, s32 j, s32 own, SfxParams* p) {
     return h;
 }
 
-// Starts a voice with raw sample data at SPU address addr (volume and pan from p, reverb on; rev picks the ADSR preset);
-// the sample description takes one of the 3 gSnd.unk1C entries. Returns the sound handle or 0
+// Starts a voice with raw sample data at SPU address addr (volume and pan from p, reverb on; rev picks the ADSR
+// preset); the sample description takes one of the 3 gSnd.rawVoices entries. Returns the sound handle or 0
 // Запускає голос із сирими даними семпла за адресою SPU addr (гучність і панорама з p, реверберацію ввімкнено; rev
-// вибирає набір ADSR); опис семпла займає один із 3 записів gSnd.unk1C. Повертає дескриптор звуку або 0
+// вибирає набір ADSR); опис семпла займає один із 3 записів gSnd.rawVoices. Повертає дескриптор звуку або 0
 u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
     u32 h = 0;
     s32 pan;
@@ -593,20 +637,20 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
         h = (c->voice << 27) + SND_SERIAL(c->handle);
         c->sample = NULL;
         for (i = 0; i < 3; i++) {
-            if (gSnd.unk1C[i].unk0 == 0) {
-                gSnd.unk1C[i].unk0 = 1;
-                gSnd.unk1C[i].handle = h;
-                gSnd.unk1C[i].s.spuAddr = addr;
-                gSnd.unk1C[i].s.vol = 0x7F;
-                gSnd.unk1C[i].s.pad1 = 0x7F;
+            if (gSnd.rawVoices[i].unk0 == 0) {
+                gSnd.rawVoices[i].unk0 = 1;
+                gSnd.rawVoices[i].handle = h;
+                gSnd.rawVoices[i].s.spuAddr = addr;
+                gSnd.rawVoices[i].s.vol = 0x7F;
+                gSnd.rawVoices[i].s.pad1 = 0x7F;
                 if (rev) {
-                    gSnd.unk1C[i].s.adsr1 = 0xB9FF;
-                    gSnd.unk1C[i].s.adsr2 = 0x5FCE;
+                    gSnd.rawVoices[i].s.adsr1 = 0xB9FF;
+                    gSnd.rawVoices[i].s.adsr2 = 0x5FCE;
                 } else {
-                    gSnd.unk1C[i].s.adsr1 = 0x98FF;
-                    gSnd.unk1C[i].s.adsr2 = 0x5FCE;
+                    gSnd.rawVoices[i].s.adsr1 = 0x98FF;
+                    gSnd.rawVoices[i].s.adsr2 = 0x5FCE;
                 }
-                c->sample = &gSnd.unk1C[i].s;
+                c->sample = &gSnd.rawVoices[i].s;
                 break;
             }
         }
@@ -623,6 +667,8 @@ u32 Snd_StartRawVoice(s32 rev, SfxParams* p, s32 addr) {
     return h;
 }
 
+// Queues the n sounds of list h for Snd_FlushKeys (Snd_SetFlags)
+// Ставить n звуків списку h у чергу для Snd_FlushKeys (Snd_SetFlags)
 void Sfx_StopList(s32 n, u32* h) {
     s32 i;
     u32 mask = 0;
@@ -647,17 +693,17 @@ void Snd_StopLoop(u32 h, s32 fade) {
     SpuVoiceAttr a;
 
     for (; i < 3; i++) {
-        if (gSnd.unk1C[i].handle == h) {
+        if (gSnd.rawVoices[i].handle == h) {
             if (fade) {
                 a.mask = 0x40000;
                 a.voice = bit;
                 a.adsr2 = 0x1FC0;
-                SpuNSetVoiceAttr(SND_CHAN(gSnd.unk1C[i].handle), &a);
+                SpuNSetVoiceAttr(SND_CHAN(gSnd.rawVoices[i].handle), &a);
             }
             Sfx_Stop(h);
-            SpuSetReverbVoice(1, one << SND_CHAN(gSnd.unk1C[i].handle));
-            gSnd.unk1C[i].unk0 = 0;
-            gSnd.unk1C[i].handle = 0;
+            SpuSetReverbVoice(1, one << SND_CHAN(gSnd.rawVoices[i].handle));
+            gSnd.rawVoices[i].unk0 = 0;
+            gSnd.rawVoices[i].handle = 0;
         }
     }
 }
@@ -693,16 +739,20 @@ void Sfx_SetVolPitch(u32 h, SfxParams* p) {
     SpuNSetVoiceAttr(c->voice, &a);
 }
 
+// Stops sound h, if it is still playing
+// Зупиняє звук h, якщо він ще грає
 void Sfx_Stop(u32 h) {
     SndChan* c = &gSnd.chans[SND_CHAN(h)];
 
     if (SND_SERIAL(c->handle) == SND_SERIAL(h)) {
-        func_8001EB44(1 << c->voice);
+        Snd_QueueKeyOff(1 << c->voice);
         Snd_ReleaseVoice(c);
         SpuSetReverbVoice(1, 1 << c->voice);
     }
 }
 
+// Moves the loop point of sound h to offset off in its sample
+// Пересуває точку циклу звуку h на зміщення off у його семплі
 void Sfx_SetLoopAddr(s32 off, u32 h) {
     SpuVoiceAttr a;
     SndChan* c = &gSnd.chans[SND_CHAN(h)];
@@ -722,6 +772,8 @@ void Sfx_SetLoopAddr(s32 off, u32 h) {
     }
 }
 
+// Lets the previous voice modulate the pitch of sound h, or stops that
+// Дозволяє попередньому голосу модулювати висоту звуку h або забороняє
 void Sfx_SetPitchLFO(u32 h, s32 on) {
     u32 ch = SND_CHAN(h);
 
@@ -732,6 +784,8 @@ void Sfx_SetPitchLFO(u32 h, s32 on) {
     }
 }
 
+// Pitch of entry j in group grp of bank i, 0 — none
+// Висота запису j у групі grp банку i, 0 — немає
 s32 SndBank_GetPitch(s32 i, s32 grp, s32 j) {
     u16 r = 0;
     SndBankGroup* g;
@@ -747,7 +801,7 @@ s32 SndBank_GetPitch(s32 i, s32 grp, s32 j) {
     return r;
 }
 
-u32 D_8005B4A0; // last serial number of a handle / останній серійний номер дескриптора
+u32 gLastSndSerial; // last serial number of a handle / останній серійний номер дескриптора
 
 // Takes a free voice: first from the stack of unused ones, then from the queue of released ones.
 // With own the voice is reserved in voiceOwner, otherwise it is returned to the queue at once. NULL — no voices
@@ -759,16 +813,16 @@ SndChan* Snd_AllocVoice(s32 own) {
     s32 i;
     u32 n;
 
-    if (gSnd.unk174 >= 0) {
-        v = gSnd.unkB0[gSnd.unk174];
-        gSnd.unkB0[gSnd.unk174] = -1;
-        gSnd.unk174--;
-    } else if (gSnd.freeTail != gSnd.unk17C) {
-        v = gSnd.freeVoices[gSnd.unk17C];
-        gSnd.freeVoices[gSnd.unk17C] = -1;
-        gSnd.unk17C++;
-        gSnd.unk17C = gSnd.unk17C < 25 ? gSnd.unk17C : 0;
-        func_8001EB44(1 << v);
+    if (gSnd.freeTop >= 0) {
+        v = gSnd.freeStack[gSnd.freeTop];
+        gSnd.freeStack[gSnd.freeTop] = -1;
+        gSnd.freeTop--;
+    } else if (gSnd.freeTail != gSnd.freeHead) {
+        v = gSnd.freeVoices[gSnd.freeHead];
+        gSnd.freeVoices[gSnd.freeHead] = -1;
+        gSnd.freeHead++;
+        gSnd.freeHead = gSnd.freeHead < 25 ? gSnd.freeHead : 0;
+        Snd_QueueKeyOff(1 << v);
     }
     if (v == -1) {
         return NULL;
@@ -785,9 +839,9 @@ SndChan* Snd_AllocVoice(s32 own) {
         gSnd.freeVoices[gSnd.freeTail++] = v;
         gSnd.freeTail = gSnd.freeTail < 25 ? gSnd.freeTail : 0;
     }
-    n = D_8005B4A0 = SND_SERIAL(D_8005B4A0 + 1);
+    n = gLastSndSerial = SND_SERIAL(gLastSndSerial + 1);
     if (n == 0) {
-        n = D_8005B4A0 = 1;
+        n = gLastSndSerial = 1;
     }
     c->handle = n;
     c->unk10 = 1;
@@ -812,6 +866,8 @@ void Snd_ReleaseVoice(SndChan* c) {
     }
 }
 
+// All voices are free
+// Усі голоси вільні
 void Snd_ResetVoiceTables(void) {
     s32 i;
 
@@ -819,12 +875,12 @@ void Snd_ResetVoiceTables(void) {
         gSnd.voiceOwner[i] = -1;
     }
     for (i = 0; i < 24; i++) {
-        gSnd.unkB0[i] = i;
+        gSnd.freeStack[i] = i;
     }
     for (i = 0; i < 25; i++) {
         gSnd.freeVoices[i] = -1;
     }
-    gSnd.unk174 = 23;
+    gSnd.freeTop = 23;
     gSnd.freeTail = 0;
-    gSnd.unk17C = 0;
+    gSnd.freeHead = 0;
 }

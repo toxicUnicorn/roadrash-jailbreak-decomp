@@ -3,9 +3,9 @@
 #include "main.h"
 #include "cddir.h"
 
-DataHdr* P32 D_8005AE64;
-s32 D_8005AE60;
-extern char D_800D7E80[]; // stream file name / ім'я файлу потоку
+DataHdr* P32 gStreamGrf;
+s32 gStreamGrfWord8;
+extern char gStreamGrfName[]; // stream file name / ім'я файлу потоку
 
 // Loads STREAM1.GRF or STREAM2.GRF (for two players)
 // Завантажує STREAM1.GRF або STREAM2.GRF (для двох гравців)
@@ -14,36 +14,44 @@ void StreamGrf_Load(void) {
     s32 size;
 
     if (gGameState->numPlayers == 2) {
-        sprintf(D_800D7E80, "STREAM2.GRF");
+        sprintf(gStreamGrfName, "STREAM2.GRF");
     } else {
-        sprintf(D_800D7E80, "STREAM1.GRF");
+        sprintf(gStreamGrfName, "STREAM1.GRF");
     }
-    fd = Strm_OpenFile(D_800D7E80);
+    fd = Strm_OpenFile(gStreamGrfName);
     size = File_SizeFd(fd);
-    if (D_8005AE64 == NULL) {
-        D_8005AE64 = Mem_Alloc(size, 0);
+    if (gStreamGrf == NULL) {
+        gStreamGrf = Mem_Alloc(size, 0);
     }
-    File_ReadUnaligned(fd, (u8*)D_8005AE64, size, 0);
+    File_ReadUnaligned(fd, (u8*)gStreamGrf, size, 0);
     File_CloseFd(fd);
-    DataHdr_Relocate(D_8005AE64, size);
-    D_8005AE60 = D_8005AE64->unk8;
+    DataHdr_Relocate(gStreamGrf, size);
+    gStreamGrfWord8 = gStreamGrf->unk8;
 }
 
-void func_800245B4(void) {
-    if (D_8005AE64 != NULL) {
-        Mem_Free(D_8005AE64);
+// Frees the track graph
+// Звільняє граф траси
+void StreamGrf_Free(void) {
+    if (gStreamGrf != NULL) {
+        Mem_Free(gStreamGrf);
     }
-    D_8005AE64 = NULL;
+    gStreamGrf = NULL;
 }
 
+// Segment i of the track graph
+// Сегмент i графа траси
 TrackSeg* TrackSeg_Get(s32 i) {
-    return &D_8005AE64->segs[i];
+    return &gStreamGrf->segs[i];
 }
 
+// Junction i of the track graph
+// Перехрестя i графа траси
 TrackJunction* TrackJunction_Get(s32 i) {
-    return &D_8005AE64->junctions[i];
+    return &gStreamGrf->junctions[i];
 }
 
+// Turns the offsets in the header of the track graph into addresses
+// Перетворює зміщення в заголовку графа траси на адреси
 s32 DataHdr_Relocate(DataHdr* h, s32 size) {
     h->junctions = (TrackJunction*)((u8*)h + (u32)h->junctions);
     h->segs = (TrackSeg*)((u8*)h + (u32)h->segs);

@@ -91,7 +91,7 @@ void func_8008F754(u8* r, s32 dt, s32* tm) {
     }
     if (Vec3_DotS((s16*)(r + 0x1C2), d) < 0) {
         u8* l = *(u8**)(r + 0x21C);
-        Ev12* e = &(*(Ev12**)(l + 4))[*(s32*)(l + 0xC)];
+        AnimEv* e = &(*(AnimEv**)(l + 4))[*(s32*)(l + 0xC)];
 
         if (e->flags & 1) {
             e->flags &= ~1;
@@ -126,7 +126,7 @@ void func_8008F754(u8* r, s32 dt, s32* tm) {
     gte_op12();
     gte_stsv(r + 0x1B0);
     if (Vec3S_Normalize((s16*)(r + 0x1B0)) == 0) {
-        func_8008CF74(r);
+        Racer_ResetBasis(r);
     }
     gte_ldopv1SV(r + 0x1B0);
     gte_ldopv2SV(r + 0x1B6);

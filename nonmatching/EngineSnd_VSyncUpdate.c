@@ -6,11 +6,11 @@
 // оригіналі) і пари m/vol (s2/s3 навпаки). Знайдено (permuter): `m = e->unk60 = e->unk60 + e->unk68`. Не допомогли:
 // порядок оголошень, `e->unk30 = r = …`, unk30 + unk38. r2-форма (rpm = обмежене unk30, далі pitch = rpm + (-turbo &
 // (e->unk30 >> 2))) дає 0 структурних і 30 регістрових, але змішане читання неприродне
-extern s32 D_8005B3EC;
+extern s32 gEngineSndTurn;
 void RaceSfx_SetVolPitch(u32 h, SfxParams* p);
-// Per-frame engine sound update for player D_8005B3EC (in the two-player game players take turns): RPM unk30
+// Per-frame engine sound update for player gEngineSndTurn (in the two-player game players take turns): RPM unk30
 // and mix unk60 approach their targets, then the pitch and volume of four voices
-// Покадрове оновлення звуку двигуна гравця D_8005B3EC (у грі вдвох гравці по черзі): оберти unk30
+// Покадрове оновлення звуку двигуна гравця gEngineSndTurn (у грі вдвох гравці по черзі): оберти unk30
 // і суміш unk60 наближаються до цілей, далі висота й гучність чотирьох голосів
 void EngineSnd_VSyncUpdate(void) {
     Unk84* e;
@@ -22,8 +22,8 @@ void EngineSnd_VSyncUpdate(void) {
     s32 k;
 
     if (gLoadedOverlays & 4) {
-        if (gGameState->numPlayers == 2 || D_8005B3EC == 0) {
-            e = &D_8005B42C[D_8005B3EC];
+        if (gGameState->numPlayers == 2 || gEngineSndTurn == 0) {
+            e = &gEngineSnd[gEngineSndTurn];
             r = e->unk38 + e->unk30;
             e->unk30 = r;
             e->unk30 = ((e->unk30 - e->unk34) * e->unk38 >= 0) ? e->unk34 : e->unk30;
@@ -65,7 +65,7 @@ void EngineSnd_VSyncUpdate(void) {
                 RaceSfx_SetVolPitch(e->unk20, &p);
             }
         }
-        D_8005B3EC ^= 1;
+        gEngineSndTurn ^= 1;
     }
     Snd_FlushKeys();
 }

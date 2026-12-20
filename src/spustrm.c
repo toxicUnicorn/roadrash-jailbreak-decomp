@@ -6,11 +6,11 @@
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
 void* (* P32 gSpuStrmAllocCb)(s32 size);
 s32 (* P32 gSpuStrmFreeCb)(void* p);
-void (* P32 D_8005B4C4)(s32 ev); // stream event callback / колбек подій потоку
+void (* P32 gStreamEventCb)(s32 ev); // stream event callback / колбек подій потоку
 
 s32 D_8005B4B8;
-s32 D_8005B4B0; // time of the previous interrupt / час попереднього переривання
-s32 D_8005B4B4; // interval between interrupts / проміжок між перериваннями
+s32 gSpuIrqTime; // time of the previous interrupt / час попереднього переривання
+s32 gSpuIrqInterval; // interval between interrupts / проміжок між перериваннями
 s32 SpuStrm_AllocBufs(void);
 void SpuStrm_Reset(void);
 extern s32 gSpuXferPrevMode;
@@ -70,20 +70,22 @@ s32 SpuStrm_Init(s32 tag, ...) {
     gSpuStrm.count = 2;
     gSpuStrm.unk64 = 0;
     gSpuStrm.unk65 = 0;
-    gSpuStrm.unk5C = 350;
-    D_8005B4C4 = (void (*)(s32))(u32)cb;
+    gSpuStrm.retryDelay = 350;
+    gStreamEventCb = (void (*)(s32))(u32)cb;
     gSpuStrm.bufSize = size;
     gSpuStrm.numBufs = nbufs;
     gSpuStrm.pitch = ((u32)rate << 12) / 44100;
-    func_800210BC((u8)fl);
+    SpuStrm_CheckArgs((u8)fl);
     r = SpuStrm_AllocBufs();
     SpuStrm_Reset();
     for (i = 0; i < gSpuStrm.count; i++) {
-        gSpuStrm.ch[i].unkC = 0;
+        gSpuStrm.ch[i].data = 0;
     }
     return r;
 }
 
+// Stops the stream and frees its buffers
+// Зупиняє потік і звільняє його буфери
 s32 SpuStrm_Quit(void) {
     SpuStrm_StopIfPlaying();
     SpuStrm_FreeBufs();
@@ -91,10 +93,12 @@ s32 SpuStrm_Quit(void) {
     return 0;
 }
 
-s32 func_80020DEC(void) {
+// Starts the stream if it is ready (unk2), otherwise returns -1
+// Запускає потік, якщо він готовий (unk2), інакше повертає -1
+s32 SpuStrm_StartIfReady(void) {
     s32 r = 0;
 
-    if (gSpuStrm.unk2) {
+    if (gSpuStrm.ready) {
         SpuStrm_Start();
     } else {
         r = -1;
@@ -111,14 +115,14 @@ void SpuStrm_Pause(s32 mute) {
     if (gSpuStrm.unk59 != 0 && mute == 0) {
         return;
     }
-    gSpuStrm.unk1 = mute;
-    if (gSpuStrm.unk0 == 0) {
+    gSpuStrm.mute = mute;
+    if (gSpuStrm.playing == 0) {
         return;
     }
     if (mute != 0) {
         attr.pitch = 0;
     } else {
-        gSpuStrm.unk60 = gGameState->unkC + gSpuStrm.unk5C;
+        gSpuStrm.retryTime = gGameState->time + gSpuStrm.retryDelay;
         attr.pitch = gSpuStrm.pitch;
     }
     for (i = 0; i < (u32)gSpuStrm.count; i++) {
@@ -130,24 +134,32 @@ void SpuStrm_Pause(s32 mute) {
     }
 }
 
+// Stops the stream, if it plays
+// Зупиняє потік, якщо він грає
 s32 SpuStrm_StopIfPlaying(void) {
-    if (gSpuStrm.unk0) {
+    if (gSpuStrm.playing) {
         SpuStrm_Stop();
     }
     return 0;
 }
 
+// Whether neither channel has a block
+// Чи обидва канали без блока
 s32 SpuStrm_IsIdle(void) {
-    return gSpuStrm.ch[0].unkC == 0 && gSpuStrm.ch[1].unkC == 0;
+    return gSpuStrm.ch[0].data == 0 && gSpuStrm.ch[1].data == 0;
 }
 
+// Gives channel i the block at v
+// Дає каналу i блок за адресою v
 void SpuStrm_SetActive(s32 v, s32 unused, s32 i) {
-    gSpuStrm.ch[i].unkC = v;
+    gSpuStrm.ch[i].data = v;
 }
 
-void func_80020F9C(void) {
-    if (gSpuStrm.unk58 && gSpuStrm.ch[0].unkC && gSpuStrm.unk40) {
-        gSpuStrm.unkC = 0;
+// Sends the next block to the SPU, if there is data and free space
+// Надсилає наступний блок у SPU, якщо є дані й вільне місце
+void SpuStrm_Kick(void) {
+    if (gSpuStrm.canWrite && gSpuStrm.ch[0].data && gSpuStrm.freeBufs) {
+        gSpuStrm.curCh = 0;
         SpuStrm_NextBlock();
     }
 }
@@ -195,12 +207,16 @@ s32 SpuStrm_FindKey(KeyVal* p, s32 key, s32* val, s32* idx) {
     return found;
 }
 
-s32 func_800210BC(s32 a) {
+// Always 0 in the original
+// В оригіналі завжди 0
+s32 SpuStrm_CheckArgs(s32 a) {
     return 0;
 }
 
 s32 SpuMalloc(s32 size);
 
+// Allocates the SPU buffers of the channels; negative — error
+// Виділяє буфери каналів у SPU; від'ємне — помилка
 s32 SpuStrm_AllocBufs(void) {
     u32 i;
     s32 r = 0;
@@ -220,6 +236,8 @@ fail:
     return r;
 }
 
+// Frees the SPU buffers of the channels
+// Звільняє буфери каналів у SPU
 s32 SpuStrm_FreeBufs(void) {
     s32 i;
     s32 r = 0;
@@ -232,27 +250,29 @@ s32 SpuStrm_FreeBufs(void) {
 }
 
 s32 D_8005B4C8;
-extern s32 D_800D6C00[7];
+extern s32 gChanVol[7];
 
+// Stopped stream with empty buffers; channels go to the left and right speakers
+// Зупинений потік із порожніми буферами; канали йдуть у лівий і правий динаміки
 void SpuStrm_Reset(void) {
     u32 i;
 
-    gSpuStrm.unk0 = 0;
-    gSpuStrm.unk1 = 1;
-    gSpuStrm.unk2 = 0;
+    gSpuStrm.playing = 0;
+    gSpuStrm.mute = 1;
+    gSpuStrm.ready = 0;
     gSpuStrm.unk3 = 0;
     gSpuStrm.unk59 = 0;
-    gSpuStrm.unkC = 0;
-    gSpuStrm.unk44 = 0;
-    gSpuStrm.unk48 = 0;
-    gSpuStrm.unk4C = 1;
-    gSpuStrm.unk54 = 0;
-    gSpuStrm.unk58 = 1;
-    gSpuStrm.unk40 = gSpuStrm.numBufs;
-    gSpuStrm.unk50 = gSpuStrm.bufSize / gSpuStrm.unk1;
+    gSpuStrm.curCh = 0;
+    gSpuStrm.writePos = 0;
+    gSpuStrm.irqPos = 0;
+    gSpuStrm.irqsPerBlock = 1;
+    gSpuStrm.irqCount = 0;
+    gSpuStrm.canWrite = 1;
+    gSpuStrm.freeBufs = gSpuStrm.numBufs;
+    gSpuStrm.irqStep = gSpuStrm.bufSize / gSpuStrm.mute;
     for (i = 0; i < gSpuStrm.count; i++) {
         gSpuStrm.ch[i].handle = 0;
-        gSpuStrm.ch[i].vol = D_800D6C00[5];
+        gSpuStrm.ch[i].vol = gChanVol[5];
         if (i & 1) {
             gSpuStrm.ch[i].pan = 0x7F;
         } else {
@@ -262,6 +282,8 @@ void SpuStrm_Reset(void) {
     D_8005B4C8 = 0;
 }
 
+// ADPCM block p: mode 0 — the loop starts here, 1 — it ends here
+// Блок ADPCM p: mode 0 — тут початок циклу, 1 — тут його кінець
 void Adpcm_SetLoopFlags(u8* p, s32 mode) {
     s32 off;
 
@@ -274,7 +296,7 @@ void Adpcm_SetLoopFlags(u8* p, s32 mode) {
     }
 }
 
-extern s32 D_800D6C00[7];
+extern s32 gChanVol[7];
 void SpuStrm_BlockIrq(void);
 
 // Starts streaming playback: enables the SPU interrupt and, if the music volume is not 0,
@@ -286,36 +308,38 @@ void SpuStrm_Start(void) {
     u32 h[2];
     u32 i;
 
-    gSpuStrm.unk54 = 0;
-    gSpuStrm.unk48 = gSpuStrm.unk50;
+    gSpuStrm.irqCount = 0;
+    gSpuStrm.irqPos = gSpuStrm.irqStep;
     SpuSetIRQCallback(SpuStrm_BlockIrq);
     SpuStrm_EnableIRQ();
-    if (D_800D6C00[5] == 0) {
+    if (gChanVol[5] == 0) {
         return;
     }
-    if (gSpuStrm.unk1) {
+    if (gSpuStrm.mute) {
         p.pitch = 0;
     } else {
         p.pitch = gSpuStrm.pitch;
     }
     for (i = 0; i < gSpuStrm.count; i++) {
-        p.vol = gSpuStrm.ch[i].vol = D_800D6C00[5];
+        p.vol = gSpuStrm.ch[i].vol = gChanVol[5];
         p.pan = gSpuStrm.ch[i].pan = i * 0x7F;
         h[i] = gSpuStrm.ch[i].handle = Snd_StartRawVoice(0, &p, gSpuStrm.ch[i].spuAddr);
     }
     Sfx_StopList(gSpuStrm.count, h);
-    gSpuStrm.unk60 = gGameState->unkC + gSpuStrm.unk5C;
-    gSpuStrm.unk0 = 1;
+    gSpuStrm.retryTime = gGameState->time + gSpuStrm.retryDelay;
+    gSpuStrm.playing = 1;
 }
 
 
+// Stops both channels and the stream's interrupt
+// Зупиняє обидва канали й переривання потоку
 void SpuStrm_Stop(void) {
     u32 i;
 
     SpuStrm_DisableIRQ();
     SpuSetIRQCallback(NULL);
-    gSpuStrm.unk0 = 0;
-    gSpuStrm.unk2 = 0;
+    gSpuStrm.playing = 0;
+    gSpuStrm.ready = 0;
     for (i = 0; i < gSpuStrm.count; i++) {
         Snd_StopLoop(gSpuStrm.ch[i].handle, 0);
     }
@@ -330,14 +354,14 @@ void SpuStrm_XferDone(void);
 // прапорці циклу ADPCM (1 — останній блок, 2 — проміжний, 0 — перший) і пересилає буфер каналу unkC у SPU (на блоці
 // unk48 з потоком unk0 — без перших 0x40 байтів) з колбеком SpuStrm_XferDone
 void SpuStrm_NextBlock(void) {
-    Unk7548* s;
+    SpuStrmState* s;
     SpuXfer x;
     s32 i;
     s32 mode;
 
-    i = gSpuStrm.unkC;
-    gSpuStrm.unk58 = 0;
-    if (i == 0 && (gSpuStrm.ch[0].unkC == 0 || gSpuStrm.unk40 == 0)) {
+    i = gSpuStrm.curCh;
+    gSpuStrm.canWrite = 0;
+    if (i == 0 && (gSpuStrm.ch[0].data == 0 || gSpuStrm.freeBufs == 0)) {
         return;
     }
     s = &gSpuStrm;
@@ -346,25 +370,25 @@ void SpuStrm_NextBlock(void) {
     if (i == 0) {
         mode = 0;
     }
-    if (gSpuStrm.unk40 == gSpuStrm.numBufs) {
+    if (gSpuStrm.freeBufs == gSpuStrm.numBufs) {
         SpuStrm_DisableIRQ();
         gSpuStrm.unk3 = 1;
     }
     if (i == 0) {
-        gSpuStrm.unk40--;
+        gSpuStrm.freeBufs--;
     }
-    if (s->unk44 == 0) {
+    if (s->writePos == 0) {
         mode = 0;
-    } else if (s->unk44 == (gSpuStrm.numBufs - 1) * gSpuStrm.bufSize) {
+    } else if (s->writePos == (gSpuStrm.numBufs - 1) * gSpuStrm.bufSize) {
         mode = 1;
     } else {
         mode = 2;
     }
-    Adpcm_SetLoopFlags((u8*)(u32)gSpuStrm.ch[i].unkC, mode);
-    x.spuAddr = gSpuStrm.ch[i].spuAddr + gSpuStrm.unk44;
+    Adpcm_SetLoopFlags((u8*)(u32)gSpuStrm.ch[i].data, mode);
+    x.spuAddr = gSpuStrm.ch[i].spuAddr + gSpuStrm.writePos;
     x.size = gSpuStrm.bufSize;
-    x.buf = (u8*)(u32)gSpuStrm.ch[i].unkC;
-    if (gSpuStrm.unk0 != 0 && gSpuStrm.unk48 == gSpuStrm.unk44) {
+    x.buf = (u8*)(u32)gSpuStrm.ch[i].data;
+    if (gSpuStrm.playing != 0 && gSpuStrm.irqPos == gSpuStrm.writePos) {
         x.spuAddr += 0x40;
         x.size -= 0x40;
         x.buf += 0x40;
@@ -375,11 +399,15 @@ void SpuStrm_NextBlock(void) {
     Spu_QueueTransfer(&x, 0);
 }
 
+// SPU interrupt at the current buffer position
+// Переривання SPU на поточній позиції буфера
 void SpuStrm_EnableIRQ(void) {
-    SpuSetIRQAddr(gSpuStrm.ch[0].spuAddr + gSpuStrm.unk48);
+    SpuSetIRQAddr(gSpuStrm.ch[0].spuAddr + gSpuStrm.irqPos);
     SpuSetIRQ(1);
 }
 
+// Turns the SPU interrupt off
+// Вимикає переривання SPU
 void SpuStrm_DisableIRQ(void) {
     SpuSetIRQ(0);
 }
@@ -392,50 +420,50 @@ void SpuStrm_BlockIrq(void) {
     s32 ev = 0;
 
     SpuStrm_DisableIRQ();
-    D_8005B4B4 = gGameState->unkC - D_8005B4B0;
-    D_8005B4B0 = gGameState->unkC;
+    gSpuIrqInterval = gGameState->time - gSpuIrqTime;
+    gSpuIrqTime = gGameState->time;
     if (gSpuStrm.unk64) {
         return;
     }
     gSpuStrm.unk64 = 1;
-    if (gSpuStrm.unk0) {
-        gSpuStrm.unk54++;
-        if (gSpuStrm.unk54 == gSpuStrm.unk4C) {
-            if ((u32)gSpuStrm.unk40 < (u32)gSpuStrm.numBufs) {
-                gSpuStrm.unk40++;
+    if (gSpuStrm.playing) {
+        gSpuStrm.irqCount++;
+        if (gSpuStrm.irqCount == gSpuStrm.irqsPerBlock) {
+            if ((u32)gSpuStrm.freeBufs < (u32)gSpuStrm.numBufs) {
+                gSpuStrm.freeBufs++;
             }
-            gSpuStrm.unk54 = 0;
+            gSpuStrm.irqCount = 0;
             ev = 1;
         }
-        if (gSpuStrm.unk58 && gSpuStrm.unk40) {
-            if (gSpuStrm.ch[0].unkC == 0) {
-                if (D_8005B4C4 != NULL) {
-                    PCALL(void (*)(s32), D_8005B4C4)(3);
+        if (gSpuStrm.canWrite && gSpuStrm.freeBufs) {
+            if (gSpuStrm.ch[0].data == 0) {
+                if (gStreamEventCb != NULL) {
+                    PCALL(void (*)(s32), gStreamEventCb)(3);
                 }
-                if (gSpuStrm.ch[0].unkC == 0) {
-                    if ((u32)gSpuStrm.unk40 >= (u32)(gSpuStrm.numBufs - 1)) {
-                        if (D_8005B4C4 != NULL) {
-                            PCALL(void (*)(s32), D_8005B4C4)(4);
+                if (gSpuStrm.ch[0].data == 0) {
+                    if ((u32)gSpuStrm.freeBufs >= (u32)(gSpuStrm.numBufs - 1)) {
+                        if (gStreamEventCb != NULL) {
+                            PCALL(void (*)(s32), gStreamEventCb)(4);
                         }
                     }
-                    if (gSpuStrm.ch[0].unkC == 0) {
+                    if (gSpuStrm.ch[0].data == 0) {
                         goto next;
                     }
                 }
             }
-            gSpuStrm.unkC = 0;
+            gSpuStrm.curCh = 0;
             SpuStrm_NextBlock();
         }
     next:
-        gSpuStrm.unk48 += gSpuStrm.unk50;
-        if (gSpuStrm.unk48 == gSpuStrm.numBufs * gSpuStrm.bufSize) {
-            gSpuStrm.unk48 = 0;
+        gSpuStrm.irqPos += gSpuStrm.irqStep;
+        if (gSpuStrm.irqPos == gSpuStrm.numBufs * gSpuStrm.bufSize) {
+            gSpuStrm.irqPos = 0;
         }
-        SpuSetIRQAddr(gSpuStrm.ch[0].spuAddr + gSpuStrm.unk48);
+        SpuSetIRQAddr(gSpuStrm.ch[0].spuAddr + gSpuStrm.irqPos);
         SpuSetIRQ(1);
-        gSpuStrm.unk60 = gGameState->unkC + gSpuStrm.unk5C;
-        if (ev && D_8005B4C4 != NULL) {
-            PCALL(void (*)(s32), D_8005B4C4)(5);
+        gSpuStrm.retryTime = gGameState->time + gSpuStrm.retryDelay;
+        if (ev && gStreamEventCb != NULL) {
+            PCALL(void (*)(s32), gStreamEventCb)(5);
         }
     }
     gSpuStrm.unk64 = 0;
@@ -448,27 +476,27 @@ void SpuStrm_BlockIrq(void) {
 void SpuStrm_XferDone(void) {
     u32 i;
 
-    gSpuStrm.unkC++;
-    if ((u32)gSpuStrm.unkC >= (u32)gSpuStrm.count) {
-        gSpuStrm.unkC = 0;
+    gSpuStrm.curCh++;
+    if ((u32)gSpuStrm.curCh >= (u32)gSpuStrm.count) {
+        gSpuStrm.curCh = 0;
         for (i = 0; i < (u32)gSpuStrm.count; i++) {
-            gSpuStrm.ch[i].unkC = 0;
+            gSpuStrm.ch[i].data = 0;
         }
-        if (D_8005B4C4 != NULL) {
-            PCALL(void (*)(s32), D_8005B4C4)(3);
+        if (gStreamEventCb != NULL) {
+            PCALL(void (*)(s32), gStreamEventCb)(3);
         }
-        gSpuStrm.unk44 += gSpuStrm.bufSize;
-        if (gSpuStrm.unk44 == gSpuStrm.numBufs * gSpuStrm.bufSize) {
-            gSpuStrm.unk44 = 0;
+        gSpuStrm.writePos += gSpuStrm.bufSize;
+        if (gSpuStrm.writePos == gSpuStrm.numBufs * gSpuStrm.bufSize) {
+            gSpuStrm.writePos = 0;
         }
-        gSpuStrm.unk58 = 1;
+        gSpuStrm.canWrite = 1;
         if (gSpuStrm.unk3) {
-            gSpuStrm.unk54 = 0;
-            gSpuStrm.unk48 = gSpuStrm.unk44;
+            gSpuStrm.irqCount = 0;
+            gSpuStrm.irqPos = gSpuStrm.writePos;
             SpuStrm_EnableIRQ();
             gSpuStrm.unk3 = 0;
         }
-        if (gSpuStrm.ch[0].unkC == 0 || gSpuStrm.unk40 == 0) {
+        if (gSpuStrm.ch[0].data == 0 || gSpuStrm.freeBufs == 0) {
             return;
         }
     }

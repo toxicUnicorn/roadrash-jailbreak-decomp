@@ -1,12 +1,12 @@
-// func_80090270 (G): 23 instructions — only registers: r in a1, gGameState in a2 (the other way round in the original).
+// Racers_SetStartOrder (G): 23 instructions — only registers: r in a1, gGameState in a2 (the other way round in the original).
 // Compiles (HitHist is already at the top of ovl_g.c). Checked: declaration order, `numPlayers <= unkAC`, v via if,
 // without l, caching gGameState, h at the start of the loop; permuter — only hacks (2026-10-28)
 // Fields r->hits / r->unk358->hits[numHits - 1] instead of offsets 0x3BC/0x3B2 — worse (33–51), 2026-10-30
-// func_80090270 (G): 23 інструкції — лише регістри: r у a1, gGameState у a2 (в оригіналі навпаки). Компілюється
+// Racers_SetStartOrder (G): 23 інструкції — лише регістри: r у a1, gGameState у a2 (в оригіналі навпаки). Компілюється
 // (HitHist уже вгорі ovl_g.c). Перевірено: порядок оголошень, `numPlayers <= unkAC`, v через if, без l, кеш gGameState,
 // h на початку циклу; permuter — лише хаки (2026-10-28)
 // Поля r->hits / r->unk358->hits[numHits - 1] замість зміщень 0x3BC/0x3B2 — гірше (33–51), 2026-10-30
-void func_80090270(void) {
+void Racers_SetStartOrder(void) {
     RacerList* l = gRacerList;
     s32 n = *l->lastIndex;
     Racer* r = l->first;

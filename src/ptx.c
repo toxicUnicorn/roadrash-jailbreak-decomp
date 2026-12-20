@@ -16,11 +16,11 @@ static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g);
 static s32 sPtxPortBudget; // textures Ptx_PortLoad may still move in this frame / скільки текстур Ptx_PortLoad ще може перемістити в цьому кадрі
 #endif
 
-s32 D_8005AEE4;
-s32 D_8005AEE8;
+s32 gNumVram0Slots;
+s32 gNumVram1Slots;
 
 s32 gPtxCount; // number of occupied gPtxSlots entries / кількість зайнятих записів gPtxSlots
-s32 D_8005AEE0; // entry that always goes first (-1 — none) / запис, що завжди йде першим (-1 — немає)
+s32 gPtxFirst; // entry that always goes first (-1 — none) / запис, що завжди йде першим (-1 — немає)
 void Pools_FreeByKey(s32 id, s32 g);
 
 // Finds in group g the entry with key id: for kind 9 only clears the flags, otherwise frees the entry.
@@ -36,26 +36,26 @@ s32 PtxGrp_Release(s32 id, s32 kind, s32 g) {
 
     for (i = start; i < end; i++) {
         e = &gPtxSlots[i];
-        if (id != e->unk8) {
+        if (id != e->key) {
             continue;
         }
         if (kind == 9) {
-            e->unk4->off[7] = 0;
-            e->unkC &= ~0x56;
+            e->hdr->off[7] = 0;
+            e->flags &= ~0x56;
             continue;
         }
         Pools_FreeByKey(id, g);
-        e->unk4 = 0;
-        e->unk8 = -1;
-        e->unkC = 0;
-        e->unk38 = 0;
+        e->hdr = 0;
+        e->key = -1;
+        e->flags = 0;
+        e->partFlags = 0;
         e->id = -1;
-        e->unk4C = 0;
+        e->ranges = 0;
         for (j = 0; j < 2; j++) {
-            gPtxSlots[i].unk58[j] = -1;
-            gPtxSlots[i].unk50[j] = -1;
-            gPtxSlots[i].unk60[j] = NULL;
-            gPtxSlots[i].unk68[j] = NULL;
+            gPtxSlots[i].texKeys1[j] = -1;
+            gPtxSlots[i].texKeys0[j] = -1;
+            gPtxSlots[i].tex1[j] = NULL;
+            gPtxSlots[i].tex0[j] = NULL;
         }
         gPtxCount--;
         return 1;
@@ -63,12 +63,16 @@ s32 PtxGrp_Release(s32 id, s32 kind, s32 g) {
     return 0;
 }
 
+// Removes the texture of kind 1 with key x from the cache; always 1
+// Прибирає з кешу текстуру виду 1 з ключем x; завжди 1
 s32 TexCache_DropKind1(u32 x, s32 arg) {
     x |= 0x80000000;
     TexCache_Drop(PACK_KEY(x), 1, arg);
     return 1;
 }
 
+// Removes the texture of kind 0 with key x from the cache; always 1
+// Прибирає з кешу текстуру виду 0 з ключем x; завжди 1
 s32 TexCache_DropKind0(u32 x, s32 arg) {
     TexCache_Drop(PACK_KEY(x), 0, arg);
     return 1;
@@ -119,18 +123,18 @@ s32 Ptx_Register(s32 data, u32 id, s32 kind, s32 dataEnd, s32 blkSlot, s32 g) {
                 return 0;
             }
             gPtxSlots[i].id = id;
-            if (gPtxSlots[i].unk8 == -1) {
-                gPtxSlots[i].unk8 = id;
-                gPtxSlots[i].unkC = 0;
-                gPtxSlots[i].unk4C = dataEnd;
+            if (gPtxSlots[i].key == -1) {
+                gPtxSlots[i].key = id;
+                gPtxSlots[i].flags = 0;
+                gPtxSlots[i].ranges = dataEnd;
                 Ptx_InitSlot(&gPtxSlots[i], (s32*)(u32)data, 1);
                 gPtxCount++;
-                Res_RelocateOffsets((PtxRes*)&gPtxSlots[i].unk4, g);
-                gPtxSlots[i].unkC |= 1;
+                Res_RelocateOffsets((PtxRes*)&gPtxSlots[i].hdr, g);
+                gPtxSlots[i].flags |= 1;
                 if (kind == 0) {
-                    gPtxSlots[i].unkC |= 2;
+                    gPtxSlots[i].flags |= 2;
                 } else {
-                    gPtxSlots[i].unk4->off[7] = 0;
+                    gPtxSlots[i].hdr->off[7] = 0;
                 }
                 gPtxSlots[i].unk44 = blkSlot;
             }
@@ -139,14 +143,14 @@ s32 Ptx_Register(s32 data, u32 id, s32 kind, s32 dataEnd, s32 blkSlot, s32 g) {
             if (i == -1) {
                 goto fail; // shared return 0 with the room check: a separate label in the original / спільний return 0 з перевіркою місця: в оригіналі окрема мітка
             }
-            if (gPtxSlots[i].unk4 == NULL) {
+            if (gPtxSlots[i].hdr == NULL) {
                 return 0;
             }
-            if (gPtxSlots[i].unkC & 2) {
+            if (gPtxSlots[i].flags & 2) {
                 return 3;
             }
-            Ptx_SetAux(&gPtxSlots[i].unk4, data);
-            gPtxSlots[i].unkC |= 2;
+            Ptx_SetAux(&gPtxSlots[i].hdr, data);
+            gPtxSlots[i].flags |= 2;
         }
         e = &gPtxSlots[i];
         Ptx_ResolveIds(e, g);
@@ -158,12 +162,16 @@ fail:
     return 0;
 }
 
-s32 func_80032C6C(s32 a, u32 x, s32 c, s32 d, s32 e) {
+// Puts a loaded buffer of kind 1 (bit 0x8000 in the key) into the texture cache
+// Кладе в кеш текстур завантажений буфер виду 1 (біт 0x8000 у ключі)
+s32 TexCache_StoreKind1(s32 a, u32 x, s32 c, s32 d, s32 e) {
     x = PACK_KEY(x);
     return TexCache_StoreBuf(x | 0x8000, a, 1, 0, c, (void*)(u32)d, e);
 }
 
-s32 func_80032CC8(s32 a, u32 x, s32 flag, s32 d, s32 e, s32 f) {
+// Puts a loaded buffer of kind 0 into the texture cache
+// Кладе в кеш текстур завантажений буфер виду 0
+s32 TexCache_StoreKind0(s32 a, u32 x, s32 flag, s32 d, s32 e, s32 f) {
     return TexCache_StoreBuf(PACK_KEY(x), a, 0, flag != 0, d, (void*)(u32)e, f);
 }
 
@@ -175,11 +183,11 @@ s32 TexCache_FindFreeOfKind(s32 kind, s32 g);
 // Оновлює слоти групи g: до 4 записів зі списку з прапорцями 0x22222222 розміщує в таблиці 0,
 // до 6 записів — у таблиці 1, далі заповнює порожні слоти обох таблиць
 s32 PtxGrp_UpdateSlots(s32 g) {
-    extern s32 D_8005B568[2];
+    extern s32 gNumPtxDraw[2];
     s32 i;
     s32 cnt;
     s32 id;
-    Unk36614* v;
+    RouteMover* v;
     s32 k;
     s32 slot;
     s32 idx;
@@ -199,29 +207,29 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     // дальні ділянки дальності промальовування (Ptx_PortAddFarSections) виходять зі списку, поки гра розміщує текстури
     // власних ділянок, тож нічого не завантажують і не тримають потрібної грі VRAM; потім повертаються ті, чиї текстури
     // вже у VRAM або влізають у те, що від неї лишилося
-    for (i = 0; i < D_8005B568[g]; i++) {
-        id = D_800D9B80[g].ids[i];
+    for (i = 0; i < gNumPtxDraw[g]; i++) {
+        id = gPtxDrawIds[g].ids[i];
         if (id != -1 && ((gPtxPortFar[g] >> id) & 1)) {
             farPos[nFar] = i;
             farId[nFar++] = id;
-            D_800D9B80[g].ids[i] = -1;
+            gPtxDrawIds[g].ids[i] = -1;
         }
     }
     // the road surface past the game's four nearest sections (Ptx_CalcVisibility) is set aside the same way, so it
     // holds no VRAM while the four place theirs; it comes back below if its textures are there or fit
     // полотно дороги після чотирьох найближчих ділянок гри (Ptx_CalcVisibility) так само відкладаємо, щоб воно не
     // тримало VRAM, поки чотири розміщують свої текстури; нижче повертається, якщо його текстури вже там або влізають
-    for (i = 0; i < D_8005B568[g]; i++) {
-        id = D_800D9B80[g].ids[i];
-        if (id == -1 || !(gPtxSlots[id].unk38 & 0x22222222)) {
+    for (i = 0; i < gNumPtxDraw[g]; i++) {
+        id = gPtxDrawIds[g].ids[i];
+        if (id == -1 || !(gPtxSlots[id].partFlags & 0x22222222)) {
             continue;
         }
         if (cnt < 4) {
             cnt++;
         } else if (nRoad < 12) {
             roadId[nRoad] = id;
-            roadBits[nRoad++] = gPtxSlots[id].unk38 & 0x22222222;
-            gPtxSlots[id].unk38 &= 0xDDDDDDDD;
+            roadBits[nRoad++] = gPtxSlots[id].partFlags & 0x22222222;
+            gPtxSlots[id].partFlags &= 0xDDDDDDDD;
         }
     }
 #endif
@@ -229,33 +237,33 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     cnt = 0;
     // A check for an empty list whose result is not used: in the original only the first loop entry shows it
     // Перевірка на порожній список, результату якої не використано: в оригіналі її видно лише з входу в перший цикл
-    if (D_8005B568[g] == 0) {
+    if (gNumPtxDraw[g] == 0) {
         k = 0;
     }
-    for (; i < D_8005B568[g]; i++) {
-        id = D_800D9B80[g].ids[i];
-        v = (Unk36614*)&gPtxSlots[id].unk4;
+    for (; i < gNumPtxDraw[g]; i++) {
+        id = gPtxDrawIds[g].ids[i];
+        v = (RouteMover*)&gPtxSlots[id].hdr;
         if (id == -1) {
             continue;
         }
-        if (!(v->unk34 & 0x22222222)) {
+        if (!(v->partFlags & 0x22222222)) {
             continue;
         }
         if (cnt < 4) {
             if (Ptx_EnsureInVram(&gPtxSlots[id], 0, g) == -1) {
-                v->unk34 &= 0xDDDDDDDD;
+                v->partFlags &= 0xDDDDDDDD;
             }
             cnt++;
         } else {
-            v->unk34 &= 0xDDDDDDDD;
+            v->partFlags &= 0xDDDDDDDD;
         }
     }
     cnt = 0;
-    for (i = 0; i < D_8005B568[g]; i++) {
+    for (i = 0; i < gNumPtxDraw[g]; i++) {
         if (cnt < 6) {
-            if (D_800D9B80[g].ids[i] != -1) {
-                if (Ptx_EnsureInVram(&gPtxSlots[D_800D9B80[g].ids[i]], 1, g) == -1) {
-                    D_800D9B80[g].ids[i] = -1;
+            if (gPtxDrawIds[g].ids[i] != -1) {
+                if (Ptx_EnsureInVram(&gPtxSlots[gPtxDrawIds[g].ids[i]], 1, g) == -1) {
+                    gPtxDrawIds[g].ids[i] = -1;
                 }
                 cnt++;
             }
@@ -282,17 +290,17 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     sPtxPortBudget = gGameState->numPlayers == 1 ? 1 : 0;
     for (i = 0; i < nRoad; i++) {
         if (Ptx_PortInVram0(&gPtxSlots[roadId[i]], g) || Ptx_PortLoad(&gPtxSlots[roadId[i]], 0, g)) {
-            gPtxSlots[roadId[i]].unk38 |= roadBits[i];
+            gPtxSlots[roadId[i]].partFlags |= roadBits[i];
         }
     }
     for (i = 0; i < nFar; i++) {
         id = farId[i];
         if (Ptx_PortInVram(&gPtxSlots[id], g) || Ptx_PortLoad(&gPtxSlots[id], 1, g)) {
-            if ((gPtxSlots[id].unk38 & 0x22222222) && !Ptx_PortInVram0(&gPtxSlots[id], g) &&
+            if ((gPtxSlots[id].partFlags & 0x22222222) && !Ptx_PortInVram0(&gPtxSlots[id], g) &&
                 !Ptx_PortLoad(&gPtxSlots[id], 0, g)) {
-                gPtxSlots[id].unk38 &= 0xDDDDDDDD; // its road textures are not in VRAM / текстур дороги немає у VRAM
+                gPtxSlots[id].partFlags &= 0xDDDDDDDD; // its road textures are not in VRAM / текстур дороги немає у VRAM
             }
-            D_800D9B80[g].ids[farPos[i]] = id; // from here on its textures are in use too / відтепер і її текстури використовуються
+            gPtxDrawIds[g].ids[farPos[i]] = id; // from here on its textures are in use too / відтепер і її текстури використовуються
         }
     }
 #endif
@@ -321,16 +329,16 @@ s32 Ptx_EnsureInVram(PtxSlot* e, s32 kind, s32 g) {
     s32 k;
 
     if (kind == 0) {
-        if (!(e->unk38 & 0x22222222)) {
+        if (!(e->partFlags & 0x22222222)) {
             return 1;
         }
-        tbl = D_800D7710[g];
-        n = D_8005AEE4;
-        ids = e->unk50;
+        tbl = gVram0Slots[g];
+        n = gNumVram0Slots;
+        ids = e->texKeys0;
     } else {
-        tbl = D_800D76D0[g];
-        n = D_8005AEE8;
-        ids = e->unk58;
+        tbl = gVram1Slots[g];
+        n = gNumVram1Slots;
+        ids = e->texKeys1;
     }
     i = 0;
     do {
@@ -351,7 +359,7 @@ s32 Ptx_EnsureInVram(PtxSlot* e, s32 kind, s32 g) {
             return -1;
         }
         idx = TexCache_Find(ids[i], g);
-        if (idx == -1 || D_800D9268[idx].buf == NULL || (kind == 0 && D_800D9268[idx].buf2 == NULL)) {
+        if (idx == -1 || gTexCache[idx].buf == NULL || (kind == 0 && gTexCache[idx].buf2 == NULL)) {
             return -1;
         }
         if (tbl[slot].key != -1) {
@@ -370,17 +378,17 @@ s32 Ptx_EnsureInVram(PtxSlot* e, s32 kind, s32 g) {
     return 1;
 }
 
-// Unloads the entries of player pl in D_800D9268 (24) whose range has already been passed in the replay
+// Unloads the entries of player pl in gTexCache (24) whose range has already been passed in the replay
 // (Replay_CmpRangeFor < 0) — the counterpart of Blk_UnloadPassed
-// Вивантажує записи гравця pl у D_800D9268 (24), діапазон яких у повторі вже пройдено (Replay_CmpRangeFor < 0) — пара
+// Вивантажує записи гравця pl у gTexCache (24), діапазон яких у повторі вже пройдено (Replay_CmpRangeFor < 0) — пара
 // до Blk_UnloadPassed
 void TexCache_UnloadPassed(s32 pl) {
-    Unk9268* e = &D_800D9268[pl * 24];
+    TexCacheEnt* e = &gTexCache[pl * 24];
     s32 i;
 
     for (i = 0; i < 24; i++, e++) {
-        if (e->id >= 0 && Replay_CmpRangeFor(e->id, e->unk18, pl) < 0) {
-            if (e->unk4 == 0) {
+        if (e->id >= 0 && Replay_CmpRangeFor(e->id, e->ranges, pl) < 0) {
+            if (e->kind == 0) {
                 TexCache_DropKind0(UNPACK_KEY(e->id), pl);
             } else {
                 TexCache_DropKind1(UNPACK_KEY(e->id), pl);
@@ -389,18 +397,18 @@ void TexCache_UnloadPassed(s32 pl) {
     }
 }
 
-// Searches the 24 entries of group g in D_800D9268 for a free one (unk0 == -1) with unk4 == kind (0 or 1, as
+// Searches the 24 entries of group g in gTexCache for a free one (unk0 == -1) with unk4 == kind (0 or 1, as
 // TexCache_StoreBuf writes); index or -1
-// Шукає серед 24 записів групи g у D_800D9268 вільний (unk0 == -1) з unk4 == kind (0 або 1, як пише TexCache_StoreBuf);
+// Шукає серед 24 записів групи g у gTexCache вільний (unk0 == -1) з unk4 == kind (0 або 1, як пише TexCache_StoreBuf);
 // індекс або -1
 s32 TexCache_FindFreeOfKind(s32 kind, s32 g) {
     s32 i;
-    Unk9268* e;
+    TexCacheEnt* e;
 
     g *= 24;
-    e = &D_800D9268[g];
+    e = &gTexCache[g];
     for (i = g; i < g + 24; i++, e++) {
-        if (e->unk4 == kind && e->unk0 == -1) {
+        if (e->kind == kind && e->vramSlot == -1) {
             return i;
         }
     }
@@ -419,7 +427,7 @@ void PtxGrp_UploadClutsUsing(s32 id, s32 which, s32 row) {
     end = start + 12;
     for (i = start; i < end; i++) {
         for (j = 0; j < 2; j++) {
-            if ((which == 0 && gPtxSlots[i].unk50[j] == id) || (which == 1 && gPtxSlots[i].unk58[j] == id)) {
+            if ((which == 0 && gPtxSlots[i].texKeys0[j] == id) || (which == 1 && gPtxSlots[i].texKeys1[j] == id)) {
                 Ptx_UploadCluts(&gPtxSlots[i], which);
                 break;
             }
@@ -427,7 +435,9 @@ void PtxGrp_UploadClutsUsing(s32 id, s32 which, s32 row) {
     }
 }
 
-void func_800333F4(s32 a, s32 g) {
+// Assigns cache slots to the textures of all 12 sections of group g
+// Призначає слоти кешу текстурам усіх 12 секцій групи g
+void PtxGrp_AssignSlots(s32 a, s32 g) {
     s32 i;
     s32 end = g * 12 + 12;
 
@@ -436,24 +446,24 @@ void func_800333F4(s32 a, s32 g) {
     }
 }
 
-s32 D_8005B568[2];
-u8 func_8003367C(s32 id, s32* list, s32 n, s32 which);
+s32 gNumPtxDraw[2];
+u8 PtxList_UsesKey(s32 id, s32* list, s32 n, s32 which);
 
 // Free slot in table kind of group g: first an empty one (key == -1), then one whose key
-// nobody in list D_800D9B80[g] references; -1 — none
+// nobody in list gPtxDrawIds[g] references; -1 — none
 // Вільний слот у таблиці kind групи g: спершу порожній (key == -1), далі той, на чий key
-// ніхто зі списку D_800D9B80[g] не посилається; -1 — нема
+// ніхто зі списку gPtxDrawIds[g] не посилається; -1 — нема
 s32 VramSlot_FindReusable(s32 kind, s32 g) {
     s32 n;
     VramSlot* p;
     s32 i;
 
     if (kind == 0) {
-        n = D_8005AEE4;
-        p = D_800D7710[g];
+        n = gNumVram0Slots;
+        p = gVram0Slots[g];
     } else {
-        n = D_8005AEE8;
-        p = D_800D76D0[g];
+        n = gNumVram1Slots;
+        p = gVram1Slots[g];
     }
     for (i = 0; i < n; i++) {
         if (p[i].key == -1) {
@@ -461,27 +471,29 @@ s32 VramSlot_FindReusable(s32 kind, s32 g) {
         }
     }
     for (i = 0; i < n; i++) {
-        if (p[i].key != -1 && !func_8003367C(p[i].key, (s32*)&D_800D9B80[g], D_8005B568[g], kind)) {
+        if (p[i].key != -1 && !PtxList_UsesKey(p[i].key, (s32*)&gPtxDrawIds[g], gNumPtxDraw[g], kind)) {
             return i;
         }
     }
     return -1;
 }
 
+// VRAM slot of player g that holds texture key, -1 — none
+// Слот VRAM гравця g із текстурою key, -1 — немає
 s32 VramSlot_FindKey(s32 kind, s32 key, s32 g) {
     s32 n;
     VramSlot* p;
     s32 i;
 
     if (kind == 0) {
-        n = D_8005AEE4;
+        n = gNumVram0Slots;
     } else {
-        n = D_8005AEE8;
+        n = gNumVram1Slots;
     }
     if (kind == 0) {
-        p = D_800D7710[g];
+        p = gVram0Slots[g];
     } else {
-        p = D_800D76D0[g];
+        p = gVram1Slots[g];
     }
     for (i = 0; i < n; i++) {
         if (p[i].key == key) {
@@ -491,13 +503,15 @@ s32 VramSlot_FindKey(s32 kind, s32 key, s32 g) {
     return -1;
 }
 
+// Marks VRAM slot i of player g free
+// Позначає слот VRAM i гравця g вільним
 void VramSlot_Clear(s32 i, s32 kind, s32 g) {
     VramSlot* p;
 
     if (kind == 0) {
-        p = D_800D7710[g];
+        p = gVram0Slots[g];
     } else {
-        p = D_800D76D0[g];
+        p = gVram1Slots[g];
     }
     if (i >= 0) {
         p[i].key = -1;
@@ -506,7 +520,7 @@ void VramSlot_Clear(s32 i, s32 kind, s32 g) {
 
 // 1 if some entry of list list[n] references id (which 0: unk50 with flags unk38, 1: unk58)
 // 1, якщо якийсь запис зі списку list[n] посилається на id (which 0: unk50 з прапорцями unk38, 1: unk58)
-u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
+u8 PtxList_UsesKey(s32 id, s32* list, s32 n, s32 which) {
     s32 i;
     s32 j;
 
@@ -518,7 +532,7 @@ u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
             }
 #endif
             for (j = 0; j < 2; j++) {
-                if (id == gPtxSlots[list[i]].unk50[j] && (gPtxSlots[list[i]].unk38 & 0x22222222)) {
+                if (id == gPtxSlots[list[i]].texKeys0[j] && (gPtxSlots[list[i]].partFlags & 0x22222222)) {
                     return 1;
                 }
             }
@@ -531,7 +545,7 @@ u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
             }
 #endif
             for (j = 0; j < 2; j++) {
-                if (id == gPtxSlots[list[i]].unk58[j]) {
+                if (id == gPtxSlots[list[i]].texKeys1[j]) {
                     return 1;
                 }
             }
@@ -540,16 +554,16 @@ u8 func_8003367C(s32 id, s32* list, s32 n, s32 which) {
     return 0;
 }
 
-void TexCache_Save(s32 k, u32 key, Unk34* buf, Unk34* buf2, s32 g);
+void TexCache_Save(s32 k, u32 key, SunPixels* buf, SunPixels* buf2, s32 g);
 void TexCache_FreeSlot(s32 k, u32 key, s32 g);
 s32 Blk_AllocBlockPair(u8* P32* a, u8* P32* b, s32* c, s32* d, s32 g);
 s32 Blk_AllocBlock(u8* P32* buf, s32* id, s32 c);
 
-// Frees slot k of group g of the texture cache (type 0 — D_800D7710, 1 — D_800D76D0): saves the VRAM area
-// into an allocated buffer and records it in D_800D9268[slot]; if there is no buffer, unloads the texture.
+// Frees slot k of group g of the texture cache (type 0 — gVram0Slots, 1 — gVram1Slots): saves the VRAM area
+// into an allocated buffer and records it in gTexCache[slot]; if there is no buffer, unloads the texture.
 // 1 — the slot is free, -1 — the texture was unloaded
-// Звільняє слот k групи g кешу текстур (type 0 — D_800D7710, 1 — D_800D76D0): зберігає область VRAM
-// у виділений буфер і записує його в D_800D9268[slot]; якщо буфера немає, вивантажує текстуру.
+// Звільняє слот k групи g кешу текстур (type 0 — gVram0Slots, 1 — gVram1Slots): зберігає область VRAM
+// у виділений буфер і записує його в gTexCache[slot]; якщо буфера немає, вивантажує текстуру.
 // 1 — слот вільний, -1 — текстуру вивантажено
 s32 TexCache_Evict(s32 k, s32 type, s32 slot, s32 g) {
     u8* P32 a;
@@ -559,49 +573,49 @@ s32 TexCache_Evict(s32 k, s32 type, s32 slot, s32 g) {
     s32 ok;
 
     if (type == 0) {
-        if (D_800D7710[g][k].key == -1) {
+        if (gVram0Slots[g][k].key == -1) {
             return 1;
         }
-        PtxGrp_UploadClutsUsing(D_800D7710[g][k].key, 0, g);
+        PtxGrp_UploadClutsUsing(gVram0Slots[g][k].key, 0, g);
         ok = Blk_AllocBlockPair(&a, &b, &c, &d, g);
-        D_800D9268[slot].unk0 = -1;
+        gTexCache[slot].vramSlot = -1;
         if (ok == 0) {
             if (gGameState->numPlayers == 2) {
-                D_800D7710[0][2].key = D_800D7710[g][k].key;
-                TexCache_FreeSlot(k, D_800D7710[g][k].key, g);
+                gVram0Slots[0][2].key = gVram0Slots[g][k].key;
+                TexCache_FreeSlot(k, gVram0Slots[g][k].key, g);
                 return -1;
             }
-            func_80030CB8(D_800D9268[TexCache_Find(D_800D7710[g][k].key, g)].unk14, g);
-            TexCache_Drop(D_800D7710[g][k].key, 0, g);
+            Blk_OnTexEvicted(gTexCache[TexCache_Find(gVram0Slots[g][k].key, g)].block, g);
+            TexCache_Drop(gVram0Slots[g][k].key, 0, g);
             return -1;
         }
-        TexCache_Save(k, D_800D7710[g][k].key, (Unk34*)a, (Unk34*)b, g);
-        D_800D7710[g][k].key = -1;
-        D_800D9268[slot].buf2 = (u8*)b;
-        D_800D9268[slot].buf = (u8*)a;
-        func_80030B7C(c, d);
+        TexCache_Save(k, gVram0Slots[g][k].key, (SunPixels*)a, (SunPixels*)b, g);
+        gVram0Slots[g][k].key = -1;
+        gTexCache[slot].buf2 = (u8*)b;
+        gTexCache[slot].buf = (u8*)a;
+        BlkSlot_RestoreKeys(c, d);
         return 1;
     } else {
-        if (D_800D76D0[g][k].key == -1) {
+        if (gVram1Slots[g][k].key == -1) {
             return 1;
         }
-        PtxGrp_UploadClutsUsing(D_800D76D0[g][k].key, 1, g);
+        PtxGrp_UploadClutsUsing(gVram1Slots[g][k].key, 1, g);
         ok = Blk_AllocBlock(&a, &c, g);
-        D_800D9268[slot].unk0 = -1;
+        gTexCache[slot].vramSlot = -1;
         if (ok == 0) {
             if (gGameState->numPlayers == 2) {
-                D_800D7710[0][2].key = D_800D76D0[g][k].key;
-                TexCache_FreeSlot(k, D_800D76D0[g][k].key, g);
+                gVram0Slots[0][2].key = gVram1Slots[g][k].key;
+                TexCache_FreeSlot(k, gVram1Slots[g][k].key, g);
                 return -1;
             }
-            func_80030CB8(D_800D9268[TexCache_Find(D_800D76D0[g][k].key, g)].unk14, g);
-            TexCache_Drop(D_800D76D0[g][k].key, type, g);
+            Blk_OnTexEvicted(gTexCache[TexCache_Find(gVram1Slots[g][k].key, g)].block, g);
+            TexCache_Drop(gVram1Slots[g][k].key, type, g);
             return -1;
         }
-        TexCache_Save(k, D_800D76D0[g][k].key, (Unk34*)a, NULL, g);
-        D_800D76D0[g][k].key = -1;
-        D_800D9268[slot].buf = (u8*)a;
-        func_80030C8C(c);
+        TexCache_Save(k, gVram1Slots[g][k].key, (SunPixels*)a, NULL, g);
+        gVram1Slots[g][k].key = -1;
+        gTexCache[slot].buf = (u8*)a;
+        BlkSlot_RestoreKey(c);
     }
     return 1;
 }
@@ -609,10 +623,10 @@ s32 TexCache_Evict(s32 k, s32 type, s32 slot, s32 g) {
 s32 Blk_AllocBlockPair(u8* P32* a, u8* P32* b, s32* c, s32* d, s32 g);
 s32 Blk_AllocBlock(u8* P32* buf, s32* id, s32 c);
 
-// Frees the deferred slot D_800D7710[0][2] (kind 0 — via Blk_AllocBlockPair, 1 — via Blk_AllocBlock): saves the texture
-// into a buffer and records it in D_800D9268; -1 — no entry or buffer, 1 — done
-// Звільняє відкладений слот D_800D7710[0][2] (kind 0 — через Blk_AllocBlockPair, 1 — через Blk_AllocBlock): зберігає
-// текстуру в буфер і записує його в D_800D9268; -1 — немає запису або буфера, 1 — готово
+// Frees the deferred slot gVram0Slots[0][2] (kind 0 — via Blk_AllocBlockPair, 1 — via Blk_AllocBlock): saves the
+// texture into a buffer and records it in gTexCache; -1 — no entry or buffer, 1 — done
+// Звільняє відкладений слот gVram0Slots[0][2] (kind 0 — через Blk_AllocBlockPair, 1 — через Blk_AllocBlock): зберігає
+// текстуру в буфер і записує його в gTexCache; -1 — немає запису або буфера, 1 — готово
 s32 TexCache_EvictPending(s32 kind, s32 g) {
     u8* P32 a;
     u8* P32 b;
@@ -620,34 +634,34 @@ s32 TexCache_EvictPending(s32 kind, s32 g) {
     s32 d;
     s32 slot;
 
-    slot = TexCache_Find(D_800D7710[0][2].key, g);
+    slot = TexCache_Find(gVram0Slots[0][2].key, g);
     if (slot < 0) {
         return -1;
     }
     if (kind == 0) {
-        if (D_800D7710[0][2].key == -1) {
+        if (gVram0Slots[0][2].key == -1) {
             return 1;
         }
         if (Blk_AllocBlockPair(&a, &b, &c, &d, g) == 0) {
             return -1;
         }
-        TexCache_Save(4, D_800D7710[0][2].key, (Unk34*)a, (Unk34*)b, 0);
-        D_800D7710[0][2].key = -1;
-        D_800D9268[slot].unk0 = -1;
-        D_800D9268[slot].buf2 = (u8*)b;
-        D_800D9268[slot].buf = (u8*)a;
-        func_80030B7C(c, d);
+        TexCache_Save(4, gVram0Slots[0][2].key, (SunPixels*)a, (SunPixels*)b, 0);
+        gVram0Slots[0][2].key = -1;
+        gTexCache[slot].vramSlot = -1;
+        gTexCache[slot].buf2 = (u8*)b;
+        gTexCache[slot].buf = (u8*)a;
+        BlkSlot_RestoreKeys(c, d);
         return 1;
     } else {
-        if (D_800D7710[0][2].key == -1) {
+        if (gVram0Slots[0][2].key == -1) {
             return 1;
         }
         if (Blk_AllocBlock(&a, &c, g) != 0) {
-            TexCache_Save(4, D_800D7710[0][2].key, (Unk34*)a, NULL, 0);
-            D_800D7710[0][2].key = -1;
-            D_800D9268[slot].unk0 = -1;
-            D_800D9268[slot].buf = (u8*)a;
-            func_80030C8C(c);
+            TexCache_Save(4, gVram0Slots[0][2].key, (SunPixels*)a, NULL, 0);
+            gVram0Slots[0][2].key = -1;
+            gTexCache[slot].vramSlot = -1;
+            gTexCache[slot].buf = (u8*)a;
+            BlkSlot_RestoreKey(c);
         } else {
             return -1;
         }
@@ -655,7 +669,7 @@ s32 TexCache_EvictPending(s32 kind, s32 g) {
     return 1;
 }
 
-extern u32 D_800D8768[]; // by the number in the slot's low 5 bits — id (for kind 1 — two per word) / за номером у молодших 5 бітах слота — id (для kind 1 — по два на слово)
+extern u32 gVramSlotIds[]; // by the number in the slot's low 5 bits — id (for kind 1 — two per word) / за номером у молодших 5 бітах слота — id (для kind 1 — по два на слово)
 void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g);
 
 // Moves loaded resource idx into VRAM slot slot of table kind of group g, frees the buffers
@@ -663,7 +677,7 @@ void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g);
 // Переносить завантажений ресурс idx у VRAM-слот slot таблиці kind групи g, звільняє буфери
 // й оновлює таблиці; завжди 1
 s32 Ptx_UploadToSlot(s32 slot, s32 idx, s32 kind, s32 g) {
-    Unk9268* e = &D_800D9268[idx];
+    TexCacheEnt* e = &gTexCache[idx];
 
     if (e->buf != NULL) {
         if (e->buf2 != NULL && kind == 0) {
@@ -672,26 +686,26 @@ s32 Ptx_UploadToSlot(s32 slot, s32 idx, s32 kind, s32 g) {
             Blk_ReleaseByBuf(e->buf2);
             e->buf = NULL;
             e->buf2 = NULL;
-            e->unk0 = slot;
-            D_800D8768[(D_800D7710[0] + slot + g * 3)->val & 0x1F] = e->id;
-            (D_800D7710[0] + slot + g * 3)->key = e->id;
-            func_800333F4(0, g);
+            e->vramSlot = slot;
+            gVramSlotIds[(gVram0Slots[0] + slot + g * 3)->val & 0x1F] = e->id;
+            (gVram0Slots[0] + slot + g * 3)->key = e->id;
+            PtxGrp_AssignSlots(0, g);
         } else if (e->buf != NULL && kind == 1) {
             TexCache_Restore(slot, e->id, (u32*)e->buf, (u32*)e->buf2, g);
             Blk_ReleaseByBuf(e->buf);
             e->buf = NULL;
             e->buf2 = NULL;
-            e->unk0 = slot;
+            e->vramSlot = slot;
             if (slot & 1) {
-                D_800D8768[(D_800D76D0[0] + slot)[g * 4].val & 0x1F] =
-                    (D_800D8768[(D_800D76D0[0] + slot)[g * 4].val & 0x1F] & 0xFFFF0000) | e->id;
+                gVramSlotIds[(gVram1Slots[0] + slot)[g * 4].val & 0x1F] =
+                    (gVramSlotIds[(gVram1Slots[0] + slot)[g * 4].val & 0x1F] & 0xFFFF0000) | e->id;
             } else {
-                D_800D8768[(D_800D76D0[0] + slot)[g * 4].val & 0x1F] =
-                    (u16)D_800D8768[(D_800D76D0[0] + slot)[g * 4].val & 0x1F] | (e->id << 16);
-                (D_800D76D0[0] + slot)[g * 4].val |= 0x800;
+                gVramSlotIds[(gVram1Slots[0] + slot)[g * 4].val & 0x1F] =
+                    (u16)gVramSlotIds[(gVram1Slots[0] + slot)[g * 4].val & 0x1F] | (e->id << 16);
+                (gVram1Slots[0] + slot)[g * 4].val |= 0x800;
             }
-            D_800D76D0[g][slot].key = e->id;
-            func_800333F4(1, g);
+            gVram1Slots[g][slot].key = e->id;
+            PtxGrp_AssignSlots(1, g);
         }
     }
     return 1;
@@ -730,19 +744,25 @@ void Pairs_SortDesc3(s32* a, s32* b) {
     }
 }
 
-void func_80033E5C(Unk33EA0* unused, u16* p) {
+// Clears the low 4 bits of the second half-word of p, if any is set
+// Обнуляє молодші 4 біти другого півслова p, якщо бодай один встановлено
+void PtxPrim_ClearLowUv(PtxSlotTail* unused, u16* p) {
     if (p[1] & 0xF) {
         p[1] &= 0xF0;
     }
 }
 
-void func_80033E7C(Unk33EA0* unused, u8* p) {
+// Cannot change anything: a 4-bit number is never 16 or more
+// Нічого не змінює: 4-бітне число ніколи не сягає 16
+void PtxPrim_ClampCell(PtxSlotTail* unused, u8* p) {
     if ((*p >> 4) >= 16) {
         *p |= 0xF0;
     }
 }
 
-s32 func_80033EA0(Unk33EA0* a, u8* p, s8* c) {
+// Repacks the cell number in the high bits of *p for the cache page; 1 — the stub cell 30
+// Перепаковує номер клітинки у старших бітах *p під сторінку кешу; 1 — клітинка-заглушка 30
+s32 PtxPrim_PackCell(PtxSlotTail* a, u8* p, s8* c) {
     s32 r = 0;
     s32 v;
 
@@ -770,9 +790,9 @@ typedef struct {
     /* 0x2 */ u16 to;
     /* 0x4 */ u8 pad4[4];
     /* 0x8 */ u8 dv;
-} Unk6160;
+} DummyClut;
 
-extern Unk6160 D_800D6160;
+extern DummyClut gStubTex;
 
 // Resource primitive group (0xC bytes): count of triangles and quads
 // Група примітивів ресурсу (0xC байт): кількість трикутників і чотирикутників
@@ -782,74 +802,74 @@ typedef struct {
     /* 0x8 */ s32 n4;
 } PtxGrp;
 
-extern TexGrid D_80053254[][22];
+extern TexGrid gTexLayouts[][22];
 
 u16 GetClut(s32 x, s32 y);
 
-// Stub palette D_800D6160 for texture t: offset dv, clut from and the coordinates of cell t->cell in
+// Stub palette gStubTex for texture t: offset dv, clut from and the coordinates of cell t->cell in
 // the grid of group 8
-// Палітра-заглушка D_800D6160 для текстури t: зсув dv, clut from і координати клітинки t->cell у
+// Палітра-заглушка gStubTex для текстури t: зсув dv, clut from і координати клітинки t->cell у
 // сітці групи 8
 static inline void PtxTex_SetDummy(PtxTex* t) {
     s32 k;
 
-    t->dv = D_800D6160.dv;
-    t->clut = D_800D6160.from;
+    t->dv = gStubTex.dv;
+    t->clut = gStubTex.from;
     k = gGameState->numPlayers - 1;
     t->uv = GetClut(((gVramLayout[k].slot[8].page & 0xF) << 6) +
-                        (D_80053254[k][8].x + t->cell % D_80053254[k][8].cols * D_80053254[k][8].w),
-                    ((gVramLayout[k].slot[8].page & 0x10) << 4) + (D_80053254[k][8].y + t->cell / D_80053254[k][8].cols));
+                        (gTexLayouts[k][8].x + t->cell % gTexLayouts[k][8].cols * gTexLayouts[k][8].w),
+                    ((gVramLayout[k].slot[8].page & 0x10) << 4) + (gTexLayouts[k][8].y + t->cell / gTexLayouts[k][8].cols));
 }
 
 // Assigns cache slots to the textures of resource e's primitives (once, flags 4 and 8 in unkC): which == 0 — off[7]
 // (groups of the second kind) by id unk50/unk68, otherwise off[6] (all groups) by unk58/unk60. Primitives of kind 30
-// take stub palette D_800D6160 and a cell of group 8
+// take stub palette gStubTex and a cell of group 8
 // Призначає текстурам примітивів ресурсу e слоти кешу (один раз, прапорці 4 і 8 у unkC):
 // which == 0 — off[7] (групи другого виду) за id unk50/unk68, інакше off[6] (усі групи) за unk58/unk60. Примітиви виду
-// 30 беруть палітру-заглушку D_800D6160 і клітинку групи 8
+// 30 беруть палітру-заглушку gStubTex і клітинку групи 8
 void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
     PtxTex t;
     s32 thr[4];
-    Unk9268* P32 tbl[4];
-    Unk33EA0* a;
+    TexCacheEnt* P32 tbl[4];
+    PtxSlotTail* a;
     s32 k;
     u8* p;
     s32 i;
     s32 n;
 
-    if (e->id == -1 && e->unk8 == -1) {
+    if (e->id == -1 && e->key == -1) {
         return;
     }
-    a = (Unk33EA0*)&e->unk4;
-    if (!(e->unkC & 0x10) && (e->unkC & 3)) {
-        e->unkC |= 0x10;
+    a = (PtxSlotTail*)&e->hdr;
+    if (!(e->flags & 0x10) && (e->flags & 3)) {
+        e->flags |= 0x10;
     }
     if (which == 0) {
-        if (e->unkC & 4) {
+        if (e->flags & 4) {
             return;
         }
-        if (e->unk68[0] == NULL || e->unk68[0]->unk0 < 0) {
+        if (e->tex0[0] == NULL || e->tex0[0]->vramSlot < 0) {
             return;
         }
-        if (e->unk68[1] == NULL) {
-            if (e->unk50[1] != -1) {
+        if (e->tex0[1] == NULL) {
+            if (e->texKeys0[1] != -1) {
                 return;
             }
-        } else if (e->unk68[1]->unk0 < 0) {
+        } else if (e->tex0[1]->vramSlot < 0) {
             return;
         }
         if (a->hdr->off[7] == 0) {
             return;
         }
         for (n = 0; n < 2; n++) {
-            tbl[n] = e->unk68[n];
-            thr[n] = e->unk50[n];
+            tbl[n] = e->tex0[n];
+            thr[n] = e->texKeys0[n];
         }
         thr[2] = -1;
         Pairs_SortDesc3(thr, (s32*)tbl);
-        e->unkC |= 4;
+        e->flags |= 4;
         p = (u8*)(u32)a->hdr->off[7];
-        for (i = a->hdr->unk4 + a->hdr->unk6; i < a->hdr->unk4 + a->hdr->unk6 * 2; i++) {
+        for (i = a->hdr->numFixed + a->hdr->numParts; i < a->hdr->numFixed + a->hdr->numParts * 2; i++) {
             for (n = ((PtxGrp*)(u32)a->hdr->off[2])[i].n3; n > 0; n--, p += 0x14) {
                 t.key = *(u16*)(p + 0xA);
                 k = (t.key >> 10) & 0x1F;
@@ -865,8 +885,8 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
                 *(u16*)(p + 0xA) = t.clut;
                 *(u16*)(p + 6) = t.uv;
                 *(u16*)(p + 6) = t.uv;
-                func_80033E7C((Unk33EA0*)&e->unk4, p);
-                func_80033E5C((Unk33EA0*)&e->unk4, (u16*)p);
+                PtxPrim_ClampCell((PtxSlotTail*)&e->hdr, p);
+                PtxPrim_ClearLowUv((PtxSlotTail*)&e->hdr, (u16*)p);
             }
             for (n = ((PtxGrp*)(u32)a->hdr->off[2])[i].n4; n > 0; n--, p += 0x18) {
                 t.key = *(u16*)(p + 0xA);
@@ -883,33 +903,33 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
                 }
                 *(u16*)(p + 0xA) = t.clut;
                 *(u16*)(p + 6) = t.uv;
-                func_80033E7C((Unk33EA0*)&e->unk4, p);
-                func_80033E5C((Unk33EA0*)&e->unk4, (u16*)p);
+                PtxPrim_ClampCell((PtxSlotTail*)&e->hdr, p);
+                PtxPrim_ClearLowUv((PtxSlotTail*)&e->hdr, (u16*)p);
             }
         }
     } else {
-        if (e->unkC & 8) {
+        if (e->flags & 8) {
             return;
         }
-        if (e->unk60[0] == NULL || e->unk60[0]->unk0 < 0) {
+        if (e->tex1[0] == NULL || e->tex1[0]->vramSlot < 0) {
             return;
         }
-        if (e->unk60[1] == NULL) {
-            if (e->unk58[1] != -1) {
+        if (e->tex1[1] == NULL) {
+            if (e->texKeys1[1] != -1) {
                 return;
             }
-        } else if (e->unk60[1]->unk0 < 0) {
+        } else if (e->tex1[1]->vramSlot < 0) {
             return;
         }
         for (n = 0; n < 2; n++) {
-            tbl[n] = e->unk60[n];
-            thr[n] = e->unk58[n];
+            tbl[n] = e->tex1[n];
+            thr[n] = e->texKeys1[n];
         }
         thr[2] = -1;
         Pairs_SortDesc3(thr, (s32*)tbl);
-        e->unkC |= 8;
+        e->flags |= 8;
         p = (u8*)(u32)a->hdr->off[6];
-        for (i = 0; i < a->hdr->unk4 + a->hdr->unk6; i++) {
+        for (i = 0; i < a->hdr->numFixed + a->hdr->numParts; i++) {
             for (n = ((PtxGrp*)(u32)a->hdr->off[2])[i].n3; n > 0; p += 0x14, n--) {
                 t.key = *(u16*)(p + 0xA);
                 k = (t.key >> 10) & 0x1F;
@@ -921,7 +941,7 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
                 }
                 *(u16*)(p + 0xA) = t.clut;
                 *(u16*)(p + 6) = t.uv;
-                if (func_80033EA0((Unk33EA0*)&e->unk4, p, (s8*)&t)) {
+                if (PtxPrim_PackCell((PtxSlotTail*)&e->hdr, p, (s8*)&t)) {
                     p[5] += t.dv;
                     p[9] += t.dv;
                     p[0xD] += t.dv;
@@ -938,7 +958,7 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
                 }
                 *(u16*)(p + 0xA) = t.clut;
                 *(u16*)(p + 6) = t.uv;
-                if (func_80033EA0((Unk33EA0*)&e->unk4, p, (s8*)&t)) {
+                if (PtxPrim_PackCell((PtxSlotTail*)&e->hdr, p, (s8*)&t)) {
                     p[5] += t.dv;
                     p[9] += t.dv;
                     p[0xD] += t.dv;
@@ -946,15 +966,15 @@ void Ptx_AssignSlots(PtxSlot* e, s32 which, s32 g) {
                 }
             }
         }
-        e->unkC |= 0x20;
+        e->flags |= 0x20;
         a->flags |= 0x40;
     }
 }
 
-// Moves the palettes of resource e's textured primitives into new slots (D_800D8768) once
+// Moves the palettes of resource e's textured primitives into new slots (gVramSlotIds) once
 // (flags 4 and 8 in unkC): which == 0 — off[7] (groups of the second kind), otherwise off[6] (all groups,
 // with page recalculation; at the end also clears flag 0x40)
-// Переносить палітри текстурованих примітивів ресурсу e у нові слоти (D_800D8768) один раз
+// Переносить палітри текстурованих примітивів ресурсу e у нові слоти (gVramSlotIds) один раз
 // (прапорці 4 і 8 у unkC): which == 0 — off[7] (групи другого виду), інакше off[6] (усі групи,
 // з перерахунком сторінки; наприкінці знімає й прапорець 0x40)
 void Ptx_UploadCluts(PtxSlot* e, s32 which) {
@@ -963,40 +983,40 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
     u32 c;
     PtxItem* item;
 
-    if (e->unk8 == -1 || e->unk4 == NULL) {
+    if (e->key == -1 || e->hdr == NULL) {
         return;
     }
-    item = (PtxItem*)&e->unk4;
+    item = (PtxItem*)&e->hdr;
     if (which == 0) {
         s32 g;
 
-        if (item->hdr->off[7] == 0 || !(e->unkC & 4)) {
+        if (item->hdr->off[7] == 0 || !(e->flags & 4)) {
             return;
         }
-        e->unkC &= ~4;
+        e->flags &= ~4;
         p = (u8*)(u32)item->hdr->off[7];
-        for (g = item->hdr->unk4 + item->hdr->unk6; g < item->hdr->unk4 + item->hdr->unk6 * 2; g++) {
+        for (g = item->hdr->numFixed + item->hdr->numParts; g < item->hdr->numFixed + item->hdr->numParts * 2; g++) {
             for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n3; n > 0; p += 0x14, n--) {
                 c = *(u16*)(p + 0xA);
-                if (c != D_800D6160.from) {
-                    *(u16*)(p + 0xA) = D_800D8768[c & 0x1F];
+                if (c != gStubTex.from) {
+                    *(u16*)(p + 0xA) = gVramSlotIds[c & 0x1F];
                 } else {
-                    *(u16*)(p + 0xA) = D_800D6160.to;
-                    p[5] -= D_800D6160.dv;
-                    p[9] -= D_800D6160.dv;
-                    p[0xD] -= D_800D6160.dv;
+                    *(u16*)(p + 0xA) = gStubTex.to;
+                    p[5] -= gStubTex.dv;
+                    p[9] -= gStubTex.dv;
+                    p[0xD] -= gStubTex.dv;
                 }
             }
             for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n4; n > 0; p += 0x18, n--) {
                 c = *(u16*)(p + 0xA);
-                if (c != D_800D6160.from) {
-                    *(u16*)(p + 0xA) = D_800D8768[c & 0x1F];
+                if (c != gStubTex.from) {
+                    *(u16*)(p + 0xA) = gVramSlotIds[c & 0x1F];
                 } else {
-                    *(u16*)(p + 0xA) = D_800D6160.to;
-                    p[5] -= D_800D6160.dv;
-                    p[9] -= D_800D6160.dv;
-                    p[0xD] -= D_800D6160.dv;
-                    p[0xF] -= D_800D6160.dv;
+                    *(u16*)(p + 0xA) = gStubTex.to;
+                    p[5] -= gStubTex.dv;
+                    p[9] -= gStubTex.dv;
+                    p[0xD] -= gStubTex.dv;
+                    p[0xF] -= gStubTex.dv;
                 }
             }
         }
@@ -1005,16 +1025,16 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
         u32 h;
         u32 v;
 
-        if (item->hdr->off[6] == 0 || !(e->unkC & 8)) {
+        if (item->hdr->off[6] == 0 || !(e->flags & 8)) {
             return;
         }
-        e->unkC &= ~8;
+        e->flags &= ~8;
         p = (u8*)(u32)item->hdr->off[6];
-        for (g = 0; g < item->hdr->unk4 + item->hdr->unk6; g++) {
+        for (g = 0; g < item->hdr->numFixed + item->hdr->numParts; g++) {
             for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n3; n > 0; p += 0x14, n--) {
                 c = *(u16*)(p + 0xA);
-                if (c != D_800D6160.from) {
-                    *(u16*)(p + 0xA) = D_800D8768[c & 0x1F] >> ((c & 0x800) >> 7);
+                if (c != gStubTex.from) {
+                    *(u16*)(p + 0xA) = gVramSlotIds[c & 0x1F] >> ((c & 0x800) >> 7);
                     c = p[0];
                     h = c >> 3;
                     if (h >= 15) {
@@ -1030,13 +1050,13 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
                     p[9] &= 0x7F;
                     p[0xD] &= 0x7F;
                 } else {
-                    *(u16*)(p + 0xA) = D_800D6160.to;
+                    *(u16*)(p + 0xA) = gStubTex.to;
                 }
             }
             for (n = ((PtxGrp*)(u32)item->hdr->off[2])[g].n4; n > 0; p += 0x18, n--) {
                 c = *(u16*)(p + 0xA);
-                if (c != D_800D6160.from) {
-                    *(u16*)(p + 0xA) = D_800D8768[c & 0x1F] >> ((c & 0x800) >> 7);
+                if (c != gStubTex.from) {
+                    *(u16*)(p + 0xA) = gVramSlotIds[c & 0x1F] >> ((c & 0x800) >> 7);
                     c = p[0];
                     h = c >> 3;
                     if (h >= 15) {
@@ -1053,7 +1073,7 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
                     p[0xD] &= 0x7F;
                     p[0xF] &= 0x7F;
                 } else {
-                    *(u16*)(p + 0xA) = D_800D6160.to;
+                    *(u16*)(p + 0xA) = gStubTex.to;
                 }
             }
         }
@@ -1062,75 +1082,77 @@ void Ptx_UploadCluts(PtxSlot* e, s32 which) {
 }
 
 
+// Removes texture key from the cache and from the sections that use it; -1 — it was not there
+// Прибирає текстуру key з кешу та із секцій, що її використовують; -1 — її там не було
 s32 TexCache_Drop(u32 key, s32 mode, s32 arg) {
     s32 i = TexCache_Find(key, arg);
-    Unk9268* t;
+    TexCacheEnt* t;
 
     if (i == -1) {
         return -1;
     }
     Ptx_DropKey(key, arg);
-    t = D_800D9268;
-    VramSlot_Clear(t[i].unk0, t[i].unk4, arg);
+    t = gTexCache;
+    VramSlot_Clear(t[i].vramSlot, t[i].kind, arg);
     t[i].id = -1;
     t[i].buf = NULL;
     t[i].buf2 = NULL;
-    t[i].unk0 = -1;
-    t[i].unk14 = -1;
-    Mem_Set32(t[i].unk18, -1, sizeof(t[i].unk18));
+    t[i].vramSlot = -1;
+    t[i].block = -1;
+    Mem_Set32(t[i].ranges, -1, sizeof(t[i].ranges));
     return 1;
 }
 
-void Ptx_BindWaiting(Unk9268* o, s32 which, s32 row);
+void Ptx_BindWaiting(TexCacheEnt* o, s32 which, s32 row);
 
-// Stores buffer buf of resource key in table D_800D9268 of group g (the entry with this key, or a free one if there is
+// Stores buffer buf of resource key in table gTexCache of group g (the entry with this key, or a free one if there is
 // none): kind 0 — one half of a buffer pair (half says which), kind 1 — a whole buffer. Once the resource is complete
 // (both halves, or kind 1) and not yet in a VRAM slot (VramSlot_FindKey), uploads it into a free slot.
 // 3 — this buffer is already stored or the entry is taken, 1 — done
-// Записує буфер buf ресурсу key в таблицю D_800D9268 групи g (запис із цим ключем або вільний, якщо такого немає):
+// Записує буфер buf ресурсу key в таблицю gTexCache групи g (запис із цим ключем або вільний, якщо такого немає):
 // kind 0 — одна половина пари буферів (half — котра), kind 1 — цілий буфер. Коли ресурс повний (обидві половини або
 // kind 1) і його ще немає у VRAM-слоті (VramSlot_FindKey), завантажує його у вільний слот.
 // 3 — цей буфер уже записано або запис зайнятий, 1 — готово
 s32 TexCache_StoreBuf(u32 key, s32 buf, s32 kind, s32 half, s32 x, void* src, s32 g) {
     s32 i;
     s32 j;
-    Unk9268* e;
+    TexCacheEnt* e;
 
     i = TexCache_Find(key, g);
     if (i == -1) {
         i = TexCache_Find(-1, g);
     } else {
         if (kind == 0) {
-            if ((half == 0 && D_800D9268[i].buf != NULL) || (half == 1 && D_800D9268[i].buf2 != NULL)) {
+            if ((half == 0 && gTexCache[i].buf != NULL) || (half == 1 && gTexCache[i].buf2 != NULL)) {
                 return 3;
             }
         }
-        if (kind == 1 && D_800D9268[i].buf != NULL) {
+        if (kind == 1 && gTexCache[i].buf != NULL) {
             return 3;
         }
-        if (D_800D9268[i].unk0 != -1) {
+        if (gTexCache[i].vramSlot != -1) {
             return 3;
         }
     }
-    e = &D_800D9268[i];
+    e = &gTexCache[i];
     if (kind == 0) {
         e->id = key;
-        e->unk4 = 0;
+        e->kind = 0;
         if (half == 0) {
             e->buf = (u8*)(u32)buf;
         } else {
             e->buf2 = (u8*)(u32)buf;
         }
-        e->unk14 = x;
+        e->block = x;
     } else {
         e->id = key;
         e->buf = (u8*)(u32)buf;
-        e->unk4 = kind;
-        e->unk14 = x;
+        e->kind = kind;
+        e->block = x;
     }
-    Mem_Copy32(e->unk18, src, 0x18);
+    Mem_Copy32(e->ranges, src, 0x18);
     Ptx_BindWaiting(e, kind, g);
-    if ((kind == 0 && D_800D9268[i].buf != NULL && D_800D9268[i].buf2 != NULL) || kind == 1) {
+    if ((kind == 0 && gTexCache[i].buf != NULL && gTexCache[i].buf2 != NULL) || kind == 1) {
         if (VramSlot_FindKey(kind, key, g) < 0) {
             j = VramSlot_FindKey(kind, -1, g);
             if (j != -1) {
@@ -1224,7 +1246,7 @@ s32 PtxItem_Cull(void* o, s16* data, s32 n, s32 pl) {
 // ближче за площину, біти 1/0 — за межами по x (із запасом 21/16 і без нього).
 // 0 — усі вершини поза кадром, 2 — усі в кадрі, 1 — частково
 // g is not read / g не читається
-s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) {
+s32 PtxPart_Transform(RouteMover* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g) {
     s32 flag;
     s32 cand = 7;
     s32 cor = 0;
@@ -1293,7 +1315,7 @@ s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* 
 
 // out = (m · v) >> 12 for s32 vector v and s16 matrix m (gte_asm.s, in software, without the GTE)
 // out = (m · v) >> 12 для s32-вектора v і s16-матриці m (gte_asm.s, програмно, без GTE)
-void func_800106DC(s32* v, s32* out, Mat* m);
+void Mat_MulVec32(s32* v, s32* out, Mat* m);
 
 // Prepares for drawing the gPtxSlots entries from list ids (n places) for the camera of player pl: view matrix and
 // position relative to the camera; invisible ones (PtxItem_Cull returned 0) are dropped from the list (*count: how
@@ -1302,7 +1324,7 @@ void func_800106DC(s32* v, s32* out, Mat* m);
 // камери; невидимі (PtxItem_Cull повернула 0) викидає зі списку (*count — скільки лишилося), а запис гравця (unk8 ==
 // unkB0) ставить на початок списку
 void Ptx_PrepareDraw(s32* count, s32 n, s32* ids, s32 pl) {
-    s32 tag = gPlayers[pl].unkB0;
+    s32 tag = gPlayers[pl].section;
     s32 first = -1;
     s32 i;
     PtxItem* e;
@@ -1312,12 +1334,12 @@ void Ptx_PrepareDraw(s32* count, s32 n, s32* ids, s32 pl) {
     s32 v[3];
     u8 vis;
 
-    D_8005AEE0 = -1;
+    gPtxFirst = -1;
     for (i = 0; i < n; i++) {
         if (ids[i] == -1) {
             continue;
         }
-        e = (PtxItem*)&gPtxSlots[ids[i]].unk4;
+        e = (PtxItem*)&gPtxSlots[ids[i]].hdr;
         gte_CopyMatrix(&e->mat, &gCams[pl]->view);
         v[0] = e->hdr->pos[0];
         v[1] = e->hdr->pos[1];
@@ -1325,47 +1347,47 @@ void Ptx_PrepareDraw(s32* count, s32 n, s32* ids, s32 pl) {
         d[0] = v[0] - gCams[pl]->posK[0];
         d[1] = v[1] - gCams[pl]->posK[1];
         d[2] = v[2] - gCams[pl]->posK[2];
-        func_800106DC(d, r, &e->mat);
+        Mat_MulVec32(d, r, &e->mat);
         e->mat.t[0] = r[0];
         e->mat.t[1] = r[1];
         e->mat.t[2] = r[2];
         p = (s16*)(u32)e->hdr->off[3];
         vis = PtxItem_Cull(e, p + p[0], p[1] - p[0], pl);
-        if (gPtxSlots[ids[i]].unk8 == tag) {
+        if (gPtxSlots[ids[i]].key == tag) {
             if (e->depth < 0) {
                 e->depth = 0x500;
             }
-            D_8005AEE0 = ids[i];
+            gPtxFirst = ids[i];
             first = i;
         } else if (vis == 0) {
             ids[i] = -1;
             (*count)--;
         }
     }
-    if (D_8005AEE0 != -1 && first != -1) {
+    if (gPtxFirst != -1 && first != -1) {
         ids[first] = ids[0];
-        ids[0] = D_8005AEE0;
+        ids[0] = gPtxFirst;
     }
 }
 
-s32 PtxPart_Transform(Unk36614* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g);
+s32 PtxPart_Transform(RouteMover* o, s16* data, s32 n, s32* zsum, s32* zmin, s32* zmax, s32 g);
 
 // For each of the n entries of p->ids (-1 — empty) computes the visibility of its parts (PtxPart_Transform) and sets
-// each part's flags in unk38 through func_80036614: 0 — not visible; 1 — visible, 5 — visible and either partially
+// each part's flags in unk38 through PtxPart_AddFlags: 0 — not visible; 1 — visible, 5 — visible and either partially
 // off-screen or closer than 0x800 (average depth d1); 3 and 7 — the same two cases for entries that have off[7] and
 // whose nearest depth d2 is below lim (at most four such entries); 12 is added when d1 < lim.
 // lim is 0x2580, halved with two players
 // Для кожного з n записів p->ids (-1 — порожній) рахує видимість його частин (PtxPart_Transform) і через
-// func_80036614 ставить частині прапорці в unk38: 0 — не видно; 1 — видно, 5 — видно, але частково поза кадром або
+// PtxPart_AddFlags ставить частині прапорці в unk38: 0 — не видно; 1 — видно, 5 — видно, але частково поза кадром або
 // ближче за 0x800 (середня глибина d1); 3 і 7 — ті самі два випадки для записів, що мають off[7] і найменшу глибину
 // d2, нижчу за lim (не більше чотирьох таких записів); 12 додається, коли d1 < lim.
 // lim — 0x2580, для двох гравців удвічі менша
-void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
+void Ptx_CalcVisibility(s32 n, PtxIdList* p, s32 g) {
     s32 cnt = 0;
     s32 lim;
     s32 i;
     u8 flag;
-    Unk36614* v;
+    RouteMover* v;
     PtxHdr* hdr;
     s32 k;
     s32 r;
@@ -1378,28 +1400,28 @@ void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
     flag = 0;
     for (i = 0; i < n; i++) {
         if (p->ids[i] != -1) {
-            v = (Unk36614*)&gPtxSlots[p->ids[i]].unk4;
+            v = (RouteMover*)&gPtxSlots[p->ids[i]].hdr;
             hdr = *(PtxHdr* P32*)v;
-            v->unk34 = 0;
-            for (k = 0; k < hdr->unk6; k++) {
+            v->partFlags = 0;
+            for (k = 0; k < hdr->numParts; k++) {
                 data = (s16*)(u32)hdr->off[3];
                 r = PtxPart_Transform(v, &data[data[k + 1]], data[k + 2] - data[k + 1], &d1, &d2, &d3, g);
                 if (k == 1) {
-                    ((PtxSlot*)((u8*)v - 4))->unk40 = d1;
+                    ((PtxSlot*)((u8*)v - 4))->dist = d1;
                 }
                 if (r == 0) {
-                    func_80036614(v, k, 0);
+                    PtxPart_AddFlags(v, k, 0);
                 } else {
 #ifdef PC_PORT
-                    // the draw distance: the road surface (the detailed layer off[7], the one with the lane markings) is
-                    // asked for farther and for more than four sections; PtxGrp_UpdateSlots gives it to those past the
-                    // game's four when their road textures are in VRAM or fit there. Farther than the factor says (three
-                    // times): the original limit is close, 300 units, when riders are seen from 7680, and the markings
-                    // ended just past the nearest of them
+                    // the draw distance: the road surface (the detailed layer off[7], the one with the lane markings)
+                    // is asked for farther and for more than four sections; PtxGrp_UpdateSlots gives it to those past
+                    // the game's four when their road textures are in VRAM or fit there. Farther than the factor says
+                    // (three times): the original limit is close, 300 units, when riders are seen from 7680, and the
+                    // markings ended just past the nearest of them
                     // дальність промальовування: полотно дороги (детальний шар off[7], саме він із розміткою) запитуємо
-                    // далі й для більш ніж чотирьох ділянок; PtxGrp_UpdateSlots дає його тим, що після чотирьох гри, коли
-                    // їхні текстури дороги у VRAM або влізають туди. Далі, ніж каже множник (утричі): оригінальна межа
-                    // близька, 300 одиниць, тоді як гонщиків видно із 7680, і розмітка закінчувалася одразу за
+                    // далі й для більш ніж чотирьох ділянок; PtxGrp_UpdateSlots дає його тим, що після чотирьох гри,
+                    // коли їхні текстури дороги у VRAM або влізають туди. Далі, ніж каже множник (утричі): оригінальна
+                    // межа близька, 300 одиниць, тоді як гонщиків видно із 7680, і розмітка закінчувалася одразу за
                     // найближчими з них
                     if ((*(PtxHdr* P32*)v)->off[7] != 0 &&
                         d2 < (Port_DrawDistance() > 100 ? lim * 3 * Port_DrawDistance() / 100 : lim) &&
@@ -1409,17 +1431,17 @@ void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
 #endif
                         flag = 1;
                         if (r == 1 || d1 < 0x800) {
-                            func_80036614(v, k, 7);
+                            PtxPart_AddFlags(v, k, 7);
                         } else {
-                            func_80036614(v, k, 3);
+                            PtxPart_AddFlags(v, k, 3);
                         }
                     } else if (r == 1 || d1 < 0x800) {
-                        func_80036614(v, k, 5);
+                        PtxPart_AddFlags(v, k, 5);
                     } else {
-                        func_80036614(v, k, 1);
+                        PtxPart_AddFlags(v, k, 1);
                     }
                     if (d1 < lim) {
-                        func_80036614(v, k, 12);
+                        PtxPart_AddFlags(v, k, 12);
                     }
                 }
                 hdr = *(PtxHdr* P32*)v;
@@ -1432,26 +1454,28 @@ void Ptx_CalcVisibility(s32 n, Unk9B80* p, s32 g) {
     }
 }
 
-s32 D_8005B578[2];
+s32 gNumPtxReady[2];
 
-void func_800358C0(s32 g) {
+// Prepares the sections of player g for drawing: transform, sort by depth, visibility
+// Готує секції гравця g до малювання: перетворення, сортування за глибиною, видимість
+void PtxGrp_Prepare(s32 g) {
     Ptx_UpdateSectionModels(g);
-    if (D_8005B568[g] > 0) {
-        Ptx_PrepareDraw(&D_8005B578[g], D_8005B568[g], D_800D9B80[g].ids, g);
-        Ptx_SortByDepth(D_8005B568[g], D_800D9B80[g].ids, g);
-        Ptx_CalcVisibility(D_8005B568[g], &D_800D9B80[g], g);
+    if (gNumPtxDraw[g] > 0) {
+        Ptx_PrepareDraw(&gNumPtxReady[g], gNumPtxDraw[g], gPtxDrawIds[g].ids, g);
+        Ptx_SortByDepth(gNumPtxDraw[g], gPtxDrawIds[g].ids, g);
+        Ptx_CalcVisibility(gNumPtxDraw[g], &gPtxDrawIds[g], g);
     }
 }
 
-extern s32 D_8005B4D4;
-extern s32 D_8005B4D8;
-extern volatile s32 D_8005B588; // changes the VSync handler / змінює обробник VSync
-extern u32* P32 D_8005B59C;
-extern Rect16 D_8005B398;
+extern s32 gOtNearDepth;
+extern s32 gOtShift;
+extern volatile s32 gFrameShown; // changes the VSync handler / змінює обробник VSync
+extern u32* P32 gSkyOt;
+extern Rect16 gSunStripRect;
 s32 PtxGrp_UpdateSlots(s32 g);
 void PrimBuf_NextFrame(s32 near, s32 far);
-void func_800674D4(s32* ids, s32 n, s32 g);
-void func_80069200(PtxHdr* P32* p, s32 g, s32 nr);
+void ModelList_DrawWithNodes(s32* ids, s32 n, s32 g);
+void Obj_DrawPartsMasked(PtxHdr* P32* p, s32 g, s32 nr);
 
 // Draws the ptx of player g in two passes: first the far entries, then the close ones (unk38 & 0x22222222, unk34 <
 // 0x800, depth < 0x4000); each pass has its own ordering table, for the first player waits for a frame change before
@@ -1472,7 +1496,7 @@ void Ptx_DrawPlayer(s32 g) {
     s32 nearMax;
     PtxSlot* e;
 
-    if (D_8005B568[g] == 0) {
+    if (gNumPtxDraw[g] == 0) {
         return;
     }
     PtxGrp_UpdateSlots(g);
@@ -1484,28 +1508,28 @@ void Ptx_DrawPlayer(s32 g) {
     farMax = 0;
     nearMin = 0x4000;
     nearMax = 0;
-    for (i = D_8005B568[g] - 1; i >= 0; i--) {
-        if (D_800D9B80[g].ids[i] == -1) {
+    for (i = gNumPtxDraw[g] - 1; i >= 0; i--) {
+        if (gPtxDrawIds[g].ids[i] == -1) {
             continue;
         }
-        e = &gPtxSlots[D_800D9B80[g].ids[i]];
+        e = &gPtxSlots[gPtxDrawIds[g].ids[i]];
         if (e->depth <= 0) {
             continue;
         }
-        if ((e->unk38 & 0x22222222) && e->unk34 < 0x800 && e->depth < 0x4000) {
-            nearList[nNear++] = D_800D9B80[g].ids[i];
-            e = &gPtxSlots[D_800D9B80[g].ids[i]];
-            if (e->unk34 < nearMin) {
-                nearMin = e->unk34;
+        if ((e->partFlags & 0x22222222) && e->minZ < 0x800 && e->depth < 0x4000) {
+            nearList[nNear++] = gPtxDrawIds[g].ids[i];
+            e = &gPtxSlots[gPtxDrawIds[g].ids[i]];
+            if (e->minZ < nearMin) {
+                nearMin = e->minZ;
             }
             if (nearMax < e->depth) {
                 nearMax = e->depth;
             }
         } else {
-            farList[nFar++] = D_800D9B80[g].ids[i];
-            e = &gPtxSlots[D_800D9B80[g].ids[i]];
-            if (e->unk34 < farMin) {
-                farMin = e->unk34;
+            farList[nFar++] = gPtxDrawIds[g].ids[i];
+            e = &gPtxSlots[gPtxDrawIds[g].ids[i]];
+            if (e->minZ < farMin) {
+                farMin = e->minZ;
             }
             if (farMax < e->depth) {
                 farMax = e->depth;
@@ -1514,7 +1538,7 @@ void Ptx_DrawPlayer(s32 g) {
     }
     if (nFar > 0) {
         PrimBuf_NextFrame(farMin, farMax);
-        func_800674D4(farList, nFar, g);
+        ModelList_DrawWithNodes(farList, nFar, g);
         for (i = 0; i < nFar; i++) {
             if (first) {
                 first = 0;
@@ -1528,25 +1552,25 @@ void Ptx_DrawPlayer(s32 g) {
             *(s16*)0x1F800008 = 0;
             *(s16*)0x1F800010 = 0;
             *(s8*)0x1F80001A = 0;
-            *(s32*)0x1F800004 = D_8005B4D4;
-            *(s32*)0x1F80001C = D_8005ADFC - 2;
-            *(s32*)0x1F800000 = D_8005B4D8;
-            func_80069200(&gPtxSlots[farList[i]].unk4, g, D_8005B4D4);
+            *(s32*)0x1F800004 = gOtNearDepth;
+            *(s32*)0x1F80001C = gOtSize - 2;
+            *(s32*)0x1F800000 = gOtShift;
+            Obj_DrawPartsMasked(&gPtxSlots[farList[i]].hdr, g, gOtNearDepth);
         }
         if (g == 0 && !flipped) {
             Frame_WaitFlip();
             flipped = 1;
-            if (D_8005B588 == 1) {
-                D_8005B588 = 2;
-                DrawOTag(D_8005B59C + 4);
+            if (gFrameShown == 1) {
+                gFrameShown = 2;
+                DrawOTag(gSkyOt + 4);
             }
         }
-        DrawOTag(gDisp->ot + D_8005ADFC - 1);
-        StoreImage(&D_8005B398, (Unk34*)&D_800D75D0[D_8005AE00]);
+        DrawOTag(gDisp->ot + gOtSize - 1);
+        StoreImage(&gSunStripRect, (SunPixels*)&gSunPixels[gPrimFrame]);
     }
     if (nNear > 0) {
         PrimBuf_NextFrame(nearMin, nearMax);
-        func_800674D4(nearList, nNear, g);
+        ModelList_DrawWithNodes(nearList, nNear, g);
         for (i = 0; i < nNear; i++) {
             if (first) {
                 first = 0;
@@ -1560,21 +1584,21 @@ void Ptx_DrawPlayer(s32 g) {
             *(s16*)0x1F800008 = 0;
             *(s16*)0x1F800010 = 0;
             *(s8*)0x1F80001A = 0;
-            *(s32*)0x1F800004 = D_8005B4D4;
-            *(s32*)0x1F80001C = D_8005ADFC - 2;
-            *(s32*)0x1F800000 = D_8005B4D8;
-            func_80069200(&gPtxSlots[nearList[i]].unk4, g, D_8005B4D4);
+            *(s32*)0x1F800004 = gOtNearDepth;
+            *(s32*)0x1F80001C = gOtSize - 2;
+            *(s32*)0x1F800000 = gOtShift;
+            Obj_DrawPartsMasked(&gPtxSlots[nearList[i]].hdr, g, gOtNearDepth);
         }
         if (g == 0 && !flipped) {
             Frame_WaitFlip();
             flipped = 1;
-            if (D_8005B588 == 1) {
-                D_8005B588 = 2;
-                DrawOTag(D_8005B59C + 4);
+            if (gFrameShown == 1) {
+                gFrameShown = 2;
+                DrawOTag(gSkyOt + 4);
             }
         }
-        DrawOTag(gDisp->ot + D_8005ADFC - 1);
-        StoreImage(&D_8005B398, (Unk34*)&D_800D75D0[D_8005AE00]);
+        DrawOTag(gDisp->ot + gOtSize - 1);
+        StoreImage(&gSunStripRect, (SunPixels*)&gSunPixels[gPrimFrame]);
     }
 }
 
@@ -1587,8 +1611,8 @@ s32 PtxGrp_ListReady(s32* dst, s32 row) {
     s32 i;
 
     for (i = start; i < end; i++) {
-        if (gPtxSlots[i].id != -1 && gPtxSlots[i].unk8 != -1 && gPtxSlots[i].unk4 != 0
-            && func_800363F0(&gPtxSlots[i])) {
+        if (gPtxSlots[i].id != -1 && gPtxSlots[i].key != -1 && gPtxSlots[i].hdr != 0
+            && PtxSlot_HasTextures(&gPtxSlots[i])) {
             dst[n++] = i;
         }
     }
@@ -1597,22 +1621,22 @@ s32 PtxGrp_ListReady(s32* dst, s32 row) {
 
 // Without extern (COMMON), so that they are accessed through $gp as in the original (defined in replay.c and data_main)
 // Без extern (COMMON), щоб доступ ішов через $gp, як в оригіналі (визначення - в replay.c і data_main)
-ReplayJump* P32 D_8005B508[2];
-u32* P32 D_8005B518;
-s32 D_8005B570; // total entries in the two lists / разом записів у двох списках
-s32 D_8005B574; // count in D_800D9B68 / кількість у D_800D9B68
-extern s32 D_800D9B68[6]; // keys of models not yet among the ready gPtxSlots entries / ключі моделей, яких ще нема серед готових записів gPtxSlots
+ReplayJump* P32 gReplaySections[2];
+u32* P32 gReplaySectionTbl;
+s32 gNumPtxListed; // total entries in the two lists / разом записів у двох списках
+s32 gNumPtxWanted; // count in gPtxWanted / кількість у gPtxWanted
+extern s32 gPtxWanted[6]; // keys of models not yet among the ready gPtxSlots entries / ключі моделей, яких ще нема серед готових записів gPtxSlots
 
-u8 func_800363F0(PtxSlot* p);
+u8 PtxSlot_HasTextures(PtxSlot* p);
 
 #ifdef PC_PORT
 // The draw distance (port's settings menu): the sections the next route sections (ReplayJump) see, ahead in the
 // direction of motion, join player g's list when they are already loaded; 1.5× — one more route section, 2× — two,
-// and so on. The CD streaming does not learn about them (D_800D9B68 stays as it was), so nothing extra is loaded, and
+// and so on. The CD streaming does not learn about them (gPtxWanted stays as it was), so nothing extra is loaded, and
 // PtxGrp_UpdateSlots draws one only if its textures are already in VRAM (gPtxPortFar marks them)
 // Дальність промальовування (меню налаштувань порту): ділянки, які бачать наступні ділянки маршруту (ReplayJump)
 // попереду за напрямком руху, додаються до списку гравця g, якщо вже завантажені; 1.5× — ще одна ділянка маршруту,
-// 2× — дві і так далі. Потокове читання з CD про них не знає (D_800D9B68 не змінюється), тож зайвого не завантажується,
+// 2× — дві і так далі. Потокове читання з CD про них не знає (gPtxWanted не змінюється), тож зайвого не завантажується,
 // а PtxGrp_UpdateSlots малює таку ділянку, лише коли її текстури вже у VRAM (їх позначає gPtxPortFar)
 static void Ptx_PortAddFarSections(s32 g) {
     Racer* r = gRacers[g]->model->u25C.animClass - 3 < 2 ? gRacers[g]->model : gRacers[g];
@@ -1628,29 +1652,29 @@ static void Ptx_PortAddFarSections(s32 g) {
     s32 s;
 
     gPtxPortFar[g] = 0;
-    if (steps <= 0 || D_8005B518 == NULL || D_8005B508[g] == NULL) {
+    if (steps <= 0 || gReplaySectionTbl == NULL || gReplaySections[g] == NULL) {
         return;
     }
-    first = (ReplayJump*)D_8005B518[D_8005B508[g]->range.id];
+    first = (ReplayJump*)gReplaySectionTbl[gReplaySections[g]->range.id];
     for (j = 1; j <= steps; j++) {
-        z = D_8005B508[g] + dir * j;
-        if (z < first || z->range.id != D_8005B508[g]->range.id) {
+        z = gReplaySections[g] + dir * j;
+        if (z < first || z->range.id != gReplaySections[g]->range.id) {
             break;
         }
-        for (i = 0; i < 6 && D_8005B568[g] < 12; i++) {
+        for (i = 0; i < 6 && gNumPtxDraw[g] < 12; i++) {
             k = z->keys[i];
             if (k == 0xFFFF) {
                 break;
             }
             key = ((k & 0x8000) << 16) | ((k & 0x7C00) << 13) | (k & 0x3FF);
             s = Ptx_FindSlot(key & 0x0FFFFFFF, g);
-            if (s == -1 || gPtxSlots[s].unk8 == -1 || gPtxSlots[s].unk4 == 0 || !func_800363F0(&gPtxSlots[s])) {
+            if (s == -1 || gPtxSlots[s].key == -1 || gPtxSlots[s].hdr == 0 || !PtxSlot_HasTextures(&gPtxSlots[s])) {
                 continue;
             }
-            for (m = 0; m < D_8005B568[g] && D_800D9B80[g].ids[m] != s; m++) {
+            for (m = 0; m < gNumPtxDraw[g] && gPtxDrawIds[g].ids[m] != s; m++) {
             }
-            if (m == D_8005B568[g]) {
-                D_800D9B80[g].ids[D_8005B568[g]++] = s;
+            if (m == gNumPtxDraw[g]) {
+                gPtxDrawIds[g].ids[gNumPtxDraw[g]++] = s;
                 gPtxPortFar[g] |= 1u << s;
             }
         }
@@ -1664,12 +1688,12 @@ static s32 Ptx_PortInVram0(PtxSlot* e, s32 g) {
     s32 j;
 
     for (i = 0; i < 2; i++) {
-        if (e->unk50[i] == -1) {
+        if (e->texKeys0[i] == -1) {
             continue;
         }
-        for (j = 0; j < D_8005AEE4 && e->unk50[i] != D_800D7710[g][j].key; j++) {
+        for (j = 0; j < gNumVram0Slots && e->texKeys0[i] != gVram0Slots[g][j].key; j++) {
         }
-        if (j == D_8005AEE4) {
+        if (j == gNumVram0Slots) {
             return 0;
         }
     }
@@ -1683,22 +1707,24 @@ static s32 Ptx_PortInVram(PtxSlot* e, s32 g) {
     s32 j;
 
     for (i = 0; i < 2; i++) {
-        if (e->unk58[i] == -1) {
+        if (e->texKeys1[i] == -1) {
             continue;
         }
-        for (j = 0; j < D_8005AEE8 && e->unk58[i] != D_800D76D0[g][j].key; j++) {
+        for (j = 0; j < gNumVram1Slots && e->texKeys1[i] != gVram1Slots[g][j].key; j++) {
         }
-        if (j == D_8005AEE8) {
+        if (j == gNumVram1Slots) {
             return 0;
         }
     }
     return 1;
 }
 
-// Whether slot j of the kind's table may take another texture: it is empty, or neither a section in player g's list (also
-// one that is out of sight now, unlike VramSlot_FindReusable: the camera may turn) nor section e refers to its texture
-// Чи може слот j таблиці цього виду взяти іншу текстуру: він порожній, або на його текстуру не посилається ні ділянка зі
-// списку гравця g (навіть невидима зараз, на відміну від VramSlot_FindReusable: камера може повернутися), ні ділянка e
+// Whether slot j of the kind's table may take another texture: it is empty, or neither a section in player g's list
+// (also one that is out of sight now, unlike VramSlot_FindReusable: the camera may turn) nor section e refers to its
+// texture
+// Чи може слот j таблиці цього виду взяти іншу текстуру: він порожній, або на його текстуру не посилається ні ділянка
+// зі списку гравця g (навіть невидима зараз, на відміну від VramSlot_FindReusable: камера може повернутися), ні ділянка
+// e
 static s32 Ptx_PortSlotFree(VramSlot* tbl, s32 j, PtxSlot* e, s32 kind, s32 g) {
     s32 m;
     s32* ids;
@@ -1707,12 +1733,12 @@ static s32 Ptx_PortSlotFree(VramSlot* tbl, s32 j, PtxSlot* e, s32 kind, s32 g) {
     if (tbl[j].key == -1) {
         return 1;
     }
-    for (m = -1; m < D_8005B568[g]; m++) {
-        if (m >= 0 && D_800D9B80[g].ids[m] == -1) {
+    for (m = -1; m < gNumPtxDraw[g]; m++) {
+        if (m >= 0 && gPtxDrawIds[g].ids[m] == -1) {
             continue;
         }
-        q = m < 0 ? e : &gPtxSlots[D_800D9B80[g].ids[m]];
-        ids = kind == 0 ? q->unk50 : q->unk58;
+        q = m < 0 ? e : &gPtxSlots[gPtxDrawIds[g].ids[m]];
+        ids = kind == 0 ? q->texKeys0 : q->texKeys1;
         if (tbl[j].key == ids[0] || tbl[j].key == ids[1]) {
             return 0;
         }
@@ -1743,15 +1769,15 @@ static s32 Ptx_PortEvict(VramSlot* tbl, s32 k, s32 kind, s32 g) {
         return 0;
     }
     PtxGrp_UploadClutsUsing(tbl[k].key, kind, g);
-    D_800D9268[old].unk0 = -1;
-    TexCache_Save(k, tbl[k].key, (Unk34*)a, (Unk34*)b, g);
+    gTexCache[old].vramSlot = -1;
+    TexCache_Save(k, tbl[k].key, (SunPixels*)a, (SunPixels*)b, g);
     tbl[k].key = -1;
-    D_800D9268[old].buf = (u8*)a;
+    gTexCache[old].buf = (u8*)a;
     if (kind == 0) {
-        D_800D9268[old].buf2 = (u8*)b;
-        func_80030B7C(c, d);
+        gTexCache[old].buf2 = (u8*)b;
+        BlkSlot_RestoreKeys(c, d);
     } else {
-        func_80030C8C(c);
+        BlkSlot_RestoreKey(c);
     }
     return 1;
 }
@@ -1761,9 +1787,9 @@ static s32 Ptx_PortEvict(VramSlot* tbl, s32 k, s32 kind, s32 g) {
 // Кладе у VRAM текстури ділянки e, яких бракує (вид 0 — полотно дороги, unk50; 1 — решта, unk58), якщо всі вони чекають
 // у RAM і для всіх є слоти (Ptx_PortSlotFree). Одна текстура за кадр. 1 — усі вже у VRAM
 static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g) {
-    VramSlot* tbl = kind == 0 ? D_800D7710[g] : D_800D76D0[g];
-    s32 n = kind == 0 ? D_8005AEE4 : D_8005AEE8;
-    s32* ids = kind == 0 ? e->unk50 : e->unk58;
+    VramSlot* tbl = kind == 0 ? gVram0Slots[g] : gVram1Slots[g];
+    s32 n = kind == 0 ? gNumVram0Slots : gNumVram1Slots;
+    s32* ids = kind == 0 ? e->texKeys0 : e->texKeys1;
     s32 want = -1;
     s32 missing = 0;
     s32 slot = -1;
@@ -1778,8 +1804,8 @@ static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g) {
             continue;
         }
         idx = TexCache_Find(ids[i], g);
-        if (idx == -1 || D_800D9268[idx].unk4 != kind || D_800D9268[idx].buf == NULL ||
-            (kind == 0 && D_800D9268[idx].buf2 == NULL)) {
+        if (idx == -1 || gTexCache[idx].kind != kind || gTexCache[idx].buf == NULL ||
+            (kind == 0 && gTexCache[idx].buf2 == NULL)) {
             return 0;
         }
         missing++;
@@ -1805,7 +1831,7 @@ static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g) {
     if (!Ptx_PortEvict(tbl, slot, kind, g)) {
         return 0;
     }
-    tbl[slot].key = D_800D9268[want].id;
+    tbl[slot].key = gTexCache[want].id;
     Ptx_UploadToSlot(slot, want, kind, g);
     return kind == 0 ? Ptx_PortInVram0(e, g) : Ptx_PortInVram(e, g);
 }
@@ -1813,7 +1839,7 @@ static s32 Ptx_PortLoad(PtxSlot* e, s32 kind, s32 g) {
 
 // Whether position pos of route id lies in segment e (e is passed by value)
 // Чи лежить позиція pos маршруту id у відрізку e (e передається за значенням)
-static inline s32 Ent6_Has(u32 id, s32 pos, Ent6 e) {
+static inline s32 Ent6_Has(u32 id, s32 pos, SegRange e) {
     s32 r = 0;
 
     if (e.id == id && e.a <= pos) {
@@ -1833,11 +1859,11 @@ static inline Racer* Racer_MountOrSelf(Racer* p) {
 }
 
 // Updates the section model lists for player g: finds the route section (ReplayJump) with the racer's position (the
-// current one, the neighbor in the direction of motion, or by search in table D_8005B518) and splits its keys into
-// ready gPtxSlots entries (D_800D9B80[g]) and missing ones (D_800D9B68). Returns the number of ready ones
+// current one, the neighbor in the direction of motion, or by search in table gReplaySectionTbl) and splits its keys
+// into ready gPtxSlots entries (gPtxDrawIds[g]) and missing ones (gPtxWanted). Returns the number of ready ones
 // Оновлює списки моделей ділянки для гравця g: знаходить ділянку маршруту (ReplayJump) з позицією гонщика (поточну,
-// сусідню в напрямку руху або пошуком у таблиці D_8005B518) і розкладає її ключі на готові записи gPtxSlots
-// (D_800D9B80[g]) та відсутні (D_800D9B68). Повертає кількість готових
+// сусідню в напрямку руху або пошуком у таблиці gReplaySectionTbl) і розкладає її ключі на готові записи gPtxSlots
+// (gPtxDrawIds[g]) та відсутні (gPtxWanted). Повертає кількість готових
 s32 Ptx_UpdateSectionModels(s32 g) {
     Racer* self;
     Racer* r;
@@ -1849,8 +1875,8 @@ s32 Ptx_UpdateSectionModels(s32 g) {
     u32 key;
     s32 s;
 
-    if (D_8005B518 == NULL) {
-        D_8005B578[g] = D_8005B568[g] = PtxGrp_ListReady(D_800D9B80[g].ids, g);
+    if (gReplaySectionTbl == NULL) {
+        gNumPtxReady[g] = gNumPtxDraw[g] = PtxGrp_ListReady(gPtxDrawIds[g].ids, g);
 #ifdef PC_PORT
         gPtxPortFar[g] = 0; // a new list without far sections / новий список без дальніх ділянок
 #endif
@@ -1865,69 +1891,71 @@ s32 Ptx_UpdateSectionModels(s32 g) {
     if ((r->route.key >> 16) == 0) {
         id = r->route.key & 0xFFFF;
         pos = ((Fixed*)&r->route.pos)->i;
-        if (D_8005B508[g] == NULL || !Ent6_Has(id, pos, D_8005B508[g]->range)) {
-            if (D_8005B508[g] != NULL) {
-                if (id == D_8005B508[g]->range.id) {
-                    D_8005B508[g] += r->route.dir;
+        if (gReplaySections[g] == NULL || !Ent6_Has(id, pos, gReplaySections[g]->range)) {
+            if (gReplaySections[g] != NULL) {
+                if (id == gReplaySections[g]->range.id) {
+                    gReplaySections[g] += r->route.dir;
                 }
             }
-            if (D_8005B508[g] == NULL || !Ent6_Has(id, pos, D_8005B508[g]->range)) {
-                D_8005B508[g] = NULL;
-                z = (ReplayJump*)D_8005B518[id];
+            if (gReplaySections[g] == NULL || !Ent6_Has(id, pos, gReplaySections[g]->range)) {
+                gReplaySections[g] = NULL;
+                z = (ReplayJump*)gReplaySectionTbl[id];
                 for (i = 0; i < 0x8C; i++, z++) {
                     if (id != z->range.id) {
                         break;
                     }
                     if (Ent6_Has(id, pos, z->range)) {
-                        D_8005B508[g] = z;
+                        gReplaySections[g] = z;
                         break;
                     }
                 }
             }
         }
     }
-    if (D_8005B508[g] != NULL) {
+    if (gReplaySections[g] != NULL) {
         for (i = 0; i < 12; i++) {
-            D_800D9B80[g].ids[i] = -1;
+            gPtxDrawIds[g].ids[i] = -1;
         }
         for (i = 0; i < 6; i++) {
-            D_800D9B68[i] = -1;
+            gPtxWanted[i] = -1;
         }
-        D_8005B568[g] = 0;
-        D_8005B570 = 0;
-        D_8005B574 = 0;
+        gNumPtxDraw[g] = 0;
+        gNumPtxListed = 0;
+        gNumPtxWanted = 0;
         for (i = 0; i < 6; i++) {
-            k = D_8005B508[g]->keys[i];
+            k = gReplaySections[g]->keys[i];
             if (k == 0xFFFF) {
                 break;
             }
             key = ((k & 0x8000) << 16) | ((k & 0x7C00) << 13) | (k & 0x3FF);
             if (key != -1) {
                 s = Ptx_FindSlot(key & 0x0FFFFFFF, g);
-                if (s == -1 || gPtxSlots[s].unk8 == -1 || gPtxSlots[s].unk4 == 0) {
-                    D_800D9B68[D_8005B574++] = key;
-                } else if (!func_800363F0(&gPtxSlots[s])) {
-                    D_800D9B68[D_8005B574++] = key;
+                if (s == -1 || gPtxSlots[s].key == -1 || gPtxSlots[s].hdr == 0) {
+                    gPtxWanted[gNumPtxWanted++] = key;
+                } else if (!PtxSlot_HasTextures(&gPtxSlots[s])) {
+                    gPtxWanted[gNumPtxWanted++] = key;
                 } else {
-                    D_800D9B80[g].ids[D_8005B568[g]++] = s;
+                    gPtxDrawIds[g].ids[gNumPtxDraw[g]++] = s;
                 }
             }
         }
 #ifdef PC_PORT
         Ptx_PortAddFarSections(g);
 #endif
-        D_8005B578[g] = D_8005B568[g];
-        D_8005B570 = D_8005B568[g] + D_8005B574;
-        return D_8005B568[g];
+        gNumPtxReady[g] = gNumPtxDraw[g];
+        gNumPtxListed = gNumPtxDraw[g] + gNumPtxWanted;
+        return gNumPtxDraw[g];
     }
     return 0;
 }
 
-u8 func_800363F0(PtxSlot* p) {
+// Whether both textures the section needs are loaded
+// Чи завантажено обидві текстури, потрібні секції
+u8 PtxSlot_HasTextures(PtxSlot* p) {
     s32 i;
 
     for (i = 0; i < 2; i++) {
-        if (p->unk58[i] != -1 && p->unk60[i] == NULL) {
+        if (p->texKeys1[i] != -1 && p->tex1[i] == NULL) {
             return 0;
         }
     }
@@ -1935,9 +1963,9 @@ u8 func_800363F0(PtxSlot* p) {
 }
 
 // Bubble-sorts n slot numbers in list by depth for player g (-1 - empty place, skipped); if the depths differ by less
-// than 0x280, compares unk40. Slot D_8005AEE0 (if set) is put first and does not take part in the sorting
+// than 0x280, compares unk40. Slot gPtxFirst (if set) is put first and does not take part in the sorting
 // Сортує бульбашкою n номерів слотів у list за глибиною для гравця g (-1 — порожнє місце, пропускається); якщо глибини
-// відрізняються менш ніж на 0x280, порівнює unk40. Слот D_8005AEE0 (якщо заданий) стає першим і в сортуванні участі не
+// відрізняються менш ніж на 0x280, порівнює unk40. Слот gPtxFirst (якщо заданий) стає першим і в сортуванні участі не
 // бере
 void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     s16 v[3];
@@ -1954,12 +1982,12 @@ void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     v[0] = pl[g].rot[2][0];
     v[1] = pl[g].rot[2][1];
     v[2] = pl[g].rot[2][2];
-    Vec3_DotS(((RouteAt*)pl[g].unk148)->node->r1, fw + g * (sizeof(Player) / sizeof(s16)));
+    Vec3_DotS(((RouteAt*)pl[g].at)->node->r1, fw + g * (sizeof(Player) / sizeof(s16)));
     swapped = 1;
-    if (D_8005AEE0 != -1) {
+    if (gPtxFirst != -1) {
         s32* p = list++;
 
-        *p = D_8005AEE0;
+        *p = gPtxFirst;
         skip = 2;
     } else {
         skip = 1;
@@ -1980,8 +2008,8 @@ void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
             }
             b = gPtxSlots[list[j]].depth;
             if (ABS(a - b) < 0x280) {
-                b = gPtxSlots[list[j]].unk40;
-                a = gPtxSlots[list[i]].unk40;
+                b = gPtxSlots[list[j]].dist;
+                a = gPtxSlots[list[i]].dist;
             }
             if (b < a) {
                 t = list[i];
@@ -1993,8 +2021,10 @@ void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     }
 }
 
-void func_80036614(Unk36614* p, s32 i, u32 v) {
-    p->unk34 |= v << (i * 4);
+// Adds visibility flags v to part i (4 bits per part)
+// Додає прапорці видимості v частині i (по 4 біти на частину)
+void PtxPart_AddFlags(RouteMover* p, s32 i, u32 v) {
+    p->partFlags |= v << (i * 4);
 }
 
 // Converts position at into a route position c: key, direction (taking into account
@@ -2008,9 +2038,9 @@ void RoutePos_FromAt(u8* a, RouteAt* at, RoutePos* c) {
     } else {
         c->dir = (ABS(c->dir) == 5 ? -3 : -1) - (c->dir >= 0);
     }
-    c->pos = at->node->start + at->unk14;
+    c->pos = at->node->start + at->along;
     if (at->route->hi == 0) {
-        if (at->list->unk10 == 1 && at->list->unkC == 0) {
+        if (at->list->keyType == 1 && at->list->isFork == 0) {
             c->pos = c->pos < 0 ? 0 : c->pos;
             if (at->route->start != 0) {
                 c->pos = at->route->len < c->pos ? at->route->len : c->pos;
@@ -2052,10 +2082,10 @@ s32 RouteNode_ProjFromEdge(s32 a, s32 b, RouteNode* m, s32* pos) {
 }
 
 #ifdef PC_PORT
-// How bright the road is under a point of the world. The Gouraud faces of the track carry a baked light level per corner
-// (the number of a colour in the scene palette), and the shade of trees, bridges and buildings is in it
-// Наскільки світла дорога під точкою світу. Гуро-грані траси мають записаний рівень світла в кожному куті (номер кольору
-// в палітрі сцени), і саме в ньому — тінь дерев, мостів і будинків
+// How bright the road is under a point of the world. The Gouraud faces of the track carry a baked light level per
+// corner (the number of a colour in the scene palette), and the shade of trees, bridges and buildings is in it
+// Наскільки світла дорога під точкою світу. Гуро-грані траси мають записаний рівень світла в кожному куті (номер
+// кольору в палітрі сцени), і саме в ньому — тінь дерев, мостів і будинків
 typedef struct {
     s16 x, y, z;
     u8 light;
@@ -2092,8 +2122,10 @@ typedef struct {
     s32 quads; // of 6 words / по 6 слів
 } RoadFaces;
 
+// Faces of the road surface (kind 0) or of its lane markings (1) in a part of a section
+// Грані полотна дороги (kind 0) або її розмітки (1) у частині секції
 static RoadFaces Road_Faces(PtxHdr* hdr, s32 part, s32 kind) {
-    const RoadFaceGroup* g = (const RoadFaceGroup*)(u32)hdr->off[2] + hdr->unk4 + part + hdr->unk6 * (1 + kind);
+    const RoadFaceGroup* g = (const RoadFaceGroup*)(u32)hdr->off[2] + hdr->numFixed + part + hdr->numParts * (1 + kind);
     RoadFaces f;
 
     f.w = (const u32*)((const u8*)(u32)hdr->off[7] + g->first);
@@ -2153,7 +2185,7 @@ static void Road_Scan(s32 s, PtxHdr* hdr, const RoadVtx* vtx) {
         for (kind = 0; kind < 2; kind++) {
             s16 x0 = 0x7FFF, x1 = -0x8000, z0 = 0x7FFF, z1 = -0x8000;
 
-            if (k < hdr->unk6) {
+            if (k < hdr->numParts) {
                 RoadFaces f = Road_Faces(hdr, k, kind);
                 const u16* v;
 
@@ -2219,9 +2251,9 @@ static void Road_Update(void) {
 
     for (s = 0; s < ROAD_SLOTS; s++) {
         PtxSlot* e = &gPtxSlots[s];
-        PtxHdr* hdr = e->unk4;
+        PtxHdr* hdr = e->hdr;
 
-        if (e->id == -1 || e->unk8 == -1 || hdr == NULL || !func_800363F0(e) || hdr->off[7] == 0) {
+        if (e->id == -1 || e->key == -1 || hdr == NULL || !PtxSlot_HasTextures(e) || hdr->off[7] == 0) {
             changed |= sRoad[s].hdr != NULL;
             sRoad[s].hdr = NULL;
         } else if (sRoad[s].hdr != hdr || sRoad[s].id != e->id) {
@@ -2256,7 +2288,7 @@ float Port_RoadLight(const s32* pos) {
         x = (pos[0] >> 10) - hdr->pos[0];
         y = (pos[1] >> 10) - hdr->pos[1];
         z = (pos[2] >> 10) - hdr->pos[2];
-        for (k = 0; k < hdr->unk6 && k < ROAD_PARTS; k++) {
+        for (k = 0; k < hdr->numParts && k < ROAD_PARTS; k++) {
             for (kind = 0; kind < 2; kind++) {
                 RoadFaces f;
                 const u16* v;

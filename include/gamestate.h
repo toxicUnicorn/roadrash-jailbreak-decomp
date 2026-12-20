@@ -16,12 +16,12 @@ typedef struct {
     /* 0x4 */ s16 y1;
 } PanoVert;
 
-typedef struct Unk13828 Unk13828;
+typedef struct ResElemLists ResElemLists;
 
 // Slot of a registered 'PANO' object: obj — data, verts — 4 vertices, key — identifier (Pano_SelectSlot)
 // Слот зареєстрованого об'єкта 'PANO': obj — дані, verts — 4 вершини, key — ідентифікатор (Pano_SelectSlot)
 typedef struct {
-    /* 0x0 */ Unk13828* P32 obj;
+    /* 0x0 */ ResElemLists* P32 obj;
     /* 0x4 */ PanoVert* P32 verts;
     /* 0x8 */ s32 key;
 } PanoSlot;
@@ -30,24 +30,24 @@ typedef struct {
 // Стан панорами (gPanoState): 110 смуг, по дві на кожен запис ent
 typedef struct {
     /* 0x000 */ s32 size; // state size (0x3048, Pano_Init) / розмір стану (0x3048, Pano_Init)
-    /* 0x004 */ s32 unk4;
+    /* 0x004 */ s32 segLen;
     /* 0x008 */ s32 seg;
     /* 0x00C */ s32 pos;
     /* 0x010 */ s16 cur;
     /* 0x012 */ s16 prev;
-    /* 0x014 */ s16 unk14;
+    /* 0x014 */ s16 curStrip;
     /* 0x016 */ s16 mode; // DecDCTin mode / режим DecDCTin
-    /* 0x018 */ volatile s32 unk18; // state probably polled by a callback (VSync/CD); volatile is evident from the nop in the jr slot / стан, який, імовірно, опитує колбек (VSync/CD); volatile видно з nop у слоті jr
-    /* 0x01C */ s16 unk1C;
-    /* 0x01E */ s16 unk1E;
-    /* 0x020 */ s16 unk20;
+    /* 0x018 */ volatile s32 decodeState; // state probably polled by a callback (VSync/CD); volatile is evident from the nop in the jr slot / стан, який, імовірно, опитує колбек (VSync/CD); volatile видно з nop у слоті jr
+    /* 0x01C */ s16 loaded;
+    /* 0x01E */ s16 pending;
+    /* 0x020 */ s16 scrollDir;
     /* 0x022 */ s16 numSlots; // number of loaded slots blocks / кількість завантажених блоків slots
-    /* 0x024 */ s16 unk24;
-    /* 0x026 */ s16 unk26;
+    /* 0x024 */ s16 ringIdx;
+    /* 0x026 */ s16 ringSize;
     /* 0x028 */ s16 nTiles; // tiles in the ring (Pano_BuildTiles) / плиток у кільці (Pano_BuildTiles)
-    /* 0x02A */ s16 unk2A;
-    /* 0x02C */ s16 unk2C;
-    /* 0x02E */ s16 unk2E;
+    /* 0x02A */ s16 prevCol0;
+    /* 0x02C */ s16 ringTop;
+    /* 0x02E */ s16 ringBottom;
     /* 0x030 */ s16 col0;
     /* 0x032 */ s16 col1;
     /* 0x034 */ s16 ringLo; // first and last loaded ring columns out of 110 (count/acc) / перший і останній завантажені стовпці кільця з 110 (count/acc)
@@ -56,7 +56,7 @@ typedef struct {
     /* 0x03A */ s16 loY;
     /* 0x03C */ s16 hiX; // VRAM position after the ringHi column data (written here going forwards) / позиція у VRAM за даними стовпця ringHi (сюди пишуть, ідучи вперед)
     /* 0x03E */ s16 hiY;
-    /* 0x040 */ s16 colEnd[4]; // lower Y bound in VRAM for 64-pixel columns from D_8005B390 / нижня межа Y у VRAM для стовпців по 64 пікселі від D_8005B390
+    /* 0x040 */ s16 colEnd[4]; // lower Y bound in VRAM for 64-pixel columns from gPanoVramX / нижня межа Y у VRAM для стовпців по 64 пікселі від gPanoVramX
     /* 0x048 */ u8 first[110];
     /* 0x0B6 */ u8 count[110];
     /* 0x124 */ s16 acc[110];
@@ -90,8 +90,8 @@ typedef struct {
         } s;
         s32 wh;
     } size;
-    /* 0x20 */ s8 unk20;
-} Unk13AF8;
+    /* 0x20 */ s8 kind;
+} HudSprite;
 
 // Blinking: state stays set for `on` frames, then cleared for `off` frames
 // Блимання: state увімкнено протягом on кадрів, потім вимкнено протягом off кадрів
@@ -113,7 +113,7 @@ typedef struct {
     /* 0x04 */ s32 unk4;
     /* 0x08 */ s32 unk8;
     /* 0x0C */ s32 padC;
-    /* 0x10 */ Unk13828* P32 obj;
+    /* 0x10 */ ResElemLists* P32 obj;
 } PanoInfo;
 
 typedef struct {
@@ -122,7 +122,7 @@ typedef struct {
     /* 0x8 */ PanoInfo info;
 } PanoHdr;
 
-struct Unk13828 {
+struct ResElemLists {
     /* 0x0 */ u8 pad0[4];
     /* 0x4 */ u16 unk4;
     /* 0x6 */ u8 pad6[2];
@@ -146,8 +146,8 @@ typedef struct {
 
 typedef struct {
     /* 0x00 */ u8 pad0[2];
-    /* 0x02 */ u16 type; // 50 — special entry (its data is copied by func_80012BA8) / 50 — особливий запис (його дані копіює func_80012BA8)
-    /* 0x04 */ u16 unk4;
+    /* 0x02 */ u16 type; // 50 — special entry (its data is copied by ResElem_StoreForPlayer) / 50 — особливий запис (його дані копіює ResElem_StoreForPlayer)
+    /* 0x04 */ u16 state;
     /* 0x06 */ u8 pad6[2];
     /* 0x08 */ s32 unk8;
     /* 0x0C */ u8 padC[2];
@@ -183,26 +183,26 @@ typedef struct {
             ResElem40* P32 a4;
         } p;
     } tbl;
-} Unk135E8Hdr;
+} ResHdr;
 
-// Part of the PtxSlot slot from 0x4: resource (PtxHdr, off[0] after loading — Unk135E8Hdr*) and id
-// Частина слота PtxSlot від 0x4: ресурс (PtxHdr, off[0] після завантаження — Unk135E8Hdr*) і id
+// Part of the PtxSlot slot from 0x4: resource (PtxHdr, off[0] after loading — ResHdr*) and id
+// Частина слота PtxSlot від 0x4: ресурс (PtxHdr, off[0] після завантаження — ResHdr*) і id
 typedef struct {
     /* 0x0 */ PtxHdr* P32 res;
     /* 0x4 */ s32 id;
 } PtxRes;
 
-typedef struct Unk12838 Unk12838;
+typedef struct PartOwner PartOwner;
 
 typedef struct {
-    /* 0x0 */ Unk12838* P32 obj;
+    /* 0x0 */ PartOwner* P32 obj;
     /* 0x4 */ s32 arg;
-} Unk12838Slot;
+} PartSlot;
 
-struct Unk12838 {
+struct PartOwner {
     /* 0x00 */ u8 pad0[0x34];
-    /* 0x34 */ Unk12838* P32 owner;
-    /* 0x38 */ Unk12838Slot slots[2];
+    /* 0x34 */ PartOwner* P32 owner;
+    /* 0x38 */ PartSlot slots[2];
     /* 0x48 */ u8 unk48;
 };
 
@@ -216,17 +216,17 @@ typedef struct {
     /* 0x018 */ u8 pad18[0x94 - 0x18];
     /* 0x094 */ s16 unk94; // cleared when freed / скидається під час звільнення
     /* 0x096 */ u8 pad96[0x118 - 0x96];
-} Unk118;
+} Obj118;
 
-// Pool of kind-6 objects (0x800CD6A8; gRacerList[6]): D_8005B214 Unk118 entries on the heap (Race_AllocBuffers in I)
-// Пул об'єктів виду 6 (0x800CD6A8; gRacerList[6]): D_8005B214 записів Unk118 у купі (Race_AllocBuffers в I)
+// Pool of kind-6 objects (0x800CD6A8; gRacerList[6]): gPool118Size Obj118 entries on the heap (Race_AllocBuffers in I)
+// Пул об'єктів виду 6 (0x800CD6A8; gRacerList[6]): gPool118Size записів Obj118 у купі (Race_AllocBuffers в I)
 typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
-    /* 0x0C */ s32 maxIdx; // D_8005B214 − 1
-    /* 0x10 */ s32 sideCount[3]; // active entries for side 0, side 1 and both (func_8008D89C) / активних записів для сторони 0, сторони 1 і обох (func_8008D89C)
-    /* 0x1C */ Unk118* P32 items; // NULL — pool not allocated (the EXE also has a separate symbol D_800CD6C4) / NULL — пул не виділено (у EXE є й окремий символ D_800CD6C4)
+    /* 0x0C */ s32 maxIdx; // gPool118Size − 1
+    /* 0x10 */ s32 sideCount[3]; // active entries for side 0, side 1 and both (SlotQueues_Rebuild) / активних записів для сторони 0, сторони 1 і обох (SlotQueues_Rebuild)
+    /* 0x1C */ Obj118* P32 items; // NULL — pool not allocated (the EXE also has a separate symbol D_800CD6C4) / NULL — пул не виділено (у EXE є й окремий символ D_800CD6C4)
 } Pool118;
 extern Pool118 gPoolObj118;
 
@@ -240,7 +240,7 @@ typedef struct {
     /* 0x14 */ u16 unk14;
     /* 0x16 */ u16 unk16;
     /* 0x18 */ s32 unk18;
-} Unk1C;
+} ResElemState;
 
 // Digit image for the timer
 // Зображення цифри для таймера
@@ -255,15 +255,15 @@ typedef struct {
 // gamestate.c functions called by other TUs
 // Функції gamestate.c, які викликають інші TU
 void Blink_Update(Blink* b);
-s32 Hud_DrawTime(s32 t, Unk13AF8* spr, DigitImg* digits);
+s32 Hud_DrawTime(s32 t, HudSprite* spr, DigitImg* digits);
 s32 Model_SetVariant(Racer* r, s32 idx);
 s32 Pano_Register(u8* buf, PanoVert* verts, s32 c);
-s32 Pano_Unregister(Unk13828* obj);
+s32 Pano_Unregister(ResElemLists* obj);
 void Res_RelocateOffsets(PtxRes* arg0, s32 arg1);
-void Sprite_SetImage(Unk13AF8* o, u8* src);
-void func_80012838(Unk12838* owner, Unk12838* obj, s32 arg, s32 i);
-void func_80012BA8(ResElem40* src, s32 arg1, s32 idx);
+void Sprite_SetImage(HudSprite* o, u8* src);
+void Obj_AttachPart(PartOwner* owner, PartOwner* obj, s32 arg, s32 i);
+void ResElem_StoreForPlayer(ResElem40* src, s32 arg1, s32 idx);
 void RoutePos_Advance(RoutePos* start, RoutePos* pos, s32 delta);
-PtxSlot* func_80013360(s32 id, s32 arg1);
+PtxSlot* PtxSlot_FindOther(s32 id, s32 arg1);
 
 #endif // GAMESTATE_H

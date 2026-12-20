@@ -1,15 +1,15 @@
 // func_800AA140 (G): 88 instructions — choosing the smaller overlap and the sign (the original copies via v0/v1), GCC
 // combines +0x100 and +0x200 before the division by 0x400 into +0x300; needs a prototype with u8* a, b (and a cast in
-// func_800B2D44)
+// Coll_PushApart)
 // 2026-10-30: the "unreachable blocks" 0x800AA2CC and 0x800AA308 in Ghidra are the signed division correction for `/
 // 0x400` (bgez; addiu 0x5FF), so the division in Ang_Quadrant is correct; the literal Ghidra form (one Vec3_ScaleS
 // after the branches, nested if (!out), `>> 10`) — 126 of 131
 // func_800AA140 (G): 88 інструкцій — вибір меншого перекриття й знак (оригінал копіює через v0/v1), +0x100 і +0x200
-// перед діленням на 0x400 GCC зводить у +0x300; потрібен прототип з u8* a, b (і приведення у func_800B2D44)
+// перед діленням на 0x400 GCC зводить у +0x300; потрібен прототип з u8* a, b (і приведення у Coll_PushApart)
 // 2026-10-30: «недосяжні блоки» 0x800AA2CC і 0x800AA308 у Ghidra — поправка знакового ділення `/ 0x400` (bgez; addiu
 // 0x5FF), тож ділення в Ang_Quadrant правильне; дослівна форма Ghidra (один Vec3_ScaleS після гілок, вкладені if
 // (!out), `>> 10`) — 126 з 131
-void func_800AA34C(u8* a, u8* b, s32* box);
+void Box_BoundsInPlane(u8* a, u8* b, s32* box);
 
 static inline s32 Ang_Quadrant(s32 a) {
     a = (a & 0xFFF) + 0x100;
@@ -34,8 +34,8 @@ void* func_800AA140(u8* p, u8* q, s32* c, s32* d, u8* e) {
     s32 ang;
     s32 k;
 
-    func_800AA34C(p + 0xC4, seg, A);
-    func_800AA34C(q + 0xC4, seg, B);
+    Box_BoundsInPlane(p + 0xC4, seg, A);
+    Box_BoundsInPlane(q + 0xC4, seg, B);
     out = 0;
     dx0 = B[2] - A[0];
     dx1 = A[2] - B[0];

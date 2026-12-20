@@ -1,32 +1,32 @@
 // func_80075EE0 (G): 1818 structural differences (2026-10-29, a sketch from Ghidra). The frame (136) and most of the
-// call sequence match; the order diverges in the slope block (sl) and in branch 0xE98 (func_800C4550, func_80074FB4).
+// call sequence match; the order diverges in the slope block (sl) and in branch 0xE98 (Racer_PlayAnim, Fix_ScaleAbove).
 // Tables D_800D3920..D_800D39A8 are addressed in the original from the gEnvTuning base — here via the EnvTuning struct.
 // The prototype in ovl_g.c is (void*), so dt = (s32)a_; RECIP2 — as in Ghidra (x >> 1 with correction).
 // func_80075EE0 (G): 1818 структурних розбіжностей (2026-10-29, нарис з Ghidra). Кадр (136) і більшість послідовності
-// викликів збігаються; розходиться порядок у блоці схилу (sl) та в гілці 0xE98 (func_800C4550, func_80074FB4). Таблиці
+// викликів збігаються; розходиться порядок у блоці схилу (sl) та в гілці 0xE98 (Racer_PlayAnim, Fix_ScaleAbove). Таблиці
 // D_800D3920..D_800D39A8 в оригіналі адресуються від бази gEnvTuning — тут через структуру EnvTuning. Прототип у
 // ovl_g.c — (void*), тому dt = (s32)a_; RECIP2 — як у Ghidra (x >> 1 з поправкою).
-extern u16 D_800CCAC0[];
-extern s32 D_8005B380[];
-extern s32 D_800CE540[][2];
-s32 func_8007EF60(u8* r, s32 b, s32 c, s32 d);
+extern u16 gAttackerMasks[];
+extern s32 gOdometer[];
+extern s32 gAnalogAxes[][2];
+s32 Racer_GripReserve(u8* r, s32 b, s32 c, s32 d);
 void func_8007F0BC(u8* r, s32 dt);
 void Obj_UpdateRouteFlags(void);
 void Obj_StepRouteAll(void);
 void Obj_UpdateRoutePosAll(void);
 void Track_UpdateDists(void);
 void Racer_Lean(u8* r, s32 dt);
-void func_80093E6C(void);
-void func_800950E8(void);
+void Racers_UpdateVisible(void);
+void Racers_StepMounting(void);
 void Racer_Finish(u8* r, s32 k);
 
 #define R32(o) (*(s32*)(r + (o)))
 #define RU32(o) (*(u32*)(r + (o)))
 #define RS16(o) (*(s16*)(r + (o)))
 #define P32(o) (*(s32*)(p + (o)))
-// Walking the racers of list D_8005B298 from the end (node at r+0x440: next, prev)
-// Обхід гонщиків списку D_8005B298 з кінця (вузол у r+0x440: next, prev)
-#define FOR_RACERS(n) for (n = *(u8**)(D_8005B298 + 4); n != D_8005B298; n = *(u8**)(n + 4))
+// Walking the racers of list gRacersStopped from the end (node at r+0x440: next, prev)
+// Обхід гонщиків списку gRacersStopped з кінця (вузол у r+0x440: next, prev)
+#define FOR_RACERS(n) for (n = *(u8**)(gRacersStopped + 4); n != gRacersStopped; n = *(u8**)(n + 4))
 // 16.16 reciprocal of x: 2^32 / x, computed in 32 bits as 0x80000000 / (x / 2)
 // Обернене до x у форматі 16.16: 2^32 / x, обчислене в 32 бітах як 0x80000000 / (x / 2)
 #define RECIP2(x) (0x80000000u / (u32)((x) / 2))
@@ -141,10 +141,10 @@ void func_80075EE0(s32 dt) {
         }
         r += gRacerList[0].stride;
     }
-    func_80073874(D_8005B298, dt);
-    func_80073874(D_8005B2D8, dt);
-    func_80074C84(D_8005B298, dt);
-    func_80074C84(D_8005B2D8, dt);
+    func_80073874(gRacersStopped, dt);
+    func_80073874(gRacersFalling, dt);
+    Racers_TurnList(gRacersStopped, dt);
+    Racers_TurnList(gRacersFalling, dt);
 
     // Steering limits, wheel braking and drag
     // Межі керма, гальмування колесом і опір
@@ -273,7 +273,7 @@ void func_80075EE0(s32 dt) {
                 if (ai == 0) {
                     acc = 0;
                 } else {
-                    acc = D_800CE540[*(u16*)(r + 0xAC)][0];
+                    acc = gAnalogAxes[*(u16*)(r + 0xAC)][0];
                     if (acc < 0) {
                         acc = -Fix_MulInl(R32(0x250), acc);
                     } else {
@@ -345,7 +345,7 @@ void func_80075EE0(s32 dt) {
                 RU32(0x230) = f & ~0x40;
                 thr = acc;
                 if (f & 0x10) {
-                    thr = func_8007EF60(p, R32(0x2E0), R32(0x28C), gEnvTuning.grip[*(s8*)(r + 0x216)]);
+                    thr = Racer_GripReserve(p, R32(0x2E0), R32(0x28C), gEnvTuning.grip[*(s8*)(r + 0x216)]);
                     if (acc < thr) {
                         thr = acc;
                     }
@@ -363,7 +363,7 @@ void func_80075EE0(s32 dt) {
             bk = (RU32(0x230) >> 6) & 1;
             if (gas == 0) {
                 if (R32(0x358) != 0 && R32(0x440) != 0) {
-                    func_80074D58(r);
+                    Racer_ThrowPassenger(r);
                 }
                 Racer_StepNitro((Racer*)r, dt);
                 if (gPlayer2Racer != NULL) {
@@ -397,7 +397,7 @@ void func_80075EE0(s32 dt) {
                             } else {
                                 hv = 0;
                             }
-                            if (hv && up && !bk && !(RU32(0x184) & 1) && D_800CCAC0[*(u16*)(r + 0xAC)] == 0 &&
+                            if (hv && up && !bk && !(RU32(0x184) & 1) && gAttackerMasks[*(u16*)(r + 0xAC)] == 0 &&
                                 R32(0x1E0) < *(s32*)(o + 0x1E0) + 0x8F0D8 && Fix_Mul64(gEnvTuning.draftSpd, P32(0xE0)) < R32(0x1E0) &&
                                 Fix_Mul64(gEnvTuning.draftOppSpd, *(s32*)(*(u8**)(o + 0x22C) + 0xE0)) < *(s32*)(o + 0x1E0)) {
                                 RU32(0x238) |= 0x10000000;
@@ -688,7 +688,7 @@ void func_80075EE0(s32 dt) {
                     RU32(0x234) = (RU32(0x234) & ~0x800) | 0x20;
                 }
                 if (R32(0x268) == 0 && gv > 0) {
-                    func_800C4550(0x16, (Racer*)o, 8);
+                    Racer_PlayAnim(0x16, (Racer*)o, 8);
                 }
                 RU32(0x230) &= ~0x1001;
             }
@@ -746,7 +746,7 @@ void func_80075EE0(s32 dt) {
         }
         RU32(0x234) &= ~0x3000;
         if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
-            R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1,
+            R32(0x240) = Fix_ScaleAbove(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1,
                                        Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
         }
         c = 0;
@@ -938,13 +938,13 @@ void func_80075EE0(s32 dt) {
         }
         r += gRacerList[0].stride;
     }
-    func_80093E6C();
-    func_800950E8();
+    Racers_UpdateVisible();
+    Racers_StepMounting();
     for (i = 0; (u32)i < gGameState->numPlayers; i++) {
         r = (u8*)gRacers[i];
         lo = *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 3;
         if (lo) {
-            D_8005B380[i] += Fix_Mul64(R32(0x1E0), dt) >> 8;
+            gOdometer[i] += Fix_Mul64(R32(0x1E0), dt) >> 8;
         }
         if ((*(u32*)(*(u8**)(r + 0x354) + 0x228) & 0x80000) && *(s32*)((u8*)&gPlayers[i] + 0x21C) != 6) {
             if (*(s32*)((u8*)&gPlayers[i] + 0x314) > 0x30000 || (lo && *(s32*)(r + i * 4 + 0x2C) > 0x12C0)) {

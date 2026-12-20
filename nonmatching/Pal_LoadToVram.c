@@ -1,10 +1,10 @@
 // Pal_LoadToVram (I): 50 structural mismatches (2026-10-29, from Ghidra; was 67). The second loop — with pointers over
-// D_8006B4EC and off, two-dimensional arrays [n][...] (the original computes n·11 in the loop), the new off[8] goes
+// gVramClears and off, two-dimensional arrays [n][...] (the original computes n·11 in the loop), the new off[8] goes
 // straight into LoadImage (pal). Remaining: register allocation and order in the body of the second loop; the first
 // loop with a pointer is worse; the slot for r.y is read separately into slot (like sVar1 in Ghidra), so sel++ is in
 // the body after it
 // Pal_LoadToVram (I): 50 структурних розбіжностей (2026-10-29, з Ghidra; було 67). Другий цикл — вказівниками по
-// D_8006B4EC і off, двовимірні масиви [n][...] (оригінал рахує n·11 у циклі), нове off[8] одразу йде в LoadImage (pal).
+// gVramClears і off, двовимірні масиви [n][...] (оригінал рахує n·11 у циклі), нове off[8] одразу йде в LoadImage (pal).
 // Лишилося: розподіл регістрів і порядок у тілі другого циклу; перший цикл із вказівником гірший; слот для r.y
 // читається окремо в slot (як sVar1 у Ghidra), тому sel++ — у тілі після нього
 // VRAM page in a gVramLayout entry (an entry is 22 such elements, 0x58 bytes)
@@ -16,8 +16,8 @@ typedef struct {
     /* 0x3 */ u8 unk3;
 } VramPage;
 
-// Palette slot in D_80053254 (8 bytes): VRAM start, column count and stride
-// Слот палітр у D_80053254 (8 байтів): початок у VRAM, кількість стовпців і крок
+// Palette slot in gTexLayouts (8 bytes): VRAM start, column count and stride
+// Слот палітр у gTexLayouts (8 байтів): початок у VRAM, кількість стовпців і крок
 typedef struct {
     /* 0x0 */ u16 x;
     /* 0x2 */ u16 y;
@@ -32,8 +32,8 @@ typedef struct {
     /* 0x2 */ s16 unk2;
 } PalSel;
 
-extern s16 D_8005B370;
-extern PalSel D_8006B4EC[12];
+extern s16 gRoadTpage;
+extern PalSel gVramClears[12];
 extern u16 gPalClutIds[12];
 
 void Pal_LoadToVram(u16* p, u8* src) {
@@ -62,22 +62,22 @@ void Pal_LoadToVram(u16* p, u8* src) {
             r.h = img.prect->h;
             LoadImage(&r, img.paddr);
             if (i == 0) {
-                D_8005B370 = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
+                gRoadTpage = (s16)(r.y & 0x100) >> 4 | (r.x & 0x3FF) >> 6 | (r.y & 0x200) << 2;
             }
         }
     }
     n--;
-    for (i = 0, sel = D_8006B4EC, o = off; i < 12; i++) {
+    for (i = 0, sel = gVramClears, o = off; i < 12; i++) {
         pal = (u32*)(o[8] += (s32)src);
-        r.x = ((gVramLayout[n].slot[sel->slot].page & 0xF) << 6) + ((PalSlot(*)[22])D_80053254)[n][sel->slot].x +
-              (s16)(i % ((PalSlot(*)[22])D_80053254)[n][sel->slot].cols) * ((PalSlot(*)[22])D_80053254)[n][sel->slot].step;
+        r.x = ((gVramLayout[n].slot[sel->slot].page & 0xF) << 6) + ((PalSlot(*)[22])gTexLayouts)[n][sel->slot].x +
+              (s16)(i % ((PalSlot(*)[22])gTexLayouts)[n][sel->slot].cols) * ((PalSlot(*)[22])gTexLayouts)[n][sel->slot].step;
         slot = sel->slot;
         o++;
         sel++;
         r.w = 16;
         r.h = 1;
-        r.y = ((gVramLayout[n].slot[slot].page & 0x10) << 4) + ((PalSlot(*)[22])D_80053254)[n][slot].y +
-              (s16)(i / ((PalSlot(*)[22])D_80053254)[n][slot].cols);
+        r.y = ((gVramLayout[n].slot[slot].page & 0x10) << 4) + ((PalSlot(*)[22])gTexLayouts)[n][slot].y +
+              (s16)(i / ((PalSlot(*)[22])gTexLayouts)[n][slot].cols);
         LoadImage(&r, pal);
         gPalClutIds[i] = (r.y << 6) | ((r.x >> 4) & 0x3F);
     }

@@ -1,14 +1,14 @@
 // Hud_DrawArrestQuota (ovl_g, arrest quota of player player: in the mode with bit 0x10 in gGameState->raceMode and
-// D_8005AD14 == 2 — two digits (Prim_SetDigitUV) in primitives 2 and 7; otherwise arrestQuota frames (sprite 0x64/0x65
+// gHudSplitMode == 2 — two digits (Prim_SetDigitUV) in primitives 2 and 7; otherwise arrestQuota frames (sprite 0x64/0x65
 // for arrests made, arrestQuota − gArrestsLeft, and polyline 0x4C) and two bars): first draft, 365/396. Found: the
 // original writes the frame branch via pointers to primitives 2 and 3 (h + 0x48, h + 0x6C), then h stays in t3.
 // Remaining: in the digit branch a copy of k (`move t0,a0`), a larger stack frame.
-// Hud_DrawArrestQuota (ovl_g, норма арештів гравця player: у режимі з бітом 0x10 у gGameState->raceMode і D_8005AD14 ==
+// Hud_DrawArrestQuota (ovl_g, норма арештів гравця player: у режимі з бітом 0x10 у gGameState->raceMode і gHudSplitMode ==
 // 2 — дві цифри (Prim_SetDigitUV) у примітивах 2 і 7; інакше arrestQuota рамок (спрайт 0x64/0x65 для зроблених арештів,
 // arrestQuota − gArrestsLeft, і ламана 0x4C) і дві смуги): перша чернетка, 365/396. Знайдено: гілку з рамками оригінал
 // пише через вказівники на примітиви 2 і 3 (h + 0x48, h + 0x6C), тоді h лишається в t3. Лишилось: у гілці цифр копія k
 // (`move t0,a0`), більший кадр стеку.
-extern s32 D_8005AD14;
+extern s32 gHudSplitMode;
 
 void Hud_DrawArrestQuota(u32* ot, u8* h, s32 player, s32 flag) {
     u32* p;
@@ -28,9 +28,9 @@ void Hud_DrawArrestQuota(u32* ot, u8* h, s32 player, s32 flag) {
     s32 b;
     s32 e;
 
-    if ((gGameState->raceMode & 0x10) && D_8005AD14 == 2) {
+    if ((gGameState->raceMode & 0x10) && gHudSplitMode == 2) {
         q = &((Prim24*)h)[2];
-        q->tag = (D_800CC68C[q->z] << 24) | *ot;
+        q->tag = (gPrimLenTbl[q->z] << 24) | *ot;
         *ot = (u32)q & 0xFFFFFF;
         k = gGameState->arrestQuota - gArrestsLeft;
         if (k >= 10) {
@@ -40,11 +40,11 @@ void Hud_DrawArrestQuota(u32* ot, u8* h, s32 player, s32 flag) {
             b = 0;
         }
         if (b) {
-            Prim_SetDigitUV(h + 0xD8, D_800D4710 + b * 16);
+            Prim_SetDigitUV(h + 0xD8, gPlaceDigitUv + b * 16);
         }
-        Prim_SetDigitUV(h + 0xFC, D_800D4710 + k * 16);
+        Prim_SetDigitUV(h + 0xFC, gPlaceDigitUv + k * 16);
         p = (u32*)&((Prim24*)h)[gGameState->arrestQuota - gArrestsLeft < 10 ? 7 : 6];
-        ((Prim24*)h)[7].tag = (D_800CC68C[((Prim24*)h)[7].z] << 24) | *ot;
+        ((Prim24*)h)[7].tag = (gPrimLenTbl[((Prim24*)h)[7].z] << 24) | *ot;
     } else {
         if (flag != 0) {
             return;

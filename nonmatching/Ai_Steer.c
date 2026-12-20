@@ -4,8 +4,8 @@
 // Ai_Steer (ovl_g): 436/560, 37 структурних — гілки, вбудована Fix_Atan2 і вибір напрямку як в оригіналі. Лишився
 // розподіл регістрів і спілів: оригінал тримає active у s8 (і бере його як зсув 1 для dist), rev у s7, lim і slow — на
 // стеку. Permuter (20 хв) — лише хаки (new_var для r+0x1E0, active = on).
-extern s32 D_800CE540[][2];
-extern s32 D_8005285C[];
+extern s32 gAnalogAxes[][2];
+extern s32 gAtanTbl[];
 
 
 // Angle of vector (b, a) in units of 0x1000 per turn — inlined copy of Fix_Atan2
@@ -31,7 +31,7 @@ static inline s32 Fix_Atan2Inl(s32 a, s32 b) {
         t = Fix_SDivInl(a, b);
     }
     i = t >> 12;
-    t = (Fix_MulInl(t & 0xFFF, ((D_8005285C[i + 1] - D_8005285C[i]) << 4) + 8) + D_8005285C[i]) >> 20;
+    t = (Fix_MulInl(t & 0xFFF, ((gAtanTbl[i + 1] - gAtanTbl[i]) << 4) + 8) + gAtanTbl[i]) >> 20;
     switch (oct) {
         case 0:
             return t;
@@ -66,11 +66,11 @@ static inline s32 Vec3_SqInl(s32* v) {
 // AI steering of racer r (model parameters m = r+0x22C): in chase mode (bit 27 of r+0x230) — toward the target r+0x370
 // relative to r+0x1F8: side offset side along 0x32E, divided by half the squared distance, × speed (within ±m+0xE8);
 // the target angle from Fix_Atan2(side, fwd) decides whether to keep bit 0x400000 (turn in place); otherwise — steering
-// from table D_800CE540 (controller axis) by speed (bit 20). Comparing steering with the limit (r+0x358 or r itself,
+// from table gAnalogAxes (controller axis) by speed (bit 20). Comparing steering with the limit (r+0x358 or r itself,
 // field 0x1E8) sets direction bits 0x100/0x200 and 0x80, r+0xC4 gets the steering, r+0x248 the turn strength by speed
 // Кермо ШІ гонщика r (параметри моделі m = r+0x22C): у режимі погоні (біт 27 r+0x230) — до цілі r+0x370 відносно
 // r+0x1F8: бічне зміщення side уздовж 0x32E, ділене на половину квадрата відстані, × швидкість (у межах ±m+0xE8); кут
-// цілі з Fix_Atan2(side, fwd) вирішує, чи тримати біт 0x400000 (поворот на місці); інакше — кермо з таблиці D_800CE540
+// цілі з Fix_Atan2(side, fwd) вирішує, чи тримати біт 0x400000 (поворот на місці); інакше — кермо з таблиці gAnalogAxes
 // (вісь контролера) за швидкістю (біт 20). Порівняння кермування з межею (r+0x358 або сам r, поле 0x1E8) ставить біти
 // напрямку 0x100/0x200 і 0x80, у r+0xC4 — кермо, у r+0x248 — сила повороту за швидкістю
 void Ai_Steer(u8* r) {
@@ -140,7 +140,7 @@ void Ai_Steer(u8* r) {
         }
     } else {
         if (b20) {
-            k = D_800CE540[*(u16*)(r + 0xAC)][1];
+            k = gAnalogAxes[*(u16*)(r + 0xAC)][1];
             active = 1;
             if (spd < M32(0x164)) {
                 steer = Fix_MulInl(M32(0x184), k);

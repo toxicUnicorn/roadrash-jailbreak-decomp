@@ -2,14 +2,14 @@
 // 2] — flag of controllers 2 and 3
 // 91 структурна розбіжність (2026-10-29): GCC інакше будує вказівники в циклі кнопок; gGameState->monkey[i - 2] —
 // прапорець контролерів 2 і 3
-extern s32 D_8005B478;
+extern s32 gPadMissing;
 extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
 void Pad_UpdateVibration(s32 i, s32 b);
 
-// Polls the controllers: moves replies from D_800D70E0 (via multitap — 8 bytes each from offset 2)
+// Polls the controllers: moves replies from gPadBufs (via multitap — 8 bytes each from offset 2)
 // into gPadsLive, changes the layout when the type changes, counts presses and repeats of 15 buttons
 // (for analog — also 4 extreme axis positions)
-// Опитує контролери: переносить відповіді з D_800D70E0 (через мультитап — по 8 байтів із зсуву 2)
+// Опитує контролери: переносить відповіді з gPadBufs (через мультитап — по 8 байтів із зсуву 2)
 // у gPadsLive, міняє розкладку при зміні типу, рахує натискання й повтори 15 кнопок
 // (для аналогового — ще 4 крайніх положення осей)
 void Pad_Poll(void) {
@@ -25,13 +25,13 @@ void Pad_Poll(void) {
     s32 t;
     s32 old;
 
-    D_8005B478 = 0;
-    tap = (D_800D70E0[1] >> 4) == 8;
+    gPadMissing = 0;
+    tap = (gPadBufs[1] >> 4) == 8;
     n = gGameState->numPads;
     if (!tap && n >= 3) {
         n = 2;
-        if (D_8005B220 == 0) {
-            D_8005B478 = 1;
+        if (gDemoMode == 0) {
+            gPadMissing = 1;
         }
     }
     for (i = 0; i < n; i++, p++) {
@@ -39,16 +39,16 @@ void Pad_Poll(void) {
         p->time = gGameState->unkC;
         if (tap) {
             for (j = 0; j < 8; j++) {
-                buf[j] = D_800D70E0[2 + i * 8 + j];
+                buf[j] = gPadBufs[2 + i * 8 + j];
             }
             raw = buf;
         } else {
-            raw = &D_800D70E0[i * 0x24];
+            raw = &gPadBufs[i * 0x24];
         }
         p->buttons = ~*(u32*)raw;
         if ((p->buttons & 0xFF) == 0) {
-            if (D_8005B220 == 0 && (i < 2 || gGameState->monkey[i - 2] == 1)) {
-                D_8005B478 = 1;
+            if (gDemoMode == 0 && (i < 2 || gGameState->monkey[i - 2] == 1)) {
+                gPadMissing = 1;
             }
             p->noPad = 1;
             p->buttons = 0;

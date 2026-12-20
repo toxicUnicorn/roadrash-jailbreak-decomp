@@ -11,6 +11,8 @@ u32 Rand_Next(void) {
     return gRandSeed = gRandSeed * 0x19660D + 0x3C6EF35F;
 }
 
+// Sets the state of the random generator
+// Задає стан генератора випадкових чисел
 void Rand_Seed(u32 seed) {
     gRandSeed = seed;
 }
@@ -89,6 +91,8 @@ void Mat3_FromAngles(s32 rx, s32 ry, s32 rz, s16* m) {
     m[5] = ((szcx * sy) >> 12) - ((sx * cz) >> 12);
 }
 
+// Sine in *a and cosine in *b of angle ang (4096 per turn), 16.16
+// Синус у *a та косинус у *b кута ang (4096 на оберт), 16.16
 void Trig_SinCos(s32 ang, s32* a, s32* b) {
     s32* e = &gSinCosTbl[ang & 0xFFF];
     s32 v = *e;
@@ -97,6 +101,8 @@ void Trig_SinCos(s32 ang, s32* a, s32* b) {
     *b = (v >> 16) << 4;
 }
 
+// Tangent of angle ang (4096 per turn), 16.16
+// Тангенс кута ang (4096 на оберт), 16.16
 s32 Trig_Tan(s32 ang) {
     s16* t = (s16*)gSinCosTbl;
     s32 i = ang & 0xFFF;
@@ -118,11 +124,11 @@ s32 Trig_Tan(s32 ang) {
     return r;
 }
 
-extern u16 D_800527E0[];
+extern u16 gAsinTbl[];
 
-// Piecewise linear function from table D_800527E0 (segments halving in length up to 0x10000);
+// Piecewise linear function from table gAsinTbl (segments halving in length up to 0x10000);
 // odd, gives 0x400 for |x| > 0xFFFF
-// Кусково-лінійна функція за таблицею D_800527E0 (відрізки, що вдвічі коротшають до 0x10000);
+// Кусково-лінійна функція за таблицею gAsinTbl (відрізки, що вдвічі коротшають до 0x10000);
 // непарна, для |x| > 0xFFFF дає 0x400
 s32 Fix_ArcSin(s32 x) {
     s32 neg;
@@ -165,7 +171,7 @@ s32 Fix_ArcSin(s32 x) {
         i += d;
         // Linear interpolation between adjacent table nodes
         // Лінійна інтерполяція між сусідніми вузлами таблиці
-        t = &D_800527E0[i];
+        t = &gAsinTbl[i];
         a = t[0];
         d = x - lo;
         r = ((d * (t[1] - a)) >> sh) + 8;
@@ -178,7 +184,7 @@ s32 Fix_ArcSin(s32 x) {
     return r;
 }
 
-extern s32 D_8005285C[]; // arctangent on [0, 1] with step 1/16 (×2^20, 0x400 — 45°) / арктангенс на [0, 1] з кроком 1/16 (×2^20, 0x400 — 45°)
+extern s32 gAtanTbl[]; // arctangent on [0, 1] with step 1/16 (×2^20, 0x400 — 45°) / арктангенс на [0, 1] з кроком 1/16 (×2^20, 0x400 — 45°)
 
 // Angle of vector (b, a) in units of 0x1000 per turn: arctangent from the table and the octant
 // Кут вектора (b, a) у одиницях 0x1000 на коло: арктангенс за таблицею й октантом
@@ -203,7 +209,7 @@ s32 Fix_Atan2(s32 a, s32 b) {
         t = Fix_SDivInl(a, b);
     }
     i = t >> 12;
-    t = (Fix_MulInl(t & 0xFFF, ((D_8005285C[i + 1] - D_8005285C[i]) << 4) + 8) + D_8005285C[i]) >> 20;
+    t = (Fix_MulInl(t & 0xFFF, ((gAtanTbl[i + 1] - gAtanTbl[i]) << 4) + 8) + gAtanTbl[i]) >> 20;
     switch (oct) {
         case 0:
             return t;

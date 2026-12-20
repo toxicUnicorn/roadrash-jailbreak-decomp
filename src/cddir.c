@@ -51,13 +51,15 @@ s32 CdDir_Find(char* path, s32* lba, s32* size) {
     return 0;
 }
 
+// Allocates the directory table for n files and fills it from the disc, once
+// Виділяє таблицю каталогу на n файлів і один раз заповнює її з диска
 void CdDir_Alloc(s32 n) {
     if (gCdDir == NULL) {
         gCdDirCapacity = n;
         gCdDirCount = 0;
         gCdDir = Mem_Alloc(n * sizeof(CdDirEntry), 0);
         if (gCdDir != NULL) {
-            walkCDDirectory(gCdRootLba, gCdRootSize, 1, D_8005AD78);
+            walkCDDirectory(gCdRootLba, gCdRootSize, 1, gPathCdRoot);
         }
     }
 }
@@ -91,6 +93,8 @@ u32 CdDir_Hash(char* path) {
     return h;
 }
 
+// Reads one sector (0x800 bytes)
+// Читає один сектор (0x800 байтів)
 void CdDir_ReadSector(s32 lba, void* buf) {
     CdRead_SetLba(lba);
     CdRead_Sync(buf, 0x800);
@@ -144,10 +148,10 @@ void walkCDDirectory(s32 lba, s32 size, s32 depth, char* prefix) {
                 Mem_Copy8(&recLba, &rec->lba, 4);
                 Mem_Copy8(&recSize, &rec->size, 4);
                 if (rec->flags & 2) {
-                    sprintf(path, D_8005AD7C, prefix, name);
+                    sprintf(path, gFmtCdPath, prefix, name);
                     walkCDDirectory(recLba, recSize, depth + 1, path);
                 } else if (gCdDirCount < gCdDirCapacity) {
-                    sprintf(path, D_8005AD7C, prefix, name);
+                    sprintf(path, gFmtCdPath, prefix, name);
                     h = CdDir_Hash(path);
                     for (i = 0; i < gCdDirCount; i++) {
                         if (h == gCdDir[i].hash) {

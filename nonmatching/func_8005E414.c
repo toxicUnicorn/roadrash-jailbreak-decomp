@@ -6,13 +6,13 @@
 // Явні return 1 / return r >= 0 у гілці -3 дають правильну структуру; inline-хвіст, switch, u32 r — гірше. Permuter
 // (2026-10-30): найближче — лише через new_var = 1 для всіх «return 1» (хак); змінна-результат res — 21.
 s32 func_8005E414(s32 x) {
-    s32 r = func_8005E140(x);
+    s32 r = MemCard_GetStatus(x);
 
     if (r == -2) {
         return 1;
     }
     if (r == -3) {
-        r = func_8005E140(x);
+        r = MemCard_GetStatus(x);
         if (r == -2) {
             return 1;
         }

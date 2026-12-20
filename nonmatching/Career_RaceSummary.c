@@ -7,36 +7,36 @@
 // нагород і спільний хвіст UPGRADE уже збігаються. Решта: у блоці «mode» наш GCC зливає більше хвостів `sb unk14; li
 // 0x5F9; sh` (в оригіналі sb лишається в кожному case), тож далі все зсунуто на 5 інструкцій; індекс i для Rand_Next()
 // & 3 у нас у a3, а в оригіналі в s1. Поля кампанії, які тут ужито: gSave.rank/course/qualified/awardStep.
-extern s32 D_80089DDC[];
-extern s32 D_80089DF4[];
-extern s32 D_80089E0C[];
+extern s32 gRankPointsA[];
+extern s32 gRankPointsB[];
+extern s32 gRankPointsC[];
 extern s32 gNitroPack[]; // nitro pack by level («Nitro Pack!»; subtracted on «Lost Nitros!») / пакет нітро за рівнем («Nitro Pack!»; віднімається при «Lost Nitros!»)
 extern s32 gNitroPack2[]; // second pack size / другий розмір пакета
 extern s32 gNitroMinStock[]; // minimum stock at the level / мінімум запасу на рівні
 extern s32 gNitroLowBonus[]; // bonus if stock < 2 / надбавка, якщо запас < 2
 extern s32 gNitroCap[]; // stock cap («Nitro topped off!») / межа запасу («Nitro topped off!»)
-extern s32 D_80089E9C[];
-extern s32 D_80089EB4[];
-extern s32 D_80089ECC[];
-extern s32 D_80089EE4[];
-extern s32 D_80089EFC[];
-extern s32 D_80089F14[];
-extern s32 D_80089F2C[];
-extern s32 D_80089F44[][6];
-extern s32 D_8008A0C4[];
-extern s32 D_8008A0DC[];
-extern s32 D_8008A0F4[];
-extern s32 D_8008A10C[];
-extern s32 D_8008A124[][6];
-extern s32 D_8008A16C[][6];
-extern s32 D_8008A1B4[][6];
-extern s32 D_8008A1FC[][6];
-extern s32 D_800893DC[];
-extern s32 D_80089404[];
-extern s32 D_8008942C[];
-extern s32 D_80089454[];
-extern s32 D_80089520[];
-extern s32 D_80089574[];
+extern s32 gAwardAdd1[];
+extern s32 gAwardAdd2[];
+extern s32 gAwardMax[];
+extern s32 gBonusMulA[];
+extern s32 gBonusMulB[];
+extern s32 gBonusMulC[];
+extern s32 gBonusLossMul[];
+extern s32 gRankBonus[][6];
+extern s32 gPlaceBonusA[];
+extern s32 gPlaceBonusB[];
+extern s32 gPlaceBonusC[];
+extern s32 gPlaceBonusD[];
+extern s32 gAwardItems1[][6];
+extern s32 gAwardItems2[][6];
+extern s32 gAwardItems3[][6];
+extern s32 gAwardItems4[][6];
+extern s32 gPicIds09[];
+extern s32 gPicIds10[];
+extern s32 gPicIds11[];
+extern s32 gPicIds12[];
+extern s32 gPicIds15[];
+extern s32 gPicIds18[];
 
 // Win: marks track course as won (coursesWon) and counts qualifications at the level
 // Перемога: позначає трасу course виграною (coursesWon) і рахує кваліфікації на рівні
@@ -50,15 +50,15 @@ extern s32 D_80089574[];
 #define HAS(k) ((ME->rec.a >> (k)) & 1)
 #define NIB(k) ((k) < 8 ? ((u32)ME->rec.d >> ((k) * 4)) & 0xF : 0)
 
-// Raises level n (4 bits of rec.d) by ADD[gSave.rank], not above D_80089ECC[gSave.rank]; *out — the line
+// Raises level n (4 bits of rec.d) by ADD[gSave.rank], not above gAwardMax[gSave.rank]; *out — the line
 // (0x5F8 — new, 0x63A — improved, 0x63B — already the highest). ENT — the table entry with number n
-// Підвищує рівень n (4 біти rec.d) на ADD[gSave.rank], не вище D_80089ECC[gSave.rank]; *out — репліка
+// Підвищує рівень n (4 біти rec.d) на ADD[gSave.rank], не вище gAwardMax[gSave.rank]; *out — репліка
 // (0x5F8 — нове, 0x63A — покращено, 0x63B — уже найвищий). ENT — запис таблиці з номером n
 #define UPGRADE(ENT, ADD, SUB)                     \
     {                                              \
         v = NIB(n);                                \
         v += ADD[gSave.rank];                 \
-        mx = D_80089ECC[gSave.rank];          \
+        mx = gAwardMax[gSave.rank];          \
         if (v > mx) {                              \
             v = mx;                                \
             *out = 0x63B;                          \
@@ -113,15 +113,15 @@ s32 Career_RaceSummary(void) {
             ME->rec.d &= ~(0xF << (i * 4));
         }
     }
-    ME->rec.a = D_800D5758[0].rec.a;
-    ME->rec.b = D_800D5758[0].rec.b;
-    ME->rec.c = D_800D5758[0].rec.c;
-    ME->rec.d = D_800D5758[0].rec.d;
+    ME->rec.a = gRacerProfiles[0].rec.a;
+    ME->rec.b = gRacerProfiles[0].rec.b;
+    ME->rec.c = gRacerProfiles[0].rec.c;
+    ME->rec.d = gRacerProfiles[0].rec.d;
     for (i = 0; i < 16; i++) {
-        gSave.rec[i].a = D_800D5758[i + 2].rec.a;
-        gSave.rec[i].b = D_800D5758[i + 2].rec.b;
-        gSave.rec[i].c = D_800D5758[i + 2].rec.c;
-        gSave.rec[i].d = D_800D5758[i + 2].rec.d;
+        gSave.rec[i].a = gRacerProfiles[i + 2].rec.a;
+        gSave.rec[i].b = gRacerProfiles[i + 2].rec.b;
+        gSave.rec[i].c = gRacerProfiles[i + 2].rec.c;
+        gSave.rec[i].d = gRacerProfiles[i + 2].rec.d;
     }
     Rand_Seed(((GetRCnt(0xF2000002) & 0xFF) * 0xCE9) >> 6);
     MS->line = 300;
@@ -135,72 +135,72 @@ s32 Career_RaceSummary(void) {
     switch (ME->place) {
     case 0xFB:
         res = 1;
-        MS->bonus[0] = D_80089F44[0][gSave.rank];
+        MS->bonus[0] = gRankBonus[0][gSave.rank];
         gSave.wins[0]++;
         COURSE_QUALIFY();
         break;
     case 0xF8:
         res = 1;
-        MS->bonus[0] = D_80089F44[0][gSave.rank];
+        MS->bonus[0] = gRankBonus[0][gSave.rank];
         gSave.wins[0]++;
         COURSE_QUALIFY();
         break;
     case 0xF9:
         res = 1;
-        MS->bonus[0] = D_80089F44[0][gSave.rank];
+        MS->bonus[0] = gRankBonus[0][gSave.rank];
         gSave.wins[0]++;
         COURSE_QUALIFY();
         break;
     case 0xFA:
         res = 2;
-        MS->bonus[0] = D_8008A10C[gSave.rank];
+        MS->bonus[0] = gPlaceBonusD[gSave.rank];
         gSave.losses++;
         break;
     case 0xFC:
     case 0xFD:
     case 0xFF:
         res = 4;
-        MS->bonus[0] = D_8008A0DC[gSave.rank];
+        MS->bonus[0] = gPlaceBonusB[gSave.rank];
         gSave.wrecked++;
         break;
     case 0xFE:
         res = 3;
-        MS->bonus[0] = D_8008A0F4[gSave.rank];
+        MS->bonus[0] = gPlaceBonusC[gSave.rank];
         gSave.busted++;
         break;
     case 1:
         res = 1;
-        MS->bonus[0] = D_80089F44[0][gSave.rank];
+        MS->bonus[0] = gRankBonus[0][gSave.rank];
         gSave.wins[0]++;
         COURSE_QUALIFY();
         break;
     case 2:
         res = 1;
-        MS->bonus[0] = D_80089F44[1][gSave.rank];
+        MS->bonus[0] = gRankBonus[1][gSave.rank];
         gSave.wins[1]++;
         COURSE_QUALIFY();
         break;
     case 3:
         res = 1;
-        MS->bonus[0] = D_80089F44[2][gSave.rank];
+        MS->bonus[0] = gRankBonus[2][gSave.rank];
         gSave.wins[2]++;
         COURSE_QUALIFY();
         break;
     case 4 ... 16:
         res = 2;
-        MS->bonus[0] = D_80089F44[ME->place - 1][gSave.rank];
+        MS->bonus[0] = gRankBonus[ME->place - 1][gSave.rank];
         gSave.losses++;
         break;
     default:
         res = 2;
-        MS->bonus[0] = D_8008A0C4[gSave.rank];
+        MS->bonus[0] = gPlaceBonusA[gSave.rank];
         gSave.losses++;
         break;
     }
     MS->bonus[0] += Rand_Next() % 9;
-    MS->bonus[1] = (cnt[1] - D_80089F2C[gSave.rank] * cnt[5]) * D_80089EE4[gSave.rank] +
-                (cnt[0] - D_80089F2C[gSave.rank] * cnt[4]) * D_80089EFC[gSave.rank] +
-                (*(u16*)&cnt[2] - D_80089F2C[gSave.rank] * *(u16*)&cnt[6]) * D_80089F14[gSave.rank] + Rand_Next() % 9;
+    MS->bonus[1] = (cnt[1] - gBonusLossMul[gSave.rank] * cnt[5]) * gBonusMulA[gSave.rank] +
+                (cnt[0] - gBonusLossMul[gSave.rank] * cnt[4]) * gBonusMulB[gSave.rank] +
+                (*(u16*)&cnt[2] - gBonusLossMul[gSave.rank] * *(u16*)&cnt[6]) * gBonusMulC[gSave.rank] + Rand_Next() % 9;
     if (MS->bonus[0] + MS->bonus[1] > 0) {
         MS->bonus[2] = MS->bonus[0] + MS->bonus[1];
     } else {
@@ -256,7 +256,7 @@ s32 Career_RaceSummary(void) {
         }
     } else if (ME->place == 0xF8 || ME->place == 0xFB) {
         maxed = 1;
-    } else if (r >= D_80089E0C[gSave.rank]) {
+    } else if (r >= gRankPointsC[gSave.rank]) {
         if (res == 1) {
             mode = 1;
             upg = 1;
@@ -266,7 +266,7 @@ s32 Career_RaceSummary(void) {
             upg = 0;
             cop = 0;
         }
-    } else if (r >= D_80089DF4[gSave.rank]) {
+    } else if (r >= gRankPointsB[gSave.rank]) {
         mode = 1;
         if (ME->place < 10) {
             upg = 0;
@@ -277,7 +277,7 @@ s32 Career_RaceSummary(void) {
             upg = 0;
             cop = 1;
         }
-    } else if (r >= D_80089DDC[gSave.rank] && ME->place <= 10) {
+    } else if (r >= gRankPointsA[gSave.rank] && ME->place <= 10) {
         mode = 0;
         upg = 0;
         cop = 1;
@@ -302,8 +302,8 @@ s32 Career_RaceSummary(void) {
         case 0:
             gSave.awardStep++;
         case 1:
-            if (!HAS(D_8008A124[ME->gang][gSave.rank])) {
-                ME->rec.a |= 1 << D_8008A124[ME->gang][gSave.rank];
+            if (!HAS(gAwardItems1[ME->gang][gSave.rank])) {
+                ME->rec.a |= 1 << gAwardItems1[ME->gang][gSave.rank];
                 *out = 0x5F7;
                 break;
             }
@@ -318,8 +318,8 @@ s32 Career_RaceSummary(void) {
             gSave.awardStep++;
         case 4:
         case 5:
-            if (!HAS(D_8008A16C[ME->gang][gSave.rank])) {
-                ME->rec.a |= 1 << D_8008A16C[ME->gang][gSave.rank];
+            if (!HAS(gAwardItems2[ME->gang][gSave.rank])) {
+                ME->rec.a |= 1 << gAwardItems2[ME->gang][gSave.rank];
                 *out = 0x5F7;
                 break;
             }
@@ -344,13 +344,13 @@ s32 Career_RaceSummary(void) {
         case 0:
             gSave.awardStep++;
         case 1:
-            n = D_8008A124[ME->gang][gSave.rank];
+            n = gAwardItems1[ME->gang][gSave.rank];
             if (n < 6) {
                 if (!HAS(n)) {
                     ME->rec.a |= 1 << n;
                     *out = 0x5F7;
                 } else {
-                    UPGRADE(D_8008A124[ME->gang][gSave.rank], D_80089EB4, D_80089EB4);
+                    UPGRADE(gAwardItems1[ME->gang][gSave.rank], gAwardAdd2, gAwardAdd2);
                 }
                 break;
             }
@@ -362,13 +362,13 @@ s32 Career_RaceSummary(void) {
                 break;
             }
         case 3:
-            if (D_8008A124[ME->gang][gSave.rank] < 6) {
-                n = D_8008A16C[ME->gang][gSave.rank];
+            if (gAwardItems1[ME->gang][gSave.rank] < 6) {
+                n = gAwardItems2[ME->gang][gSave.rank];
                 if (!HAS(n)) {
                     ME->rec.a |= 1 << n;
                     *out = 0x5F7;
                 } else {
-                    UPGRADE(D_8008A16C[ME->gang][gSave.rank], D_80089E9C, D_80089E9C);
+                    UPGRADE(gAwardItems2[ME->gang][gSave.rank], gAwardAdd1, gAwardAdd1);
                 }
                 break;
             }
@@ -380,8 +380,8 @@ s32 Career_RaceSummary(void) {
                 break;
             }
         case 5:
-            if (!HAS(D_8008A1FC[ME->gang][gSave.rank])) {
-                ME->rec.a |= 1 << D_8008A1FC[ME->gang][gSave.rank];
+            if (!HAS(gAwardItems4[ME->gang][gSave.rank])) {
+                ME->rec.a |= 1 << gAwardItems4[ME->gang][gSave.rank];
                 *out = 0x5F7;
                 break;
             }
@@ -394,13 +394,13 @@ s32 Career_RaceSummary(void) {
             }
             gSave.awardStep++;
         case 7:
-            if (D_8008A16C[ME->gang][gSave.rank] < 6) {
-                n = D_8008A1B4[ME->gang][gSave.rank];
+            if (gAwardItems2[ME->gang][gSave.rank] < 6) {
+                n = gAwardItems3[ME->gang][gSave.rank];
                 if (!HAS(n)) {
                     ME->rec.a |= 1 << n;
                     *out = 0x5F7;
                 } else {
-                    UPGRADE(D_8008A1B4[ME->gang][gSave.rank], D_80089E9C, D_80089E9C);
+                    UPGRADE(gAwardItems3[ME->gang][gSave.rank], gAwardAdd1, gAwardAdd1);
                 }
             } else if (gNitroCap[gSave.rank] < ME->nitroStock) {
                 ME->nitroStock++;
@@ -421,13 +421,13 @@ s32 Career_RaceSummary(void) {
         case 0:
             gSave.awardStep++;
         case 1:
-            n = D_8008A124[ME->gang][gSave.rank];
+            n = gAwardItems1[ME->gang][gSave.rank];
             if (n < 6) {
                 if (!HAS(n)) {
                     ME->rec.a |= 1 << n;
                     *out = 0x5F7;
                 } else {
-                    UPGRADE(D_8008A124[ME->gang][gSave.rank], D_80089EB4, D_80089EB4);
+                    UPGRADE(gAwardItems1[ME->gang][gSave.rank], gAwardAdd2, gAwardAdd2);
                 }
                 break;
             }
@@ -439,13 +439,13 @@ s32 Career_RaceSummary(void) {
                 break;
             }
         case 3:
-            if (D_8008A124[ME->gang][gSave.rank] < 6) {
-                n = D_8008A16C[ME->gang][gSave.rank];
+            if (gAwardItems1[ME->gang][gSave.rank] < 6) {
+                n = gAwardItems2[ME->gang][gSave.rank];
                 if (!HAS(n)) {
                     ME->rec.a |= 1 << n;
                     *out = 0x5F7;
                 } else {
-                    UPGRADE(D_8008A16C[ME->gang][gSave.rank], D_80089E9C, D_80089E9C);
+                    UPGRADE(gAwardItems2[ME->gang][gSave.rank], gAwardAdd1, gAwardAdd1);
                 }
                 break;
             }
@@ -458,15 +458,15 @@ s32 Career_RaceSummary(void) {
             }
         case 5:
             if (ME->gang == 0) {
-                n = D_8008A124[1][gSave.rank];
+                n = gAwardItems1[1][gSave.rank];
                 if (HAS(n)) {
-                    UPGRADE(D_8008A124[1][gSave.rank], D_80089E9C, D_80089E9C);
+                    UPGRADE(gAwardItems1[1][gSave.rank], gAwardAdd1, gAwardAdd1);
                     break;
                 }
             } else {
-                n = D_8008A124[0][gSave.rank];
+                n = gAwardItems1[0][gSave.rank];
                 if (HAS(n)) {
-                    UPGRADE(D_8008A124[0][gSave.rank], D_80089E9C, D_80089E9C);
+                    UPGRADE(gAwardItems1[0][gSave.rank], gAwardAdd1, gAwardAdd1);
                     break;
                 }
             }
@@ -481,7 +481,7 @@ s32 Career_RaceSummary(void) {
             }
             gSave.awardStep++;
         case 7:
-            if (D_8008A16C[ME->gang][gSave.rank] > 5) {
+            if (gAwardItems2[ME->gang][gSave.rank] > 5) {
                 if (ME->nitroStock++ > gNitroCap[gSave.rank]) {
                     *out = 0x635;
                 } else {
@@ -490,12 +490,12 @@ s32 Career_RaceSummary(void) {
                 }
                 break;
             }
-            n = D_8008A1B4[ME->gang][gSave.rank];
+            n = gAwardItems3[ME->gang][gSave.rank];
             if (!HAS(n)) {
                 ME->rec.a |= 1 << n;
                 *out = 0x5F7;
             } else {
-                UPGRADE(D_8008A1B4[ME->gang][gSave.rank], D_80089EB4, D_80089E9C);
+                UPGRADE(gAwardItems3[ME->gang][gSave.rank], gAwardAdd2, gAwardAdd1);
             }
             break;
         }
@@ -639,7 +639,7 @@ s32 Career_RaceSummary(void) {
                 if (k >= 3) {
                     k = Rand_Next() & 7;
                 }
-                MS->line = D_800893DC[k];
+                MS->line = gPicIds09[k];
                 i = Rand_Next() & 3;
                 if (k < 3) {
                     msg = k * 4 + 0x462;
@@ -652,7 +652,7 @@ s32 Career_RaceSummary(void) {
                 if (k >= 3) {
                     k = Rand_Next() & 7;
                 }
-                MS->line = D_80089404[k];
+                MS->line = gPicIds10[k];
                 i = Rand_Next() & 3;
                 if (k < 3) {
                     msg = k * 4 + 0x46E;
@@ -665,13 +665,13 @@ s32 Career_RaceSummary(void) {
         case 3:
             MenuRes_Load(0x14, 1);
             k = Rand_Next() % 11;
-            MS->line = D_80089520[k];
+            MS->line = gPicIds15[k];
             MS->msg = k * 4 + 0x522 + (Rand_Next() & 3);
             break;
         case 4:
             MenuRes_Load(0x17, 1);
             k = Rand_Next() % 5;
-            MS->line = D_80089574[k];
+            MS->line = gPicIds18[k];
             MS->msg = k * 4 + 0x4FA + (Rand_Next() & 3);
             break;
         default:
@@ -681,7 +681,7 @@ s32 Career_RaceSummary(void) {
                 if (k >= 5) {
                     k = Rand_Next() % 10;
                 }
-                MS->line = D_8008942C[k];
+                MS->line = gPicIds11[k];
                 i = Rand_Next() & 3;
                 if (k < 3) {
                     msg = k * 4 + 0x4C6;
@@ -694,7 +694,7 @@ s32 Career_RaceSummary(void) {
                 if (k >= 5) {
                     k = Rand_Next() % 10;
                 }
-                MS->line = D_80089454[k];
+                MS->line = gPicIds12[k];
                 i = Rand_Next() & 3;
                 if (k < 3) {
                     msg = k * 4 + 0x4D2;

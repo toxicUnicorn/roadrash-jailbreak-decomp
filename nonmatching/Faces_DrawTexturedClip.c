@@ -6,9 +6,9 @@
 // вершин: грань пропускається, якщо всі її вершини мають спільний біт у gVertClip[v] & 0x1F. Опис моделі m = *o
 // читається один раз. Лишилися: кадр (в оригіналі 0x40, на один збережений регістр більше), порядок завантажень на
 // початку, решта — як у Faces_DrawTextured.
-extern u32* D_800CCE2C;
-extern u8* D_800CCE34;
-extern u32 D_800CC994[];
+extern u32* gFaceOt;
+extern u8* gFaceVerts;
+extern u32 gFaceCluts[];
 
 #define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
 #define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
@@ -40,10 +40,10 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
 
     m = *(u8**)o;
     n = *(s32*)(*(u8**)(m + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
+    gFaceOt = *(u32**)((u8*)gDisp + 0x108);
     *(u32**)0x1F800020 = (u32*)gDisp->primNext;
     w = (u32*)(*(u8**)(m + 0x38) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
-    D_800CCE34 = *(u8**)(m + 0x34) + 4;
+    gFaceVerts = *(u8**)(m + 0x34) + 4;
     if ((u32)*(u32**)0x1F800020 + n * 0x28 >= gPrimEnd) {
         *(u32**)0x1F800020 = PrimBuf_Alloc(*(u32**)0x1F800020, n * 0x28);
     }
@@ -72,10 +72,10 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         c = VTX_Z(SP_FACE->v[2]);
         z = Max_I(Max_I(a, b), c);
         k = Otz_FromZ(z);
-        **(u32**)0x1F800020 = D_800CCE2C[k] | 0x09000000;
+        **(u32**)0x1F800020 = gFaceOt[k] | 0x09000000;
         p = *(u32**)0x1F800020;
-        p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
-        p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x24000000;
+        p[1] = gFaceCluts[(SP_FACE->hdr & 0xFF) >> 3];
+        p[2] = gFadeTables[*(u8*)0x1F80003E] | 0x24000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[0]];
         p[6] = *(u32*)0x1F800044;
@@ -84,7 +84,7 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         p[8] = *(u16*)0x1F800048;
         p[9] = 0xE2000000;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[2]];
-        D_800CCE2C[k] = (u32)p;
+        gFaceOt[k] = (u32)p;
     }
     n = *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12 + 8);
     if ((u32)*(u32**)0x1F800020 + n * 0x30 >= gPrimEnd) {
@@ -126,10 +126,10 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         d = VTX_Z(SP_FACE->v[4]);
         z = Max_I(Max_I(a, b), Max_I(c, d));
         k = Otz_FromZ(z);
-        **(u32**)0x1F800020 = D_800CCE2C[k] | 0x0B000000;
+        **(u32**)0x1F800020 = gFaceOt[k] | 0x0B000000;
         p = *(u32**)0x1F800020;
-        p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
-        p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x2C000000;
+        p[1] = gFaceCluts[(SP_FACE->hdr & 0xFF) >> 3];
+        p[2] = gFadeTables[*(u8*)0x1F80003E] | 0x2C000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[1]];
         p[6] = *(u32*)0x1F800044;
@@ -140,7 +140,7 @@ void Faces_DrawTexturedClip(u8* o, s32 i) {
         p[9] = ((u32*)gVertSxy)[SP_FACE->v[3]];
         p[11] = 0xE2000000;
         *(u32**)0x1F800020 = p + 12;
-        D_800CCE2C[k] = (u32)p;
+        gFaceOt[k] = (u32)p;
     }
     gDisp->primNext = (u8*)*(u32**)0x1F800020;
 }

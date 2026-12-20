@@ -3,36 +3,36 @@
 // gPlayer1Racer" after the player 2 check with the final one, because there it takes an already loaded value), unk39 ≥
 // 4 — an early return, counter 0x2C0 first (frame < threshold), Race_LevelIdx with a single read of unk3C. Remaining:
 // the computation order in the counter condition (the original computes the place before the table and computes n again
-// in the body, with a fresh read of 0x43C; an inline condition with parameter r gives 112–158), the D_800531AC block
+// in the body, with a fresh read of 0x43C; an inline condition with parameter r gives 112–158), the gBotCatchUp block
 // and the unk39 1/3 checks.
 // Speed of bot r (limit 0x22C+0xE0) with catch-up to player o (Bot_Target): on the last lap with bit 0x10 in 0x3A0 —
 // lowering the limit over time by the level tables; otherwise within gNumRacers places — bursts by the tables, braking
-// next to the player (0x45/128), acceleration 0x3A1 by D_800531AC; outside — counter 0x2C0
+// next to the player (0x45/128), acceleration 0x3A1 by gBotCatchUp; outside — counter 0x2C0
 // Чернетка (соло, 2026-10-28, з Ghidra): 94 структурні з 603 (було 110; 2026-10-29 — n = (місце − 1) / 2 перед умовою
 // лічильника). Ціль бота — inline Bot_Target з ранніми return (оригінал не зливає «return gPlayer1Racer» після
 // перевірки гравця 2 з кінцевим, бо там бере вже завантажене значення), unk39 ≥ 4 — ранній return, лічильник 0x2C0
 // першим (frame < поріг), Race_LevelIdx з одним читанням unk3C. Лишилося: порядок обчислення в умові лічильника
 // (оригінал рахує місце до таблиці й у тілі рахує n ще раз, зі свіжим читанням 0x43C; inline-умова з параметром r дає
-// 112–158), блок D_800531AC і перевірки unk39 1/3.
+// 112–158), блок gBotCatchUp і перевірки unk39 1/3.
 // Швидкість бота r (межа 0x22C+0xE0) з підтягуванням до гравця o (Bot_Target): на останньому колі з бітом 0x10 у 0x3A0
 // — зниження межі з часом за таблицями рівня; інакше в межах gNumRacers місць — ривки за таблицями, гальмування поруч
-// із гравцем (0x45/128), розгін 0x3A1 за D_800531AC; поза межами — лічильник 0x2C0
-extern s32 D_80053030[];
-extern s32 D_80053030[];
-extern s32 D_8005303C[];
-extern s32 D_80053054[];
-extern s32 D_80052FA0[];
-extern s32 D_80052FD0[];
-extern s32 D_80052FF4[];
-extern s16 D_80053144[][2];
-extern s16 D_80053150[][2];
-extern s32 D_8005315C[];
-extern s8 D_800531AC[];
-extern u8* D_800CCC18;
-extern s32 D_800D86F8;
-extern s32 D_8005B2B0;
-extern s32 D_800CCA84;
-extern s32 D_800CCA88;
+// із гравцем (0x45/128), розгін 0x3A1 за gBotCatchUp; поза межами — лічильник 0x2C0
+extern s32 gWaitSpeed[];
+extern s32 gWaitSpeed[];
+extern s32 gCopModeSpeed[];
+extern s32 gCopModeSpeedRolling[];
+extern s32 gClassSpeedScale[];
+extern s32 gStartBoostTime[];
+extern s32 gBotPairGap[];
+extern s16 gBotPlaceGap[][2];
+extern s16 gBotSlowTblA[][2];
+extern s32 gBotSlowTblB[];
+extern s8 gBotCatchUp[];
+extern u8* gStartVehicle;
+extern s32 gBotCatchUpScale;
+extern s32 gRollingStart;
+extern s32 gBotStepFrame;
+extern s32 gRaceQuarter;
 
 // Difficulty table row: level gGameState->difficulty, +6 with mode bit 4, +3 with bit 1
 // Рядок таблиць складності: рівень gGameState->difficulty, +6 з бітом 4 режиму, +3 з бітом 1
@@ -97,15 +97,15 @@ s32 func_80095BF8(u8* r, s32 dt) {
     if (lap == 2) {
         if (r[0x3A0] & 0x10) {
             if (gGameState->unk39 >= 4) {
-                return D_80053030[gGameState->difficulty];
+                return gWaitSpeed[gGameState->difficulty];
             }
             k = gGameState->difficulty;
             t = (gGameState->frame - *(u16*)((u8*)*(ObjSlotInfo**)(r + 0x43C) + 0x3E) * 0x100) / 300
-                - D_80053144[k][1];
+                - gBotPlaceGap[k][1];
             if (t > 0) {
-                t = D_800D86F8 * (0x80 - (t / D_80053150[k][1] + 1) * D_8005315C[k]) / 128;
-                if (t < D_80053138[k]) {
-                    t = D_80053138[k];
+                t = gBotCatchUpScale * (0x80 - (t / gBotSlowTblA[k][1] + 1) * gBotSlowTblB[k]) / 128;
+                if (t < gCopSpeeds[k]) {
+                    t = gCopSpeeds[k];
                 }
                 if (t < *(s32*)(*(u8**)(r + 0x22C) + 0xE0)) {
                     *(s32*)(*(u8**)(r + 0x22C) + 0xE0) = t;
@@ -119,24 +119,24 @@ s32 func_80095BF8(u8* r, s32 dt) {
             if (h->type != 4 || d >= 0 || (h->id >> 5) == 0) {
                 return v;
             }
-            return D_80053138[gGameState->difficulty];
+            return gCopSpeeds[gGameState->difficulty];
         }
     } else {
-        if (gGameState->unk39 == 1 && D_800CCC18 != NULL) {
-            return *(s32*)(D_800CCC18 + 0x1E0);
+        if (gGameState->unk39 == 1 && gStartVehicle != NULL) {
+            return *(s32*)(gStartVehicle + 0x1E0);
         }
         if (gGameState->unk39 == 3 && lap == ((*(ObjSlotInfo**)((u8*)gPlayer1Racer + 0x43C))->unk1 & 0xF)) {
             return 0;
         }
         gap = (*(ObjSlotInfo**)(o + 0x43C))->place - (*(ObjSlotInfo**)(r + 0x43C))->place;
         if (ABS(gap) <= gNumRacers) {
-            if ((gGameState->raceMode & 1) && (D_8005AD48 & 1)) {
-                if (D_8005B2B0 == 0) {
-                    return D_8005303C[gGameState->difficulty];
+            if ((gGameState->raceMode & 1) && (gCopStartFlags & 1)) {
+                if (gRollingStart == 0) {
+                    return gCopModeSpeed[gGameState->difficulty];
                 }
-                return D_80053054[gGameState->difficulty];
+                return gCopModeSpeedRolling[gGameState->difficulty];
             }
-            t = D_80052FD0[Race_LevelIdx()];
+            t = gStartBoostTime[Race_LevelIdx()];
             if (gGameState->frame < (t * 300 >> 16) + 300) {
                 **(u8**)(r + 0x43C) |= 1;
                 dt = *(s32*)(r + 0x2C0) - dt;
@@ -149,9 +149,9 @@ s32 func_80095BF8(u8* r, s32 dt) {
                     }
                 } else {
                     n = ((*(ObjSlotInfo**)(r + 0x43C))->place - 1) / 2;
-                    if ((n + 1) * (D_80052FF4[Race_LevelIdx()] * 300 >> 16) < gGameState->frame
+                    if ((n + 1) * (gBotPairGap[Race_LevelIdx()] * 300 >> 16) < gGameState->frame
                         && !(**(u8**)(r + 0x43C) & 2)) {
-                        k = D_80052FF4[Race_LevelIdx()];
+                        k = gBotPairGap[Race_LevelIdx()];
                         *(u32*)(r + 0x234) |= 0x200;
                         *(s32*)(r + 0x2C0) = t - n * k * 2;
                         **(u8**)(r + 0x43C) |= 2;
@@ -186,13 +186,13 @@ s32 func_80095BF8(u8* r, s32 dt) {
                     return v;
                 }
                 if (r[0x3A0] & 8) {
-                    if (D_800CCA84 != gGameState->frame) {
-                        D_800CCA84 = gGameState->frame;
-                        D_800CCA88 = 3 - (((*(s32*)(o + 0x144) + 0x1000) >> 12) << 2) / D_8005B244;
+                    if (gBotStepFrame != gGameState->frame) {
+                        gBotStepFrame = gGameState->frame;
+                        gRaceQuarter = 3 - (((*(s32*)(o + 0x144) + 0x1000) >> 12) << 2) / gRaceLength;
                     }
                     row = 0;
-                    if (D_800CCA88 > 1) {
-                        row = D_800CCA88 - 1;
+                    if (gRaceQuarter > 1) {
+                        row = gRaceQuarter - 1;
                     }
                     n = (*(ObjSlotInfo**)(o + 0x43C))->place;
                     col = (n - 1) / 3;
@@ -200,15 +200,15 @@ s32 func_80095BF8(u8* r, s32 dt) {
                         col = 4;
                     }
                     if (gap < 0) {
-                        n = D_8005B1FC - n;
+                        n = gFinishedCount - n;
                     }
                     side = 0;
                     if (gap < 0) {
                         side = 3;
                     }
                     gap = ABS(gap);
-                    x = D_800531AC[side + col * 4 + row * 0x14];
-                    y = D_800531AC[(side ^ 1) + col * 4 + row * 0x14];
+                    x = gBotCatchUp[side + col * 4 + row * 0x14];
+                    y = gBotCatchUp[(side ^ 1) + col * 4 + row * 0x14];
                     r[0x3A0] &= ~8;
                     r[0x3A1] = (x * (gap - 1) + y * (n - gap + 1)) / n;
                 }
@@ -216,7 +216,7 @@ s32 func_80095BF8(u8* r, s32 dt) {
                 if (*(s16*)(r + 0x140) != 0) {
                     return v;
                 }
-                return Fix_Mul64(v, D_80052FA0[(*(ObjSlotInfo**)(r + 0x43C))->unk1 & 0xF]);
+                return Fix_Mul64(v, gClassSpeedScale[(*(ObjSlotInfo**)(r + 0x43C))->unk1 & 0xF]);
             }
         }
         return *(s32*)(*(u8**)(r + 0x22C) + 0xE0);

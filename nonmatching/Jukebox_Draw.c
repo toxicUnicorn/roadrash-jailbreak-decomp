@@ -30,11 +30,11 @@ s32 Jukebox_Draw(u16* m, u8* e) {
     s = e + 0x10;
     gFonts[gMenuFontSlots[1]].clut = 0;
     r.y = *(s16*)(s + 2);
-    ot = (u32*)(D_8009CFC8 + (g->otLayer * 4 + 4));
+    ot = (u32*)(gMenuOt + (g->otLayer * 4 + 4));
     r.h = *(s16*)(s + 6);
     r.w = 0x28;
-    ot3 = D_8009CFC8 + (g->otLayer * 4 + 0xC);
-    ot4 = D_8009CFC8 + (g->otLayer * 4 + 0x10);
+    ot3 = gMenuOt + (g->otLayer * 4 + 0xC);
+    ot4 = gMenuOt + (g->otLayer * 4 + 0x10);
     r.x = *(s16*)(e + 0x10);
     Font_DrawStrId(1, 0x616, &r, ot, 0xB9A096, 2);
     r.w = 0xA0;

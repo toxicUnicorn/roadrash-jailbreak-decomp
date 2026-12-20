@@ -4,9 +4,9 @@
 // Faces_DrawGouraudClip38 (G): 661 структурна розбіжність (2026-10-29) — грубий нарис, зроблений з чернетки
 // Faces_DrawGouraudClip: грані з m+0x38, байти 2–3 заголовка грані обнуляються перед розрахунком комірки ot, у
 // чотирикутниках немає перевірки біта 4 прапорців. Лишилося те саме, що й у Faces_DrawGouraudClip.
-extern u32* D_800CCE2C;
-extern u8* D_800CCE28;
-extern u8* D_800CCE34;
+extern u32* gFaceOt;
+extern u8* gModelVerts;
+extern u8* gFaceVerts;
 
 #define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
 #define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
@@ -21,7 +21,7 @@ extern u8* D_800CCE34;
 #define SP_PRIM (*(u32**)0x1F800020)
 #define SP_LAST (*(u32**)0x1F800028)
 #define SXY(v) (((u32*)gVertSxy)[v])
-#define VCOL(v) D_800D4CA8[*(u8*)(D_800CCE34 + (v) * 8 + 6)]
+#define VCOL(v) gFadeTables[*(u8*)(gFaceVerts + (v) * 8 + 6)]
 #define VTX_Z(i) (*(s32*)(gVertCam + (i) * 16 + 8))
 #define CLIP(v) gVertClip[v]
 
@@ -29,7 +29,7 @@ extern u8* D_800CCE34;
 // Обгортає поділену грань двома DR_TPAGE (tpage 0x1F8000B4 перед і з таблиці 0x1F800078 після) у комірці otz
 #define SUB_BEGIN(otz)                                                                         \
     {                                                                                          \
-        *SP_PRIM = (*SP_PRIM & 0xFF000000) | (D_800CCE2C[otz] & 0xFFFFFF);                     \
+        *SP_PRIM = (*SP_PRIM & 0xFF000000) | (gFaceOt[otz] & 0xFFFFFF);                     \
         ((u8*)SP_PRIM)[3] = 2;                                                                 \
         SP_LAST = SP_PRIM;                                                                     \
         SP_PRIM[1] = *(u32*)0x1F8000B4;                                                        \
@@ -51,7 +51,7 @@ extern u8* D_800CCE34;
             SP_PRIM = PrimBuf_Alloc(SP_LAST, 0xC);                                             \
         }                                                                                      \
         SP_PRIM += 3;                                                                          \
-        D_800CCE2C[otz] = (u32)SP_LAST;                                                        \
+        gFaceOt[otz] = (u32)SP_LAST;                                                        \
     }
 
 // No callers (neither in code nor in data). A variant of Faces_DrawGouraudClip for faces from m+0x38 (no bit 4 in the
@@ -87,11 +87,11 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
 
     m = *(u8**)ob;
     n = *(s32*)(*(u8**)(m + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
+    gFaceOt = *(u32**)((u8*)gDisp + 0x108);
     SP_PRIM = (u32*)gDisp->primNext;
-    D_800CCE28 = *(u8**)(m + 0x34) + 4;
+    gModelVerts = *(u8**)(m + 0x34) + 4;
     w = (u32*)(*(u8**)(m + 0x38) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
-    D_800CCE34 = *(u8**)(m + 0x34) + 4;
+    gFaceVerts = *(u8**)(m + 0x34) + 4;
     sub = (SubVtx*)0x1F800100;
     for (; n != 0; n--, w += 5) {
         SP_W48 = w[3];
@@ -136,7 +136,7 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             if (SP_PRIM + 12 >= (u32*)gPrimEnd) {
                 SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x30);
             }
-            *SP_PRIM = D_800CCE2C[k] | 0x0B000000;
+            *SP_PRIM = gFaceOt[k] | 0x0B000000;
             p = SP_PRIM;
             p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
             p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
@@ -150,7 +150,7 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             p[11] = 0xE2000000;
             SP_PRIM = p + 12;
             p[10] = SP_W48 & 0xFFFF;
-            D_800CCE2C[k] = (u32)p;
+            gFaceOt[k] = (u32)p;
         }
     }
     n = *(s32*)(*(u8**)(*(u8**)ob + 0x28) + i * 12 + 8);
@@ -215,7 +215,7 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             if (SP_PRIM + 15 >= (u32*)gPrimEnd) {
                 SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x3C);
             }
-            *SP_PRIM = D_800CCE2C[k] | 0x0E000000;
+            *SP_PRIM = gFaceOt[k] | 0x0E000000;
             p = SP_PRIM;
             p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
             p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
@@ -232,7 +232,7 @@ void Faces_DrawGouraudClip38(u8* ob, s32 i) {
             SP_PRIM = p + 15;
             p[14] = 0xE2000000;
             p[12] = SXY(SP_W50 & 0xFFFF);
-            D_800CCE2C[k] = (u32)p;
+            gFaceOt[k] = (u32)p;
         }
     }
     gDisp->primNext = (u8*)SP_PRIM;

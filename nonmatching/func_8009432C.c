@@ -8,15 +8,15 @@
 // 0x1B0–0x1C0 з вузла 0x154, копія на мотоцикл 0x354, хвіст для ботів. Знайдено: place == 0xFE беззнаково; o — if/else;
 // гілка відмови — else наприкінці (без goto); fw для unk39 >= 3 — `((AC >> 1) - 1) & 1`; гілки mode & 2, rt != NULL,
 // mode & 8, v > 0xA0000 і «бот на колі 2» перші; індекс історії через вказівник e, як у близнюках.
-extern RaceMark* D_800D6188;
-void func_8003DF54(Obj1F0* o, s32 reset, s32 x);
-void func_80012858(ModelInst* inst, s32 arg1);
-void func_8009DAF8(s32 d);
+extern RaceMark* gFinishMark;
+void Obj_UpdateZones(Obj1F0* o, s32 reset, s32 x);
+void ModelInst_SetAnimSet(ModelInst* inst, s32 arg1);
+void Cops_CountActive(s32 d);
 void Obj_SetRouteEnt(Unk3AF9C* p, s32 flag, Racer* x);
-void func_800BCD10(u8* p);
+void HitHist_Clear(u8* p);
 s32 HitHist_Push(s16* q, s32 a, Racer* e);
 void Obj_SetBasisFromSeg(u8* r);
-void func_80068D20(u8* r, u8* e, s32 c);
+void Obj_DetachPart(u8* r, u8* e, s32 c);
 
 void func_8009432C(Racer* p) {
     u8* r = (u8*)p;
@@ -91,7 +91,7 @@ void func_8009432C(Racer* p) {
             if ((*(ObjSlotInfo**)(o + 0x43C))->place <= gNumRacers
                 && (*(ObjSlotInfo**)(r + 0x43C))->unk28 != 0) {
                 if ((*(ObjSlotInfo**)(r + 0x43C))->place <= (8 >> (gGameState->numPlayers - 1))) {
-                    v = D_800D6188->pos;
+                    v = gFinishMark->pos;
                     *(s32*)(r + 0x170) = v;
                     pl = (*(ObjSlotInfo**)(r + 0x43C))->place;
                     mode |= 0x3C;
@@ -119,7 +119,7 @@ found:
             } else {
                 fw = 0;
                 if (gGameState->numPlayers == 2) {
-                    fw = D_800D6188->id == 0x20;
+                    fw = gFinishMark->id == 0x20;
                 }
             }
             if (fw) {
@@ -156,8 +156,8 @@ found:
         *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
         *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
         *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
-        func_80037450((Unk36614*)r);
-        func_8003DF54((Obj1F0*)r, 1, -1);
+        Obj_StepRoute((Unk36614*)r);
+        Obj_UpdateZones((Obj1F0*)r, 1, -1);
         *(s16*)(r + 0x1B0) = *(s16*)(n + 2);
         *(s16*)(r + 0x1B2) = *(s16*)(n + 4);
         *(s16*)(r + 0x1B4) = *(s16*)(n + 6);
@@ -238,9 +238,9 @@ found:
             *(u32*)(r + 0x238) |= 0x100;
         }
         if (mode & 0x20) {
-            func_80068D20(r, *(u8**)(r + 0x354), 0);
+            Obj_DetachPart(r, *(u8**)(r + 0x354), 0);
         }
-        func_8008BA18((Racer*)r);
+        Obj_UpdateBox((Racer*)r);
         *(s32*)(r + 0x124) = Fix_Atan2(*(s16*)(r + 0x1BC) << 4, *(s16*)(r + 0x1C0) << 4);
         *(s32*)(r + 0x128) = Trig_SinCosInl(*(s32*)(r + 0x124), 1);
         *(s32*)(r + 0x12C) = Trig_SinCosInl(*(s32*)(r + 0x124), 0);
@@ -278,7 +278,7 @@ found:
             if (!(mode & 8)) {
                 Obj_SetBasisFromSeg(r);
             }
-            func_80012838(r, m, 2, 0);
+            Obj_AttachPart(r, m, 2, 0);
             v = *(s32*)(r + 0x39C);
             r[0x48] = 0;
             *(s32*)(r + 0x1E0) = v;
@@ -302,7 +302,7 @@ found:
                 && *(ModelInst**)(m + 0x21C) == NULL) {
                 *(ModelInst**)(m + 0x21C) = InstPool_Alloc(&gInstPool, (Racer*)m);
             }
-            func_80012858(*(ModelInst**)(m + 0x21C), D_800CE190[0]);
+            ModelInst_SetAnimSet(*(ModelInst**)(m + 0x21C), gAnimSets[0]);
             if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo**)(r + 0x43C))->unk1 & 0xF) == 2
                 && !(r[0x3A0] & 0x10)) {
                 *(u32*)(m + 0x25C) = 0;
@@ -311,7 +311,7 @@ found:
                 *(u32*)(m + 0x25C) = 1;
                 v = 0xB;
             }
-            func_800C4550(v, (Racer*)m, 1);
+            Racer_PlayAnim(v, (Racer*)m, 1);
         }
         *(u32*)(r + 0x238) |= 0x8000000;
     } else {
@@ -322,17 +322,17 @@ found:
     }
     if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(ObjSlotInfo**)(r + 0x43C))->unk1 & 0xF) == 2) {
         if (*(s16*)(r + 0x140) == 0 || !(r[0x3A0] & 0x10)) {
-            func_8009DAF8(1);
+            Cops_CountActive(1);
             r[0x3A0] = (r[0x3A0] & ~0x20) | 0x10;
             Obj_SetRouteEnt((Unk3AF9C*)(r + 0xAC), 0, (Racer*)o);
             (*(ObjSlotInfo**)(r + 0x43C))->unk28 = 0;
-            func_800BCD10(r);
+            HitHist_Clear(r);
             h.type = 1;
             if (*(s16*)(r + 0x140) == 0) {
                 h.type = 4;
             }
         } else {
-            func_800BCD10(r);
+            HitHist_Clear(r);
             h.type = 4;
         }
         h.id = 0xE0;

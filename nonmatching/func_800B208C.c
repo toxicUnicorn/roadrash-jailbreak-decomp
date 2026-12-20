@@ -10,7 +10,7 @@
 // Порядок 1B6, 1B8, 1BA і goto tail — так у збірці (Ghidra показує інакше).
 // З `u16 c` регістри майже як в оригіналі (79 розбіжних інструкцій замість 205), але andi 0xFFFF іде після злиття
 // гілок switch (13 структурних); окрема змінна для 0x36/0x35 перед `- 2` нічого не змінює.
-extern u32 D_8005435C;
+extern u32 gAnimDef49Word;
 
 // Dot product of v with normal 0x20A (4.12)
 // Скалярний добуток v на нормаль 0x20A (4.12)
@@ -25,7 +25,7 @@ static inline s32 Obj_DotDir20A(s32* v, u8* r) {
 void func_800B208C(u8* r) {
     u8* p;
     u8* o;
-    Ev12* e;
+    AnimEv* e;
     u32 c;
     u32 k;
     s32 x;
@@ -61,7 +61,7 @@ void func_800B208C(u8* r) {
         Obj_Translate(r, (u8*)v, 1);
         if (n[1] >= -0xA48) {
             if (Obj_AlignToNormal(r, n, 0x80000) == 2 && *(u16*)(r + 0x220) != 0x2B) {
-                func_800C4550(0x2B, (Racer*)r, 3);
+                Racer_PlayAnim(0x2B, (Racer*)r, 3);
             }
         } else if (*(s8*)(r + 0x217) > 0 || *(s32*)(r + 0x1E0) <= 0x6B4A1) {
             d[0] = *(s32*)(r + 0x1F8) - *(s32*)(r + 0xB8);
@@ -116,13 +116,13 @@ void func_800B208C(u8* r) {
             } else if (c == 0x31) {
                 *(s32*)(*(u8**)(r + 0x21C) + 0x18) = 8;
                 o = *(u8**)(r + 0x21C);
-                e = &(*(Ev12**)(o + 4))[*(s32*)(o + 0xC)];
-                ModelEv_Set(*(u8**)(r + 0x21C), (D_8005435C >> 4) & 0xFFF, 0, *(s16*)(o + 0x10),
+                e = &(*(AnimEv**)(o + 4))[*(s32*)(o + 0xC)];
+                ModelEv_Set(*(u8**)(r + 0x21C), (gAnimDef49Word >> 4) & 0xFFF, 0, *(s16*)(o + 0x10),
                             (s16)(*(u16*)((*(u8***)(*(u8**)(o + 0x28) + 4))[e->id] + 0x10) - 1), 0,
-                            D_8005B3E4 ? *(s32*)(D_8005B3E4 + 0xC4) : 0);
+                            gBikeSndIds ? *(s32*)(gBikeSndIds + 0xC4) : 0);
                 Racer_SetAnim(0x31, (Racer*)r, 0);
             } else {
-                func_800C4550((u16)c, (Racer*)r, 2);
+                Racer_PlayAnim((u16)c, (Racer*)r, 2);
             }
             if (p != NULL) {
                 *(s32*)(p + 0x258) = 0x30000;
@@ -144,7 +144,7 @@ void func_800B208C(u8* r) {
         if (p != NULL &&
             ((((*(u16*)(p + 0xAC) >> 5) == 1) & ((*(u16*)(p + 0xAC) & 0x1F) < (s32)gGameState->numPlayers)) ||
              (*(u32*)(p + 0x23C) & 0x60) == 0x20) &&
-            D_8005B220 == 0) {
+            gDemoMode == 0) {
             Racer_HitRumble(*(u8**)(p + 0x254), p, *(s32*)(p + 0x1E0), 0x165A1C, 2);
         }
         r[0x217]++;

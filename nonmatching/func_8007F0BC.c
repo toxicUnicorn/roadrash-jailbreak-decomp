@@ -99,7 +99,7 @@ void func_8007F0BC(u8* r, s32 dt) {
             *(s32*)(r + 0x324) = *(s32*)(r + 0xC0) - *(s32*)(r + 0x200);
             Vec_ScaleInl((s16*)(r + 0x1C2), k, (s32*)(r + 0x1C8));
             if ((*(u32*)(r + 0x238) & 0x800) && (*(u32*)(r + 0x238) & 0x1E0)) {
-                func_800723FC(r);
+                Racer_StartFallAngles(r);
                 *(u32*)(r + 0x238) |= 0x8000000;
             }
             held = *(u32*)(r + 0x234) >> 18 & 1;

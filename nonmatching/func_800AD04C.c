@@ -8,19 +8,19 @@
 // s3). Лишилося: own у s5 замість s6, повторне читання id у виборі k = ka/kb (оригінал читає 0xAC знову лише на гілці
 // рівності), max для 0x228, планування lui gSinCosTbl. Модуль dot для 0x138 — окрема змінна mag (інакше dot
 // перезаписується на місці й запис 0x138 іде з іншого регістра).
-void func_800C29F0(Racer* r, Racer* o);
+void Racer_KnockOffBike(Racer* r, Racer* o);
 
 // Collision of racer r with another racer o (id in o+0xAC; kind 1 — a passenger, then rider is its entry in
 // gPassengers). Skips its own rider (the same 0x354 or trailer 0x358) by state 2 in 0x25C or bits 0xEC in 0x238. The
-// hit node is found by func_800AAD30 near the edge (with depth — pushes both apart along 0x1C2) or func_800AA140;
-// normal dir — from side ka/kb of the frame (func_800B675C). If corner kb penetrated: saves the speed (0x35C–0x364);
+// hit node is found by Coll_SweepRacers near the edge (with depth — pushes both apart along 0x1C2) or func_800AA140;
+// normal dir — from side ka/kb of the frame (Box_FaceNormal). If corner kb penetrated: saves the speed (0x35C–0x364);
 // depending on the relative motion the hit is resolved by Racer_HitObjectSide (with 0x134/0x138 temporarily swapped)
-// or func_800C29F0; sound and effects depend on the hit force
+// or Racer_KnockOffBike; sound and effects depend on the hit force
 // Зіткнення гонщика r з іншим гонщиком o (id у o+0xAC; вид 1 — пасажир, тоді rider — його запис у gPassengers). Свого
 // водія (той самий 0x354 або причепа 0x358) за станом 2 у 0x25C чи бітами 0xEC у 0x238 пропускає. Вузол удару шукає
-// func_800AAD30 біля краю (з глибиною — розштовхує обох уздовж 0x1C2) або func_800AA140; нормаль dir — від сторони
-// ka/kb рамки (func_800B675C). Якщо кут kb увійшов усередину: зберігає швидкість (0x35C–0x364); залежно від
-// відносного руху удар обробляє Racer_HitObjectSide (з тимчасово переставленими 0x134/0x138) або func_800C29F0; звук
+// Coll_SweepRacers біля краю (з глибиною — розштовхує обох уздовж 0x1C2) або func_800AA140; нормаль dir — від сторони
+// ka/kb рамки (Box_FaceNormal). Якщо кут kb увійшов усередину: зберігає швидкість (0x35C–0x364); залежно від
+// відносного руху удар обробляє Racer_HitObjectSide (з тимчасово переставленими 0x134/0x138) або Racer_KnockOffBike; звук
 // і ефекти — за силою удару
 void Coll_RacerVsRacer(u8* r, u8* o) {
     s32 v[3];
@@ -78,7 +78,7 @@ void Coll_RacerVsRacer(u8* r, u8* o) {
     }
     moved = Racer_HeadingFromMove(r);
     if (func_800A8C78((s32)r, 0x140000, 0x1C0000) != 0) {
-        hit = func_800AAD30(r, o, &ka, &kb, v, &depth);
+        hit = Coll_SweepRacers(r, o, &ka, &kb, v, &depth);
         if (hit != NULL && hit == *(u8**)(r + 0x358)) {
             hit = r;
         }
@@ -109,7 +109,7 @@ void Coll_RacerVsRacer(u8* r, u8* o) {
         if (*(u16*)(hit + 0xAC) == *(u16*)(r + 0xAC)) {
             k = kb;
         }
-        func_800B675C(side + 0xC4, side + 0x1B0, k & 0xFF, dir, 0);
+        Box_FaceNormal(side + 0xC4, side + 0x1B0, k & 0xFF, dir, 0);
         if (side == o) {
             dir[0] = -dir[0];
             dir[1] = -dir[1];
@@ -177,7 +177,7 @@ void Coll_RacerVsRacer(u8* r, u8* o) {
                        && Fix_MulInl(d[0], *(s16*)(r + 0x20A) << 4) + Fix_MulInl(d[1], *(s16*)(r + 0x20C) << 4)
                                 + Fix_MulInl(d[2], *(s16*)(r + 0x20E) << 4)
                               < -0xC000) {
-                func_800C29F0((Racer*)rider, (Racer*)r);
+                Racer_KnockOffBike((Racer*)rider, (Racer*)r);
             }
             if (res) {
                 n = *(s32*)(r + 0x1E0)
@@ -189,11 +189,11 @@ void Coll_RacerVsRacer(u8* r, u8* o) {
                 if (Racer_HitObstacle(o, dir, *(s32*)(r + 0x35C), (s16*)(r + 0x360), r + 0xAC, own) && n > 0) {
                     Sfx_PlayWorld(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), 0x13, 0);
                     if (*(u16*)(r + 0xAC) < gGameState->numPlayers && *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2
-                        && D_8005B220 == 0) {
+                        && gDemoMode == 0) {
                         Racer_HitRumble(r, NULL, *(s32*)(r + 0x1E0), 0x23C361, 2);
                     }
                     if (*(u16*)(o + 0xAC) >= 0x40) {
-                        func_8001B44C(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), o, 1);
+                        HitSfx_PlayModel(*(s32*)(o + 0xB8), *(s32*)(o + 0xC0), o, 1);
                     } else {
                         Sfx_PlayVoice(rider->rider->unkAC, 1);
                     }
@@ -201,7 +201,7 @@ void Coll_RacerVsRacer(u8* r, u8* o) {
             }
         }
     }
-    if (kb && (!res || !own) && D_800541D4[*(u16*)(o + 0x220)][1] != 5) {
+    if (kb && (!res || !own) && gAnimDefs[*(u16*)(o + 0x220)][1] != 5) {
         if (*(u16*)(hit + 0xAC) == *(u16*)(r + 0xAC)) {
             v[0] = -v[0];
             v[1] = -v[1];

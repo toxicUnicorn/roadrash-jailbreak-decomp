@@ -16,6 +16,8 @@ void* (* P32 gSndAllocCb)(s32 size); // external allocator of the sound system /
 s32 (* P32 gSndFreeCb)(void* p);
 s32 SpuStrm_SetAllocator(void* (*alloc)(s32), s32 (*free)(void*));
 
+// Empty transfer queue; remembers the previous callback and mode
+// Порожня черга передач; запам'ятовує попередні зворотний виклик і режим
 void Spu_InitTransfer(void) {
     gSpuXferPrevCb = SpuSetTransferCallback(Spu_TransferDone);
     gSpuXferPrevMode = SpuGetTransferMode();
@@ -27,6 +29,8 @@ void Spu_InitTransfer(void) {
     gSpuXferInited = 1;
 }
 
+// Waits for the transfers and restores the callback and the mode
+// Чекає на передачі й відновлює зворотний виклик і режим
 void Spu_QuitTransfer(void) {
     if (gSpuXferInited) {
         Spu_WaitTransfer();
@@ -110,6 +114,8 @@ void Spu_TransferDone(void) {
     }
 }
 
+// Starts transfer x: dir 1 — to the SPU, otherwise from it
+// Починає передачу x: dir 1 — у SPU, інакше з нього
 void Spu_StartTransfer(SpuXfer* x) {
     gSpuXferBusy = 1;
     SpuSetTransferStartAddr(x->spuAddr);

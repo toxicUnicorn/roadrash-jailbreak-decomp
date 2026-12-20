@@ -1,18 +1,18 @@
 // func_800670FC (I): 11 instructions — the order of lw gGameState / lhu r->unkAC before the unk8[2 + unkAC] checks, the
-// order of copies in the loop prologue and the registers in n->unk158 ± r->unk134; needs s32 func_8005DD9C; permuter
+// order of copies in the loop prologue and the registers in n->unk158 ± r->unk134; needs s32 Player_PaletteVariant; permuter
 // (600 s) — 175
 // 2026-12-13: tried the cnt/i order, cnt = gNumRacers before n->unk144 (79), if/else instead of the ternary (9–10), <=
 // 0 ? nd : d (8), ?: from r->unk134 (21), declaration order d/nd, i/cnt — 7
 // 2026-12-13 (2): tried d/nd, e, cnt as block-local variables (7–8), nd = -d; if (x > 0) nd = d; x += nd (10), the
 // result in nd via if/else or ?: (10) — 7
 // func_800670FC (I): 11 інструкцій — порядок lw gGameState / lhu r->unkAC перед перевірками unk8[2 + unkAC], порядок
-// копій у пролозі циклу й регістри в n->unk158 ± r->unk134; потребує s32 func_8005DD9C; permuter (600 с) — 175
+// копій у пролозі циклу й регістри в n->unk158 ± r->unk134; потребує s32 Player_PaletteVariant; permuter (600 с) — 175
 // 2026-12-13: спробувано порядок cnt/i, cnt = gNumRacers до n->unk144 (79), if/else замість тернарного (9–10), <= 0 ?
 // nd : d (8), ?: від r->unk134 (21), порядок оголошень d/nd, i/cnt — 7
 // 2026-12-13 (2): спробувано d/nd, e, cnt як локальні змінні блоку (7–8), nd = -d; if (x > 0) nd = d; x += nd (10),
 // результат у nd через if/else чи ?: (10) — 7
-extern u8 D_800D38B0[];
-extern u8 D_800D38C8[];
+extern u8 gAttitudeSlots[];
+extern u8 gAttitudeOwners[];
 void func_800670FC(Racer* r, s32 a, s32 slot, s32 id) {
     Racer* n;
     Racer* m;
@@ -34,9 +34,9 @@ void func_800670FC(Racer* r, s32 a, s32 slot, s32 id) {
     m = (Racer*)Passenger_Alloc(id); // passenger in the racer model list: Passenger has the same prefix as Racer / пасажир у списку моделей гонщиків: Passenger має той самий префікс, що й Racer
     n->model = m;
     m->rider = n;
-    n->unk43C = (ObjSlotInfo*)&D_800D5758[slot];
-    D_800D38B0[n->unkAC] = slot;
-    D_800D38C8[slot] = n->unkAC;
+    n->unk43C = (ObjSlotInfo*)&gRacerProfiles[slot];
+    gAttitudeSlots[n->unkAC] = slot;
+    gAttitudeOwners[slot] = n->unkAC;
     ObjSlotInfo_Setup(a, (r->unk43C->unk1 & 0xF) + 0x14, n);
     n->unk130 = 0x7333;
     n->unk134 = 0x8000;
@@ -48,12 +48,12 @@ void func_800670FC(Racer* r, s32 a, s32 slot, s32 id) {
     if (gGameState->raceMode == 0x2C) {
         m->unk4C = 0x10000;
     }
-    k = func_8005DD9C(r == gPlayer2Racer);
+    k = Player_PaletteVariant(r == gPlayer2Racer);
     if (k != -1) {
         m->unk12 = k + 2;
     }
     m->state = Model_ApplyVariant(m, 1, (r->unk43C->unk1 & 0xF) * 9 + gGameState->difficulty, 1);
-    func_80012FC8(m, 0);
+    Obj_InitBox(m, 0);
     *((u8*)m + 0x239) = 0x29;
     m->u25C.animClass = 1;
     *((s8*)m + 0x23B) = -1;
@@ -67,7 +67,7 @@ void func_800670FC(Racer* r, s32 a, s32 slot, s32 id) {
     if (gGameState->monkey[r->unkAC] != 0) {
         m->unk23C |= 0x20;
         r->model->unk23C |= 0x10;
-        func_80012838(r, m, 2, 1);
+        Obj_AttachPart(r, m, 2, 1);
     }
     if (gGameState->monkey[r->unkAC] == 2) {
         m->unk23C |= 0x40;

@@ -8,6 +8,8 @@ s32 Fix_Mul64(s32 a, s32 b); // take only the low word, as in vecmath.c / бер
 // 3×3 matrices (s16, 4.12): multiplication via GTE, rotation about an axis and by Euler angles, transposition
 // Матриці 3×3 (s16, 4.12): множення через GTE, поворот навколо осі й за кутами Ейлера, транспонування
 
+// Copies n 16-bit values (9 for a matrix)
+// Копіює n 16-бітних значень (9 для матриці)
 void Mat3_CopyS(s32 n, u16* src, u16* dst) {
     while (n > 0) {
         n--;

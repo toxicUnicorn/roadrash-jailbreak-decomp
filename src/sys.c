@@ -9,6 +9,8 @@ u8 gVSyncInstalled; // VSync handler is installed / VSync-обробник ус�
 void VSyncCallback(void (*cb)(void));
 s32 SpuSetTransferCallback(void (*cb)(void));
 
+// Starts the GTE and the interrupt callbacks
+// Запускає GTE та зворотні виклики переривань
 s32 Sys_Init(s32 a, s32 b) {
     gVSyncInstalled = 0;
     InitGeom();
@@ -16,6 +18,8 @@ s32 Sys_Init(s32 a, s32 b) {
     return 0;
 }
 
+// Removes the callbacks
+// Знімає зворотні виклики
 void Sys_Shutdown(void) {
     DrawSyncCallback(0);
     if (gVSyncInstalled) {
@@ -39,6 +43,8 @@ void VSync_Handler(void) {
 #endif
 }
 
+// Installs the VSync handler without a user function
+// Встановлює обробник VSync без функції користувача
 void VSync_Install(void) {
     gFrameParity = 0;
     gVSyncCb = NULL;
@@ -46,6 +52,8 @@ void VSync_Install(void) {
     gVSyncInstalled = 1;
 }
 
+// Sets the user function; 3 — no handler, or there is a function already
+// Задає функцію користувача; 3 — обробника немає або функцію вже задано
 s32 VSync_SetCb(void (*cb)(void)) {
     if (!gVSyncInstalled || gVSyncCb != NULL) {
         return 3;
@@ -54,6 +62,8 @@ s32 VSync_SetCb(void (*cb)(void)) {
     return 0;
 }
 
+// Removes the VSync handler
+// Знімає обробник VSync
 void VSync_Remove(void) {
     VSyncCallback(NULL);
     gVSyncCb = NULL;

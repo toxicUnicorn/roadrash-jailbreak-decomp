@@ -2,13 +2,13 @@
 // inverted, as laid out in the original; the original reads the animation length and threshold 0x10 before the checks;
 // tbl = gSinCosTbl separately, as in Racer_Bounce).
 // Remaining: the load order in the length expression, the Rand_Next copy in v0, MAX(spd0, force) and lui scheduling.
-// Permuter (20 min): useful hints (tbl, Ev12) applied, the rest are hacks. The normal in 0x204..0x208 is written
+// Permuter (20 min): useful hints (tbl, AnimEv) applied, the rest are hacks. The normal in 0x204..0x208 is written
 // directly from n[] and flipped by re-reading the fields (as in the original: a copy before negu), 489 → 472
 // instructions
 // Racer_HitObstacle (ovl_g): 28 структурних розбіжностей — гілки й виклики як в оригіналі (умова стану обернена, як
 // розкладено в оригіналі; довжину анімації й поріг 0x10 оригінал читає до перевірок; tbl = gSinCosTbl окремо, як у
 // Racer_Bounce). Лишилися порядок завантажень у виразі довжини, копія Rand_Next у v0, MAX(spd0, force) і планування
-// lui. Permuter (20 хв): корисні підказки (tbl, Ev12) застосовано, решта — хаки. Нормаль у 0x204..0x208 пишеться прямо
+// lui. Permuter (20 хв): корисні підказки (tbl, AnimEv) застосовано, решта — хаки. Нормаль у 0x204..0x208 пишеться прямо
 // з n[] і розвертається через перечитування полів (як в оригіналі: копія перед negu), 489 → 472 інструкцій
 void Racer_HitRumble(u8* r, u8* a, s32 b, s32 c, s32 d);
 
@@ -57,7 +57,7 @@ s32 Racer_HitObstacle(u8* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) {
         if ((u32)(*(u16*)(r + 0x220) - 0x3C) < 4 && mode == 0) {
             goto end;
         }
-        if (D_800541D4[*(u16*)(r + 0x220)][1] == 5) {
+        if (gAnimDefs[*(u16*)(r + 0x220)][1] == 5) {
             Racer_UpdateKnockdown(o);
         }
         res = 1;
@@ -65,14 +65,14 @@ s32 Racer_HitObstacle(u8* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) {
             a = Obj_AlignToNormal(r, n, 0x80000);
             if (a == 2) {
                 if (*(u16*)(r + 0x220) != 0x2B) {
-                    func_800C4550(0x2B, (Racer*)r, 3);
+                    Racer_PlayAnim(0x2B, (Racer*)r, 3);
                 }
             } else if (a == 0) {
                 res = 0;
             }
         } else {
             m = *(u8**)(r + 0x21C);
-            half = *(u16*)((*(u8***)(*(u8**)(m + 0x28) + 4))[(*(Ev12**)(m + 4))[*(s32*)(m + 0xC)].id] + 0x10) - 1;
+            half = *(u16*)((*(u8***)(*(u8**)(m + 0x28) + 4))[(*(AnimEv**)(m + 4))[*(s32*)(m + 0xC)].id] + 0x10) - 1;
             lim = *(s32*)(m + 0x10);
             if (mode != 0 || (st = *(u16*)(r + 0x220)) == 0x43 || st == 0x44 ||
                 ((u32)(st - 0x45) < 2 && (s16)half / 2 > lim)) {
@@ -102,7 +102,7 @@ s32 Racer_HitObstacle(u8* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) {
                         }
                     }
                 anim:
-                    func_800C4550(st, (Racer*)r, 2);
+                    Racer_PlayAnim(st, (Racer*)r, 2);
                     stop = 1;
                 }
             }
@@ -143,7 +143,7 @@ s32 Racer_HitObstacle(u8* r, s16* n, s32 force, s16* dir, u8* hit, s32 mode) {
                 s = 0x2B;
             }
             if (s != *(u16*)(r + 0x220)) {
-                func_800C4550(s, (Racer*)r, 3);
+                Racer_PlayAnim(s, (Racer*)r, 3);
             }
             if (o != NULL) {
                 *(u32*)(o + 0x228) |= 0x20;
@@ -214,7 +214,7 @@ end:
         *(s32*)(o + 0x1E8) = 0;
         if ((((*(u16*)(o + 0xAC) >> 5) == 1) & ((s32)(*(u16*)(o + 0xAC) & 0x1F) < (s32)gGameState->numPlayers) ||
              (*(u32*)(o + 0x23C) & 0x60) == 0x20) &&
-            D_8005B220 == 0) {
+            gDemoMode == 0) {
             a = spd0;
             if (a <= force) {
                 a = force;

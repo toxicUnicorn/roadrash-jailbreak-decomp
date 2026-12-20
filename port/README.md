@@ -73,7 +73,7 @@ its own and `GR_SwapWindow` fits it into the window with black bars, so a resize
 picture's shape.
 
 DRAW DISTANCE (`[video] drawdist`, % of the original: 100 is CLASSIC, the slider goes to 400) scales the object
-visibility limit (`Obj_IsVisible`), the LOD thresholds (`func_800667C4`, by the square of the factor) and the road
+visibility limit (`Obj_IsVisible`), the LOD thresholds (`Obj_SelectLod`, by the square of the factor) and the road
 (`Ptx_PortAddFarSections` adds ready sections ahead to the draw list; the road surface layer is drawn past the four
 nearest sections, `Ptx_PortLoad` puts their textures ahead of time into VRAM slots no section in the list uses; road
 faces keep their strips with lane markings farther, `ROAD_NEAR_Z`). Far objects lie deeper than the GTE's 16-bit SZ: the
@@ -118,7 +118,7 @@ Classic leaves the pad to PsyCross. Modern, while a race runs, maps the SDL pad 
 L3, which the game's digital layouts leave unused, and `Pad_Frame` (`src/views.c`, under `PC_PORT`) starts the nitro
 on it; the game's own Down and double throttle would sometimes give a wheelie instead. A single bumper punches 50 ms
 late, so both bumpers pressed together give Circle, look back, without a punch first. The stick clicks are not
-mapped. The left stick's X and the triggers also go into the game's analog axes `D_800CE540` (`Port_PadAnalog`), and
+mapped. The left stick's X and the triggers also go into the game's analog axes `gAnalogAxes` (`Port_PadAnalog`), and
 `gPortAnalogSteer` sets the analog bit 0x100000 of the racer (`Racers_UpdateSteer`), so the steering (`Ai_Steer`) and
 the throttle and brake (`Racers_UpdatePhysics`) follow how far they are pushed, as with an analog pad; the buttons stay
 digital, and the d-pad's Left/Right turn the analog control off while held. In Modern every player with a pad gets

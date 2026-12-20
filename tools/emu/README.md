@@ -14,7 +14,7 @@ naming `DSMCP_SRC`.
 - `gdbtool.py` — breakpoints, registers, memory dump.
 - `drive.sh` — Time Trial and driving with keys (not deterministic: presses are not tied to frames).
 - `padplay.py`, `detrun.sh` — deterministic input: at the Pad_Poll entry the script writes buttons into the raw pad
-  buffer D_800D70E0 on a schedule by gGameState->frame (1/300 s from the race start) and captures the screen at the
+  buffer gPadBufs on a schedule by gGameState->frame (1/300 s from the race start) and captures the screen at the
   given frames. `bash detrun.sh <cue|name in build_nm> <Pad_Poll address from the image map file> <shot prefix>`.
   Pad_Poll in the original is at 0x8001C5F8; in an NM image take it from `build_nm/<name>.maps/slus_010.53.map`.
 
@@ -34,6 +34,6 @@ duckstation_mcp — зовнішня залежність, поки не опу�
 - `gdbtool.py` — точки зупину, регістри, дамп пам'яті.
 - `drive.sh` — Time Trial і їзда клавішами (не детерміновано: натискання не прив'язані до кадрів).
 - `padplay.py`, `detrun.sh` — детерміноване введення: на вході в Pad_Poll скрипт пише кнопки в сирий буфер
-  пада D_800D70E0 за розкладом від gGameState->frame (1/300 с від старту гонки) і знімає екран на заданих кадрах.
+  пада gPadBufs за розкладом від gGameState->frame (1/300 с від старту гонки) і знімає екран на заданих кадрах.
   `bash detrun.sh <cue|назва в build_nm> <адреса Pad_Poll з map-файлу образу> <префікс знімків>`.
   Адреса Pad_Poll в оригіналі — 0x8001C5F8; в NM-образі — з `build_nm/<назва>.maps/slus_010.53.map`.

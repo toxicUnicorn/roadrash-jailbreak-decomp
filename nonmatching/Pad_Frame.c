@@ -3,17 +3,17 @@ typedef struct {
     /* 0x4 */ s32 y;
 } Unk540;
 
-extern s32 D_800D6DD0[4]; // frames without throttle (idle vibration) / кадрів без газу (вібрація холостого ходу)
-extern Unk540 D_800CE540[4]; // player analog axes (Pad_AnalogCurve) / аналогові осі гравця (Pad_AnalogCurve)
-extern s32 D_8005AF50;
-extern s32 D_8005AD90;
-extern s32 D_8005B478;
-extern s32 D_8005AD18[];
-extern u16 D_800541D4[][4];
-s32 func_800C2218(PadCtl* p, Racer* r, s32 k);
-void func_800C2348(PadCtl* p, Racer* r);
+extern s32 gPadIdleVibration[4]; // frames without throttle (idle vibration) / кадрів без газу (вібрація холостого ходу)
+extern Unk540 gAnalogAxes[4]; // player analog axes (Pad_AnalogCurve) / аналогові осі гравця (Pad_AnalogCurve)
+extern s32 gResultsExit;
+extern s32 gPausedPlayer;
+extern s32 gPadMissing;
+extern s32 gHudChanged[];
+extern u16 gAnimDefs[][4];
+s32 Player_CycleWeapon(PadCtl* p, Racer* r, s32 k);
+void Player_ReadAttack(PadCtl* p, Racer* r);
 void Anim_StepEvents(PadCtl* p, Racer* r);
-void func_8008A998(u8* r, u32 k);
+void Camera_SetView(u8* r, u32 k);
 
 // Button k under layout p->layout is held; for layout 2 it is overridden by Down (0) and Up (1)
 // Кнопка k за розкладкою p->layout утримується; для розкладки 2 її перекривають Down (0) і Up (1)
@@ -77,7 +77,7 @@ void Pad_Frame(void) {
         ExitCriticalSection();
         return;
     }
-    if (gGameState->mode == 1 && D_8005B478 != 0) {
+    if (gGameState->mode == 1 && gPadMissing != 0) {
         gGameState->mode = 3;
         changed = 1;
     } else {
@@ -90,9 +90,9 @@ void Pad_Frame(void) {
                 if ((*(u32*)gGameState & 0xFF0000FF) == 1) {
                     gGameState->mode = 3;
                     changed = 1;
-                    D_8005AD90 = i;
+                    gPausedPlayer = i;
                 } else if (gGameState->mode == 6) {
-                    D_8005AF50 = 1;
+                    gResultsExit = 1;
                 }
             }
         }
@@ -118,7 +118,7 @@ void Pad_Frame(void) {
         gGameState->dtRaw = 0;
     }
     gGameState->unk14 = gGameState->unkC;
-    if (D_8005B220 != 0) {
+    if (gDemoMode != 0) {
         if (gPads[0].buttons != 0 || gPads[1].buttons != 0 || gPads[2].buttons != 0 ||
             gPads[3].buttons != 0) {
             gGameState->mode = 2;
@@ -130,7 +130,7 @@ void Pad_Frame(void) {
         Sfx_Pause(gGameState->mode == 3);
     }
     n = gGameState->numPads;
-    if ((D_800D70E0[1] >> 4) != 8 && n > 2) {
+    if ((gPadBufs[1] >> 4) != 8 && n > 2) {
         n = 2;
     }
     for (i = 0; i < n; i++) {
@@ -171,8 +171,8 @@ void Pad_Frame(void) {
         }
         if ((gGameState->mode == 1) & on) {
             if (p->analog) {
-                D_800CE540[i].x = Pad_AnalogCurve(p->axis[1], gEnvTuning.curveX);
-                D_800CE540[i].y = Pad_AnalogCurve(p->axis[2], gEnvTuning.curveY);
+                gAnalogAxes[i].x = Pad_AnalogCurve(p->axis[1], gEnvTuning.curveX);
+                gAnalogAxes[i].y = Pad_AnalogCurve(p->axis[2], gEnvTuning.curveY);
             }
             m = r->model;
             if (m->unk140 != 0) {
@@ -251,7 +251,7 @@ void Pad_Frame(void) {
                     }
                     r->unk230 = (c << 3) | (r->unk230 & ~clr) | set;
                     if ((r->hits + r->numHits - 1)->type != 0x10) {
-                        func_800C2348(p, r);
+                        Player_ReadAttack(p, r);
                     } else {
                         Anim_StepEvents(p, r);
                     }
@@ -261,7 +261,7 @@ void Pad_Frame(void) {
                         } else {
                             id = r->unkAC;
                         }
-                        D_8005AD18[id] |= func_800C2218(p, r, -1);
+                        gHudChanged[id] |= Player_CycleWeapon(p, r, -1);
                     }
                     j = 0;
                     if (gGameState->numPlayers > 1) {
@@ -270,14 +270,14 @@ void Pad_Frame(void) {
                     if ((gGameState->raceMode & 1) && gGameState->unk48[j] > 0x11 && p->ent[PADK_DOWN].timer > 0 &&
                         p->ent[PADK_TRIANGLE].pressed != 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
-                        func_80018260();
+                        Music_CycleVolume();
                         if (r->model->anim != 0 && !(r->unk43C->unk0 & 0x40)) {
                             if (r->unk440 == 0) {
                                 id = r->unk358->unkAC;
                             } else {
                                 id = r->unkAC;
                             }
-                            D_8005AD18[id] |= func_800C2218(p, r, 1);
+                            gHudChanged[id] |= Player_CycleWeapon(p, r, 1);
                         }
                     }
                     if (p->ent[p->layout[8]].pressed > 0) {
@@ -289,7 +289,7 @@ void Pad_Frame(void) {
                         r->model->unk228 &= ~0x800000;
                     }
                 } else if (r->unk43C->unk28 == 0) {
-                    if (D_800541D4[m->anim][1] == 8) {
+                    if (gAnimDefs[m->anim][1] == 8) {
                         clr = ((p->ent[PADK_UP].timer > 0) | (p->ent[PADK_CROSS].timer > 0)) << 8;
                         if (p->ent[PADK_LEFT].timer > 0) {
                             clr |= 0x200;
@@ -300,7 +300,7 @@ void Pad_Frame(void) {
                         }
                         clr |= set;
                         w = 0;
-                        if (clr != 0 || (p->analog && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0))) {
+                        if (clr != 0 || (p->analog && (gAnalogAxes[i].x != 0 || gAnalogAxes[i].y != 0))) {
                             w = 1;
                         }
                         if (p->ent[PADK_TRIANGLE].timer <= 0) {
@@ -320,7 +320,7 @@ void Pad_Frame(void) {
                 if (pl != NULL) {
                     if (p->ent[p->layout[0]].pressed != 0 && pl->unk304 == 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
-                        func_8008A998((u8*)pl, (pl->unk21C + 1) & 3);
+                        Camera_SetView((u8*)pl, (pl->unk21C + 1) & 3);
                     }
                     if (p->ent[p->layout[2]].timer > 0) {
                         if ((u32)pl->unk21C < 4 && !(pl->flags & 1)) {
@@ -331,8 +331,8 @@ void Pad_Frame(void) {
                     }
                 }
             }
-            if (D_8005B220 == 0) {
-                if (D_800D7428[i].until[1] != 0) {
+            if (gDemoMode == 0) {
+                if (gPadActuators[i].until[1] != 0) {
                     goto idle;
                 }
                 spd = 0;
@@ -352,12 +352,12 @@ void Pad_Frame(void) {
                     }
                     if (spd != 0) {
                         lvl = spd * 0x91 / 0x10000 + 0x6E;
-                        D_800D6DD0[i] = 0;
+                        gPadIdleVibration[i] = 0;
                     } else {
                         lvl = 0;
                         if (slow) {
                             lvl = 50;
-                            if (++D_800D6DD0[i] > 600) {
+                            if (++gPadIdleVibration[i] > 600) {
                                 lvl = 0;
                             }
                         }
@@ -367,21 +367,21 @@ void Pad_Frame(void) {
                         if (t > 0x96) {
                             t = 0x96;
                         }
-                        D_800D6DD0[i] = 0;
+                        gPadIdleVibration[i] = 0;
                         lvl = t < lvl ? lvl : t;
                     }
                     Pad_SetVibrationB(i, -1, lvl);
                 } else {
                 off:
                     Pad_SetVibrationB(i, -1, 0);
-                    D_800D6DD0[i] = 0;
+                    gPadIdleVibration[i] = 0;
                 }
             }
         } else {
             Pad_SetVibrationB(i, -1, 0);
             Pad_SetVibrationA(i, -1, 0);
         idle:
-            D_800D6DD0[i] = 0;
+            gPadIdleVibration[i] = 0;
         }
     }
 }

@@ -3,18 +3,18 @@
 // Did not help (2026-10-30): unk2C = unk1C/unk20/unk24 (33, but 18 structural — GCC re-reads the field), (unk2C = 1) -
 // 1, (unk2C = unk1C) - 1, unk24 = unk2C = 1 (31/23)
 // Updates the panorama strips for player 1's camera angle: columns col0/col1 (110 per circle), the route segment from
-// gReplayCur; on a new segment recomputes the strips (like func_8006669C) and resets the decoding window, otherwise
+// gReplayCur; on a new segment recomputes the strips (like Pano_IndexStrips) and resets the decoding window, otherwise
 // shifts it via Pano_RingBandShift
 // Чернетка (оверлей G): 64 розбіжні інструкції, з них справжніх 4 (решта — зсув на 2 інструкції). Оригінал рахує unk2E
 // як 1 − 1 під час виконання (`move a0,a1; addiu a0,a0,-1`, де a1 = 1), а в нас GCC згортає це в нуль.
 // Не допомогли (2026-10-30): unk2C = unk1C/unk20/unk24 (33, але 18 структурних — GCC перечитує поле), (unk2C =
 // 1) - 1, (unk2C = unk1C) - 1, unk24 = unk2C = 1 (31/23)
 // Оновлює смуги панорами для кута камери гравця 1: колонки col0/col1 (110 на коло), відрізок маршруту з gReplayCur; на
-// новому відрізку перераховує смуги (як func_8006669C) і скидає вікно декодування, інакше зсуває його за
+// новому відрізку перераховує смуги (як Pano_IndexStrips) і скидає вікно декодування, інакше зсуває його за
 // Pano_RingBandShift
 extern Unk3478* gReplayCur;
-extern s32 D_8005B390;
-extern s32 D_8005B394;
+extern s32 gPanoVramX;
+extern s32 gPanoVramY;
 s32 Pano_SelectSlot(s32 id, s32 y);
 s32 Pano_RingBandShift(s16 a, s16 b, s16 c, s16 d);
 void func_800662BC(void);
@@ -48,7 +48,7 @@ void func_80065174(void) {
     gPanoState->seg = seg;
     gPanoState->pos = pos;
     if (gPanoState->cur != gPanoState->prev) {
-        ((void (*)(s32))func_8005E840)(0xFF00);
+        ((void (*)(s32))Pano_CameraStub)(0xFF00);
         cnt = 0;
         acc = 0;
         i = 0;
@@ -101,10 +101,10 @@ void func_80065174(void) {
         gPanoState->unk26 = 0;
         gPanoState->unk20 = 1;
         gPanoState->unk1C = 1;
-        gPanoState->loX = D_8005B390;
-        gPanoState->loY = D_8005B394;
-        gPanoState->hiX = D_8005B390;
-        gPanoState->hiY = D_8005B394 + 0x10;
+        gPanoState->loX = gPanoVramX;
+        gPanoState->loY = gPanoVramY;
+        gPanoState->hiX = gPanoVramX;
+        gPanoState->hiY = gPanoVramY + 0x10;
         gPanoState->unk14 = -1;
         gPanoState->ringLo = gPanoState->col0 / 2 * 2;
         gPanoState->ringHi = gPanoState->ringLo - 1;

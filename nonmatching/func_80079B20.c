@@ -28,7 +28,7 @@ typedef struct {
 } Eng;
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 
-extern u16 D_800527E0[];
+extern u16 gAsinTbl[];
 
 // Engine torque of e at revs rpm: a piecewise linear table e+0x3C with step e+0xB8 from e+0xB0
 // Крутний момент двигуна e за обертами rpm: кусково-лінійна таблиця e+0x3C з кроком e+0xB8 від e+0xB0
@@ -57,8 +57,8 @@ static inline s32 Eng_TorqueInl(Eng* e, s32 rpm) {
     return e->tq[i] + Fix_Mul64(f, k << 10) / 1024;
 }
 
-// Inlined Fix_ArcSin: a piecewise linear function over table D_800527E0
-// Вбудована Fix_ArcSin: кусково-лінійна функція за таблицею D_800527E0
+// Inlined Fix_ArcSin: a piecewise linear function over table gAsinTbl
+// Вбудована Fix_ArcSin: кусково-лінійна функція за таблицею gAsinTbl
 
 // 2026-12-13: the old measurement of 0 was false — the draft itself does not link (Fix_TblInl is defined in a disabled
 // block of another draft); with the helper added — 812 differing (branch offsets and registers from the start)
@@ -95,7 +95,7 @@ void func_80079B20(u8* head, s32 dt) {
         if (*(s32*)(r + 0x240) < 0x3333 && (*(u32*)(r + 0x230) & 0x42) == 0x42 && !(*(u32*)(r + 0x238) & 0x7FF) &&
             *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2 && !(*(u32*)(r + 0x234) & 0x40000) && !sl &&
             !(*(u32*)(r + 0x230) & 0x8000000)) {
-            func_80075BE4(r, dt);
+            Racer_RevStanding(r, dt);
         } else {
             u32 f = *(u32*)(r + 0x234);
 

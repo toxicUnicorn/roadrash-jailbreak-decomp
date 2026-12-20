@@ -10,7 +10,7 @@ s32 TrkSlot_Release(s32 id, s32 side) {
     s32 i;
     TrkSlot* e;
 
-    for (i = 0, e = gTrkSlots; i <= D_8005B31C; i++, e++) {
+    for (i = 0, e = gTrkSlots; i <= gLastTrkSlot; i++, e++) {
         if (e->id == -1 || e->id != id) {
             continue;
         }
@@ -25,9 +25,9 @@ s32 TrkSlot_Release(s32 id, s32 side) {
         e->id = -1;
         e->buf[0] = 0;
         e->buf[1] = 0;
-        D_8005B320--;
-        if (i >= D_8005B31C && D_8005B31C != -1) {
-            while (gTrkSlots[D_8005B31C].id == -1 && --D_8005B31C != -1) {
+        gNumTrkSlots--;
+        if (i >= gLastTrkSlot && gLastTrkSlot != -1) {
+            while (gTrkSlots[gLastTrkSlot].id == -1 && --gLastTrkSlot != -1) {
             }
         }
         return -1;

@@ -88,7 +88,7 @@ void Vec3_Cross(s32* a, s32* b, s32* out);
 void Vec3_AddScaledS(s32* a, s16* sv, s32 k, s32* out);
 void Vec3_ScaleS(s32 k, s16* sv, s32* out);
 void Vec3_ScaleToS(s32 k, s32* v, s16* out);
-void func_8002F2E8(s32 a);
+void Camera_SetupFrame(s32 a);
 
 s32 Fix_Lerp(s32 t, s32 a, s32 b);
 

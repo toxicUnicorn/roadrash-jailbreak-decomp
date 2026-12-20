@@ -1,29 +1,29 @@
-// func_800BFF04 (G): 179 differing instructions of 278, 12 blocks — control flow, calls and the frame match. The
+// Racer_GrabWeapon (G): 179 differing instructions of 278, 12 blocks — control flow, calls and the frame match. The
 // differences are the swap of s4/s5 (fl and code) and scheduling: the original reads *st and places li 0x61 earlier,
 // and srl for k later; after the if on unk2E < 8 it reads r->unk43C again, while GCC takes the value from a register
 // (if/else instead of a single if only makes it worse).
-// func_800BFF04 (G): 179 розбіжних інструкцій із 278, 12 блоків — потік керування, виклики й кадр збігаються.
+// Racer_GrabWeapon (G): 179 розбіжних інструкцій із 278, 12 блоків — потік керування, виклики й кадр збігаються.
 // Розбіжності — обмін s4/s5 (fl і code) і планування: оригінал читає *st і ставить li 0x61 раніше, а srl для k —
 // пізніше; після if за unk2E < 8 він знову читає r->unk43C, а GCC бере значення з регістра (if/else замість одного if
 // лише погіршує результат).
 
 // Interaction of racer r with opponent o (at least one is a player or has bit 0x20 in the model's 0x23C): when o's
-// model has kind 3, o's profile has bit 0x80 in 0x3C and func_800C2E9C allows it, compares o's animation time (t) with
+// model has kind 3, o's profile has bit 0x80 in 0x3C and Model_CanBeGrabbed allows it, compares o's animation time (t) with
 // the frame length n. Late (3n < 4t) — bit 0x40 in *st and sound 0x58. In time (n < 2t) — bit 0x80: r takes slot number
 // 0x2E from o (bits 0x2C), o gets 9, mutual 0x46/0x47, Stats_Inc for both, sound 0x60/0x61, 0x3C = 0x8E/0x20, animation
 // 0x10 of o's model, ModelSlot_Alloc for r's model. If o's model had bit 0x80 — moves counter 0x2F (nibbles 0x30) from
 // o to r and takes the model slot (ObjNode_Add). At the end — event code of r's model (Model_OnEvent) and
 // AnimSeq_FillTail
 // Взаємодія гонщика r із суперником o (хоча б один — гравець або з бітом 0x20 у 0x23C моделі): коли модель o має вид 3,
-// профіль o — біт 0x80 у 0x3C і func_800C2E9C дозволяє, порівнює час анімації o (t) з довжиною кадру n. Пізно (3n < 4t)
+// профіль o — біт 0x80 у 0x3C і Model_CanBeGrabbed дозволяє, порівнює час анімації o (t) з довжиною кадру n. Пізно (3n < 4t)
 // — біт 0x40 у *st і звук 0x58. Вчасно (n < 2t) — біт 0x80: r бере номер слота 0x2E від o (біти 0x2C), o отримує 9,
 // взаємні 0x46/0x47, Stats_Inc для обох, звук 0x60/0x61, 0x3C = 0x8E/0x20, анімація 0x10 моделі o, ModelSlot_Alloc для
 // моделі r. Якщо модель o мала біт 0x80 — переносить лічильник 0x2F (півбайти 0x30) з o до r і займає слот моделі
 // (ObjNode_Add). Наприкінці — подія code моделі r (Model_OnEvent) і AnimSeq_FillTail
-s32 func_800C2E9C(u8* r, u8 k);
+s32 Model_CanBeGrabbed(u8* r, u8 k);
 void AnimSeq_FillTail(u8* r);
 
-void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
+void Racer_GrabWeapon(Racer* r, Racer* o, u32 fl, u32* st) {
     u8* m = (u8*)r->model;
     s32 hit = 0;
 
@@ -31,7 +31,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
         || (o->model->unk23C & 0x20)) {
         hit = 1;
     }
-    if (hit && D_800541D4[o->model->anim][1] == 3 && (o->unk43C->unk3C & 0x80) && func_800C2E9C(m, o->unk43C->unk2E)) {
+    if (hit && gAnimDefs[o->model->anim][1] == 3 && (o->unk43C->unk3C & 0x80) && Model_CanBeGrabbed(m, o->unk43C->unk2E)) {
         u8* a = *(u8**)((u8*)o->model + 0x21C);
         u8* b = *(u8**)(a + 0x28);
         u8* f = *(u8**)(a + 4) + *(s32*)(a + 0xC) * 12;
@@ -60,11 +60,11 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                 om = (u8*)o->model;
                 k = om[0x23C] >> 7;
                 i = (om + om[0x23A])[0x23E];
-                code = ((Rec12*)*(u8**)(D_8005AD4C + om[0x239] * 12 + 8))[i].anim;
+                code = ((Rec12*)*(u8**)(gAnimGrps + om[0x239] * 12 + 8))[i].anim;
                 Sfx_PlayWorld(r->x, r->z, (r->unk43C->unk1 & 0xF) ? 0x61 : 0x60, 0);
                 r->unk43C->unk3C = 0x8E;
                 o->unk43C->unk3C = 0x20;
-                func_800C4550(0x10, o->model, ((fl & ~0xF) ^ 0x100) | 0x10);
+                Racer_PlayAnim(0x10, o->model, ((fl & ~0xF) ^ 0x100) | 0x10);
                 ModelSlot_Alloc(m, fl & 0x100);
                 if (k) {
                     o->model->unk23C &= 0x7F;
@@ -76,7 +76,7 @@ void func_800BFF04(Racer* r, Racer* o, u32 fl, u32* st) {
                     r->unk43C->unk30 |= (k & 0xF) << (r->unk43C->unk2E * 4);
                     r->unk43C->unk2F = k;
                     o->unk43C->unk30 &= ~(0xF << (r->unk43C->unk2E * 4));
-                    ObjNode_Add(D_800CF018 + (s8)m[0x23B] * 0xAC, 0, 0x5DC, 6, 0);
+                    ObjNode_Add(gWeaponModels + (s8)m[0x23B] * 0xAC, 0, 0x5DC, 6, 0);
                     m[0x23C] |= 0x80;
                 }
                 o->unk43C->unk2F = 0;

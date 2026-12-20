@@ -1,9 +1,9 @@
-// func_8005E848 (I): 21 instructions — only registers: in the original n goes to a1 and the loop pointer takes a0
-// func_8005E848 (I): 21 інструкція — лише регістри: в оригіналі n переходить у a1, а покажчик циклу бере a0
-extern s32 D_8005AE08[];
-extern s32 D_8005AE10[];
+// ModelVars_Reset (I): 21 instructions — only registers: in the original n goes to a1 and the loop pointer takes a0
+// ModelVars_Reset (I): 21 інструкція — лише регістри: в оригіналі n переходить у a1, а покажчик циклу бере a0
+extern s32 gMaxModelTex16[];
+extern s32 gMaxModelTex256[];
 
-void func_8005E848(s32 n) {
+void ModelVars_Reset(s32 n) {
     s32 i;
     ModelVar* v;
 
@@ -14,11 +14,11 @@ void func_8005E848(s32 n) {
     D_800D5F70.cnt[4] = 0;
     D_8005B2E4 = (u8*)&D_800D5F70;
     v = D_800D5F70.v;
-    for (i = 0; i < D_8005AE08[n - 1]; i++) {
+    for (i = 0; i < gMaxModelTex16[n - 1]; i++) {
         v[2].key = 0xFF;
         v++;
     }
-    for (i = 0; i < D_8005AE10[n - 1]; i++) {
+    for (i = 0; i < gMaxModelTex256[n - 1]; i++) {
         v = &D_800D5F70.v[i];
         v[26].key = 0xFF;
     }

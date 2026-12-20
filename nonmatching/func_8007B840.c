@@ -1,17 +1,17 @@
 // func_8007B840 (G): 1083 structural differences (2026-10-29, a sketch from Ghidra). The branch order is aligned to the
-// call sequence (support, fall D_8005B2D8, controlled D_8005B350, wrecked D_8005B378). Frame 224 instead of 248: the
+// call sequence (support, fall gRacersFalling, controlled gRacersSliding, wrecked gRacersWrecked). Frame 224 instead of 248: the
 // original has more locals (matrices and vectors on the stack separately for each block). The matrix from angles is the
 // macro EULER_MAT, the speed from vector 0x1C8 — SPEED_FROM_VEL. The prototype in ovl_g.c is (void*), so dt = (s32)a_.
 // func_8007B840 (G): 1083 структурні розбіжності (2026-10-29, нарис з Ghidra). Порядок гілок вирівняно за послідовністю
-// викликів (опора, падіння D_8005B2D8, керовані D_8005B350, розбиті D_8005B378). Кадр 224 замість 248: в оригіналі
+// викликів (опора, падіння gRacersFalling, керовані gRacersSliding, розбиті gRacersWrecked). Кадр 224 замість 248: в оригіналі
 // більше локальних (матриці й вектори на стеку окремо для кожного блоку). Матриця з кутів — макрос EULER_MAT, швидкість
 // із вектора 0x1C8 — SPEED_FROM_VEL. Прототип у ovl_g.c — (void*), тому dt = (s32)a_.
-extern u8 D_8005B270[];
-extern u8 D_8005B350[];
-extern u8 D_8005B378[];
-extern u8 D_800D43C0[];
-void func_8008F404(u8* r, s32 dt);
-void func_80095724(Racer* r, s32 k);
+extern u8 gRacersOnTrack[];
+extern u8 gRacersSliding[];
+extern u8 gRacersWrecked[];
+extern u8 gResElemStates[];
+void Model_StepOffBike(u8* r, s32 dt);
+void Bot_StepFar(Racer* r, s32 k);
 
 #define R32(o) (*(s32*)(r + (o)))
 #define RU32(o) (*(u32*)(r + (o)))
@@ -54,15 +54,15 @@ void func_80095724(Racer* r, s32 k);
     }
 
 // Racer movement: kinematics (0x1C8) and the support check (wheels on the ground, jumps, wall hits); then per list:
-// falling racers D_8005B2D8 (gravity gEnvTuning.gravity, orientation from angles 0x268/0x27C/0x2B4), controlled and
-// sliding ones D_8005B350, wrecked ones D_8005B378 (rotation by matrix 0x31C via GTE, braking gEnvTuning.brakeDrag)
+// falling racers gRacersFalling (gravity gEnvTuning.gravity, orientation from angles 0x268/0x27C/0x2B4), controlled and
+// sliding ones gRacersSliding, wrecked ones gRacersWrecked (rotation by matrix 0x31C via GTE, braking gEnvTuning.brakeDrag)
 // Рух гонщиків: кінематика (0x1C8) і перевірка опори (колеса на землі, стрибки, удари об стіну); далі за списками:
-// ті, що падають, D_8005B2D8 (гравітація gEnvTuning.gravity, орієнтація з кутів 0x268/0x27C/0x2B4), керовані й ті,
-// що ковзають, D_8005B350, розбиті D_8005B378 (обертання матрицею 0x31C через GTE, гальмування gEnvTuning.brakeDrag)
+// ті, що падають, gRacersFalling (гравітація gEnvTuning.gravity, орієнтація з кутів 0x268/0x27C/0x2B4), керовані й ті,
+// що ковзають, gRacersSliding, розбиті gRacersWrecked (обертання матрицею 0x31C через GTE, гальмування gEnvTuning.brakeDrag)
 
 void Basis_OrthoFromZ(u8* r);
 void Racer_ArcPoint(u8* r, s32 a);
-void func_80084BE8(u8* r, s32 b);
+void Racer_JumpOffRamp(u8* r, s32 b);
 void func_8007B840(s32 dt) {
     u8* r;
     u8* n;
@@ -125,7 +125,7 @@ void func_8007B840(s32 dt) {
                 nrm[0] = NULL;
                 sk = (RU32(0x238) & 0x1FF) != 0;
                 if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
-                    p = D_800D43C0 + *(u16*)(r + 0xAC) * 0x1C;
+                    p = gResElemStates + *(u16*)(r + 0xAC) * 0x1C;
                     if (*(s16*)(p + 0x16) != 0 && *(s32*)p == R32(0x168)) {
                         if (ground) {
                             lo = sk * -0x20000;
@@ -212,7 +212,7 @@ void func_8007B840(s32 dt) {
                             RU32(0x230) |= 0x2000;
                         } else {
                             k = FIX_DIV_SIGNED(lo - pen, lo - hi);
-                            R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1, k);
+                            R32(0x240) = Fix_ScaleAbove(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1, k);
                             R32(0x2A4) = Fix_Mul64(R32(0x2A4), k);
                             R32(0x2B8) = R32(0x2B8) < 0x10000 ? R32(0x2B8) : 0xF333;
                             R32(0x2BC) = R32(0x2BC) < 0x10000 ? R32(0x2BC) : 0xF333;
@@ -231,7 +231,7 @@ void func_8007B840(s32 dt) {
                 sk = (RU32(0x238) >> 10) & 1;
                 if (R32(0x340) != 0) {
                     if ((RU32(0x234) & 0x20000) && sk == 0) {
-                        func_80084BE8(r, 1);
+                        Racer_JumpOffRamp(r, 1);
                     }
                     Vlc_Follow(r);
                     if (sk == 0) {
@@ -246,7 +246,7 @@ void func_8007B840(s32 dt) {
                 RU32(0x234) &= ~0x268000;
             }
             if (RU32(0x238) & 0x800000) {
-                func_800374D4((Unk36614*)r, ((RU32(0x230) >> 27) ^ 1) & 1);
+                Obj_StepRouteFork((Unk36614*)r, ((RU32(0x230) >> 27) ^ 1) & 1);
                 Racer_ContactPoints(r, (s32*)(r + 0xB8));
                 if (RU32(0x238) & 0x4000000) {
                     R32(0x28C) = (Fix_ArcSin(Vec3_DotS((s16*)(r + 0x20A), (s16*)(r + 0x1B0))) * 0x6488) >> 8;
@@ -316,9 +316,9 @@ void func_8007B840(s32 dt) {
         r += gRacerList[0].stride;
     }
 
-    // Fall (D_8005B2D8): gravity, orientation from angles
-    // Падіння (D_8005B2D8): гравітація, орієнтація з кутів
-    FOR_LIST(n, D_8005B2D8) {
+    // Fall (gRacersFalling): gravity, orientation from angles
+    // Падіння (gRacersFalling): гравітація, орієнтація з кутів
+    FOR_LIST(n, gRacersFalling) {
         r = (u8*)RACER_FROM_NODE(n);
         v = Fix_MulInl(gEnvTuning.gravity, dt);
         if (!(RU32(0x234) & 0x100000)) {
@@ -382,23 +382,23 @@ void func_8007B840(s32 dt) {
             o = *(u8**)(r + 0x354);
             if (!(*(u32*)(o + 0x228) & 0x2000)) {
                 *(u32*)(o + 0x228) |= 0x2000;
-                func_800C4550(2, (Racer*)o, 10);
+                Racer_PlayAnim(2, (Racer*)o, 10);
             }
         }
         if (!(RU32(0x230) & 0x8000000)) {
             if (R32(0x358) != 0 && R32(0x440) != 0) {
-                func_80074D58(r);
+                Racer_ThrowPassenger(r);
             }
             Racer_StepNitro((Racer*)r, dt);
         }
     }
-    func_80079B20(D_8005B2D8, dt);
-    func_80079B20(D_8005B298, dt);
-    func_80079B20(D_8005B350, dt);
+    func_80079B20(gRacersFalling, dt);
+    func_80079B20(gRacersStopped, dt);
+    func_80079B20(gRacersSliding, dt);
 
-    // Controlled and sliding (D_8005B350)
-    // Керовані й ті, що ковзають (D_8005B350)
-    FOR_LIST(n, D_8005B350) {
+    // Controlled and sliding (gRacersSliding)
+    // Керовані й ті, що ковзають (gRacersSliding)
+    FOR_LIST(n, gRacersSliding) {
         r = (u8*)RACER_FROM_NODE(n);
         o = *(u8**)(r + 0x354);
         twin = (*(u8*)(o + 0x23C) >> 4) & 1;
@@ -544,7 +544,7 @@ void func_8007B840(s32 dt) {
                 }
                 R32(0x240) = v;
                 if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
-                    R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1,
+                    R32(0x240) = Fix_ScaleAbove(R32(0x240), *(s32*)(*(u8**)(r + 0x22C) + 0xE0) >> 1,
                                                Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
                 }
             }
@@ -725,8 +725,8 @@ void func_8007B840(s32 dt) {
             }
         }
     }
-    func_80078DB4(D_8005B350);
-    func_80078DB4(D_8005B2D8);
+    Racers_StepAirList(gRacersSliding);
+    Racers_StepAirList(gRacersFalling);
     r = (u8*)gRacerList[0].first;
     for (i = *gRacerList[0].lastIndex; i >= 0; i--) {
         if (RU32(0x238) & 0x8001800) {
@@ -734,22 +734,22 @@ void func_8007B840(s32 dt) {
         }
         o = *(u8**)(r + 0x354);
         if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
-            func_8008F404(o, dt);
+            Model_StepOffBike(o, dt);
         }
         if ((*(u8*)(*(u8**)(r + 0x354) + 0x23C) & 0x10)) {
             o = *(u8**)(*(u8**)(r + 0x358) + 0x354);
             if (*(u32*)(o + 0x25C) > 1 && *(s16*)(o + 0x140) != 0) {
-                func_8008F404(o, dt);
+                Model_StepOffBike(o, dt);
             }
         }
         r += gRacerList[0].stride;
     }
-    Steer_UpdateList(D_8005B298);
-    Steer_UpdateList(D_8005B350);
+    Steer_UpdateList(gRacersStopped);
+    Steer_UpdateList(gRacersSliding);
 
-    // Wrecked (D_8005B378): rotation and braking
-    // Розбиті (D_8005B378): обертання й гальмування
-    FOR_LIST(n, D_8005B378) {
+    // Wrecked (gRacersWrecked): rotation and braking
+    // Розбиті (gRacersWrecked): обертання й гальмування
+    FOR_LIST(n, gRacersWrecked) {
         r = (u8*)RACER_FROM_NODE(n);
         if (RU32(0x238) & 0x80000) {
             if (R32(0x280) != 0) {
@@ -883,7 +883,7 @@ void func_8007B840(s32 dt) {
         R32(0x2F4) += dt;
         Basis_OrthoFromZ(r);
     }
-    FOR_LIST(n, D_8005B270) { func_80095724(RACER_FROM_NODE(n), dt); }
+    FOR_LIST(n, gRacersOnTrack) { Bot_StepFar(RACER_FROM_NODE(n), dt); }
 }
 #undef R32
 #undef RU32

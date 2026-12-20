@@ -32,7 +32,7 @@ typedef struct ModelObj {
     /* 0x00 */ ModelDef* P32 def;
     /* 0x04 */ Bone* P32 bones;
     /* 0x08 */ s8 setIdx;
-    /* 0x09 */ u8 unk9;
+    /* 0x09 */ u8 drawFlags;
     /* 0x0A */ s8 unkA;
     /* 0x0B */ s8 unkB;
     /* 0x0C */ s32 pos[3];
@@ -43,11 +43,11 @@ typedef struct ModelObj {
     /* 0x28 */ s32 unk28;
     /* 0x2C */ s32 dist[2];
     /* 0x34 */ s32 unk34;
-    /* 0x38 */ s32 unk38[2][2];
+    /* 0x38 */ s32 parts[2][2];
     /* 0x48 */ s8 kind;
     /* 0x49 */ s8 unk49;
     /* 0x4A */ s16 var;
-    /* 0x4C */ s32 unk4C;
+    /* 0x4C */ s32 scale;
     /* 0x50 */ u8 pad50[0x60 - 0x50];
     /* 0x60 */ ModelSet* P32 sets;
     /* 0x64 */ u8* P32 anim;
@@ -57,9 +57,9 @@ typedef struct ModelObj {
 // Варіант моделі (34 записи по 0xC у gModelVarTbl)
 typedef struct {
     /* 0x0 */ u8 key;
-    /* 0x1 */ u8 unk1;
-    /* 0x2 */ u8 unk2;
-    /* 0x3 */ u8 unk3;
+    /* 0x1 */ u8 slot;
+    /* 0x2 */ u8 clutX;
+    /* 0x3 */ u8 clutY;
     /* 0x4 */ union {
         u16 val;
         struct {
@@ -67,8 +67,8 @@ typedef struct {
             u16 row : 9; // last VRAM row / останній рядок у VRAM
             u16 hi : 3;
         } b;
-    } unk4;
-    /* 0x6 */ u16 unk6;
+    } page;
+    /* 0x6 */ u16 texX;
     /* 0x8 */ u16 tpage;
     /* 0xA */ u16 pal; // 6 bits — x, the rest — y (CLUT row) / 6 бітів — x, решта — y (рядок CLUT)
 } ModelVar;

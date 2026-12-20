@@ -1,10 +1,10 @@
 // Draft of TrackObj_DrawShadow (trackobj, 673 instructions): control flow, calls and GTE reproduced, length 672, 54
-// difference blocks. D_8005B528 is defined here (like D_8005B530 in trackobj.c), so it is addressed via $gp, as in the
+// difference blocks. gShadowScale is defined here (like gSpriteDepthVert in trackobj.c), so it is addressed via $gp, as in the
 // original. Remaining: frame 0xC8 versus our 0xD0 and s-register allocation (pos is in s2 in the original); the
 // intermediate products a·l are computed in a different order in the original (s2/s3/s1).
 // gte_DotLR — a row of the GTE colour matrix (control registers 16, 17) and MVMVA (0x4A45E012) for the dot product
 // Чернетка TrackObj_DrawShadow (trackobj, 673 інструкції): потік керування, виклики й GTE відтворено, довжина 672, 54
-// блоки розбіжностей. D_8005B528 визначено тут (як D_8005B530 у trackobj.c), тож вона адресується через $gp, як в
+// блоки розбіжностей. gShadowScale визначено тут (як gSpriteDepthVert у trackobj.c), тож вона адресується через $gp, як в
 // оригіналі. Лишилося: кадр 0xC8 проти нашого 0xD0 і розподіл s-регістрів (pos в оригіналі в s2); проміжні добутки a·l
 // в оригіналі рахуються в іншому порядку (s2/s3/s1).
 // gte_DotLR — рядок матриці кольорів GTE (керівні регістри 16, 17) і MVMVA (0x4A45E012) для скалярного добутку
@@ -12,10 +12,10 @@
 // Поле за сирим зміщенням (ділянки структур, що ще не мають назв)
 #define FLD(p, T, off) (*(T*)((u8*)(p) + (off)))
 
-extern s32 D_800CCDA0;
-extern s32 D_800CCD78; // frame for which D_800D7FA8 has already been computed / кадр, для якого вже пораховано D_800D7FA8
-extern Mat D_800D7FA8; // shadow projection onto the plane (in camera space) / проєкція тіні на площину (у просторі камери)
-s32 D_8005B528; // 2^31 / (n·l) — shadow scale / 2^31 / (n·l) — масштаб тіні
+extern s32 gListDepthMax;
+extern s32 gListDepth; // frame for which gShadowMat has already been computed / кадр, для якого вже пораховано gShadowMat
+extern Mat gShadowMat; // shadow projection onto the plane (in camera space) / проєкція тіні на площину (у просторі камери)
+s32 gShadowScale; // 2^31 / (n·l) — shadow scale / 2^31 / (n·l) — масштаб тіні
 s32 Vec3S_Normalize(s16* v);
 
 // Dot product b·a via the GTE colour matrix (row L1 = b, IR = a), >> 8
@@ -35,12 +35,12 @@ static inline s32 Fix16_MulInl(s32 a, s32 b) {
 }
 
 // Shadow of object o for a single player (camera k) on the plane with normal n through point pos: once per frame builds
-// in D_800D7FA8 the projection matrix along the light gSceneLight.dir (deflected from n if they are nearly parallel),
-// then scales each quad of the shadow mesh (def->0x2C) by D_8005B528, transforms it with GTE and adds it as a
+// in gShadowMat the projection matrix along the light gSceneLight.dir (deflected from n if they are nearly parallel),
+// then scales each quad of the shadow mesh (def->0x2C) by gShadowScale, transforms it with GTE and adds it as a
 // semi-transparent POLY_F4 (code 0x2A, B-F blending) with colour gSceneLight.shadowCol
-// Тінь об'єкта o для одного гравця (камера k) на площині з нормаллю n через точку pos: раз за кадр будує в D_800D7FA8
+// Тінь об'єкта o для одного гравця (камера k) на площині з нормаллю n через точку pos: раз за кадр будує в gShadowMat
 // матрицю проєкції вздовж світла gSceneLight.dir (відхиленого від n, якщо вони майже паралельні), далі кожен
-// чотирикутник сітки тіні (def->0x2C) масштабує на D_8005B528, переводить GTE і додає напівпрозорим POLY_F4 (код 0x2A,
+// чотирикутник сітки тіні (def->0x2C) масштабує на gShadowScale, переводить GTE і додає напівпрозорим POLY_F4 (код 0x2A,
 // змішування B-F) з кольором gSceneLight.shadowCol
 void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     SVec16 l;
@@ -81,7 +81,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
     if (gDisp->primNext + cnt * 0x24 >= gPrimEnd) {
         gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, cnt * 0x24);
     }
-    if (D_800CCDA0 == D_800CCD78) {
+    if (gListDepthMax == gListDepth) {
         a.x = n[0];
         a.y = n[1];
         a.z = n[2];
@@ -113,7 +113,7 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
         d[1] = t2[1];
         d[2] = t2[2];
         gte_DotLR(&a, &l, &dot);
-        D_8005B528 = dot;
+        gShadowScale = dot;
         if (ABS(dot) <= 0xB503) {
             gte_ldopv1SV(&a);
             gte_ldopv2SV(&l);
@@ -126,35 +126,35 @@ void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* pos, s16* n) {
             Vec3S_Normalize(&l.x);
             Vec3S_CombineToS(&a.x, &l.x, &l.x, 0xB504, 0xB504);
             gte_DotLR(&a, &l, &dot2);
-            D_8005B528 = dot2;
+            gShadowScale = dot2;
         }
-        r = RECIP_SIGNED(D_8005B528);
+        r = RECIP_SIGNED(gShadowScale);
         xx = a.x * l.x;
         yy = a.y * l.y;
         zz = a.z * l.z;
         sc = Fix16_MulInl(Fix16_MulInl(d[2], a.z << 4) + (Fix16_MulInl(d[1], a.y << 4) + Fix16_MulInl(d[0], a.x << 4)), r);
-        D_8005B528 = r;
-        Vec3_ScaleS(sc, &l.x, D_800D7FA8.t);
-        D_800D7FA8.m[0][0] = ((yy << 4) >> 16) + ((zz << 4) >> 16);
-        D_800D7FA8.m[0][1] = -((l.x * a.y) >> 12);
-        D_800D7FA8.m[0][2] = -((l.x * a.z) >> 12);
-        D_800D7FA8.m[1][0] = -((l.y * a.x) >> 12);
-        D_800D7FA8.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
-        D_800D7FA8.m[1][2] = -((l.y * a.z) >> 12);
-        D_800D7FA8.m[2][0] = -((l.z * a.x) >> 12);
-        D_800D7FA8.m[2][1] = -((l.z * a.y) >> 12);
-        D_800D7FA8.m[2][2] = ((xx << 4) >> 16) + ((yy << 4) >> 16);
+        gShadowScale = r;
+        Vec3_ScaleS(sc, &l.x, gShadowMat.t);
+        gShadowMat.m[0][0] = ((yy << 4) >> 16) + ((zz << 4) >> 16);
+        gShadowMat.m[0][1] = -((l.x * a.y) >> 12);
+        gShadowMat.m[0][2] = -((l.x * a.z) >> 12);
+        gShadowMat.m[1][0] = -((l.y * a.x) >> 12);
+        gShadowMat.m[1][1] = ((xx << 4) >> 16) + ((zz << 4) >> 16);
+        gShadowMat.m[1][2] = -((l.y * a.z) >> 12);
+        gShadowMat.m[2][0] = -((l.z * a.x) >> 12);
+        gShadowMat.m[2][1] = -((l.z * a.y) >> 12);
+        gShadowMat.m[2][2] = ((xx << 4) >> 16) + ((yy << 4) >> 16);
     }
-    D_800CCD78--;
-    gte_SetRotMatrix(&D_800D7FA8);
-    gte_SetTransMatrix(&D_800D7FA8);
+    gListDepth--;
+    gte_SetRotMatrix(&gShadowMat);
+    gte_SetTransMatrix(&gShadowMat);
     for (q = (u16*)(FLD(o->def, u32*, 0x2C) + 1); cnt != 0; cnt--, q += 4) {
         sv = (SVec16*)0x1F800210;
         for (j = 0; j < 4; j++, sv++) {
             v = (s32*)(vtx + q[j] * 16);
-            sv->x = Fix16_MulInl(v[0] >> sh, D_8005B528);
-            sv->y = Fix16_MulInl(v[1] >> sh, D_8005B528);
-            sv->z = Fix16_MulInl(v[2] >> sh, D_8005B528);
+            sv->x = Fix16_MulInl(v[0] >> sh, gShadowScale);
+            sv->y = Fix16_MulInl(v[1] >> sh, gShadowScale);
+            sv->z = Fix16_MulInl(v[2] >> sh, gShadowScale);
         }
         gte_ldv3((SVec16*)0x1F800210, (SVec16*)0x1F800218, (SVec16*)0x1F800220);
         gte_rtpt();

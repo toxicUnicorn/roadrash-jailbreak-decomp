@@ -1,4 +1,4 @@
-"""Deterministic input: on every entry to Pad_Poll writes pad 1 buttons into the raw buffer D_800D70E0
+"""Deterministic input: on every entry to Pad_Poll writes pad 1 buttons into the raw buffer gPadBufs
 on a schedule driven by gGameState->frame (1/300 s since race start) and takes screenshots at given frames.
 
   python padplay.py <Pad_Poll address> <screenshot prefix> [end_frame]
@@ -7,7 +7,7 @@ The schedule is in SCHEDULE: (from, to, buttons). Buttons use PS1 names; the bit
 raw[2]: Select 0, L3 1, R3 2, Start 3, Up 4, Right 5, Down 6, Left 7;
 raw[3]: L2 0, R2 1, L1 2, R1 3, Tri 4, Circle 5, Cross 6, Square 7.
 
-Детерміноване введення: на кожному вході в Pad_Poll пише кнопки пада 1 у сирий буфер D_800D70E0
+Детерміноване введення: на кожному вході в Pad_Poll пише кнопки пада 1 у сирий буфер gPadBufs
 за розкладом від gGameState->frame (1/300 с від старту перегонів) і робить знімки на заданих кадрах.
 
   python padplay.py <адреса Pad_Poll> <префікс знімків> [кінець_кадру]

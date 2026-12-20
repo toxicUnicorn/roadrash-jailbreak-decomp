@@ -1,11 +1,11 @@
 // Ptx_SortByDepth (ptx, restored 2026-10-29 from the old wip): 21 structural — the prologue (base registers of
 // gPlayers[g]); permuter: the alias pl = gPlayers with pl[g] gives 17, merging a with t is variable reuse, not taken
-// Bubble-sorts n indices of gPtxSlots entries in list by depth (close ones by unk40), skipping -1; puts D_8005AEE0
+// Bubble-sorts n indices of gPtxSlots entries in list by depth (close ones by unk40), skipping -1; puts gPtxFirst
 // first
 // Ptx_SortByDepth (ptx, відновлено 2026-10-29 зі старої wip): 21 структурна — пролог (регістри бази gPlayers[g]);
 // permuter: псевдонім pl = gPlayers з pl[g] дає 17, злиття a з t — повторне використання змінної, не взято
 // Сортує бульбашкою n індексів записів gPtxSlots у list за depth (близькі — за unk40),
-// пропускаючи -1; D_8005AEE0 ставить на початок
+// пропускаючи -1; gPtxFirst ставить на початок
 void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     s16 v[3];
     s32 swapped;
@@ -25,8 +25,8 @@ void Ptx_SortByDepth(s32 n, s32* list, s32 g) {
     v[2] = pl->rot[2][2];
     Vec3_DotS(((RouteAt*)pl->unk148)->node->r1, pl->rot[2]);
     swapped = 1;
-    if (D_8005AEE0 != -1) {
-        *list++ = D_8005AEE0;
+    if (gPtxFirst != -1) {
+        *list++ = gPtxFirst;
         lim = 2;
     } else {
         lim = 1;

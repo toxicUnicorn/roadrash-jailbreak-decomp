@@ -2,7 +2,7 @@
 // len (a2): move a3,a2 / negu a3,a2 / move a2,a3
 // func_800AF0A0 (G): 78 інструкцій — r і f у s0/s1 навпаки; в оригіналі d (a3) окремо від len (a2): move a3,a2 /
 // negu a3,a2 / move a2,a3
-s32 func_800AF3B0(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
+s32 Racer_ResolveHit(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
 
 void func_800AF0A0(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
     s32 v[3];
@@ -29,7 +29,7 @@ void func_800AF0A0(u8* r, u16* o, s16* p, u32 k, s32 e, s32* g) {
         f = r[0x235] >> 7;
     }
     spd = *(s32*)(r + 0x1E0);
-    if (func_800AF3B0(r, o, p, k, e ? 1 : 3, g)) {
+    if (Racer_ResolveHit(r, o, p, k, e ? 1 : 3, g)) {
         f = !f && (*(u32*)(r + 0x234) & 0x8000) && *(u16**)(r + 0x340) == o;
         lim = (*o >> 5) == 6 ? 0x30000 : 0x8000;
         if (alt || f) {

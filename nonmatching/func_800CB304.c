@@ -13,7 +13,7 @@
 // землі, далі Obj_BoxVerts, кут Fix_Atan2 у 0x124 з cos/sin у 0x128/0x12C і видимість 0x140
 void Obj_BoxVerts(u8* r);
 
-void func_800CB304(s32 dt) {
+void Kind2_StepAll(s32 dt) {
     RacerList* l = &gRacerList[2];
     s32 n = *l->lastIndex;
     u8* r = (u8*)l->first;
@@ -32,8 +32,8 @@ void func_800CB304(s32 dt) {
                 if (*(u32*)(r + 0x228) & 0x20000000) {
                     if (*(u32*)(r + 0x228) & 0x40000000) {
                         Vec3_AddScaled((s32*)(r + 0xB8), (s32*)(r + 0x1C8), dt, (s32*)(r + 0xB8));
-                        func_80037450((Unk36614*)r);
-                        func_8009246C(r);
+                        Obj_StepRoute((Unk36614*)r);
+                        Model_SnapToGround(r);
                     } else {
                         Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1C2), Fix_Mul64(dt, *(s32*)(r + 0x1E0)), (s32*)(r + 0xB8));
                         k = *(s32*)(r + 0x1FC);
@@ -47,8 +47,8 @@ void func_800CB304(s32 dt) {
                             }
                             Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x20A), k, (s32*)(r + 0xB8));
                         }
-                        if (func_80037450((Unk36614*)r)) {
-                            func_8009246C(r);
+                        if (Obj_StepRoute((Unk36614*)r)) {
+                            Model_SnapToGround(r);
                             *(u32*)(r + 0x238) |= 1;
                         }
                     }

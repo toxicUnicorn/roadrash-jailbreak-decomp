@@ -6,7 +6,7 @@
 // (маски, dx/dy, id на стеку, параметр e перечитується з sp+0x74) — схоже на спільну inline-функцію для двох половин
 // (поза кліпу p+0x2C з прапорцями e[1] і кліпу (u8)e[2].c з e[2]); канали читаються від p+0x34 (корінь) і p+0x7C
 // (кістки, по 0x60).
-void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
+void func_8005CB70(u8* p, AnimEv* e, PoseOut* out) {
     u32 ma;
     u32 mb;
     u8* o;
@@ -48,9 +48,9 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
     v[1] = ch[1].val;
     v[2] = ch[2].val;
     if (kind == 1) {
-        v[0] += D_800CC1C4.off[0];
-        v[1] += D_800CC1C4.off[1];
-        v[2] += D_800CC1C4.off[2];
+        v[0] += gPoseFix.off[0];
+        v[1] += gPoseFix.off[1];
+        v[2] += gPoseFix.off[2];
     }
     out->rootA[0] = (fl & 1) ? dx - v[0] : v[0];
     out->rootA[1] = v[1] + dy;
@@ -58,7 +58,7 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
     for (i = 0; i < c[0xF]; i++) {
         j = i;
         if (fl & 1) {
-            j = D_800CC1B0[i];
+            j = gPoseBones[i];
         }
         ma |= 1 << j;
         t = ((*(ModelDef**)*(u8**)p)->unkE & 0x78) >> 3;
@@ -68,7 +68,7 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
         v[2] = b[2].val;
         v[3] = b[3].val;
         if (t == 1 || t == 4) {
-            if (kind == 1 && ((D_800CC1C4.mask >> j) & 1)) {
+            if (kind == 1 && ((gPoseFix.mask >> j) & 1)) {
                 Quat_Mul(D_800CC1CE[j], v, v);
             }
             if (!(fl & 1)) {
@@ -111,15 +111,15 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
             out->q[j].a[3] = v[3];
         }
     }
-    c = func_8005C39C(p, id);
+    c = ModelInst_SelectClip(p, id);
     v[0] = ch[0].val;
     fl = e[2].flags;
     v[1] = ch[1].val;
     v[2] = ch[2].val;
     if (kind == 1) {
-        v[0] += D_800CC1C4.off[0];
-        v[1] += D_800CC1C4.off[1];
-        v[2] += D_800CC1C4.off[2];
+        v[0] += gPoseFix.off[0];
+        v[1] += gPoseFix.off[1];
+        v[2] += gPoseFix.off[2];
     }
     if (fl & 1) {
         v[0] = dx - v[0];
@@ -131,7 +131,7 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
     for (i = 0; i < c[0xF]; i++) {
         j = i;
         if (fl & 1) {
-            j = D_800CC1B0[i];
+            j = gPoseBones[i];
         }
         mb |= 1 << j;
         t = ((*(ModelDef**)*(u8**)p)->unkE & 0x78) >> 3;
@@ -141,7 +141,7 @@ void func_8005CB70(u8* p, Ev12* e, PoseOut* out) {
         v[2] = b[2].val;
         v[3] = b[3].val;
         if (t == 1 || t == 4) {
-            if (kind == 1 && ((D_800CC1C4.mask >> j) & 1)) {
+            if (kind == 1 && ((gPoseFix.mask >> j) & 1)) {
                 Quat_Mul(D_800CC1CE[j], v, v);
             }
             if (!(fl & 1)) {

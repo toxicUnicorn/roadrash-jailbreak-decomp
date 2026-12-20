@@ -1,19 +1,19 @@
 // Racer_MoveOnPlane (G): 50 structural differences (2026-10-29, from Ghidra). Two inlined roots — asm macros below
-// (gte_InvSqrt, gte_NormalS — copies of the VectorNormal(S) body with table D_8005B560, with labels and add/sub).
+// (gte_InvSqrt, gte_NormalS — copies of the VectorNormal(S) body with table gRsqrtTbl, with labels and add/sub).
 // Remaining: busy is on the stack in the original (0x54), ours is in s8 (hence a different s-register allocation), k =
 // 0 after the first collision check — ours is in every branch, h/u at the end of the block of racer 0x358.
 // Racer_MoveOnPlane (G): 50 структурних розбіжностей (2026-10-29, з Ghidra). Два вбудовані корені — asm-макроси нижче
-// (gte_InvSqrt, gte_NormalS — копії тіла VectorNormal(S) з таблицею D_8005B560, з мітками й add/sub). Лишилось: busy в
+// (gte_InvSqrt, gte_NormalS — копії тіла VectorNormal(S) з таблицею gRsqrtTbl, з мітками й add/sub). Лишилось: busy в
 // оригіналі у стеку (0x54), у нас — у s8 (через це інший розподіл s-регістрів), k = 0 після першої перевірки зіткнення
 // — у нас у кожній гілці, h/u у кінці блоку гонщика 0x358.
-extern u16* D_8005B560;
-s32 func_80075628(u8* r, s16* v, s32 d);
+extern u16* gRsqrtTbl;
+s32 Racer_CheckTakeoff(u8* r, s16* v, s32 d);
 
-// 1/√x in 4.12 via table D_8005B560 (as in VectorNormal): x in s, result in out (registers t0..t3 are clobbered)
-// 1/√x у 4.12 за таблицею D_8005B560 (як у VectorNormal): x — у s, результат — у out (регістри t0..t3 зайняті)
+// 1/√x in 4.12 via table gRsqrtTbl (as in VectorNormal): x in s, result in out (registers t0..t3 are clobbered)
+// 1/√x у 4.12 за таблицею gRsqrtTbl (як у VectorNormal): x — у s, результат — у out (регістри t0..t3 зайняті)
 #define gte_InvSqrt(out, s)                                                                     \
     __asm__ volatile("mtc2\t%1, $30\n\taddiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t" \
-                     "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t" \
+                     "lui\t$11, %%hi(gRsqrtTbl)\n\tlw\t$11, %%lo(gRsqrtTbl)($11)\n\tand\t$10, $10, $8\n\t" \
                      "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\tnop\n\taddiu\t$10, $0, 0\n1:\n\t"           \
                      "srav\t%1, %1, $10\n\tsra\t$10, $10, 1\n\tsll\t%1, %1, 1\n\tadd\t$11, $11, %1\n\t"  \
                      "lhu\t%1, 0($11)\n\tnop\n\tandi\t$9, %1, 0x1F\n\tsra\t%1, %1, 5\n\t"              \
@@ -22,14 +22,14 @@ s32 func_80075628(u8* r, s16* v, s32 d);
                      : "1"(s)                                                                           \
                      : "$8", "$9", "$10", "$11")
 
-// Normalizes the s16 (4.12) vector at address v in place (like VectorNormalS: GTE sqr, table D_8005B560)
-// Нормує вектор s16 (4.12) за адресою v на місці (як VectorNormalS: GTE sqr, таблиця D_8005B560)
+// Normalizes the s16 (4.12) vector at address v in place (like VectorNormalS: GTE sqr, table gRsqrtTbl)
+// Нормує вектор s16 (4.12) за адресою v на місці (як VectorNormalS: GTE sqr, таблиця gRsqrtTbl)
 #define gte_NormalS(v)                                                                                        \
     __asm__ volatile("lh\t$12, 0(%0)\n\tlh\t$13, 2(%0)\n\tlh\t$14, 4(%0)\n\tmtc2\t$12, $9\n\tmtc2\t$13, $10\n\t" \
                      "mtc2\t$14, $11\n\tnop\n\tnop\n\t.word\t0x4AA00428\n\tmfc2\t$8, $25\n\tmfc2\t$9, $26\n\t"     \
                      "mfc2\t$10, $27\n\tadd\t$8, $8, $9\n\tadd\t$4, $8, $10\n\tmtc2\t$4, $30\n\t"                 \
                      "addiu\t$8, $0, -2\n\taddiu\t$9, $0, 0x16\n\tmfc2\t$10, $31\n\t"                             \
-                     "lui\t$11, %%hi(D_8005B560)\n\tlw\t$11, %%lo(D_8005B560)($11)\n\tand\t$10, $10, $8\n\t"      \
+                     "lui\t$11, %%hi(gRsqrtTbl)\n\tlw\t$11, %%lo(gRsqrtTbl)($11)\n\tand\t$10, $10, $8\n\t"      \
                      "sub\t$10, $9, $10\n\tbgtz\t$10, 1f\n\tnop\n\taddiu\t$10, $0, 0\n1:\n\t"                     \
                      "srav\t$8, $4, $10\n\tsra\t$10, $10, 1\n\tsll\t$8, $8, 1\n\tadd\t$11, $11, $8\n\t"           \
                      "lhu\t$8, 0($11)\n\tnop\n\tandi\t$9, $8, 0x1F\n\tsra\t$8, $8, 5\n\tsllv\t$8, $8, $9\n\t"     \
@@ -41,18 +41,18 @@ s32 func_80075628(u8* r, s16* v, s32 d);
                      : "$4", "$8", "$9", "$10", "$11", "$12", "$13", "$14", "memory")
 
 // Movement of racer r along the plane (0x10C — normal, 0xF4 — point): without flags 0x600 in 0x238 checks collision
-// with wall 0x112 and plane 0x10C (func_80075628, or func_80075B08 on the back side), then puts point 0x310 at the
+// with wall 0x112 and plane 0x10C (Racer_CheckTakeoff, or Racer_CheckSteepWall on the back side), then puts point 0x310 at the
 // intersection with the bisector of the normals, direction 0x210 is the normalized vector from 0x1F8 to it, and shifts
 // 0x1F8 by 0x134 along it. Next to racer 0x358 (if 0x440) it pulls it up the same way and builds the side axis with a
 // cross product; the basis 0x204/0x20A is orthogonalized by GTE OP. Then flags 0x4000000 (lean angle 0x2C4 by 0x33C)
-// and converting the position 0xB8 = 0x1F8 + 0x31C, or func_800374D4 / Vec3S_Combine / Racer_ResetMotion depending on
+// and converting the position 0xB8 = 0x1F8 + 0x31C, or Obj_StepRouteFork / Vec3S_Combine / Racer_ResetMotion depending on
 // flags 0x400000, 0x40000, 0x600
 // Рух гонщика r уздовж площини (0x10C — нормаль, 0xF4 — точка): без прапорців 0x600 у 0x238 перевіряє зіткнення зі
-// стіною 0x112 і площиною 0x10C (func_80075628, або func_80075B08 на зворотному боці), потім ставить точку 0x310 на
+// стіною 0x112 і площиною 0x10C (Racer_CheckTakeoff, або Racer_CheckSteepWall на зворотному боці), потім ставить точку 0x310 на
 // перетині з бісектрисою нормалей, напрям 0x210 — нормований вектор від 0x1F8 до неї, і зсуває 0x1F8 на 0x134 уздовж
 // нього. Поряд із гонщиком 0x358 (якщо 0x440) так само підтягує його й будує бічну вісь векторним добутком; базис
 // 0x204/0x20A ортогоналізує GTE OP. Далі прапорці 0x4000000 (кут нахилу 0x2C4 за 0x33C) і переведення позиції 0xB8 =
-// 0x1F8 + 0x31C або func_800374D4 / Vec3S_Combine / Racer_ResetMotion за прапорцями 0x400000, 0x40000, 0x600
+// 0x1F8 + 0x31C або Obj_StepRouteFork / Vec3S_Combine / Racer_ResetMotion за прапорцями 0x400000, 0x40000, 0x600
 void Racer_MoveOnPlane(u8* r) {
     s32 d[3];
     s32 c[3];
@@ -84,9 +84,9 @@ void Racer_MoveOnPlane(u8* r) {
         side = *(u32*)(r + 0x184) & 1;
         if ((*(u32*)(r + 0x184) & 0x40) && free) {
             if (side != 0 && k < 0) {
-                hit = func_80075B08(r, (s16*)(r + 0x112));
+                hit = Racer_CheckSteepWall(r, (s16*)(r + 0x112));
             } else {
-                hit = func_80075628(r, (s16*)(r + 0x112), *(s32*)(r + 0x104));
+                hit = Racer_CheckTakeoff(r, (s16*)(r + 0x112), *(s32*)(r + 0x104));
             }
         } else {
             hit = 0;
@@ -100,9 +100,9 @@ void Racer_MoveOnPlane(u8* r) {
                 Fix_MulInl(d[2], *(s16*)(r + 0x110) << 4);
             if ((*(u32*)(r + 0x234) & 0x2000000) && free) {
                 if (side != 0 && k < 0) {
-                    hit = func_80075B08(r, (s16*)(r + 0x10C));
+                    hit = Racer_CheckSteepWall(r, (s16*)(r + 0x10C));
                 } else {
-                    hit = func_80075628(r, (s16*)(r + 0x10C), k);
+                    hit = Racer_CheckTakeoff(r, (s16*)(r + 0x10C), k);
                 }
             } else {
                 hit = 0;
@@ -250,7 +250,7 @@ void Racer_MoveOnPlane(u8* r) {
         *(s32*)(r + 0x1F8) = *(s32*)(r + 0xB8) - *(s32*)(r + 0x31C);
         *(s32*)(r + 0x1FC) = *(s32*)(r + 0xBC) - *(s32*)(r + 0x320);
         *(s32*)(r + 0x200) = *(s32*)(r + 0xC0) - *(s32*)(r + 0x324);
-        func_800374D4((Unk36614*)r, ((*(u32*)(r + 0x230) >> 27) ^ 1) & 1);
+        Obj_StepRouteFork((Unk36614*)r, ((*(u32*)(r + 0x230) >> 27) ^ 1) & 1);
         return;
     } else {
         if (*(u32*)(r + 0x234) & 0x40000) {

@@ -90,18 +90,18 @@ s32 Model_InitVariants(ModelObj* o, u32 v, s32 a, s32 b) {
     pal &= 0x3F;
     switch ((o->def->unkE & 0x78) >> 3) {
     case 1:
-        o->anim = D_80054198;
+        o->anim = gVariantAnimC;
         o->unk4C = save;
         o->flags |= 0x400;
         o->flags = PAL_SET(o->flags, pal);
         o->flags &= ~0x40000;
         break;
     case 4:
-        o->anim = D_800541B8;
+        o->anim = gVariantAnimD;
         o->flags |= 0x400;
         break;
     case 2:
-        o->anim = D_80054178;
+        o->anim = gVariantAnimB;
         o->flags |= 0x400;
         o->flags = PAL_SET(o->flags, pal);
         o->flags &= ~1;
@@ -113,7 +113,7 @@ s32 Model_InitVariants(ModelObj* o, u32 v, s32 a, s32 b) {
         o->flags &= ~0xC0000000;
         break;
     case 3:
-        o->anim = D_80054160;
+        o->anim = gVariantAnimA;
         o->flags |= 0x400;
         if (o->def->unk8 == 300) {
             o->flags = PAL_SET(o->flags, 0x2F);

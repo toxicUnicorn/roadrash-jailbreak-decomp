@@ -1,73 +1,73 @@
-extern s16 D_80089CCC[];
-extern s16 D_80089CD4[];
-extern s16 D_80089CDC[];
-extern s16 D_80089CE4[];
-extern s16 D_80089CEC[];
-extern s16 D_80089CF4[];
-extern s16 D_80089CFC[];
-extern s16 D_80089D04[];
-extern s16 D_80089D0C[];
-extern s16 D_80089D14[];
-extern s16 D_80089D1C[];
-extern s16 D_80089D24[];
-extern s16 D_80089D2C[];
-extern s16 D_80089D34[];
-extern s16 D_80089D3C[];
-extern s16 D_80089D44[];
-extern s16 D_80089D4C[];
-extern s16 D_80089D54[];
-extern s16 D_80089D5C[];
-extern s16 D_80089D64[];
-extern s16 D_80089D6C[];
-extern s16 D_80089D74[];
-extern s16 D_80089D7C[];
-extern s16 D_80089D84[];
-extern s16 D_80089D8C[];
-extern s16 D_80089D94[];
-extern s16 D_80089D9C[];
-extern s16 D_80089DA4[];
-extern s16 D_80089DAC[];
-extern s16 D_80089DB4[];
-extern s16 D_80089DBC[];
-extern s16 D_80089DC4[];
-extern s16 D_80089DCC[];
-extern s16 D_80089DD4[];
+extern s16 gPicPos00[];
+extern s16 gPicPos01[];
+extern s16 gPicPos04[];
+extern s16 gPicPos05[];
+extern s16 gPicPos02[];
+extern s16 gPicPos03[];
+extern s16 gPicPos06[];
+extern s16 gPicPos07[];
+extern s16 gPicPos08[];
+extern s16 gPicPos09[];
+extern s16 gPicPos16[];
+extern s16 gPicPos10[];
+extern s16 gPicPos33[];
+extern s16 gPicPos17[];
+extern s16 gPicPos18[];
+extern s16 gPicPos19[];
+extern s16 gPicPos20[];
+extern s16 gPicPos21[];
+extern s16 gPicPos22[];
+extern s16 gPicPos11[];
+extern s16 gPicPos12[];
+extern s16 gPicPos13[];
+extern s16 gPicPos14[];
+extern s16 gPicPos15[];
+extern s16 gPicPos23[];
+extern s16 gPicPos24[];
+extern s16 gPicPos25[];
+extern s16 gPicPos26[];
+extern s16 gPicPos27[];
+extern s16 gPicPos28[];
+extern s16 gPicPos29[];
+extern s16 gPicPos30[];
+extern s16 gPicPos31[];
+extern s16 gPicPos32[];
 
-// VRAM coordinates of picture id (s16 entry) from tables D_80089CCC–D_80089DD4; unknown id — NULL
-// Координати картинки id у VRAM (запис s16) з таблиць D_80089CCC–D_80089DD4; невідомий id — NULL
+// VRAM coordinates of picture id (s16 entry) from tables gPicPos00–gPicPos32; unknown id — NULL
+// Координати картинки id у VRAM (запис s16) з таблиць gPicPos00–gPicPos32; невідомий id — NULL
 s16* MenuPic_VramPos(s32 a, s32 b) {
     s16* r = NULL;
 
     switch ((u32)a) {
     case 0x4E4E5442:
-        r = D_80089CCC;
+        r = gPicPos00;
         break;
     case 0x484E5442:
-        r = D_80089CD4;
+        r = gPicPos01;
         break;
     case 0x57414C42:
-        r = D_80089CEC;
+        r = gPicPos02;
         break;
     case 0x57415242:
-        r = D_80089CF4;
+        r = gPicPos03;
         break;
     case 0x4E544253:
-        r = D_80089CDC;
+        r = gPicPos04;
         break;
     case 0x48544253:
-        r = D_80089CE4;
+        r = gPicPos05;
         break;
     case 0x57524155:
-        r = D_80089CFC;
+        r = gPicPos06;
         break;
     case 0x57524144:
-        r = D_80089D04;
+        r = gPicPos07;
         break;
     case 0x5752414C:
-        r = D_80089D0C;
+        r = gPicPos08;
         break;
     case 0x57524152:
-        r = D_80089D14;
+        r = gPicPos09;
         break;
     case 0x31304744:
     case 0x31304E41:
@@ -77,12 +77,12 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x32434142:
     case 0x33304744:
     case 0x484C5053:
-        r = D_80089D24;
+        r = gPicPos10;
         break;
     case 0x4C553242:
     case 0x4C554742:
     case 0x4C55474C:
-        r = D_80089D64;
+        r = gPicPos11;
         break;
     case 0x52553144:
     case 0x52553153:
@@ -92,14 +92,14 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x52553344:
     case 0x52554742:
     case 0x5255474C:
-        r = D_80089D6C;
+        r = gPicPos12;
         break;
     case 0x4B485344:
     case 0x4C4C3242:
     case 0x4C4C4742:
     case 0x4C4C474C:
     case 0x4C544744:
-        r = D_80089D74;
+        r = gPicPos13;
         break;
     case 0x524C3144:
     case 0x524C3153:
@@ -108,10 +108,10 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x524C3344:
     case 0x524C4742:
     case 0x524C474C:
-        r = D_80089D7C;
+        r = gPicPos14;
         break;
     case 0x524C3242:
-        r = D_80089D84;
+        r = gPicPos15;
         break;
     case 0x44414F4C:
     case 0x44455243:
@@ -137,55 +137,55 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x544C5352:
     case 0x544C554D:
     case 0x59505254:
-        r = D_80089D1C;
+        r = gPicPos16;
         break;
     case 0x45525153:
-        r = D_80089D34;
+        r = gPicPos17;
         break;
     case 0x47495254:
-        r = D_80089D3C;
+        r = gPicPos18;
         break;
     case 0x4C435243:
-        r = D_80089D44;
+        r = gPicPos19;
         break;
     case 0x585F504A:
-        r = D_80089D4C;
+        r = gPicPos20;
         break;
     case 0x4455504A:
-        r = D_80089D54;
+        r = gPicPos21;
         break;
     case 0x524C504A:
-        r = D_80089D5C;
+        r = gPicPos22;
         break;
     case 0x4B48434E:
-        r = D_80089D8C;
+        r = gPicPos23;
         break;
     case 0x42554C43:
-        r = D_80089D94;
+        r = gPicPos24;
         break;
     case 0x444F4F57:
-        r = D_80089D9C;
+        r = gPicPos25;
         break;
     case 0x52414243:
-        r = D_80089DA4;
+        r = gPicPos26;
         break;
     case 0x4E414843:
-        r = D_80089DAC;
+        r = gPicPos27;
         break;
     case 0x45504950:
-        r = D_80089DB4;
+        r = gPicPos28;
         break;
     case 0x444F5250:
-        r = D_80089DBC;
+        r = gPicPos29;
         break;
     case 0x4E555453:
-        r = D_80089DC4;
+        r = gPicPos30;
         break;
     case 0x59525053:
-        r = D_80089DCC;
+        r = gPicPos31;
         break;
     case 0x4F4C4148:
-        r = D_80089DD4;
+        r = gPicPos32;
         break;
     case 0x31305345:
     case 0x32305345:
@@ -193,7 +193,7 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x34305345:
     case 0x35305345:
     case 0x36305345:
-        r = D_80089D2C;
+        r = gPicPos33;
         break;
     case 0x30315346:
     case 0x30315353:
@@ -394,7 +394,7 @@ s16* MenuPic_VramPos(s32 a, s32 b) {
     case 0x504C5444:
     case 0x504C5447:
     case 0x53444C4A:
-        r = D_80089D2C;
+        r = gPicPos33;
         break;
     }
     return r;

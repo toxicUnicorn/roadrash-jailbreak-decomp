@@ -1,5 +1,5 @@
-extern u16 D_800D5F40[];
-extern s32 D_800CE190[];
+extern u16 gAnimExtra[];
+extern s32 gAnimSets[];
 
 // State of r+0x229: animation, bits 8–15 and 16–23 for r+0x228
 // Стан r+0x229: анімація, біти 8–15 і 16–23 для r+0x228
@@ -10,25 +10,25 @@ typedef struct {
     /* 0x5 */ u8 pad5;
 } RopeSt;
 
-extern RopeSt D_800D5730[];
-void func_800CB02C(u8* r);
+extern RopeSt gPassengerAnims[];
+void Kind2_ReactToPlayer(u8* r);
 
-// Animation set for event id: for id < 0xE0 — the low 4 bits of the D_800541D4 entry, otherwise the high 4 bits of
-// D_800D5F40
-// Набір анімацій для події id: для id < 0xE0 — молодші 4 біти запису D_800541D4, інакше старші 4 біти D_800D5F40
+// Animation set for event id: for id < 0xE0 — the low 4 bits of the gAnimDefs entry, otherwise the high 4 bits of
+// gAnimExtra
+// Набір анімацій для події id: для id < 0xE0 — молодші 4 біти запису gAnimDefs, інакше старші 4 біти gAnimExtra
 static inline s32 Anim_SetOf(u32 id) {
-    return id >= 0xE0 ? D_800CE190[D_800D5F40[id - 0xE0] >> 12] : D_800CE190[*(u32*)D_800541D4[id] & 0xF];
+    return id >= 0xE0 ? gAnimSets[gAnimExtra[id - 0xE0] >> 12] : gAnimSets[*(u32*)gAnimDefs[id] & 0xF];
 }
 
 // Animation number in the set for event id (12 bits)
 // Номер анімації в наборі для події id (12 бітів)
 static inline s32 Anim_NumOf(u32 id) {
-    return id >= 0xE0 ? D_800D5F40[id - 0xE0] & 0xFFF : (*(u32*)D_800541D4[id] >> 4) & 0xFFF;
+    return id >= 0xE0 ? gAnimExtra[id - 0xE0] & 0xFFF : (*(u32*)gAnimDefs[id] >> 4) & 0xFFF;
 }
 
-void func_800CAAF0(u8* r) {
-    RopeSt* sts = D_800D5730;
-    RopeCfg* cfg = D_800CCC20;
+void Kind2_StepState(u8* r) {
+    RopeSt* sts = gPassengerAnims;
+    RopeCfg* cfg = gPassengerCfgs;
     u32 st;
     u32 ph;
     u16 id;
@@ -43,7 +43,7 @@ void func_800CAAF0(u8* r) {
     id = sts[st].anim;
     arg = cfg[r[0x236]].arg;
     if (*(u32*)(r + 0x228) & 1) {
-        func_80012858(*(ModelInst**)(r + 0x21C), Anim_SetOf(id));
+        ModelInst_SetAnimSet(*(ModelInst**)(r + 0x21C), Anim_SetOf(id));
         if (st == 0) {
             if (*(u32*)(r + 0x184) & 1) {
                 id = 0xE7;
@@ -53,12 +53,12 @@ void func_800CAAF0(u8* r) {
                 id = cfg[r[0x236]].anim;
                 *(s32*)(r + 0x1E0) = cfg[r[0x236]].speed;
             }
-            func_80012858(*(ModelInst**)(r + 0x21C), Anim_SetOf(id));
+            ModelInst_SetAnimSet(*(ModelInst**)(r + 0x21C), Anim_SetOf(id));
             ModelEv_SetLoop(*(u8**)(r + 0x21C), Anim_NumOf(id), ph & 0xFF, arg, 0);
         } else {
             if (st == 2) {
                 id = cfg[r[0x236]].animHit;
-                func_8001B44C(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), (Unk1B44C*)r, 0);
+                HitSfx_PlayModel(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), (Unk1B44C*)r, 0);
             } else if (st == 1) {
                 id = cfg[r[0x236]].animEnd;
             }
@@ -114,9 +114,9 @@ void func_800CAAF0(u8* r) {
         *(u32*)(r + 0x228) = (sts[st].c << 16) | (*(u32*)(r + 0x228) & 0xFF00FFFF);
     }
     if (!f29 && st - 4 >= 2) {
-        func_800CB02C(r);
+        Kind2_ReactToPlayer(r);
     }
     if (*(u32*)(r + 0x228) & 1) {
-        func_800CAAF0(r);
+        Kind2_StepState(r);
     }
 }

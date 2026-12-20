@@ -198,6 +198,8 @@ void Prim_AddOctRing(Point16* c, u32* col, s32 dx, s32 dy, u32* ot) {
     Prim_AddG4Semi(&pts[14], col, ot);
 }
 
+// Spot scale and list; no glare is visible yet
+// Масштаб і список плям; відблиску ще не видно
 void SunFlare_Init(void) {
     gSunFlare.spotScale = 0x50;
     gSunFlare.spots = gGlowSpots;
@@ -539,6 +541,8 @@ void Marker_Draw(SVec16* v, u32* ot, s32 k) {
     SetDrawMode(off, 0, 0, 0x120, NULL);
 }
 
+// Reads the 5×5 pixels around player i's sun marker; they show whether the sun is covered
+// Читає 5×5 пікселів навколо позначки сонця гравця i; вони показують, чи сонце закрите
 void SunFlare_ReadVram(s32 i, Point16* p) {
     Rect16 r;
 

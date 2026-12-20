@@ -21,7 +21,7 @@ ModelInst* InstPool_Alloc(InstPool* pool, Racer* model) {
     inst->flags |= 5;
     kind = (model->def->unkE & 0x78) >> 3;
     if (kind == 1 || kind == 4) {
-        inst->unk6E0 = D_80052390[kind == 4];
+        inst->unk6E0 = gSegModelIdx[kind == 4];
         inst->flags &= ~4;
         inst->flags |= 4;
     }

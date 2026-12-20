@@ -17,9 +17,9 @@ typedef struct {
 } FrameF4;
 
 #define MC_TEXT(id) \
-    Font_DrawStrId(gMenuFontSlots[0], id, &r, (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4)), *(s32*)(b + 0xC), *(u16*)(b + 0xA))
+    Font_DrawStrId(gMenuFontSlots[0], id, &r, (u32*)(gMenuOt + (MS->otLayer * 4 + 4)), *(s32*)(b + 0xC), *(u16*)(b + 0xA))
 #define MC_STR(s) \
-    Font_DrawStr(gMenuFontSlots[0], s, &r, (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4)), *(s32*)(b + 0xC), *(u16*)(b + 0xA))
+    Font_DrawStr(gMenuFontSlots[0], s, &r, (u32*)(gMenuOt + (MS->otLayer * 4 + 4)), *(s32*)(b + 0xC), *(u16*)(b + 0xA))
 #define MC_NEXT() (r.y += gFonts[gMenuFontSlots[0]].maxW * 2)
 
 // Memory card message k in a frame around the rectangle of item b (lines — glyphs 0x93–0xA9, 0x62E–0x62F, for k = 20 —
@@ -54,7 +54,7 @@ s32 MemCard_DrawMessage(u8* a, u8* b, u32 k) {
     p->fC = r.x + r.w + 10;
     p->fE = r.y + (r.h - 0x14) + 6;
     gFonts[gMenuFontSlots[0]].clut = 0;
-    ot = (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 0x14));
+    ot = (u32*)(gMenuOt + (MS->otLayer * 4 + 0x14));
     RODATA_PAD(); // in the original TU there are 4 more zero bytes after the strings / у TU оригіналу після рядків ще 4 нульові байти
     switch (k) {
         case 0:

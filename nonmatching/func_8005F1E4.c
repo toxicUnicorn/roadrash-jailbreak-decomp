@@ -1,6 +1,6 @@
-// func_8005F1E4 (I): in the loops over D_800D6198 the original keeps one pointer (a0 → s0, +0xE0), ours has GCC make
+// func_8005F1E4 (I): in the loops over gDashRects the original keeps one pointer (a0 → s0, +0xE0), ours has GCC make
 // separate givs for &e[4], &e[6] and take an extra s-register; the rest is not verified
-// func_8005F1E4 (I): у циклах по D_800D6198 оригінал тримає один покажчик (a0 → s0, +0xE0), у нас GCC робить окремі giv
+// func_8005F1E4 (I): у циклах по gDashRects оригінал тримає один покажчик (a0 → s0, +0xE0), у нас GCC робить окремі giv
 // для &e[4], &e[6] і бере зайвий s-регістр; далі не вивірено
 s32 func_8005F1E4(char* name) {
     u16 out[5];
@@ -24,10 +24,10 @@ s32 func_8005F1E4(char* name) {
     }
     p = buf;
     p += Str_ParseCsvInts(p, (s16*)out);
-    D_8005B2B4 = out[0];
-    D_8005B2BC = out[1];
+    gDashTexX = out[0];
+    gDashTexY = out[1];
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0, e = gDashRects[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
         Mem_Set32(&e[0], 0, 0x20);
         e[0].x = out[0];
         e[0].y = out[1];
@@ -46,7 +46,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0, e = gDashRects[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
         Mem_Set32(&e[1], 0, 0x20);
         e[1].x = out[0];
         e[1].y = out[1];
@@ -55,7 +55,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0, e = gDashRects[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
         Mem_Set32(&e[2], 0, 0x20);
         e[2].x = out[0];
         e[2].y = out[1];
@@ -64,7 +64,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0, e = gDashRects[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
         Mem_Set32(&e[5], 0, 0x20);
         e[5].x = out[0];
         e[5].y = out[1];
@@ -73,7 +73,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, e = D_800D6198[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
+    for (i = 0, e = gDashRects[0]; i < (s32)gGameState->numPlayers; i++, e += 7) {
         Mem_Set32(&e[3], 0, 0x20);
         e[3].x = out[0];
         e[3].y = out[1];
@@ -82,7 +82,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, d = D_800D6358; i < (s32)gGameState->numPlayers; i++, d++) {
+    for (i = 0, d = gPlayerGauges; i < (s32)gGameState->numPlayers; i++, d++) {
         d->a[0] = out[0];
         d->a[1] = out[1];
         d->a[2] = out[2];
@@ -91,7 +91,7 @@ s32 func_8005F1E4(char* name) {
     }
     p += n;
     n = Str_ParseCsvInts(p, (s16*)out);
-    for (i = 0, d = D_800D6358; i < (s32)gGameState->numPlayers; i++, d++) {
+    for (i = 0, d = gPlayerGauges; i < (s32)gGameState->numPlayers; i++, d++) {
         d->b[0] = out[0];
         d->b[1] = out[1];
         d->b[2] = out[2];
@@ -101,29 +101,29 @@ s32 func_8005F1E4(char* name) {
     p += n;
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_8005B258[i].x = out[0];
-        D_8005B258[i].y = out[1];
+        gDashSpeedoPos[i].x = out[0];
+        gDashSpeedoPos[i].y = out[1];
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_8005B2C8[i].x = out[0];
-        D_8005B2C8[i].y = out[1];
+        gDashTimerPos[i].x = out[0];
+        gDashTimerPos[i].y = out[1];
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_8005B2C0[i].x = out[0];
-        D_8005B2C0[i].y = out[1];
+        gDashClockPos[i].x = out[0];
+        gDashClockPos[i].y = out[1];
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_8005B238[i].x = out[0];
-        D_8005B238[i].y = out[1];
+        gDashPlacePos[i].x = out[0];
+        gDashPlacePos[i].y = out[1];
     }
     p += Str_ParseCsvInts(p, (s16*)out);
-    D_8005B388 = out[0];
-    for (i = 0; i < D_8005B388; i++) {
+    gNumDashRows = out[0];
+    for (i = 0; i < gNumDashRows; i++) {
         p += Str_ParseCsvInts(p, (s16*)out);
-        D_800D49B0[i][4] = out[0];
-        D_800D49B0[i][5] = out[1];
-        *(u16*)&D_800D49B0[i][6] = out[2];
+        gHudTexRefs[i][4] = out[0];
+        gHudTexRefs[i][5] = out[1];
+        *(u16*)&gHudTexRefs[i][6] = out[2];
     }
     for (i = 0; i < 0x3E; i++) {
         p += Str_ParseCsvInts(p, (s16*)out);
-        t = D_800D45D0[i];
+        t = gHudImageUv[i];
         t[4] = out[0];
         t[5] = out[1];
         t[8] = out[0] + out[2] - 1;

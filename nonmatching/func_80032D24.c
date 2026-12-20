@@ -10,7 +10,7 @@
 // Оновлює слоти групи g: до 4 записів зі списку з прапорцями 0x22222222 розміщує в таблиці 0, до 6 записів — у таблиці
 // 1, далі заповнює порожні слоти обох таблиць
 s32 PtxGrp_UpdateSlots(s32 g) {
-    extern s32 D_8005B568[2];
+    extern s32 gNumPtxDraw[2];
     s32 i;
     s32 cnt = 0;
     s32 id;
@@ -19,8 +19,8 @@ s32 PtxGrp_UpdateSlots(s32 g) {
     s32 slot;
     s32 idx;
 
-    for (i = 0; i < D_8005B568[g]; i++) {
-        id = D_800D9B80[g].ids[i];
+    for (i = 0; i < gNumPtxDraw[g]; i++) {
+        id = gPtxDrawIds[g].ids[i];
         v = (Unk36614*)&gPtxSlots[id].unk4;
         if (id == -1) {
             continue;
@@ -38,12 +38,12 @@ s32 PtxGrp_UpdateSlots(s32 g) {
         }
     }
     cnt = 0;
-    for (i = 0; i < D_8005B568[g]; i++) {
+    for (i = 0; i < gNumPtxDraw[g]; i++) {
         if (cnt < 6) {
-            id = D_800D9B80[g].ids[i];
+            id = gPtxDrawIds[g].ids[i];
             if (id != -1) {
                 if (Ptx_EnsureInVram(&gPtxSlots[id], 1, g) == -1) {
-                    D_800D9B80[g].ids[i] = -1;
+                    gPtxDrawIds[g].ids[i] = -1;
                 }
                 cnt++;
             }

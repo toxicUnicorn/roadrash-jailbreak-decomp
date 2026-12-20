@@ -1,6 +1,6 @@
-extern s32 D_800CCF98[2];
-extern s32 D_800CCFA0[2];
-extern s32 D_800CCA68[];
+extern s32 gGridOriginX[2];
+extern s32 gGridOriginZ[2];
+extern s32 gGridPosOffsets[];
 
 s32 Grid_FindNearest(u8* p, s32 mask) {
     u16 best;
@@ -31,15 +31,15 @@ s32 Grid_FindNearest(u8* p, s32 mask) {
     bestd = 0x7FFF0000;
     pos = (s32*)(p + 0xC);
     id = *(u16*)p;
-    gx = ((pos[0] - D_800CCF98[0]) >> 21) + 11;
-    gz = ((pos[2] - D_800CCFA0[0]) >> 21) + 11;
+    gx = ((pos[0] - gGridOriginX[0]) >> 21) + 11;
+    gz = ((pos[2] - gGridOriginZ[0]) >> 21) + 11;
     if (gGameState->numPlayers != 1) {
         if ((u32)gx < 24 && (u32)gz < 24) {
             n = 1;
             goto found;
         }
-        gx = ((pos[0] - D_800CCF98[1]) >> 21) + 11;
-        gz = ((pos[2] - D_800CCFA0[1]) >> 21) + 11;
+        gx = ((pos[0] - gGridOriginX[1]) >> 21) + 11;
+        gz = ((pos[2] - gGridOriginZ[1]) >> 21) + 11;
         gz += 24 << (gz >> 31);
     }
     n = 1;
@@ -55,8 +55,8 @@ found:
         z1 = (z1 & ((z1 - 24) >> 31)) | ((((u32)(z1 - 24) >> 31) - 1) & 24);
         for (; z < z1; z++) {
             for (x = x0; x < x1; x++) {
-                for (k = D_800CD0B0[base + z][x]; k != 0x80; k = D_800CCFA8[k * 2]) {
-                    e = D_800CCFA8[k * 2 + 1];
+                for (k = gCollGrid[base + z][x]; k != 0x80; k = gGridNodes[k * 2]) {
+                    e = gGridNodes[k * 2 + 1];
                     t = e >> 5;
                     if (!(mask & (1 << t))) {
                         continue;
@@ -82,7 +82,7 @@ found:
                             break;
                         default:
                             list = gRacerList;
-                            o = (u8*)list[t].first + (e & 0x1F) * list[t].stride + D_800CCA68[t - 2];
+                            o = (u8*)list[t].first + (e & 0x1F) * list[t].stride + gGridPosOffsets[t - 2];
                             oid = *(u16*)o;
                             if (oid == id) {
                                 continue;

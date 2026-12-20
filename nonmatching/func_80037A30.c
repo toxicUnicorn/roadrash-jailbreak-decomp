@@ -47,12 +47,12 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         k = old->unk8;
         goto link;
     }
-    t = func_80039AFC(l->unk0);
+    t = TrkLinks_Get(l->unk0);
     if (t == NULL) {
         goto end;
     }
     if (l->unkC == 1) {
-        lk = func_8003A37C(t, r->lo);
+        lk = TrkLinks_FindRoute(t, r->lo);
         if (lk == NULL) {
             goto end;
         }
@@ -66,7 +66,7 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         goto id;
     }
     if (r->hi == 0) {
-        lk = func_8003A37C(t, r->lo);
+        lk = TrkLinks_FindRoute(t, r->lo);
         if (lk == NULL) {
             goto end;
         }
@@ -79,7 +79,7 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         id:
             k = lk->id;
         link:
-            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, k);
+            r = (RouteEnt*)RouteList_FindRoute((Ent32Holder*)l, k);
         found:
             if (r != NULL) {
                 st = 1;
@@ -96,7 +96,7 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         }
         for (i = 0; i < cnt; i++) {
             e = buf[i];
-            f = func_80039C38((RefHolder*)e);
+            f = IdTables_GetRef((RefHolder*)e);
             if (f == NULL) {
                 continue;
             }
@@ -124,7 +124,7 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
         if (ref == NULL) {
             goto end;
         }
-        f = func_80039C38((RefHolder*)ref);
+        f = IdTables_GetRef((RefHolder*)ref);
         if (f == NULL) {
             goto end;
         }
@@ -134,9 +134,9 @@ s32 Route_StepFwd(RacerSub* o, RouteAt* at, RouteNext* nx, s32* x, s32 mode) {
             k = f->kind > 0 ? ref->kind : ref->unkA;
         }
         r = NULL;
-        lk = func_8003A37C(t, k);
+        lk = TrkLinks_FindRoute(t, k);
         if (lk != NULL) {
-            r = (RouteEnt*)func_80039C90((Ent32Holder*)l, lk->id);
+            r = (RouteEnt*)RouteList_FindRoute((Ent32Holder*)l, lk->id);
         }
         if (r == NULL) {
             goto end;

@@ -1,7 +1,7 @@
-// func_800B5EB4 (ovl_g): 429/438 — the branch structure and calls as in the original; the original keeps the
+// Seg_HitsRect (ovl_g): 429/438 — the branch structure and calls as in the original; the original keeps the
 // differences c0 − a on the stack (frame 0x68 versus 0x60) and does all the 64-bit multiplications at once, and the >>
 // 16 shifts and sums afterwards. Dir_DotDelta is not inlined here (call 0x800CBED8).
-// func_800B5EB4 (ovl_g): 429/438 — структура гілок і виклики як в оригіналі; оригінал тримає різниці c0 − a на стеку
+// Seg_HitsRect (ovl_g): 429/438 — структура гілок і виклики як в оригіналі; оригінал тримає різниці c0 − a на стеку
 // (кадр 0x68 проти 0x60) і спершу виконує всі 64-бітні множення, а зсуви >> 16 й суми робить потім. Dir_DotDelta тут
 // не вбудовується (виклик 0x800CBED8).
 // Side code for coordinate x on segment [0, lim]: 0 — inside, 1 — less than 0, 2 — greater than lim
@@ -23,7 +23,7 @@ static inline s32 Rect_SideCode(s32 x, s32 lim) {
 // відрізки, що лежать з одного боку від прямокутника або від прямої (усі кути з одного боку — Plane_SignedDist), і
 // повертає -1; інакше 1, а в *out — base + менший із параметрів входу/виходу вздовж напрямку n, *inside — чи вихід
 // раніше за вхід
-s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8* c2, u8* c3, s16* u, s16* v, s32 w,
+s32 Seg_HitsRect(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8* c2, u8* c3, s16* u, s16* v, s32 w,
                   s32 h, u32* inside, s32* out) {
     s32 dx;
     s32 dy;

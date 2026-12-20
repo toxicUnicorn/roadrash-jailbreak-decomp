@@ -1,7 +1,7 @@
-// Draft of func_800B3344 (G): 2 scheduling differences, the rest matches. (1) After clamping d (MaxInl) the original
+// Draft of Prop_BounceOffPlane (G): 2 scheduling differences, the rest matches. (1) After clamping d (MaxInl) the original
 // keeps d in a0 and stores it to the stack only after reading 0x250 (in the beqz slot), while GCC takes v1 and stores
 // immediately. (2) The bltz delay slot after Vec_ReflectPlane is empty in the original (nop), while GCC puts li 0x8000
-// there. The prototype in ovl_g.c is already updated: s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode). Did not help
+// there. The prototype in ovl_g.c is already updated: s32 Prop_BounceOffPlane(u8* r, u8* p, s16* n, s32 mode). Did not help
 // (2026-10-30): if instead of MaxInl (< or <=, -0xE666 > d), MaxInl(Vec3_DotS(...), -0xE666) as one expression — 6–10
 // structural
 //
@@ -14,10 +14,10 @@
 // if successful, 0x242 = 0x8000, random 0x220/0x228, 0x1E8 is multiplied by a random 0.8..0.95 (at most 10.0) and
 // clamped between ±1.5 and ±(0x1E0/3, at most 10.0); the sign of 0x1E8 is matched to 0x230 × 0x1C2; hit sound. Returns
 // 1
-// Чернетка func_800B3344 (G): 2 розбіжності планування, решта збігається. (1) Після обмеження d (MaxInl) оригінал
+// Чернетка Prop_BounceOffPlane (G): 2 розбіжності планування, решта збігається. (1) Після обмеження d (MaxInl) оригінал
 // тримає d у a0 і пише його на стек уже після читання 0x250 (у слоті beqz), а GCC бере v1 і пише одразу. (2) Слот
 // затримки bltz після Vec_ReflectPlane в оригіналі порожній (nop), а GCC кладе туди li 0x8000. Прототип у ovl_g.c уже
-// оновлено: s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode). Не допомогли (2026-10-30): if замість MaxInl (< чи <=,
+// оновлено: s32 Prop_BounceOffPlane(u8* r, u8* p, s16* n, s32 mode). Не допомогли (2026-10-30): if замість MaxInl (< чи <=,
 // -0xE666 > d), MaxInl(Vec3_DotS(...), -0xE666) одним виразом — 6–10 структурних
 //
 // Відскок r від площини (точка p, нормаль n). Якщо p задано, перевіряє, чи хоч одна з 8 точок 0xC4 під площиною
@@ -46,7 +46,7 @@ static inline s32 MinInl(s32 v, s32 hi) {
     return v;
 }
 
-s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
+s32 Prop_BounceOffPlane(u8* r, u8* p, s16* n, s32 mode) {
     s32 d;
     s32 hit;
     s32 slide;
@@ -139,7 +139,7 @@ s32 func_800B3344(u8* r, u8* p, s16* n, s32 mode) {
                 *(s32*)(r + 0x1E8) = -*(s32*)(r + 0x1E8);
             }
         }
-        Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), func_80017B30(*(s32*)(r + 0xB4)) + 0xE, 0);
+        Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), HitSfx_ByForce(*(s32*)(r + 0xB4)) + 0xE, 0);
     }
     return 1;
 }

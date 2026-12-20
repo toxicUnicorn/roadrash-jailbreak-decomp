@@ -19,14 +19,14 @@ void Grid_QueryRadius(u16* out, s32* max, s32* pos, s32 r, u32 mask, u16 self);
 #define AV_SKIP 0x20
 #define AV_DBL 0x40
 s32 Racer_TimeToReach(u16 id, u8* r);
-extern s32 D_80053018[];
+extern s32 gBotAvoidDist[];
 
 typedef struct {
     u16 type;
     u16 id;
 } HitMsg;
 
-s32 func_800BD4D4(u8* r) {
+s32 Bot_AvoidAhead(u8* r) {
     u16 ids[16];
     s32 dir[2];
     s32 mv[3];
@@ -93,7 +93,7 @@ s32 func_800BD4D4(u8* r) {
             return 0;
         }
         if ((r[0x3A0] & 1) && (h->id >> 5) == 3) {
-            u8* q = D_800CF660[h->id & 0x1F];
+            u8* q = gTraffic[h->id & 0x1F];
             f |= (*(s16*)(q + 0x140) != 0 && *(s32*)(q + 0x144) - (*(s32*)(q + 0x134) >> 4) < *(s32*)(r + 0x144)) << 5;
         }
         if (!(f & AV_SKIP)) {
@@ -120,7 +120,7 @@ s32 func_800BD4D4(u8* r) {
         }
     } else {
         if (grp == 3) {
-            u8* q = D_800CF660[best & 0x1F];
+            u8* q = gTraffic[best & 0x1F];
             s32 d;
 
             o = q + 0xAC;
@@ -214,7 +214,7 @@ have:
             msg.type = 7;
         }
         if (msg.type == 7) {
-            ok = func_800BBBB8((Racer*)r, (Racer*)rr, dist);
+            ok = Racer_CanCatch((Racer*)r, (Racer*)rr, dist);
         } else if (msg.type == 5) {
             ok = Racer_CanAttack(r, rr, dist);
         } else {
@@ -399,7 +399,7 @@ have:
     }
     r[0x3A0] = (r[0x3A0] & ~4) | ((f & AV_FLIP) << 2);
     {
-        s32 lim = D_80053018[gGameState->difficulty];
+        s32 lim = gBotAvoidDist[gGameState->difficulty];
 
         if (f & AV_DBL) {
             lim <<= 1;

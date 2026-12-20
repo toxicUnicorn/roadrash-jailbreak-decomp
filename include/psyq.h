@@ -3,6 +3,13 @@
 
 #include "common.h"
 
+// PsyQ functions that splat does not split off from the ones before them, so the linker knows them only by address
+// Функції PsyQ, які splat не відокремлює від попередніх, тож лінкер знає їх лише за адресою
+#define Mdec_Reset func_8004D7B4 // DecDCTReset
+#define Cd_IntToLoc func_80046664 // CdIntToPos
+void Mdec_Reset(s32 mode);
+void Cd_IntToLoc(s32 sector, s32 loc);
+
 // VRAM rectangle (PsyQ libgpu RECT)
 // Прямокутник у VRAM (PsyQ libgpu RECT)
 typedef struct {

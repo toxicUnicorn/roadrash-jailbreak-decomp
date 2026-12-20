@@ -23,7 +23,7 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
     s32 i;
     s32 k;
 
-    p = func_8003B9A8(id, 0);
+    p = TrkEnt_FindByPair(id, 0);
     if (p != NULL && p->list != NULL) {
         l = p->list;
         g = IdTables_FindInList(l->unk0);
@@ -34,7 +34,7 @@ s32 Route_FindKindAts(s32 id, s32 kind, RouteAt* at, s32* dirs, s32 max) {
             }
             for (i = 0; i < n; i++) {
                 e = found[i];
-                r = func_80039C38((RefHolder*)e);
+                r = IdTables_GetRef((RefHolder*)e);
                 if (r == NULL) {
                     return 0;
                 }

@@ -9,23 +9,23 @@
 // Решта — регістри, кадр (200 замість 208 байтів: в оригіналі більше збережених тимчасових) і злиття хвостів.
 // Прототип у main.h — (void*, s32), тому r = p. Стан 0xD у Ghidra без «мертвої» гілки PATH_INIT (прапорець 4 щойно
 // ввімкнено), але в коді вона є, тож тут спільний макрос.
-extern s32 D_8005B2B0;
-extern u8* D_8005B330;
-extern s32 D_800CE5A8[];
+extern s32 gRollingStart;
+extern u8* gFinishCamObj;
+extern s32 gFreeCamObj[];
 void Spline_Solve(s32* d, s32* y, s32* m, s32 n);
-void func_8008A998(u8* r, u32 k);
-void func_8008AAB0(u8* p);
+void Camera_SetView(u8* r, u32 k);
+void Camera_FinishEvent(u8* p);
 
 #define R32(o) (*(s32*)(r + (o)))
 #define RU32(o) (*(u32*)(r + (o)))
 #define RS16(o) (*(s16*)(r + (o)))
 #define KEY (((PathRec*)r)->key)
-#define NSEG (*(s32*)&D_800D83B0)
-// Track segment i (0x1A bytes from D_800D83B0 + 4): +0 bound (u16), +2 number of scripts, +3 scripts of 2 bytes each,
-// +4 key kind (2 — a point from D_800D83B0.pts), +5/+6 its type and number
-// Відрізок траси i (0x1A байтів від D_800D83B0 + 4): +0 межа (u16), +2 кількість скриптів, +3 скрипти по 2 байти, +4
-// вид ключа (2 — точка з D_800D83B0.pts), +5/+6 його тип і номер
-#define SEG(i) ((u8*)&D_800D83B0 + 4 + (i) * 0x1A)
+#define NSEG (*(s32*)&gPathKeys)
+// Track segment i (0x1A bytes from gPathKeys + 4): +0 bound (u16), +2 number of scripts, +3 scripts of 2 bytes each,
+// +4 key kind (2 — a point from gPathKeys.pts), +5/+6 its type and number
+// Відрізок траси i (0x1A байтів від gPathKeys + 4): +0 межа (u16), +2 кількість скриптів, +3 скрипти по 2 байти, +4
+// вид ключа (2 — точка з gPathKeys.pts), +5/+6 його тип і номер
+#define SEG(i) ((u8*)&gPathKeys + 4 + (i) * 0x1A)
 #define SEG_DIST(i) (*(u16*)SEG(i))
 #define DOT3(d, m) (Fix_MulInl((d)[0], *(s16*)(r + (m)) << 4) + Fix_MulInl((d)[1], *(s16*)(r + (m) + 2) << 4) + Fix_MulInl((d)[2], *(s16*)(r + (m) + 4) << 4))
 
@@ -39,7 +39,7 @@ static inline s32 Seg_KeyDist(u8* s, u8* o) {
     s32 dz;
     s32 lo;
 
-    p = D_800D83B0.pts[t < 2 ? D_800D83B0.base[t] + k * 2 : D_800D83B0.base[t] + k];
+    p = gPathKeys.pts[t < 2 ? gPathKeys.base[t] + k * 2 : gPathKeys.base[t] + k];
     dx = (p[0] << 16) - *(s32*)(o + 0xB8);
     dz = (p[2] << 16) - *(s32*)(o + 0xC0);
     dx = ABS(dx >> 16);
@@ -236,13 +236,13 @@ void Camera_Step(void* p, s32 dt) {
                         k = 0;
                         if (R32(0x308) == 4) {
                             q = *(u8**)(*(u8**)((u8*)gPlayer1Racer + 0x358) + 0x354);
-                            *(s32**)(r + 0x2F0) = D_800CE5A8;
+                            *(s32**)(r + 0x2F0) = gFreeCamObj;
                             *(s16**)(r + 0x2F4) = NULL;
                             *(u8**)(r + 0x238) = q;
                         } else if (R32(0x308) == 5) {
                             *(Racer**)(r + 0x238) = gPlayer1Racer;
-                            *(u8**)(r + 0x2F0) = D_8005B330 + 0xB8;
-                            *(u8**)(r + 0x2F4) = D_8005B330 + 0x140;
+                            *(u8**)(r + 0x2F0) = gFinishCamObj + 0xB8;
+                            *(u8**)(r + 0x2F4) = gFinishCamObj + 0x140;
                         } else {
                             k = 1;
                             RU32(0x224) |= 4;
@@ -250,8 +250,8 @@ void Camera_Step(void* p, s32 dt) {
                         }
                     }
                     if (k) {
-                        func_8008A998(r, R32(0x220));
-                        func_80086AF8(r);
+                        Camera_SetView(r, R32(0x220));
+                        Camera_ResetMotion(r);
                         RU32(0x228) &= ~0x10;
                     } else {
                         upd = 1;
@@ -313,7 +313,7 @@ void Camera_Step(void* p, s32 dt) {
                                 f = RU32(0x228) | 1;
                             }
                         } else {
-                            R32(0x308) = D_8005B2B0 == 1 ? 6 : 4;
+                            R32(0x308) = gRollingStart == 1 ? 6 : 4;
                             f = RU32(0x228) | 2;
                         }
                         RU32(0x228) = f;
@@ -537,7 +537,7 @@ void Camera_Step(void* p, s32 dt) {
                     k = DOT3(v, 0x1BC) > 0;
                 }
                 if (k) {
-                    func_8008AAB0(r);
+                    Camera_FinishEvent(r);
                 }
             }
             st = R32(0x21C);
@@ -552,23 +552,23 @@ void Camera_Step(void* p, s32 dt) {
                 } else {
                     a = Fix_Div(a, 0x3C0000);
                 }
-                e = (&D_800CD7B8[st].unkC)[side];
-                a = ABS(Fix_Mul64(n, Fix_Mul64(a, *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x34))));
+                e = (&gCamSprings[st].unkC)[side];
+                a = ABS(Fix_Mul64(n, Fix_Mul64(a, *(s32*)((u8*)&gCamSprings[R32(0x21C)] + 0x34))));
                 R32(0x2A4) = a;
                 R32(0x280) = e + a;
             } else {
                 Racer_SpringStep(r, dt, (*(u32*)(tgt + 0x234) & 0x800) ? R32(0x2E4) : R32(0x2DC));
-                a = (&D_800CD7B8[st].unkC)[side];
+                a = (&gCamSprings[st].unkC)[side];
                 R32(0x2A4) = 0;
                 R32(0x280) = a - R32(0x2DC);
             }
             if (!(RU32(0x224) & 1)) {
                 if (*(s32*)(tgt + 0x1E4) < 1) {
-                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x28);
-                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x24);
+                    a = *(s32*)((u8*)&gCamSprings[R32(0x21C)] + 0x28);
+                    e = *(s32*)((u8*)&gCamSprings[R32(0x21C)] + 0x24);
                 } else {
-                    a = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x20);
-                    e = *(s32*)((u8*)&D_800CD7B8[R32(0x21C)] + 0x1C);
+                    a = *(s32*)((u8*)&gCamSprings[R32(0x21C)] + 0x20);
+                    e = *(s32*)((u8*)&gCamSprings[R32(0x21C)] + 0x1C);
                 }
                 R32(0x2C8) = -Fix_Mul64(R32(0x2D4) - *(s32*)(tgt + 0x1E0), e) - Fix_Mul64(a, R32(0x2E0));
                 if (R32(0x2E0) > 0) {
@@ -578,13 +578,13 @@ void Camera_Step(void* p, s32 dt) {
                 a = R32(0x2E0) + Fix_Mul64(R32(0x2D4) - *(s32*)(tgt + 0x1E0), dt);
                 a = CLAMP_LOHI(a, -0x640000, 0xCCCC);
                 R32(0x2E0) = a;
-                a += (&D_800CD7B8[st].unk4)[side];
+                a += (&gCamSprings[st].unk4)[side];
             } else {
-                a = (&D_800CD7B8[st].unk4)[side];
+                a = (&gCamSprings[st].unk4)[side];
             }
             R32(0x284) = a;
             f = RU32(0x224);
-            R32(0x2A8) = (&D_800CD7B8[st].unk14)[side];
+            R32(0x2A8) = (&gCamSprings[st].unk14)[side];
             if (f & 2) {
                 if (!(f & 4)) {
                     if (RU32(0x228) & 0x80) {
@@ -733,8 +733,8 @@ end:
     if (R32(0x21C) != 6) {
         Cam_UpdateAim(r);
     }
-    func_800374D4((Unk36614*)r, 1);
-    func_80088140(r);
+    Obj_StepRouteFork((Unk36614*)r, 1);
+    Camera_UpdateShade(r);
     if (RU32(0x224) & 0x80000) {
         // Lowering the camera to the ground (up to 10 attempts)
         // Опускання камери на землю (до 10 спроб)
@@ -772,8 +772,8 @@ end:
             n = Fix_MulInl(v[0], *(s16*)(q + 8) << 4) + Fix_MulInl(v[1], *(s16*)(q + 0xA) << 4) +
                 Fix_MulInl(v[2], *(s16*)(q + 0xC) << 4);
             R32(0xBC) = SDivInl(n, -k) - a;
-            func_800374D4((Unk36614*)r, 1);
-            func_80088140(r);
+            Obj_StepRouteFork((Unk36614*)r, 1);
+            Camera_UpdateShade(r);
             if (!(RU32(0x184) & 1)) {
                 res = 0;
                 if (R32(0x174) == 0) {

@@ -10,8 +10,8 @@
 void func_80063448(s32 i) {
     s32 k = 0;
     s32 j = 0;
-    Unk84* s = D_8005B42C;
-    Unk40C* c = D_8005B40C;
+    Unk84* s = gEngineSnd;
+    Unk40C* c = gNearSnd;
     Unk40C* d;
     s32* t;
 
@@ -22,7 +22,7 @@ void func_80063448(s32 i) {
     s[i].unk28 = -1;
     s[i].bank = -1;
     c[i].unk1C = -1;
-    t = &D_8005B410[i];
+    t = &gNearSndChs[i];
     d = &c[i];
     for (; j < d->n0 + d->n1; j++) {
         *(s16*)(k + *t) = 0xE0;

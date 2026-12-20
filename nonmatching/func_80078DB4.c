@@ -1,14 +1,14 @@
 // Draft (solo, 2026-10-29): 81 structural of 859 (was 120; the fl1 branch from Racer_Steer first; 0x294 and 0x2A8 via
 // inline Fix_SDivInl). Walking the racer list via node 0x440, the bike state machine (flags 0x238): landing, turnaround
 // 0x294/0x2A4, crash with a random direction. The second direction adjustment is the inlined func_8007E868 (Dir_SetYInl
-// from func_80075628). The loop via goto: with for/while GCC hoists the constant 0x10000 out of the loop into s8, while
+// from Racer_CheckTakeoff). The loop via goto: with for/while GCC hoists the constant 0x10000 out of the loop into s8, while
 // the original loads it afresh for every use (t1/t2). Remaining: the lower clamp (original — slt t, C; beqz; ours —
 // combine gives C-1 < t), w ± 0x8E, the load order in the first adjustment, the FIX_DIV_SIGNED divisors in the
 // turnaround.
 // Чернетка (соло, 2026-10-29): 81 структурна з 859 (було 120; гілка fl1 з Racer_Steer — перша; 0x294 і 0x2A8 — через
 // inline Fix_SDivInl). Обхід списку гонщиків через вузол 0x440, автомат стану мотоцикла (прапорці 0x238): приземлення,
 // розворот 0x294/0x2A4, аварія з випадковим напрямком. Друга підгонка напрямку — вбудована func_8007E868 (Dir_SetYInl з
-// func_80075628). Цикл через goto: з for/while GCC виносить константу 0x10000 з циклу в s8, а в оригіналі її беруть
+// Racer_CheckTakeoff). Цикл через goto: з for/while GCC виносить константу 0x10000 з циклу в s8, а в оригіналі її беруть
 // заново на кожне використання (t1/t2). Лишилося: обмеження знизу (оригінал — slt t, C; beqz; у нас combine дає C-1 <
 // t), w ± 0x8E, порядок завантажень у першій підгонці, дільники FIX_DIV_SIGNED у розвороті.
 // b if c (0 or 1), otherwise a — branchless (a is computed twice)
@@ -21,7 +21,7 @@
 // func_8007E868)
 
 
-void func_80078DB4(u8* head) {
+void Racers_StepAirList(u8* head) {
     u8* n;
 
     n = *(u8**)(head + 4);

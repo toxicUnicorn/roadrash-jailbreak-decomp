@@ -35,36 +35,36 @@ typedef struct {
 
 typedef struct {
     /* 0x000 */ s32 unk0;
-    /* 0x004 */ volatile u8 unk4; // frame shown (set by VSync) / кадр показано (ставить VSync)
+    /* 0x004 */ volatile u8 flipped; // frame shown (set by VSync) / кадр показано (ставить VSync)
     /* 0x005 */ u8 dispIdx;
     /* 0x006 */ u8 drawIdx;
     /* 0x007 */ u8 unk7;
     /* 0x008 */ s32 w; // frame size / розмір кадру
     /* 0x00C */ s32 h;
     /* 0x010 */ DispBuf buf[2];
-    /* 0x0F0 */ u32 unkF0;
-    /* 0x0F4 */ u8 unkF4; // number of buffers in unkF8 / кількість буферів у unkF8
+    /* 0x0F0 */ u32 primBase;
+    /* 0x0F4 */ u8 numOts; // number of buffers in unkF8 / кількість буферів у unkF8
     /* 0x0F5 */ u8 padF5[3];
-    /* 0x0F8 */ u32* P32 unkF8[4]; // ordering tables / таблиці впорядкування
+    /* 0x0F8 */ u32* P32 ots[4]; // ordering tables / таблиці впорядкування
     /* 0x108 */ u32* P32 ot; // ordering table / таблиця впорядкування
     /* 0x10C */ u8* P32 primNext; // next free byte of the primitive buffer / наступний вільний байт буфера примітивів
-} Unk5B470;
+} DispState;
 
-extern Unk5B470* P32 gDisp;
+extern DispState* P32 gDisp;
 extern u8* P32 gPrimEnd; // primitive buffer limit (see PrimBuf_Alloc) / межа буфера примітивів (див. PrimBuf_Alloc)
-extern s32 D_8005ADFC; // ordering table size / розмір таблиці впорядкування
-extern s32 D_8005AE00; // index into gPrimFrameStart (see PrimBuf_Flush) / індекс у gPrimFrameStart (див. PrimBuf_Flush)
+extern s32 gOtSize; // ordering table size / розмір таблиці впорядкування
+extern s32 gPrimFrame; // index into gPrimFrameStart (see PrimBuf_Flush) / індекс у gPrimFrameStart (див. PrimBuf_Flush)
 
 typedef struct {
     /* 0x00 */ s32 unk0; // frame buffer busy / буфер кадру зайнятий
     /* 0x04 */ u8 pad4[0x40 - 0x4];
 } Unk75D0;
 
-extern s32 D_800D75C0[4]; // frame (D_8005B46C) when the buffer was taken / кадр (D_8005B46C), коли буфер зайняли
-extern Unk75D0 D_800D75D0[4];
+extern s32 gFrameShownAt[4]; // frame (gVSyncCount) when the buffer was taken / кадр (gVSyncCount), коли буфер зайняли
+extern Unk75D0 gSunPixels[4];
 extern u8* P32 gPrimFrameStart[]; // start of each frame's primitives in the buffer ring / початок примітивів кожного кадру в кільці буфера
 extern u8* P32 gPrimLast; // last block of the primitive buffer / останній блок буфера примітивів
-extern volatile s32 D_8005B46C; // VSync counter / лічильник VSync
+extern volatile s32 gVSyncCount; // VSync counter / лічильник VSync
 void* PrimBuf_Alloc(void* p, s32 size);
 
 extern Views gViews;
@@ -99,20 +99,20 @@ s32 VSync_SetCb(void (*cb)(void));
 void Views_Load(void);
 void Views_SetCur(s32 i);
 void Views_Select(s32 i);
-void func_8001B6A8(void);
-void func_8001B6C4(s32 x, s32 y, s32 w, s32 h);
+void Frame_ResetClock(void);
+void Vram_ClearRect(s32 x, s32 y, s32 w, s32 h);
 void LoadBar_Finish(void);
-void func_8001BDB0(void);
-void func_8001BDEC(void);
+void Frame_InstallVSync(void);
+void PrimBuf_Rewind(void);
 void Views_Reload(void);
-void func_8001C178(void);
-void func_8001C298(void);
+void PrimBuf_Free(void);
+void Disp_FreeBufs(void);
 void Frame_ClearFlip(void);
 void Frame_WaitFlip(void);
 void Frame_Tick(void);
 s32 Views_GetCur(void);
 
-void func_8001E084(void);
+void Race_FrameStub(void);
 
 void Vlc_Init(void);
 void Vlc_Build(s32 arg);

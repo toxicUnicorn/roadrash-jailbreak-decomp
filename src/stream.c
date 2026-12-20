@@ -5,38 +5,44 @@
 
 void VSyncCallback(void (*cb)(void));
 s32 SpuSetTransferCallback(void (*cb)(void));
-s32 D_8005B4E8;
-StreamReq* P32 D_8005B4EC;
+s32 gMusicOpening;
+StreamReq* P32 gStreamReq;
 s32 D_8005B4F0;
-s32 D_8005AE18;
-volatile s32 D_8005AE1C;
-volatile s32 D_8005AE20;
-char* P32 D_8005AE2C; // stream directory / каталог потоків
+s32 gStreamInited;
+volatile s32 gStreamReadStart;
+volatile s32 gStreamReading;
+char* P32 gPathStream; // stream directory / каталог потоків
 
-void func_800229B0(void) {
-    if (D_8005AE18 == 0) {
+// Prepares the CD command queue; the first time also empties it
+// Готує чергу команд CD; першого разу ще й спорожнює її
+void Stream_Init(void) {
+    if (gStreamInited == 0) {
         gCdBusy = 0;
-        func_80022CC4();
-        D_8005AE18 = 1;
+        Stream_ClearQueue();
+        gStreamInited = 1;
     }
-    D_8005AE1C = 0;
-    D_8005AE20 = 0;
-    D_8005B4E8 = 0;
+    gStreamReadStart = 0;
+    gStreamReading = 0;
+    gMusicOpening = 0;
     D_8005B4F0 = 0;
 }
 
-s32 func_800229F4(s32 a) {
-    func_80022A1C(a);
-    D_8005AE18 = 0;
+// Cancels the queue; returns whether the CD is still busy
+// Скасовує чергу; повертає, чи CD ще зайнятий
+s32 Stream_Shutdown(s32 a) {
+    Stream_Cancel(a);
+    gStreamInited = 0;
     return gCdBusy;
 }
 
-s32 func_80022A1C(s32 a) {
+// Drops the queued commands and the callback of the current one, then waits for the CD
+// Відкидає команди в черзі й зворотний виклик поточної, тоді чекає на CD
+s32 Stream_Cancel(s32 a) {
     EnterCriticalSection();
     if (gCdBusy) {
-        D_8005B4EC->cb = NULL;
+        gStreamReq->cb = NULL;
     }
-    func_80022CC4();
+    Stream_ClearQueue();
     ExitCriticalSection();
     return Cd_WaitIdle(a);
 }
@@ -72,9 +78,9 @@ void Stream_NextCmd(s32 busy) {
     }
     ok = 1;
     do {
-        r = StrmCmd_Pop(&D_8005B4EC);
-        if (r == 0 && D_8005B4EC->kind != 0x200) {
-            ok = Blk_IsFree(D_8005B4EC->unkC, D_8005B4EC->unk14);
+        r = StrmCmd_Pop(&gStreamReq);
+        if (r == 0 && gStreamReq->kind != 0x200) {
+            ok = Blk_IsFree(gStreamReq->arg0, gStreamReq->arg2);
             if (!ok) {
                 printf("CdAccess: Dbl Buf Overflow\n");
             }
@@ -84,19 +90,21 @@ void Stream_NextCmd(s32 busy) {
         }
     } while (r != 0 || !ok);
     gCdBusy = 1;
-    Stream_StartRead(D_8005B4EC);
+    Stream_StartRead(gStreamReq);
     return;
 empty:
     gCdBusy = 0;
 }
 
+// Starts the read of request r
+// Починає читання запиту r
 void Stream_StartRead(StreamReq* r) {
     File_SeekFd(r->fd, r->pos, 0);
     D_8005B4F0++;
-    D_8005AE1C = gGameState->unkC;
-    D_8005AE20 = 1;
+    gStreamReadStart = gGameState->time;
+    gStreamReading = 1;
     if (File_ReadAsync(r->fd, r->buf, r->size, Stream_ReadDone) < 0) {
-        D_8005AE20 = 0;
+        gStreamReading = 0;
     }
 }
 
@@ -105,10 +113,10 @@ void Stream_StartRead(StreamReq* r) {
 s32 Stream_CheckTimeout(void) {
     s32 d;
 
-    if (D_8005AE20 == 0) {
+    if (gStreamReading == 0) {
         return 0;
     }
-    d = gGameState->unkC - D_8005AE1C;
+    d = gGameState->time - gStreamReadStart;
     if (d < 0) {
         d = -d;
     }
@@ -121,18 +129,22 @@ s32 Stream_CheckTimeout(void) {
     return 1;
 }
 
-void func_80022CC4(void) {
-    D_80053474 = 0;
+// Empties the command queue
+// Спорожнює чергу команд
+void Stream_ClearQueue(void) {
+    gNumMusicReads = 0;
     gStrmCmdCount = 0;
     gStrmCmdRead = 0;
     gStrmCmdWrite = 0;
 }
 
-s32 func_80022CEC(void) {
+// Music reads in the queue (commands of kind 8)
+// Скільки читань музики в черзі (команди kind 8)
+s32 Stream_CountMusicReads(void) {
     s32 v;
 
     EnterCriticalSection();
-    v = D_80053474;
+    v = gNumMusicReads;
     ExitCriticalSection();
     return v;
 }
@@ -155,7 +167,7 @@ s32 StrmCmd_Push(StreamReq* r) {
         EnterCriticalSection();
         gStrmCmdCount++;
         if (r->kind == 8) {
-            D_80053474++;
+            gNumMusicReads++;
         }
         ExitCriticalSection();
         if (gStrmCmdCount == 1 && !gCdBusy) {
@@ -177,19 +189,21 @@ s32 StrmCmd_Pop(StreamReq* P32* out) {
         gStrmCmdRead = ++gStrmCmdRead < 50 ? gStrmCmdRead : 0;
         gStrmCmdCount--;
         if ((*out)->kind == 8) {
-            D_80053474--;
+            gNumMusicReads--;
         }
     }
     return r;
 }
 
+// The read is over: calls the request's callback and goes on to the next command
+// Читання завершено: викликає функцію запиту й переходить до наступної команди
 void Stream_ReadDone(void) {
-    StreamReq* r = D_8005B4EC;
+    StreamReq* r = gStreamReq;
 
-    D_8005AE20 = 0;
-    D_8005B4E8++;
+    gStreamReading = 0;
+    gMusicOpening++;
     if (r->cb != NULL) {
-        PCALL(void (*)(s32, s32, s32), r->cb)(r->unkC, r->kind, r->unk14);
+        PCALL(void (*)(s32, s32, s32), r->cb)(r->arg0, r->kind, r->arg2);
     }
     Stream_NextCmd(0);
 }
@@ -204,38 +218,46 @@ void Cd_SetDoubleSpeed(void) {
     VSync(3);
 }
 
-void func_80022F78(void) {
+// Opens the music (one player) and track streams of the race
+// Відкриває потоки музики (один гравець) і траси
+void Race_OpenStreams(void) {
     if (gGameState->numPlayers == 1) {
         Music_Open();
     }
     Replay_OpenFiles();
-    func_80022A1C(2);
+    Stream_Cancel(2);
 }
 
-void func_80022FC0(void) {
-    s32 r = func_80022A1C(2);
+// Closes the streams of the race; restarts the file system if the CD did not stop
+// Закриває потоки гонки; перезапускає файлову систему, якщо CD не зупинився
+void Race_CloseStreams(void) {
+    s32 r = Stream_Cancel(2);
 
     if (gGameState->numPlayers == 1) {
-        func_80024760();
+        Music_Close();
     }
-    func_800236C0();
+    Replay_CloseFiles();
     if (r) {
         Strm_InitFiles();
     }
 }
 
-void func_80023020(void) {
-    RaceMark* p = D_800D6170.start;
+// Puts the track streams at the start line and opens them
+// Ставить потоки траси на лінію старту й відкриває їх
+void Race_StartStreams(void) {
+    RaceMark* p = gRaceCfg.start;
 
     Replay_SetRoutePos(p->id, p->pos >> 16, p->dir);
-    func_80023714();
+    Replay_OpenAll();
 }
 
-void func_8002305C(void) {
+// Frame step of the track and music streams; a late or failed read stops the race (unk28)
+// Крок потоків траси й музики за кадр; запізніле чи невдале читання зупиняє гонку (unk28)
+void Race_StepStreams(void) {
     s32 t;
     s32 v;
 
-    func_800237B8();
+    Replay_StepAll();
     Blk_ProcessNew();
     if (gGameState->numPlayers == 1) {
         Music_Step();
@@ -243,20 +265,22 @@ void func_8002305C(void) {
     t = Stream_CheckTimeout();
     if (t != 0 || gGameState->mode == 4) {
         v = ((Racers_AnyNegScore() != 0) << 1) | (t == 2);
-        gGameState->unk28 = v;
+        gGameState->stall = v;
     }
 }
 
+// Opens a file of the stream directory
+// Відкриває файл із каталогу потоків
 s32 Strm_OpenFile(char* name) {
     char path[128];
 
     path[0] = '\0';
-    strcat(path, D_8005AE2C);
+    strcat(path, gPathStream);
     strcat(path, name);
     return File_OpenOnDevice(path, 0);
 }
 
-extern BlkSlot* P32 D_800D7D80[]; // slots taken for reading / слоти, захоплені під читання
+extern BlkSlot* P32 gStrmBlocks[]; // slots taken for reading / слоти, захоплені під читання
 void Blk_ReadCb(s32 a, s32 b, s32 c);
 
 // Takes slots for n blocks and queues their reading from stream s (0x4000 bytes each);
@@ -271,22 +295,22 @@ s32 Strm_QueueBlocks(Strm* s, s32 n, s32 a, s32 b) {
     if (s->flags & 2) {
         return -1;
     }
-    cnt = Blk_Alloc(D_800D7D80, n, s->unk8, a, b);
+    cnt = Blk_Alloc(gStrmBlocks, n, s->kind, a, b);
     for (i = 0; i < cnt; i++) {
-        if (func_80023300(s)) {
-            func_80023358((Unk23358* P32*)&D_800D7D80[i], cnt - i);
+        if (Strm_CheckEof(s)) {
+            Blk_ReleaseList((BlkRef* P32*)&gStrmBlocks[i], cnt - i);
             return -1;
         }
-        req.kind = s->unk8;
-        req.fd = s->unk0;
+        req.kind = s->kind;
+        req.fd = s->fd;
         req.pos = s->pos;
-        req.unkC = D_800D7D80[i]->unk4;
-        req.buf = D_800D7D80[i]->base;
-        req.unk14 = b;
+        req.arg0 = gStrmBlocks[i]->idx;
+        req.buf = gStrmBlocks[i]->base;
+        req.arg2 = b;
         req.cb = Blk_ReadCb;
         req.size = 0x4000;
         if (StrmCmd_Push(&req) == -100) {
-            func_80023358((Unk23358* P32*)&D_800D7D80[i], cnt - i);
+            Blk_ReleaseList((BlkRef* P32*)&gStrmBlocks[i], cnt - i);
             return -1;
         }
         s->pos += 0x4000;
@@ -294,10 +318,14 @@ s32 Strm_QueueBlocks(Strm* s, s32 n, s32 a, s32 b) {
     return 1;
 }
 
+// Position in the file
+// Позиція у файлі
 u32 Strm_Tell(Strm* s) {
     return s->pos;
 }
 
+// Moves to offset off from the start of the stream, but not past its end; returns the position in the file
+// Пересуває на зміщення off від початку потоку, але не далі від кінця; повертає позицію у файлі
 u32 Strm_Seek(Strm* s, u32 off) {
     off += s->base;
     if (off < s->end) {
@@ -310,7 +338,9 @@ u32 Strm_Seek(Strm* s, u32 off) {
     return s->pos;
 }
 
-u32 func_80023300(Strm* s) {
+// Updates the end-of-file flag and returns it
+// Оновлює прапорець кінця файлу й повертає його
+u32 Strm_CheckEof(Strm* s) {
     if (s->pos >= s->end) {
         Strm_SetEof(s);
     } else {
@@ -319,7 +349,9 @@ u32 func_80023300(Strm* s) {
     return s->flags & 2;
 }
 
-void func_80023358(Unk23358* P32* list, s32 n) {
+// Releases the blocks of n list entries
+// Звільняє блоки n записів списку
+void Blk_ReleaseList(BlkRef* P32* list, s32 n) {
     s32 i;
 
     for (i = 0; i < n; i++, list++) {
@@ -327,16 +359,22 @@ void func_80023358(Unk23358* P32* list, s32 n) {
     }
 }
 
+// The stream has ended
+// Потік скінчився
 void Strm_SetEof(Strm* s) {
     s->flags |= 2;
-    D_800D6510[s->unk0].flags &= ~0x100;
+    gStrmFlags[s->fd].flags &= ~0x100;
 }
 
+// The stream has not ended
+// Потік не скінчився
 void Strm_ClearEof(Strm* s) {
     s->flags &= ~2;
-    D_800D6510[s->unk0].flags &= ~0x100;
+    gStrmFlags[s->fd].flags &= ~0x100;
 }
 
+// Starts the file system over after a CD failure
+// Запускає файлову систему наново після збою CD
 void Strm_InitFiles(void) {
     CdReadyCallback(NULL);
     CdReadCallback(0);

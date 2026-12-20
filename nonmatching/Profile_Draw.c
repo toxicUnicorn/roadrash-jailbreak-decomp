@@ -36,7 +36,7 @@ s32 Profile_Draw(u16* a, u8* b) {
     LineRect* in;
     LineRect* out;
 
-    ot = D_8009CFC8 + (MS->otLayer * 4 + 4);
+    ot = gMenuOt + (MS->otLayer * 4 + 4);
     p = gPlayerRecs;
     gFonts[gMenuFontSlots[0]].clut = 0;
     s = b + 0x10;

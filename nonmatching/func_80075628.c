@@ -1,7 +1,7 @@
-extern u16 D_800527E0[];
+extern u16 gAsinTbl[];
 
-// Inlined Fix_ArcSin: a piecewise linear function over table D_800527E0
-// Вбудована Fix_ArcSin: кусково-лінійна функція за таблицею D_800527E0
+// Inlined Fix_ArcSin: a piecewise linear function over table gAsinTbl
+// Вбудована Fix_ArcSin: кусково-лінійна функція за таблицею gAsinTbl
 static inline s32 Fix_TblInl(s32 x) {
     s32 neg;
     s32 lo;
@@ -39,7 +39,7 @@ static inline s32 Fix_TblInl(s32 x) {
         d = (x - lo) >> sh;
         lo += d << sh;
         i += d;
-        t = &D_800527E0[i];
+        t = &gAsinTbl[i];
         a = t[0];
         d = x - lo;
         r = ((d * (t[1] - a)) >> sh) + 8;
@@ -80,7 +80,7 @@ static inline void Dir_SetYInl(s16* v, s32 b, s16 y, s32 a) {
     }
 }
 
-s32 func_80075628(u8* r, s16* n, s32 spd) {
+s32 Racer_CheckTakeoff(u8* r, s16* n, s32 spd) {
     s32 hit;
     s32 air;
     s32 d;

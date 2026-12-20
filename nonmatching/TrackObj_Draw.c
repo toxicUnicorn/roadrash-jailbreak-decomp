@@ -13,8 +13,8 @@
 // набір текстур), +4 uv0, +6 індекс палітри, +8/+A uv3/uv2, +C..+12 вершини) ще без назв. Порядок вершин у примітивах:
 // 0, 1, 3, 2.
 // Ставити на місце INCLUDE_ASM у trackobj.c (усі оголошення нижче потрібні, бо функція на початку TU)
-// Texture placement in the VRAM grid (D_80053254, 8 bytes), as in ptx.c
-// Розміщення текстури в сітці VRAM (D_80053254, 8 байтів), як у ptx.c
+// Texture placement in the VRAM grid (gTexLayouts, 8 bytes), as in ptx.c
+// Розміщення текстури в сітці VRAM (gTexLayouts, 8 байтів), як у ptx.c
 typedef struct {
     /* 0x0 */ s16 x;
     /* 0x2 */ s16 y;
@@ -24,7 +24,7 @@ typedef struct {
     /* 0x7 */ u8 pad7;
 } TexGrid;
 
-extern TexGrid D_80053254[][22];
+extern TexGrid gTexLayouts[][22];
 void Model_DrawVertSprite(TrackObj* o);
 void ObjNode_UpdatePointAll(TrackObj* o);
 
@@ -33,8 +33,8 @@ void ObjNode_UpdatePointAll(TrackObj* o);
 #define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
 #define gte_nclip() __asm__ volatile("nop\n\tnop\n\t.word\t0x4B400006")
 #define gte_stopz(r0) __asm__ volatile("swc2\t$24, 0(%0)" : : "r"(r0) : "memory")
-extern u8* D_8005AD4C;
-extern u8* D_8005B348;
+extern u8* gAnimGrps;
+extern u8* gShadowTex;
 void TrackObj_DrawShadow(TrackObj* o, s32 k, s32* a, s16* b);
 void Obj_DrawShadowQuad(TrackObj* o, s32 b, s32* pos, s16* n);
 void Model_DrawMidSprite(TrackObj* o);
@@ -130,7 +130,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     }
     if (kind == 5 && o->unk8 >= 6) {
         r = FLD(o, u8*, 0x34);
-        if (*(u16*)(*(u8**)(D_8005AD4C + r[0x239] * 12 + 8) + r[0x23E + r[0x23A]] * 12 + 8) != 0 &&
+        if (*(u16*)(*(u8**)(gAnimGrps + r[0x239] * 12 + 8) + r[0x23E + r[0x23A]] * 12 + 8) != 0 &&
             FLD(FLD(r, u8*, 0x21C), s32, 0x10) >= 9) {
             Model_DrawVertSprite(o);
         }
@@ -158,8 +158,8 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
             }
         }
         *SPAD_CLUT = ((0x1FF - idx / 3) << 6 |
-                      (D_80053254[gGameState->numPlayers - 1][14].x +
-                       idx % D_80053254[gGameState->numPlayers - 1][14].cols * D_80053254[gGameState->numPlayers - 1][14].w +
+                      (gTexLayouts[gGameState->numPlayers - 1][14].x +
+                       idx % gTexLayouts[gGameState->numPlayers - 1][14].cols * gTexLayouts[gGameState->numPlayers - 1][14].w +
                        0x280) >> 4)
                      << 16;
         tpage = *(u16*)(tex + 8) << 16;
@@ -168,7 +168,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
             tpg[0] = tpage;
             clt[0] = clut;
             clt[1] = 0;
-            tpg[1] = *(u16*)(D_8005B348 + 8) << 16;
+            tpg[1] = *(u16*)(gShadowTex + 8) << 16;
         }
     } else {
         wd = *(u16*)(tex + 4);

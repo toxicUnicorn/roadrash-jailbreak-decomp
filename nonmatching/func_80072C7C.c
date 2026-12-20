@@ -1,4 +1,4 @@
-extern s32 D_800CE540[][2];
+extern s32 gAnalogAxes[][2];
 #define CLAMP_LOHI(v, lo, hi) ((v) + ((((v) - (lo)) >> 31) & ((lo) - (v))) + ((((hi) - (v)) >> 31) & ((hi) - (v))))
 s32 func_80072C7C(u8* r, s32 dt) {
     u8* o;
@@ -28,7 +28,7 @@ s32 func_80072C7C(u8* r, s32 dt) {
     an = (fl >> 20) & 1;
     if (an) {
         on = an;
-        ax = D_800CE540[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? on : on * 2)][1];
+        ax = gAnalogAxes[*(u16*)(r + 0xAC) + (gGameState->numPlayers < 2 ? on : on * 2)][1];
         c = *(s32*)(o + 0x2A0);
         b = (ax < c) << 8;
         if (c < ax) {

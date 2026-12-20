@@ -1,16 +1,16 @@
 // func_80090D84 (ovl_g, bike m loses racer r = m+0x254: a fall animation by the racer's 0x238 bits (0x20 — hit, 0x140,
 // 0x680, otherwise a normal fall with braking 0x1E0 and a random player reaction 0x224 via Rand_Next), then
-// func_800BCD10, HitHist_Push events and in mode 1 — func_80096F30 for nearby players): draft, 20 difference blocks of
+// HitHist_Clear, HitHist_Push events and in mode 1 — Cop_Arrest for nearby players): draft, 20 difference blocks of
 // 441 instructions. The stack frame already matches (k is assigned only after Rand_Next, the tail flag is a separate
 // variable fin). Remaining: m and keep swap registers (s2/s3), minor order differences in choosing k and in the
 // distance check.
 // func_80090D84 (ovl_g, мотоцикл m втрачає гонщика r = m+0x254: анімація падіння за бітами 0x238 гонщика (0x20 — удар,
 // 0x140, 0x680, інакше звичайне падіння з гальмуванням 0x1E0 і випадковою реакцією гравця 0x224 через Rand_Next), далі
-// func_800BCD10, події HitHist_Push і в режимі 1 — func_80096F30 для гравців поруч): чернетка, 20 блоків розбіжностей
+// HitHist_Clear, події HitHist_Push і в режимі 1 — Cop_Arrest для гравців поруч): чернетка, 20 блоків розбіжностей
 // із 441 інструкції. Кадр стека вже збігається (k присвоюється лише після Rand_Next, прапорець хвоста — окрема змінна
 // fin). Лишилось: m і keep міняються регістрами (s2/s3), дрібні відмінності порядку у виборі k й перевірці відстані.
-extern s16 D_8005309C[][2];
-void func_800BF51C(Racer* r);
+extern s16 gRiderLossDist[][2];
+void HitLog_CreditFall(Racer* r);
 #define SLOT(x) (*(u8**)((x) + 0x43C))
 
 void func_80090D84(u8* m) {
@@ -39,27 +39,27 @@ void func_80090D84(u8* m) {
     fl = *(u32*)(r + 0x238);
     if (!(fl & 0x7FF)) {
         if (*(u32*)(m + 0x228) & 0x60000) {
-            func_800C4550((-side & 0x31) + 0x2A, (Racer*)m, ((*(u32*)(m + 0x228) & 0x40000) != 0) << 8);
+            Racer_PlayAnim((-side & 0x31) + 0x2A, (Racer*)m, ((*(u32*)(m + 0x228) & 0x40000) != 0) << 8);
         } else {
-            func_800C4550((-side & 0x31) + 0x29, (Racer*)m, 0);
+            Racer_PlayAnim((-side & 0x31) + 0x29, (Racer*)m, 0);
         }
     } else if ((fl & 0x18000) || ((fl & 0x400) && (*(u32*)(m + 0x228) & 0x60000))) {
-        func_800C4550(0x2A, (Racer*)m, ((*(u32*)(m + 0x228) & 0x40000) != 0) << 8);
+        Racer_PlayAnim(0x2A, (Racer*)m, ((*(u32*)(m + 0x228) & 0x40000) != 0) << 8);
     } else {
         fl = *(u32*)(r + 0x238);
         k = 0;
         if (fl & 0x20) {
-            func_800C4550((-side & 0x32) + 0x27, (Racer*)m,
+            Racer_PlayAnim((-side & 0x32) + 0x27, (Racer*)m,
                           (*(s32*)(r + 0x2A4) < 0 || ((fl & 0x40) && *(s32*)(r + 0x28C) > 0)) << 8);
             keep = 0;
         } else if (fl & 0x140) {
             keep = 0;
-            func_800C4550((-side & 0x33) + 0x26, (Racer*)m, (*(s32*)(r + 0x2A4) >> 31) & 0x100);
+            Racer_PlayAnim((-side & 0x33) + 0x26, (Racer*)m, (*(s32*)(r + 0x2A4) >> 31) & 0x100);
         } else if ((fl & 0x680) && !(fl & 0x40000)) {
-            func_800C4550((-side & 0x31) + 0x29, (Racer*)m, 0);
+            Racer_PlayAnim((-side & 0x31) + 0x29, (Racer*)m, 0);
             keep = (*(u32*)(r + 0x238) & 0x480) != 0;
         } else {
-            func_800C4550((-side & 0x30) + 0x28, (Racer*)m, 0);
+            Racer_PlayAnim((-side & 0x30) + 0x28, (Racer*)m, 0);
             if (!(*(u32*)(r + 0x238) & 0x20000)) {
                 *(s32*)(m + 0x1E0) = Fix_Mul64(*(s32*)(m + 0x1E0), 0xC000);
             }
@@ -112,13 +112,13 @@ void func_80090D84(u8* m) {
         }
     }
     if (!keep) {
-        func_800BF51C(r);
+        HitLog_CreditFall(r);
     }
     Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1B6), 0xFFFF0000, (s32*)(m + 0xB8));
     *(s32*)(m + 0x1D4) = *(s32*)(m + 0xB8);
     *(s32*)(m + 0x1D8) = *(s32*)(m + 0xBC);
     *(s32*)(m + 0x1DC) = *(s32*)(m + 0xC0);
-    func_800BCD10(r);
+    HitHist_Clear(r);
     fin = 0;
     if (*(s32*)(SLOT(r) + 0x28) != 0 || SLOT(r)[0x27] >= 0xF8) {
         fin = 1;
@@ -134,7 +134,7 @@ void func_80090D84(u8* m) {
     ev[1] = 0xE0;
     HitHist_Push(ev, 0, (Racer*)r);
     if (!side && *(u16*)(r + 0xAC) < gGameState->numPlayers) {
-        func_80018440(*(u16*)(r + 0xAC), 1);
+        EngineSnd_SetMounted(*(u16*)(r + 0xAC), 1);
     }
     if (*(u32*)(m + 0x228) & 0x10000) {
         Racer_UpdateKnockdown(m);
@@ -155,8 +155,8 @@ void func_80090D84(u8* m) {
                 }
                 t = dz + (dz >> 1);
                 t = dx - (dx >> 5) - (dx >> 7) + (t >> 2) + (t >> 6);
-                if (*(s32*)(p + 0x1E0) > 0x8F0D8 && t < D_8005309C[gGameState->difficulty][1]) {
-                    func_80096F30(p, r, 9);
+                if (*(s32*)(p + 0x1E0) > 0x8F0D8 && t < gRiderLossDist[gGameState->difficulty][1]) {
+                    Cop_Arrest(p, r, 9);
                 }
             }
         }

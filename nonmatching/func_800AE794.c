@@ -1,24 +1,24 @@
 // func_800AE794 (G, 2026-10-28, from Ghidra): 89 structural differences of 579. Known causes: `again = attached & (own
 // == 0)` GCC turns into a branch (the original — sltiu/and in the jal delay slot); the kind check `*o >> 5 == 6` (the
 // original — xori/bnez); t = along ± len (the original keeps −len separately) and across ± wid (the original does not
-// fold `across + −wid` into a subtraction); s2/s4/s5 allocation for fast/wid/len; the store to D_800CCE48 and the
+// fold `across + −wid` into a subtraction); s2/s4/s5 allocation for fast/wid/len; the store to gCollHits and the
 // ending.
 // func_800AE794 (G, 2026-10-28, з Ghidra): 89 структурних розбіжностей з 579. Відомі причини: `again = attached & (own
 // == 0)` GCC робить переходом (оригінал — sltiu/and у слоті затримки jal); перевірка виду `*o >> 5 == 6` (оригінал —
 // xori/bnez); t = along ± len (оригінал тримає −len окремо) і across ± wid (оригінал не згортає `across + −wid` у
-// віднімання); розподіл s2/s4/s5 для fast/wid/len; запис у D_800CCE48 і закінчення.
+// віднімання); розподіл s2/s4/s5 для fast/wid/len; запис у gCollHits і закінчення.
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
 // Checks collision of racer r with object o (kind in the upper bits of *o, 6 — another racer): first by the height of
 // frame 0xC4 (with 0x600 in 0x238 — the whole frame, otherwise the top of the front and the bottom of the rear corners)
 // against the object's 0x8C/0x58; then in the plane — via func_800ADC74 near the edge (angle 0x2A4 up to ±0x1921E) or
 // by the projection of o onto the direction of travel 0x128/0x12C (k — hit side: 1/3 — front or rear, 0/2 — side). For
-// the attached 0x358 (via 0x440) repeats and keeps the deepest hit in best. Writes the hit to D_800CCE48 (a racer with
+// the attached 0x358 (via 0x440) repeats and keeps the deepest hit in best. Writes the hit to gCollHits (a racer with
 // bit 4 in 0x140 of a kind-6 object) or handles it right away with func_800AF0A0
 // Перевіряє зіткнення гонщика r з об'єктом o (вид у старших бітах *o, 6 — інший гонщик): спершу за висотою рамки 0xC4
 // (з 0x600 у 0x238 — уся рамка, інакше верх передніх і низ задніх кутів) проти 0x8C/0x58 об'єкта; далі в площині —
 // через func_800ADC74 біля краю (кут 0x2A4 до ±0x1921E) або за проєкцією o на напрям руху 0x128/0x12C (k — бік удару:
 // 1/3 — спереду чи ззаду, 0/2 — збоку). Для прикріпленого 0x358 (за 0x440) повторює й зберігає найглибший удар у best.
-// Удар записує в D_800CCE48 (гонщик з бітом 4 у 0x140 об'єкта виду 6) або одразу обробляє func_800AF0A0
+// Удар записує в gCollHits (гонщик з бітом 4 у 0x140 об'єкта виду 6) або одразу обробляє func_800AF0A0
 void func_800AE794(u8* r, u8* o) {
     s32 v[3];
     s16 dir[3];
@@ -119,7 +119,7 @@ void func_800AE794(u8* r, u8* o) {
             across = Fix_Mul64(*(s32*)(r + 0x128), *(s32*)(o + 0xC) - *(s32*)(r + 0xB8))
                    + Fix_Mul64(-*(s32*)(r + 0x12C), *(s32*)(o + 0x14) - *(s32*)(r + 0xC0));
             fast = *(s32*)(r + 0x1E0) > 0x100000;
-            lim = SEL01(fast, 0, Fix_Mul64(D_800CCE38, *(s32*)(r + 0x1E0)));
+            lim = SEL01(fast, 0, Fix_Mul64(gCollDt, *(s32*)(r + 0x1E0)));
             if (along < len && -len - lim < along) {
                 t = ((s16*)gSinCosTbl)[(((u32)(*(s32*)(r + 0x27C) * 0xA3) >> 14) & 0xFFF) << 1] << 4;
                 t = Fix_Mul64(t, *(s32*)(r + 0x138));
@@ -211,17 +211,17 @@ void func_800AE794(u8* r, u8* o) {
         flag |= best.flags >> 4;
     }
     if (hit) {
-        if (own == 0 && *(u16*)o >> 5 == 6 && (*(u16*)(r + 0x140) & 4) && D_800CCF68 < 8) {
-            D_800CCE48[D_800CCF68].a = *(u16*)(r + 0xAC);
-            D_800CCE48[D_800CCF68].b = *(u16*)o;
-            D_800CCE48[D_800CCF68].dir[0] = dir[0];
-            D_800CCE48[D_800CCF68].dir[1] = dir[1];
-            D_800CCE48[D_800CCF68].dir[2] = dir[2];
-            D_800CCE48[D_800CCF68].v[0] = v[0];
-            D_800CCE48[D_800CCF68].v[1] = v[1];
-            D_800CCE48[D_800CCF68].flags = k | (flag << 4);
-            D_800CCE48[D_800CCF68].v[2] = v[2];
-            D_800CCF68++;
+        if (own == 0 && *(u16*)o >> 5 == 6 && (*(u16*)(r + 0x140) & 4) && gNumCollHits < 8) {
+            gCollHits[gNumCollHits].a = *(u16*)(r + 0xAC);
+            gCollHits[gNumCollHits].b = *(u16*)o;
+            gCollHits[gNumCollHits].dir[0] = dir[0];
+            gCollHits[gNumCollHits].dir[1] = dir[1];
+            gCollHits[gNumCollHits].dir[2] = dir[2];
+            gCollHits[gNumCollHits].v[0] = v[0];
+            gCollHits[gNumCollHits].v[1] = v[1];
+            gCollHits[gNumCollHits].flags = k | (flag << 4);
+            gCollHits[gNumCollHits].v[2] = v[2];
+            gNumCollHits++;
         } else {
             func_800AF0A0(r, o, dir, k, flag, v);
         }

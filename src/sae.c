@@ -5,7 +5,7 @@
 #include "replay.h"
 #include "gamestate.h"
 
-s32 D_8005AED8; // request for func_800320AC / запит на func_800320AC
+s32 gBlkCountRequest; // request for Blk_CountStub / запит на Blk_CountStub
 s32 Blk_FindSameSrc(BlkSlot* e, s32 pl);
 void Blk_JoinPairBufs(BlkSlot* e, s32 pl);
 void Blk_InstallBlock(BlkSlot* e, s32 a);
@@ -27,25 +27,25 @@ void Blk_ProcessNew(void) {
     s32 i;
 
     while ((e = Blk_QueuePop()) != NULL) {
-        j = Blk_FindSameSrc(e, ((u8*)&e->unk20)[2]);
+        j = Blk_FindSameSrc(e, ((u8*)&e->arg)[2]);
         if (j < 0) {
             left[n] = e;
             n++;
             continue;
         }
         id = e->src->req;
-        arg = e->unk20;
+        arg = e->arg;
         Blk_Release(e);
         e = &gBlkTbl->ent[j];
         e->src->req = Replay_PassRequest(id, e->src->ent, arg);
-        e->unk20 = arg;
+        e->arg = arg;
     }
     for (i = 0; i < n; i++) {
         e = left[i];
         if (e->flags & 0x20) {
             continue;
         }
-        pl = ((u8*)&e->unk20)[2];
+        pl = ((u8*)&e->arg)[2];
         switch (e->src->kind) {
             case 1:
                 Blk_JoinPairBufs(e, pl);
@@ -59,27 +59,31 @@ void Blk_ProcessNew(void) {
         }
     }
     for (i = 0, e = gBlkTbl->ent; i < gBlkTbl->numSlots; i++, e++) {
-        pl = ((u8*)&e->unk20)[2];
+        pl = ((u8*)&e->arg)[2];
         if ((e->flags & 0x22) == 0x20) {
             Blk_InstallBlock(e, pl);
         }
     }
-    func_800320CC(5);
-    if (D_8005AED8) {
-        D_8005AED8 = 0;
-        func_800320AC();
+    Blk_CountInState(5);
+    if (gBlkCountRequest) {
+        gBlkCountRequest = 0;
+        Blk_CountStub();
     }
 }
 
-s32 func_80030810(u8* P32* a, s32* b) {
-    if (gBlkTbl->unkA3C == 0 || gBlkTbl->unkA38 == 0) {
+// The whole block buffer as scratch memory: address and size. 0 — there is no buffer
+// Увесь буфер блоків як тимчасова пам'ять: адреса й розмір. 0 — буфера немає
+s32 Blk_GetScratchBuf(u8* P32* a, s32* b) {
+    if (gBlkTbl->bufsReady == 0 || gBlkTbl->bufs == 0) {
         return 0;
     }
-    *a = gBlkTbl->unkA38;
+    *a = gBlkTbl->bufs;
     *b = gBlkTbl->numSlots << 14;
     return 1;
 }
 
+// Whether block i is free
+// Чи вільний блок i
 s32 Blk_IsFree(s32 i, s32 unused) {
     BlkSlot* e = &gBlkTbl->ent[i];
 
@@ -101,14 +105,14 @@ void Blk_ReadCb(s32 i, s32 what, s32 arg) {
     e->flags = (e->flags | 1) & ~4;
     Blk_MoveState(2, 1);
     if (e->flags & 0x10) {
-        gBlkTbl->unk4++;
-        gBlkTbl->unk18--;
+        gBlkTbl->numReady++;
+        gBlkTbl->numKind10--;
     } else if (e->flags & 8) {
-        gBlkTbl->unk8++;
-        gBlkTbl->unk1C--;
+        gBlkTbl->numReading++;
+        gBlkTbl->numKind8--;
     }
     e->flags |= what;
-    e->unk20 = arg;
+    e->arg = arg;
     switch (what) {
         case 0x10:
             Blk_ParseHeader(e);
@@ -143,16 +147,16 @@ s32 Blk_AllocBlockPair(u8* P32* a, u8* P32* b, s32* c, s32* d, s32 g) {
         e[1]->src = (BlkHdr*)(e[1]->base + 0x3FE0);
         *a = e[0]->buf;
         *b = e[1]->buf;
-        *c = e[0]->unk4;
-        *d = e[1]->unk4;
-        func_800322D0(3, 1);
-        func_800322D0(3, 1);
-        gBlkTbl->unk4 += 2;
+        *c = e[0]->idx;
+        *d = e[1]->idx;
+        Blk_MoveStateSafe(3, 1);
+        Blk_MoveStateSafe(3, 1);
+        gBlkTbl->numReady += 2;
         r = 1;
     } else {
         if (n == 1) {
             e[0]->flags = 0;
-            func_800322D0(3, 0);
+            Blk_MoveStateSafe(3, 0);
         }
         *a = NULL;
         *b = NULL;
@@ -162,7 +166,9 @@ s32 Blk_AllocBlockPair(u8* P32* a, u8* P32* b, s32* c, s32* d, s32 g) {
     return r;
 }
 
-void func_80030B7C(s32 i, s32 j) {
+// Restores the keys of slots i and j from their headers
+// Відновлює ключі слотів i та j з їхніх заголовків
+void BlkSlot_RestoreKeys(s32 i, s32 j) {
     gBlkTbl->ent[i].cur = *(s32*)gBlkTbl->ent[i].src;
     gBlkTbl->ent[j].cur = *(s32*)gBlkTbl->ent[j].src;
 }
@@ -178,9 +184,9 @@ s32 Blk_AllocBlock(u8* P32* buf, s32* id, s32 c) {
         e->buf = e->base;
         e->src = (BlkHdr*)(e->base + 0x3FE0);
         *buf = e->base;
-        *id = e->unk4;
-        func_800322D0(3, 1);
-        gBlkTbl->unk4++;
+        *id = e->idx;
+        Blk_MoveStateSafe(3, 1);
+        gBlkTbl->numReady++;
     } else {
         *buf = NULL;
         *id = -1;
@@ -188,12 +194,16 @@ s32 Blk_AllocBlock(u8* P32* buf, s32* id, s32 c) {
     return r;
 }
 
-void func_80030C8C(s32 i) {
+// Restores the key of slot i from its header
+// Відновлює ключ слота i з його заголовка
+void BlkSlot_RestoreKey(s32 i) {
     gBlkTbl->ent[i].cur = *(s32*)gBlkTbl->ent[i].src;
 }
 
-void func_80030CB8(s32 x, s32 g) {
-    func_80023868(x >> 1, g);
+// A texture block has been evicted from the cache
+// Блок текстур витіснено з кешу
+void Blk_OnTexEvicted(s32 x, s32 g) {
+    Replay_OnBlockEvicted(x >> 1, g);
 }
 
 s32 Blk_GrabShared(BlkSlot* P32* out, s32 n);
@@ -233,7 +243,7 @@ s32 Blk_Alloc(BlkSlot* P32* out, u32 n, s32 kind, s32 dup, s32 arg) {
         for (i = 0; i < n - cnt; i++) {
             out[i + cnt] = out[i];
             out[i]->flags += 0x1000;
-            gBlkTbl->unk1C++;
+            gBlkTbl->numKind8++;
         }
         cnt = n;
     }
@@ -276,16 +286,22 @@ void Blk_UnloadPassed(s32 g) {
     TexCache_UnloadPassed(g);
 }
 
+// Blk_ReleaseIdx for callers with interrupts off
+// Blk_ReleaseIdx для викликів із вимкненими перериваннями
 void Blk_ReleaseNoCS(s32 i) {
     gBlkInCS = 1;
     Blk_ReleaseIdx(i);
     gBlkInCS = 0;
 }
 
+// Releases block i
+// Звільняє блок i
 void Blk_ReleaseIdx(s32 i) {
     Blk_Release(&gBlkTbl->ent[i]);
 }
 
+// Releases the block with buffer buf
+// Звільняє блок із буфером buf
 void Blk_ReleaseByBuf(u8* buf) {
     s32 i;
     BlkSlot* e = gBlkTbl->ent;
@@ -399,15 +415,17 @@ s32 Blk_CountFree(s32 g) {
     return n;
 }
 
+// The read of block e has begun; f — its kind (8, 0x10), which is counted
+// Почалося читання блока e; f — його вид (8, 0x10), який лічать
 void Blk_Activate(BlkSlot* e, s32 f) {
     e->flags = f | 4;
-    func_800322D0(3, 2);
+    Blk_MoveStateSafe(3, 2);
     switch (f) {
     case 0x10:
-        gBlkTbl->unk18++;
+        gBlkTbl->numKind10++;
         break;
     case 8:
-        gBlkTbl->unk1C++;
+        gBlkTbl->numKind8++;
         break;
     }
 }
@@ -421,23 +439,23 @@ void Blk_Release(BlkSlot* e) {
 
     if (e->flags & 1) {
         e->flags &= ~0x23;
-        func_800322D0(1, 0);
+        Blk_MoveStateSafe(1, 0);
         if (e->flags & 0x10) {
-            gBlkTbl->unk4--;
+            gBlkTbl->numReady--;
         } else if (e->flags & 8) {
-            gBlkTbl->unk8--;
+            gBlkTbl->numReading--;
         }
     } else {
-        func_800322D0(2, 0);
+        Blk_MoveStateSafe(2, 0);
         if (e->flags & 0x10) {
-            gBlkTbl->unk18--;
+            gBlkTbl->numKind10--;
         } else if (e->flags & 8) {
-            gBlkTbl->unk1C--;
+            gBlkTbl->numKind8--;
         }
     }
     if (refs) {
         e->flags = (e->flags - 0x1000) | 4;
-        func_800322D0(0, 2);
+        Blk_MoveStateSafe(0, 2);
     } else {
         e->cur = 0;
         e->flags = 0;
@@ -458,7 +476,7 @@ void Blk_ParseHeader(BlkSlot* e) {
     switch (kind) {
     case 1:
     case 2:
-        e->unk18 = NULL;
+        e->ranges = NULL;
         e->buf = e->base;
         break;
     case 0:
@@ -466,27 +484,29 @@ void Blk_ParseHeader(BlkSlot* e) {
         e->buf = e->base + 0x20;
         n = ((s32*)e->buf)[0] * 4 - 0x30;
         if (n > 0) {
-            e->unk18 = e->buf + n;
+            e->ranges = e->buf + n;
         }
         break;
     default:
-        e->unk18 = NULL;
+        e->ranges = NULL;
         e->buf = e->base + 0x20;
         break;
     }
 }
 
+// Block e holds nothing and points to its own buffer
+// Блок e порожній і вказує на власний буфер
 void Blk_ResetBuf(BlkSlot* e) {
     e->cur = -1;
     e->src = NULL;
-    e->unk18 = NULL;
+    e->ranges = NULL;
     e->buf = e->base;
 }
 
-INCLUDE_RODATA("asm/nonmatchings/sae", D_80010D2C);
+INCLUDE_RODATA("asm/nonmatchings/sae", gStrBlockListFull);
 
 
-extern Unk3478* P32 gReplayCur;
+extern ReplayStrm* P32 gReplayCur;
 s32 Ptx_Register(s32 data, u32 id, s32 kind, s32 dataEnd, s32 blkSlot, s32 g);
 s32 TrkSlot_Load(s32 a, u16 id, s32 side);
 s32 SfxBank_Load(s32* src, s32 kind, u32 flags);
@@ -509,12 +529,12 @@ void Blk_InstallBlock(BlkSlot* e, s32 arg) {
     s32 side;
 
     if (e->flags & 8) {
-        func_800248E4(e->unk4, (s32)buf);
+        Music_OnBlockRead(e->idx, (s32)buf);
         r = 1;
     } else {
         src = e->src;
-        end = e->unk18;
-        req = Replay_PassRequest(src->req, src->ent, e->unk20);
+        end = e->ranges;
+        req = Replay_PassRequest(src->req, src->ent, e->arg);
         kind = src->kind;
         id = src->id;
         src->req = req;
@@ -530,14 +550,14 @@ void Blk_InstallBlock(BlkSlot* e, s32 arg) {
             break;
         case 2:
             if (e->flags & 0x20) {
-                r = func_80032C6C((s32)buf, id, w, (s32)src->ent, arg);
+                r = TexCache_StoreKind1((s32)buf, id, w, (s32)src->ent, arg);
             } else {
                 r = 0;
             }
             break;
         case 1:
             if (e->flags & 0x20) {
-                r = func_80032CC8((s32)buf, id, side, w, (s32)src->ent, arg);
+                r = TexCache_StoreKind0((s32)buf, id, side, w, (s32)src->ent, arg);
             } else {
                 r = 0;
             }
@@ -547,7 +567,7 @@ void Blk_InstallBlock(BlkSlot* e, s32 arg) {
             break;
         case 0:
         case 8:
-            Blk_UpdateRouteDist(gReplayCur->unk48, e, arg);
+            Blk_UpdateRouteDist(gReplayCur->segId, e, arg);
             r = Ptx_Register((s32)buf, id, kind, (s32)end, (s32)&e->dist, arg);
             break;
         case 3:
@@ -557,7 +577,7 @@ void Blk_InstallBlock(BlkSlot* e, s32 arg) {
             }
             break;
         case 10:
-            r = SfxBank_Load((s32*)buf, id, e->unk4);
+            r = SfxBank_Load((s32*)buf, id, e->idx);
             break;
         default:
             r = 2;
@@ -571,12 +591,12 @@ void Blk_InstallBlock(BlkSlot* e, s32 arg) {
         if (e->flags != 0) {
             e->flags |= 2;
             if (e->flags & 0x10) {
-                Replay_ApplyEnt6List((Ent6List*)e->src, arg);
+                Replay_ApplyEnt6List((SegRangeList*)e->src, arg);
                 if (kind == 0 || kind == 8) {
-                    if (id == D_800D6170.start->chkId) {
-                        gActiveMark = D_800D6170.start;
-                    } else if (id == D_800D6170.finish->chkId) {
-                        gActiveMark = D_800D6170.finish;
+                    if (id == gRaceCfg.start->chkId) {
+                        gActiveMark = gRaceCfg.start;
+                    } else if (id == gRaceCfg.finish->chkId) {
+                        gActiveMark = gRaceCfg.finish;
                     }
                 }
             }
@@ -617,7 +637,7 @@ void Blk_UnloadBlock(BlkSlot* e, s32 arg) {
     }
     switch (kind) {
         case 4:
-            r = Pano_Unregister((Unk13828*)buf);
+            r = Pano_Unregister((ResElemLists*)buf);
             break;
         case 1:
             TexCache_DropKind0(id, arg);
@@ -644,7 +664,7 @@ void Blk_UnloadBlock(BlkSlot* e, s32 arg) {
     }
     if (r == 1) {
         if (e->flags & 0x10) {
-            func_80023868(src->req, arg);
+            Replay_OnBlockEvicted(src->req, arg);
         }
         Blk_Release(e);
     }
@@ -692,6 +712,8 @@ void Blk_JoinPairBufs(BlkSlot* e, s32 pl) {
     }
 }
 
+// Swaps the 32-byte headers at the start and at the end of the block; the true header is then at the end
+// Міняє місцями 32-байтові заголовки на початку й наприкінці блока; справжній заголовок тоді в кінці
 void Blk_SwapTail(BlkSlot* e) {
     u8* b = e->buf + 0x3FE0;
 
@@ -700,6 +722,8 @@ void Blk_SwapTail(BlkSlot* e) {
     e->flags |= 0x20;
 }
 
+// Swaps 32 bytes
+// Міняє місцями 32 байти
 void Mem_Swap32(u8* a, u8* b) {
     u32 i;
     u8 t;
@@ -711,8 +735,10 @@ void Mem_Swap32(u8* a, u8* b) {
     }
 }
 
-s32 func_80031BC8(u32* p, s32 x) {
-    return Replay_CmpRangeFor(p[0] >> 28, (Ent6*)&p[1], x) == 0;
+// Whether position x lies in the range at p[1] for the player in the top 4 bits of p[0]
+// Чи лежить позиція x у діапазоні p[1] для гравця зі старших 4 бітів p[0]
+s32 BlkRange_Contains(u32* p, s32 x) {
+    return Replay_CmpRangeFor(p[0] >> 28, (SegRange*)&p[1], x) == 0;
 }
 
 // Searches the slots of player pl for another occupied slot with the same source as e; -1 — none
@@ -745,7 +771,7 @@ void Blk_QueuePush(BlkSlot* e) {
     BlkTbl* t = gBlkTbl;
 
     if (t->qCount == 64) {
-        printf(D_80010D2C);
+        printf(gStrBlockListFull);
         return;
     }
     e->flags |= 0x80;
@@ -809,7 +835,7 @@ void Blk_UpdateRouteDist(s32 id, BlkSlot* e, s32 g) {
         if (k != 0 && k != 8) {
             continue;
         }
-        q = (RouteRange*)e->unk18;
+        q = (RouteRange*)e->ranges;
         for (k = 0; k < 4; k++, q++) {
             if (q->id == id) {
                 break;
@@ -818,7 +844,7 @@ void Blk_UpdateRouteDist(s32 id, BlkSlot* e, s32 g) {
         if (k < 4) {
             e->dist = q->lo >> 6;
         } else {
-            q = (RouteRange*)e->unk18;
+            q = (RouteRange*)e->ranges;
             key = q->id;
             f = TrackSeg_Get(key);
             j = TrackJunction_Get(d->prev);
@@ -856,33 +882,37 @@ void Blk_UpdateRouteDist(s32 id, BlkSlot* e, s32 g) {
     }
 }
 
-void func_800320AC(void) {
-    func_800320CC(6);
+// Does nothing: state 6 has no counter
+// Нічого не робить: стан 6 не має лічильника
+void Blk_CountStub(void) {
+    Blk_CountInState(6);
 }
 
-s32 func_800320CC(s32 i) {
+// Number of blocks in state i; -1 — there is no counter
+// Кількість блоків у стані i; -1 — лічильника немає
+s32 Blk_CountInState(s32 i) {
     s32 r = -1;
 
     switch (i) {
         case 0:
             break;
         case 1:
-            r = gBlkTbl->unk10;
+            r = gBlkTbl->numFree;
             break;
         case 2:
-            r = gBlkTbl->unk8;
+            r = gBlkTbl->numReading;
             break;
         case 3:
-            r = gBlkTbl->unk14;
+            r = gBlkTbl->numInUse;
             break;
         case 7:
-            r = gBlkTbl->unk1C;
+            r = gBlkTbl->numKind8;
             break;
         case 8:
-            r = gBlkTbl->unk18;
+            r = gBlkTbl->numKind10;
             break;
         case 4:
-            r = gBlkTbl->unk4;
+            r = gBlkTbl->numReady;
             break;
     }
     return r;
@@ -894,26 +924,28 @@ s32 func_800320CC(s32 i) {
 // (0 — unk10, 1 — cnt2, 2 — unk14, 3 — cnt3)
 void Blk_MoveState(s32 from, s32 to) {
     if (from == 0) {
-        gBlkTbl->unk10--;
+        gBlkTbl->numFree--;
     } else if (from == 1) {
         gBlkTbl->cnt2--;
     } else if (from == 2) {
-        gBlkTbl->unk14--;
+        gBlkTbl->numInUse--;
     } else if (from == 3) {
         gBlkTbl->cnt3--;
     }
     if (to == 0) {
-        gBlkTbl->unk10++;
+        gBlkTbl->numFree++;
     } else if (to == 1) {
         gBlkTbl->cnt2++;
     } else if (to == 2) {
-        gBlkTbl->unk14++;
+        gBlkTbl->numInUse++;
     } else if (to == 3) {
         gBlkTbl->cnt3++;
     }
 }
 
-void func_800322D0(s32 a, s32 b) {
+// Blk_MoveState with interrupts off, if they are not off already
+// Blk_MoveState із вимкненими перериваннями, якщо їх ще не вимкнено
+void Blk_MoveStateSafe(s32 a, s32 b) {
     if (!gBlkInCS) {
         EnterCriticalSection();
     }
@@ -938,7 +970,7 @@ s32 Ptx_SetAux(PtxHdr* P32* p, s32 v) {
 // (unk50) і до двох з ним (unk58), пропускаючи −1; заголовок h = f + f[0] слів кладе в unk4, з нього — unk48 і unk49, і
 // перетворює зміщення h->off[] у покажчики від f. Третій аргумент (ptx передає 1) функція не читає. Повертає 1.
 s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
-    PtxItem* item = (PtxItem*)&o->unk4;
+    PtxItem* item = (PtxItem*)&o->hdr;
     s16* e = (s16*)(f + 1);
     s32 nb = 0;
     s32 na = 0;
@@ -952,19 +984,19 @@ s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
         if (v != -1) {
             if (v & 0x8000) {
                 if (nb < 2) {
-                    o->unk58[nb] = (u16)v;
+                    o->texKeys1[nb] = (u16)v;
                     nb++;
                 }
             } else if (na < 2) {
-                o->unk50[na] = (u16)v;
+                o->texKeys0[na] = (u16)v;
                 na++;
             }
         }
     }
     h = (PtxHdr*)(f + f[0]);
     item->hdr = h;
-    item->unk44 = h->unk6 + 1;
-    item->unk45 = h->unk4 + h->unk6 * 2;
+    item->unk44 = h->numParts + 1;
+    item->unk45 = h->numFixed + h->numParts * 2;
     item->hdr->off[1] = (s32)f + item->hdr->off[1];
     item->hdr->off[0] = (s32)f + item->hdr->off[0];
     item->hdr->off[2] = (s32)f + item->hdr->off[2];
@@ -976,11 +1008,11 @@ s32 Ptx_InitSlot(PtxSlot* o, s32* f, s32 unused) {
     return 1;
 }
 
-// Binds entry o (from D_800D9268, see TexCache_StoreBuf) to the entries of row row in gPtxSlots
+// Binds entry o (from gTexCache, see TexCache_StoreBuf) to the entries of row row in gPtxSlots
 // that are waiting for its id
-// Прив'язує запис o (з D_800D9268, див. TexCache_StoreBuf) до записів рядка row у gPtxSlots,
+// Прив'язує запис o (з gTexCache, див. TexCache_StoreBuf) до записів рядка row у gPtxSlots,
 // що чекають на його id
-void Ptx_BindWaiting(Unk9268* o, s32 which, s32 row) {
+void Ptx_BindWaiting(TexCacheEnt* o, s32 which, s32 row) {
     s32 i;
     s32 j;
     s32 start = row * 12;
@@ -989,44 +1021,44 @@ void Ptx_BindWaiting(Unk9268* o, s32 which, s32 row) {
     if (which == 0) {
         for (i = start; i < end; i++) {
             for (j = 0; j < 2; j++) {
-                if (gPtxSlots[i].unk50[j] == o->id) {
-                    gPtxSlots[i].unk68[j] = o;
+                if (gPtxSlots[i].texKeys0[j] == o->id) {
+                    gPtxSlots[i].tex0[j] = o;
                 }
             }
         }
     } else {
         for (i = start; i < end; i++) {
             for (j = 0; j < 2; j++) {
-                if (gPtxSlots[i].unk58[j] == o->id) {
-                    gPtxSlots[i].unk60[j] = o;
+                if (gPtxSlots[i].texKeys1[j] == o->id) {
+                    gPtxSlots[i].tex1[j] = o;
                 }
             }
         }
     }
 }
 
-// Resolves the ids in unk50/unk58 of entry e into addresses of D_800D9268 entries (unk68/unk60)
-// Розв'язує id у unk50/unk58 запису e в адреси записів D_800D9268 (unk68/unk60)
+// Resolves the ids in unk50/unk58 of entry e into addresses of gTexCache entries (unk68/unk60)
+// Розв'язує id у unk50/unk58 запису e в адреси записів gTexCache (unk68/unk60)
 s32 Ptx_ResolveIds(PtxSlot* e, s32 g) {
     s32 i;
     s32 k;
 
     for (i = 0; i < 2; i++) {
-        if (e->unk50[i] == -1) {
+        if (e->texKeys0[i] == -1) {
             break;
         }
-        k = TexCache_Find(e->unk50[i], g);
+        k = TexCache_Find(e->texKeys0[i], g);
         if (k != -1) {
-            e->unk68[i] = &D_800D9268[k];
+            e->tex0[i] = &gTexCache[k];
         }
     }
     for (i = 0; i < 2; i++) {
-        if (e->unk58[i] == -1) {
+        if (e->texKeys1[i] == -1) {
             break;
         }
-        k = TexCache_Find(e->unk58[i], g);
+        k = TexCache_Find(e->texKeys1[i], g);
         if (k != -1) {
-            e->unk60[i] = &D_800D9268[k];
+            e->tex1[i] = &gTexCache[k];
         }
     }
     return 1;
@@ -1044,16 +1076,16 @@ s32 Ptx_DropKey(s32 key, s32 g) {
     for (i = start; i < end; i++) {
         if (which == 0) {
             for (j = 0; j < 2; j++) {
-                if (gPtxSlots[i].unk68[j] != NULL && gPtxSlots[i].unk68[j]->id == key) {
+                if (gPtxSlots[i].tex0[j] != NULL && gPtxSlots[i].tex0[j]->id == key) {
                     Ptx_UploadCluts(&gPtxSlots[i], which);
-                    gPtxSlots[i].unk68[j] = NULL;
+                    gPtxSlots[i].tex0[j] = NULL;
                 }
             }
         } else {
             for (j = 0; j < 2; j++) {
-                if (gPtxSlots[i].unk60[j] != NULL && gPtxSlots[i].unk60[j]->id == key) {
+                if (gPtxSlots[i].tex1[j] != NULL && gPtxSlots[i].tex1[j]->id == key) {
                     Ptx_UploadCluts(&gPtxSlots[i], which);
-                    gPtxSlots[i].unk60[j] = NULL;
+                    gPtxSlots[i].tex1[j] = NULL;
                 }
             }
         }

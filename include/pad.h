@@ -37,7 +37,7 @@ typedef struct {
 // Controller state (Pad_Poll)
 // Стан контролера (Pad_Poll)
 typedef struct {
-    /* 0x00 */ s32 time; // gGameState->unkC at the time of polling / gGameState->unkC на момент опитування
+    /* 0x00 */ s32 time; // gGameState->time at the time of polling / gGameState->time на момент опитування
     /* 0x04 */ u32 buttons; // pressed buttons (bit = 1) / натиснуті кнопки (біт = 1)
     /* 0x08 */ u8 axis[3]; // analog axes (bytes 7, 5, 6 of the response) / аналогові осі (байти 7, 5, 6 відповіді)
     /* 0x0B */ u8 padB;
@@ -56,17 +56,17 @@ extern PadCtl gPads[4]; // per-frame snapshot of gPadsLive (Pad_Frame) / зні�
 extern s32 gPadLayouts[5][15]; // permutation tables / таблиці перестановок
 
 typedef struct {
-    /* 0x00 */ s32 unk0;
-    /* 0x04 */ s32 unk4;
-    /* 0x08 */ s32 unk8; // channel enabled / канал увімкнено
+    /* 0x00 */ s32 port;
+    /* 0x04 */ s32 status;
+    /* 0x08 */ s32 enabled; // channel enabled / канал увімкнено
     /* 0x0C */ u8 act[2]; // vibration motor strength / сила моторів вібрації
     /* 0x0E */ u8 padE[2];
     /* 0x10 */ s32 until[2]; // frame until which act[i] applies; 0 — no limit / кадр, до якого діє act[i]; 0 — без обмеження
-} Unk7428;
+} PadActuators;
 
-extern Unk7428 D_800D7428[4];
+extern PadActuators gPadActuators[4];
 
-extern volatile u8 D_800D70E0[]; // two controller state buffers of 0x24 bytes each; the PsyQ library registers and fills them (PadInitDirect) / два буфери стану контролерів по 0x24 байти; їх реєструє й заповнює бібліотека PsyQ (PadInitDirect)
+extern volatile u8 gPadBufs[]; // two controller state buffers of 0x24 bytes each; the PsyQ library registers and fills them (PadInitDirect) / два буфери стану контролерів по 0x24 байти; їх реєструє й заповнює бібліотека PsyQ (PadInitDirect)
 
 void PadInitDirect(void*, void*);
 
@@ -75,7 +75,7 @@ void PadStartCom(void);
 void Pad_Init(void);
 
 void Pad_SetLayout(PadCtl* p, s32 i);
-void func_8001C590(void);
+void Pad_Start(void);
 void Pad_SetVibrationA(s32 i, s32 t, s32 arg2);
 void Pad_SetVibrationB(s32 i, s32 t, s32 flag);
 void Pad_SetVibration(s32 i, s32 t1, s32 t2, s32 flag);

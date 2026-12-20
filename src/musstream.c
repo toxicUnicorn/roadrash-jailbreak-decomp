@@ -3,15 +3,15 @@
 #include "main.h"
 #include "cddir.h"
 
-u32 D_8005B524;
-s32 D_8005B520;
-s32 D_8005B1F0;
+u32 gMusicMidPos;
+s32 gMusicBlocksLeft;
+s32 gSongNo;
 
 INCLUDE_RODATA("rodata/musstream", D_80010BF0);
 
-char* P32 D_8005AE68; // names of the two music stream files / імена двох файлів музичного потоку
-char* P32 D_8005AE6C;
-extern s32 D_8005B4E8;
+char* P32 gAlbumFile1; // names of the two music stream files / імена двох файлів музичного потоку
+char* P32 gAlbumFile2;
+extern s32 gMusicOpening;
 
 // Opens both music stream files and starts the SPU stream
 // Відкриває обидва файли музичного потоку й запускає SPU-потік
@@ -19,81 +19,89 @@ void Music_Open(void) {
     s32 fd0;
     s32 fd1;
 
-    func_80024FF8();
-    D_8005B4E8 = 0;
-    D_80053658 = 0;
-    fd0 = Strm_OpenFile(D_8005AE68);
+    PairQueue_Reset();
+    gMusicOpening = 0;
+    gPairQueueLocked = 0;
+    fd0 = Strm_OpenFile(gAlbumFile1);
     if (fd0 < 0) {
         return;
     }
-    fd1 = Strm_OpenFile(D_8005AE6C);
+    fd1 = Strm_OpenFile(gAlbumFile2);
     if (fd1 < 0) {
         return;
     }
-    D_800CD670.unk30 = -1;
-    D_800CD670.unk34 = 1;
-    D_800CD670.fd = fd0;
-    D_800CD670.pos = 0;
-    D_800CD670.unk8 = 8;
-    D_800CD670.base = 0;
-    D_800CD670.end = File_SizeFd(fd0);
-    D_800CD670.fd0 = fd0;
-    D_800CD670.fd1 = fd1;
-    D_800CD670.unk2C = 0;
-    D_8005B1F0 = 0;
-    D_800CD670.flags |= 1;
-    if (SpuStrm_Init(1, 0x3E80, 2, 0x2000, 3, 8, 4, 0, 7, func_80024F78, 5, 0, 6, 0, 0) >= 0) {
-        D_800CD670.unk24 = 0;
+    gMusicStrm.curBlock = -1;
+    gMusicStrm.nextSong = 1;
+    gMusicStrm.fd = fd0;
+    gMusicStrm.pos = 0;
+    gMusicStrm.unk8 = 8;
+    gMusicStrm.base = 0;
+    gMusicStrm.end = File_SizeFd(fd0);
+    gMusicStrm.fd0 = fd0;
+    gMusicStrm.fd1 = fd1;
+    gMusicStrm.songEnd = 0;
+    gSongNo = 0;
+    gMusicStrm.flags |= 1;
+    if (SpuStrm_Init(1, 0x3E80, 2, 0x2000, 3, 8, 4, 0, 7, Music_TakeBlock, 5, 0, 6, 0, 0) >= 0) {
+        gMusicStrm.state = 0;
     }
 }
 
-void func_80024760(void) {
+// Stops the music stream and closes both its files
+// Зупиняє потік музики й закриває обидва його файли
+void Music_Close(void) {
     SpuStrm_Quit();
-    File_CloseFd(D_800CD670.fd0);
-    File_CloseFd(D_800CD670.fd1);
+    File_CloseFd(gMusicStrm.fd0);
+    File_CloseFd(gMusicStrm.fd1);
 }
 
-void func_800247A0(void) {
-    D_800CD670.unk24 = 2;
-    D_8005B524 = (D_800CD670.end + D_8005B510) >> 1;
-    func_80024A54(2);
+// Starts the race music; the read-ahead threshold is the middle of the stream
+// Запускає музику гонки; поріг читання наперед — середина потоку
+void Music_Start(void) {
+    gMusicStrm.state = 2;
+    gMusicMidPos = (gMusicStrm.end + gReplayFileSize) >> 1;
+    Music_StartRandom(2);
 }
 
-// Music stream state machine step (D_800CD670.unk24)
-// Крок машини станів музичного потоку (D_800CD670.unk24)
+// Music stream state machine step (gMusicStrm.unk24)
+// Крок машини станів музичного потоку (gMusicStrm.unk24)
 void Music_Step(void) {
-    switch (D_800CD670.unk24) {
+    switch (gMusicStrm.state) {
         case 1:
-            D_800CD670.unk24 = 2;
-            ((void (*)(void))func_80024A54)(); // called without an argument / викликають без аргументу
+            gMusicStrm.state = 2;
+            ((void (*)(void))Music_StartRandom)(); // called without an argument / викликають без аргументу
             break;
         case 0:
             break;
         case 2:
-            if (gSpuStrm.unk40 == 0) {
-                gSpuStrm.unk2 = 1;
-                func_80020DEC();
-                D_800CD670.unk24 = 3;
-                if (D_800D7F90.unk0 >= 0) {
-                    File_CloseFd(D_800D7F90.unk0);
+            if (gSpuStrm.freeBufs == 0) {
+                gSpuStrm.ready = 1;
+                SpuStrm_StartIfReady();
+                gMusicStrm.state = 3;
+                if (gIntroStrm.fd >= 0) {
+                    File_CloseFd(gIntroStrm.fd);
                 }
-            } else if (D_8005B520 > 0) {
-                MusStrm_Feed(D_8005B520);
+            } else if (gMusicBlocksLeft > 0) {
+                MusStrm_Feed(gMusicBlocksLeft);
             }
             break;
         case 3:
-            if (func_80025190() < 4 && func_800249B8()) {
-                Music_ReadAhead(func_800251D4());
+            if (Music_CountPending() < 4 && Music_RequestNext()) {
+                Music_ReadAhead(Music_WantedBlocks());
             }
             break;
     }
 }
 
-void func_800248E4(s32 a, s32 b) {
-    func_80025038(a, b);
-    func_800249C8();
+// A music block has been read: queues it and starts playing if the stream is idle
+// Прочитано блок музики: ставить його в чергу й починає відтворення, якщо потік простоює
+void Music_OnBlockRead(s32 a, s32 b) {
+    PairQueue_Push(a, b);
+    Music_PlayIfIdle();
 }
 
+// Puts song i on the playlist or takes it off
+// Додає пісню i до списку відтворення або прибирає з нього
 void MusSong_SetInPlaylist(s32 i, s32 on) {
     if (i >= 0 && i < gMusSongs.count) {
         if (on) {
@@ -104,6 +112,8 @@ void MusSong_SetInPlaylist(s32 i, s32 on) {
     }
 }
 
+// Whether song i is on the playlist
+// Чи є пісня i у списку відтворення
 u32 MusSong_InPlaylist(s32 i) {
     u32 r = 0;
 
@@ -113,38 +123,48 @@ u32 MusSong_InPlaylist(s32 i) {
     return r;
 }
 
-s32 func_800249B8(void) {
-    return D_800CD670.unk34 = 1;
+// Sets flag unk34, as Music_Step reads it
+// Встановлює прапорець unk34, який читає Music_Step
+s32 Music_RequestNext(void) {
+    return gMusicStrm.nextSong = 1;
 }
 
-void func_800249C8(void) {
+// Starts the next queued block if the SPU stream is idle and can take it
+// Запускає наступний блок із черги, якщо потік SPU вільний і може його прийняти
+void Music_PlayIfIdle(void) {
     s32 buf;
 
-    if (D_800CD670.unk24 >= 2 && SpuStrm_IsIdle() && gSpuStrm.unk58 && gSpuStrm.unk40) {
-        D_800CD670.unk30 = PairQueue_PopLocked(&buf);
-        D_800CD670.unk20 = 0;
-        func_80024AA0(buf);
-        func_80020F9C();
+    if (gMusicStrm.state >= 2 && SpuStrm_IsIdle() && gSpuStrm.canWrite && gSpuStrm.freeBufs) {
+        gMusicStrm.curBlock = PairQueue_PopLocked(&buf);
+        gMusicStrm.starved = 0;
+        Music_SetBlock(buf);
+        SpuStrm_Kick();
     }
 }
 
-void func_80024A54(s32 unused) {
-    if (func_80024EF4(-1)) {
+// Picks a random song and begins to read it: the intro, then 8 blocks; without songs turns the music off
+// Вибирає випадкову пісню й починає її читати: вступ, тоді 8 блоків; якщо пісень немає, вимикає музику
+void Music_StartRandom(s32 unused) {
+    if (Music_SelectSong(-1)) {
         Music_OpenIntro();
-        D_8005B520 = 8;
+        gMusicBlocksLeft = 8;
         MusStrm_Feed(8);
     } else {
-        D_800CD670.unk24 = 0;
+        gMusicStrm.state = 0;
     }
 }
 
-void func_80024AA0(s32 p) {
+// Hands a block to the idle SPU stream: 0x2000 bytes for each of the two channels
+// Віддає блок вільному потоку SPU: по 0x2000 байтів на кожен із двох каналів
+void Music_SetBlock(s32 p) {
     if (SpuStrm_IsIdle()) {
         SpuStrm_SetActive(p, 0x2000, 0);
         SpuStrm_SetActive(p + 0x2000, 0x2000, 1);
     }
 }
 
+// Start and end of song i in the music file
+// Початок і кінець пісні i у файлі музики
 void MusSong_GetRange(s32 i, s32* start, s32* end) {
     s32 st = gMusSongs.ent[i].start;
 
@@ -204,8 +224,8 @@ s32 Music_PickRandom(void) {
     return i;
 }
 
-extern s32 D_800CE5D4;
-extern u32 D_8005B514;
+extern s32 gMusicHold;
+extern u32 gReplayStart;
 
 // Reads ahead the next music stream blocks (at most max blocks of 16 KB)
 // Дочитує наступні блоки музичного потоку (не більше max блоків по 16 КБ)
@@ -214,15 +234,15 @@ void Music_ReadAhead(u32 max) {
     u32 n;
     u32 t;
 
-    if (D_800CE5D4 != 0) {
+    if (gMusicHold != 0) {
         return;
     }
-    left = D_800CD670.unk2C - Strm_Tell((Strm*)&D_800CD670);
+    left = gMusicStrm.songEnd - Strm_Tell((Strm*)&gMusicStrm);
     if (left == 0) {
-        if (func_80024EF4(-1)) {
-            left = D_800CD670.unk2C - Strm_Tell((Strm*)&D_800CD670);
+        if (Music_SelectSong(-1)) {
+            left = gMusicStrm.songEnd - Strm_Tell((Strm*)&gMusicStrm);
         } else {
-            D_800CD670.unk24 = 0;
+            gMusicStrm.state = 0;
             SpuStrm_Quit();
         }
     }
@@ -233,47 +253,47 @@ void Music_ReadAhead(u32 max) {
         n = t;
     }
     {
-        UnkCD670* m = &D_800CD670;
+        MusicStrm* m = &gMusicStrm;
 
-        m->fd = D_8005B514 < D_8005B524 + m->pos ? m->fd0 : m->fd1;
+        m->fd = gReplayStart < gMusicMidPos + m->pos ? m->fd0 : m->fd1;
     }
-    Strm_QueueBlocks((Strm*)&D_800CD670, n, 1, 0);
+    Strm_QueueBlocks((Strm*)&gMusicStrm, n, 1, 0);
 }
 
-extern s8 D_8005365C[];
+extern s8 gSongStartBlock[];
 
 // Opens DATA\INTRO.ALB as a stream
 // Відкриває DATA\INTRO.ALB як потік
 void Music_OpenIntro(void) {
     s32 fd;
 
-    D_800D7F90.unk0 = -1;
+    gIntroStrm.fd = -1;
     if (gGameState->raceMode & 1) {
         return;
     }
-    D_800D7F90.unk0 = fd = File_OpenOnDevice("DATA\\INTRO.ALB", gFileDevice);
+    gIntroStrm.fd = fd = File_OpenOnDevice("DATA\\INTRO.ALB", gFileDevice);
     if (fd < 0) {
         return;
     }
-    D_800D7F90.unk8 = 8;
-    D_800D7F90.base = 0;
-    D_800D7F90.end = File_SizeFd(fd);
-    D_800D7F90.flags = 1;
-    D_800D7F90.pos = D_8005B1F0 << 17;
-    D_800CD670.pos += D_8005365C[D_8005B1F0] << 14;
+    gIntroStrm.kind = 8;
+    gIntroStrm.base = 0;
+    gIntroStrm.end = File_SizeFd(fd);
+    gIntroStrm.flags = 1;
+    gIntroStrm.pos = gSongNo << 17;
+    gMusicStrm.pos += gSongStartBlock[gSongNo] << 14;
 }
 
-// Queues n blocks of the music stream: of the song file D_800D7F90 if it is open, otherwise (or in a mode with bit 1 of
-// raceMode) of the main file D_800CD670; D_8005B520 counts down the blocks (16 KB) still to be queued
-// Ставить у чергу n блоків музичного потоку: з файлу пісні D_800D7F90, якщо його відкрито, інакше (або в режимі з бітом
-// 1 у raceMode) з основного файлу D_800CD670; D_8005B520 зменшується на кількість поставлених блоків (по 16 КБ)
+// Queues n blocks of the music stream: of the song file gIntroStrm if it is open, otherwise (or in a mode with bit 1 of
+// raceMode) of the main file gMusicStrm; gMusicBlocksLeft counts down the blocks (16 KB) still to be queued
+// Ставить у чергу n блоків музичного потоку: з файлу пісні gIntroStrm, якщо його відкрито, інакше (або в режимі з бітом
+// 1 у raceMode) з основного файлу gMusicStrm; gMusicBlocksLeft зменшується на кількість поставлених блоків (по 16 КБ)
 void MusStrm_Feed(s32 n) {
-    Strm* st = &D_800D7F90;
+    Strm* st = &gIntroStrm;
     u32 before;
     s32 blocks;
 
-    if (D_800D7F90.unk0 < 0 || (gGameState->raceMode & 1)) {
-        Strm* music = (Strm*)&D_800CD670;
+    if (gIntroStrm.fd < 0 || (gGameState->raceMode & 1)) {
+        Strm* music = (Strm*)&gMusicStrm;
 
         before = music->pos;
         Strm_QueueBlocks(music, n, 0, 0);
@@ -283,103 +303,117 @@ void MusStrm_Feed(s32 n) {
         Strm_QueueBlocks(st, n, 0, 0);
         blocks = (st->pos - before) >> 14;
     }
-    D_8005B520 -= blocks;
+    gMusicBlocksLeft -= blocks;
 }
 
-s32 func_80024EF4(s32 i) {
+// Puts the stream at the start of song i (negative — a random one). 0 — no such song
+// Ставить потік на початок пісні i (від'ємне — випадкова). 0 — такої пісні немає
+s32 Music_SelectSong(s32 i) {
     s32 start;
     s32 end;
 
     if (i < 0) {
-        D_8005B1F0 = Music_PickRandom();
+        gSongNo = Music_PickRandom();
     } else {
-        D_8005B1F0 = i;
+        gSongNo = i;
     }
-    if (D_8005B1F0 < 0 || D_8005B1F0 >= gMusSongs.count) {
+    if (gSongNo < 0 || gSongNo >= gMusSongs.count) {
         return 0;
     }
-    MusSong_GetRange(D_8005B1F0, &start, &end);
-    D_800CD670.unk2C = end;
-    Strm_Seek((Strm*)&D_800CD670, start);
+    MusSong_GetRange(gSongNo, &start, &end);
+    gMusicStrm.songEnd = end;
+    Strm_Seek((Strm*)&gMusicStrm, start);
     return 1;
 }
 
-void func_80024F78(s32 x) {
+// In states 3 and 4 releases the block that has been playing and takes the next one from the queue
+// У станах 3 і 4 звільняє блок, що грав, і бере з черги наступний
+void Music_TakeBlock(s32 x) {
     s32 buf;
 
     if (x >= 3) {
         if (x < 5) {
-            if (D_800CD670.unk30 >= 0) {
-                Blk_ReleaseNoCS(D_800CD670.unk30);
-                D_800CD670.unk30 = -1;
+            if (gMusicStrm.curBlock >= 0) {
+                Blk_ReleaseNoCS(gMusicStrm.curBlock);
+                gMusicStrm.curBlock = -1;
             }
-            D_800CD670.unk30 = PairQueue_PopLocked(&buf);
-            if (D_800CD670.unk30 >= 0) {
-                func_80024AA0(buf);
-                D_800CD670.unk20 = 0;
+            gMusicStrm.curBlock = PairQueue_PopLocked(&buf);
+            if (gMusicStrm.curBlock >= 0) {
+                Music_SetBlock(buf);
+                gMusicStrm.starved = 0;
             } else {
-                D_800CD670.unk20 = 1;
+                gMusicStrm.starved = 1;
             }
         }
     }
 }
 
-void func_80024FF8(void) {
+// Empties the queue of music blocks
+// Спорожнює чергу блоків музики
+void PairQueue_Reset(void) {
     s32 i;
 
-    D_800D7E90.count = 0;
-    D_800D7E90.unkF4 = 0;
-    D_800D7E90.head = 0;
+    gMusicBlocks.count = 0;
+    gMusicBlocks.tail = 0;
+    gMusicBlocks.head = 0;
     for (i = 0; i < 30; i++) {
-        D_800D7E90.ent[i].a = -1;
-        D_800D7E90.ent[i].b = 0;
+        gMusicBlocks.ent[i].a = -1;
+        gMusicBlocks.ent[i].b = 0;
     }
 }
 
-void func_80025038(s32 a, s32 b) {
-    D_800D7E90.ent[D_800D7E90.head].a = a;
-    D_800D7E90.ent[D_800D7E90.head].b = b;
-    D_800D7E90.head = ++D_800D7E90.head < 30 ? D_800D7E90.head : 0;
-    D_800D7E90.count++;
+// Adds the pair (a, b) to the ring of 30 entries
+// Додає пару (a, b) до кільця з 30 записів
+void PairQueue_Push(s32 a, s32 b) {
+    gMusicBlocks.ent[gMusicBlocks.head].a = a;
+    gMusicBlocks.ent[gMusicBlocks.head].b = b;
+    gMusicBlocks.head = ++gMusicBlocks.head < 30 ? gMusicBlocks.head : 0;
+    gMusicBlocks.count++;
 }
 
+// PairQueue_Pop with flag gPairQueueLocked raised
+// PairQueue_Pop із піднятим прапорцем gPairQueueLocked
 s32 PairQueue_PopLocked(s32* out) {
     s32 r;
 
-    D_80053658 = 1;
+    gPairQueueLocked = 1;
     r = PairQueue_Pop(out);
-    D_80053658 = 0;
+    gPairQueueLocked = 0;
     return r;
 }
 
-// Takes a pair from queue D_800D7E90: returns a, stores b in *b; -1 if the queue is empty
-// Бере пару з черги D_800D7E90: повертає a, у *b — b; -1, якщо черга порожня
+// Takes a pair from queue gMusicBlocks: returns a, stores b in *b; -1 if the queue is empty
+// Бере пару з черги gMusicBlocks: повертає a, у *b — b; -1, якщо черга порожня
 s32 PairQueue_Pop(s32* b) {
     s32 i;
 
-    if (D_800D7E90.count > 0) {
-        i = D_800D7E90.unkF4;
-        D_800D7E90.unkF4 = ++D_800D7E90.unkF4 < 30 ? D_800D7E90.unkF4 : 0;
-        if (!D_80053658) {
+    if (gMusicBlocks.count > 0) {
+        i = gMusicBlocks.tail;
+        gMusicBlocks.tail = ++gMusicBlocks.tail < 30 ? gMusicBlocks.tail : 0;
+        if (!gPairQueueLocked) {
             EnterCriticalSection();
         }
-        D_800D7E90.count--;
-        if (!D_80053658) {
+        gMusicBlocks.count--;
+        if (!gPairQueueLocked) {
             ExitCriticalSection();
         }
-        *b = D_800D7E90.ent[i].b;
-        return D_800D7E90.ent[i].a;
+        *b = gMusicBlocks.ent[i].b;
+        return gMusicBlocks.ent[i].a;
     }
     *b = 0;
     return -1;
 }
 
-s32 func_80025190(void) {
-    s32 d = gSpuStrm.numBufs - gSpuStrm.unk40;
+// Blocks in the SPU buffer, in the queue and still being read
+// Скільки блоків у буфері SPU, у черзі та ще читається
+s32 Music_CountPending(void) {
+    s32 d = gSpuStrm.numBufs - gSpuStrm.freeBufs;
 
-    return d + (D_800D7F88[0] + func_80022CEC());
+    return d + (gMusicPending[0] + Stream_CountMusicReads());
 }
 
-s32 func_800251D4(void) {
-    return gSpuStrm.unk40 + 2;
+// How many blocks should be pending
+// Скільки блоків має бути в роботі
+s32 Music_WantedBlocks(void) {
+    return gSpuStrm.freeBufs + 2;
 }

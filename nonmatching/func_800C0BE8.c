@@ -8,7 +8,7 @@
 // першою — 60
 s32 func_800C0BE8(Racer* r, Racer* b, s32 c, s32 flags) {
     if (!(flags & 1)) {
-        if (r->unk440 != 0 && func_800BB8FC((u8*)r, (u8*)b, -c) != 0) {
+        if (r->unk440 != 0 && Racer_CanBumpFrom((u8*)r, (u8*)b, -c) != 0) {
             s16 q[2];
 
             q[0] = 6;
@@ -31,7 +31,7 @@ s32 func_800C0BE8(Racer* r, Racer* b, s32 c, s32 flags) {
         }
     }
     if (r->model->unk23C & 0x40) {
-        func_800C4550(0x4D, r->model, 1);
+        Racer_PlayAnim(0x4D, r->model, 1);
     }
     HitHist_Pop((u8*)r);
     return 0;

@@ -5,23 +5,25 @@
 
 typedef struct {
     /* 0x0 */ u8 pad0[4];
-    /* 0x4 */ s16 unk4;
-    /* 0x6 */ s16 unk6; // player 1 viewport center x / центр в'юпорта гравця 1 по x
-    /* 0x8 */ s16 unk8; // the same for player 2 / те саме для гравця 2
-} Unk5EE8;
+    /* 0x4 */ s16 cols;
+    /* 0x6 */ s16 centerX0; // player 1 viewport center x / центр в'юпорта гравця 1 по x
+    /* 0x8 */ s16 centerX1; // the same for player 2 / те саме для гравця 2
+} SkyGridInfo;
 
-extern Unk5EE8 gSkyGridCols;
+extern SkyGridInfo gSkyGridCols;
 
-s32 D_8005AD24;
+s32 gSkyGridOn;
 s32 gHazardsActive; // active gHazardObjs hazards (up to 3; Hazard_Spawn increments, Racer_Eliminate decrements) / активних перешкод gHazardObjs (до 3; Hazard_Spawn збільшує, Racer_Eliminate зменшує)
 
+// Number of sky grid columns and the middle of each viewport
+// Кількість стовпців сітки неба й середина кожного в'юпорту
 void Hud_UpdateViewportCenters(void) {
-    if (D_8005AD24 != 0) {
+    if (gSkyGridOn != 0) {
         SplitLayout* l = gCurLayout;
 
-        gSkyGridCols.unk4 = l->viewport[0].w / 64 + 1;
-        gSkyGridCols.unk6 = l->viewport[0].x + (l->viewport[0].w >> 1);
-        gSkyGridCols.unk8 = l->viewport[1].x + (l->viewport[1].w >> 1);
+        gSkyGridCols.cols = l->viewport[0].w / 64 + 1;
+        gSkyGridCols.centerX0 = l->viewport[0].x + (l->viewport[0].w >> 1);
+        gSkyGridCols.centerX1 = l->viewport[1].x + (l->viewport[1].w >> 1);
     }
 }
 
@@ -30,13 +32,15 @@ void Hud_UpdateViewportCenters(void) {
 void Racer_Eliminate(Hazard118* h) {
     if (h->id != 0) {
         h->id = 0;
-        if (h->path->unk0 < 0) {
-            h->path->unk0 = 0;
+        if (h->path->state < 0) {
+            h->path->state = 0;
         }
         gHazardsActive--;
     }
 }
 
+// Reads the description of a TIM image; img->paddr == NULL — it is bad
+// Читає опис зображення TIM; img->paddr == NULL — воно пошкоджене
 void Tim_Load(TIM_IMAGE* img, u32* tim) {
     if (OpenTIM(tim) != 0) {
         printf("OpenTim failed.\n");
@@ -68,11 +72,11 @@ void Exc_SaveGp(void) {
 
 // CPU exception handler. It is assembly by nature: it runs on $k0 alone, has no stack frame and does not return. Saves
 // into gCrashRegs $at, $v0 and Cause; for exceptions other than interrupt (code 0), syscall (8) and break (9) also the
-// code, EPC, BadVAddr, Status, PRId and all 32 registers, then calls the empty func_80014264. The nops at the end are
+// code, EPC, BadVAddr, Status, PRId and all 32 registers, then calls the empty Game_Stub. The nops at the end are
 // room for the instructions of the previous handler. Not needed by the PC port (it has its own crash handler)
 // Обробник винятків CPU. Це асемблер за своєю природою: працює лише через $k0, без стекового кадру й без повернення.
 // Зберігає в gCrashRegs $at, $v0 і Cause; для винятків, крім переривання (код 0), syscall (8) і break (9), - ще код,
-// EPC, BadVAddr, Status, PRId і всі 32 регістри, потім викликає порожню func_80014264. Команди nop у кінці - місце для
+// EPC, BadVAddr, Status, PRId і всі 32 регістри, потім викликає порожню Game_Stub. Команди nop у кінці - місце для
 // команд попереднього обробника. ПК-порту не потрібен (там власний обробник збою)
 #ifndef PC_PORT
 __asm__(
@@ -158,7 +162,7 @@ __asm__(
     "    sw      $fp, 0x98($k0)\n"
     "    sw      $ra, 0x9C($k0)\n"
     "    nop\n"
-    "    jal     func_80014264\n" // maspsx adds the delay slot nop / nop у слот затримки додає maspsx
+    "    jal     Game_Stub\n" // maspsx adds the delay slot nop / nop у слот затримки додає maspsx
     "1:\n"
     "    lw      $at, 0x00($k0)\n"
     "    nop\n"
@@ -177,5 +181,7 @@ __asm__(
     "    .set at\n");
 #endif
 
-void func_80014264(void) {
+// Empty in the original
+// В оригіналі порожня
+void Game_Stub(void) {
 }

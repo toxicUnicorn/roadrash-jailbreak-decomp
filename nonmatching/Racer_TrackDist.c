@@ -1,10 +1,10 @@
 int abs(int x);
 
 // The racer's distance along the track (>> 4, at least 0): within section l (key >> 16 == 1) counts from its start via
-// TrkData_FindAtPos/Route_AdvanceTo, near the D_800D6170.finish mark — |lim - pos|, otherwise by the direction entry
+// TrkData_FindAtPos/Route_AdvanceTo, near the gRaceCfg.finish mark — |lim - pos|, otherwise by the direction entry
 // and the offset of the next section
 // Відстань гонщика вздовж траси (>> 4, не менше 0): у межах ділянки l (key >> 16 == 1) рахує від її початку через
-// TrkData_FindAtPos/Route_AdvanceTo, біля позначки D_800D6170.finish — |lim - pos|, інакше за записом напрямку й
+// TrkData_FindAtPos/Route_AdvanceTo, біля позначки gRaceCfg.finish — |lim - pos|, інакше за записом напрямку й
 // зміщенням наступної ділянки
 s32 Racer_TrackDist(RacerSub* p) {
     RoutePos* r = &p->route;
@@ -21,7 +21,7 @@ s32 Racer_TrackDist(RacerSub* p) {
     TrackDirEnt* e;
     s32 nx;
 
-    if (D_800D6170.count == -1) {
+    if (gRaceCfg.count == -1) {
         return 0;
     }
     if (l == NULL) {
@@ -60,12 +60,12 @@ s32 Racer_TrackDist(RacerSub* p) {
             }
         }
     } else {
-        q = D_800D6170.finish;
+        q = gRaceCfg.finish;
         if ((q->seg == l->id || q->seg == -1) && hi == 0 && (key & 0xFFFF) == q->id) {
             if ((q->dir > 0 && r->pos >= q->pos) || (q->dir < 0 && r->pos <= q->pos)) {
                 d = 0;
             } else {
-                d = ABS(-r->pos + D_800D6170.finish->pos) >> 4;
+                d = ABS(-r->pos + gRaceCfg.finish->pos) >> 4;
             }
         } else {
             e = Route_FindDir(l, (u16)r->key);

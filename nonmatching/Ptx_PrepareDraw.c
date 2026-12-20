@@ -30,7 +30,7 @@ void Ptx_PrepareDraw(s32* count, s32 n, Unk9B80* l, s32 pl) {
     s32 v[3];
     u8 vis;
 
-    D_8005AEE0 = -1;
+    gPtxFirst = -1;
     for (i = 0; i < n; i++) {
         if (l->ids[i] == -1) {
             continue;
@@ -53,15 +53,15 @@ void Ptx_PrepareDraw(s32* count, s32 n, Unk9B80* l, s32 pl) {
             if (e->depth < 0) {
                 e->depth = 0x500;
             }
-            D_8005AEE0 = l->ids[i];
+            gPtxFirst = l->ids[i];
             first = i;
         } else if (vis == 0) {
             l->ids[i] = -1;
             (*count)--;
         }
     }
-    if (D_8005AEE0 != -1 && first != -1) {
+    if (gPtxFirst != -1 && first != -1) {
         l->ids[first] = l->ids[0];
-        l->ids[0] = D_8005AEE0;
+        l->ids[0] = gPtxFirst;
     }
 }

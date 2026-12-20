@@ -1,22 +1,22 @@
 // Draft (solo, 2026-10-29): 115 structural of 707 (the first version per Ghidra — 154). Streaming of panorama strips
-// (gPanoState) forwards and backwards via LoadImage into rectangle D_800CCD70. In the "backwards" branch for i >= 0x6D
+// (gPanoState) forwards and backwards via LoadImage into rectangle gPanoStripRect. In the "backwards" branch for i >= 0x6D
 // the original has a loop with no effect (skipping fields 2 in bits) — that is how it is in the binary. Remaining: n on
 // the stack, lim in s8 (ours the other way round).
 // Чернетка (соло, 2026-10-29): 115 структурних з 707 (перша версія за Ghidra — 154). Підвантаження смуг панорами
-// (gPanoState) уперед і назад через LoadImage у прямокутник D_800CCD70. У гілці «назад» для i >= 0x6D оригінал має цикл
+// (gPanoState) уперед і назад через LoadImage у прямокутник gPanoStripRect. У гілці «назад» для i >= 0x6D оригінал має цикл
 // без жодного ефекту (пропуск полів 2 у bits) — так у бінарнику. Лишилося: n на стеку, lim у s8 (у нас навпаки).
-extern Rect16 D_800CCD70;
-extern s32 D_8005B390;
-extern s32 D_8005B394;
+extern Rect16 gPanoStripRect;
+extern s32 gPanoVramX;
+extern s32 gPanoVramY;
 s32 LoadImage(Rect16* r, u32* p);
 s32 DrawSync(s32 mode);
 void func_800102A4(u8* out, u8* hdr);
 
 // Lower Y bound of a panorama column (in VRAM) for x — colEnd
 // Нижня межа Y стовпця панорами (у VRAM) для x — colEnd
-#define PANO_COL(x) (gPanoState->colEnd[((x) - D_8005B390) / 64])
+#define PANO_COL(x) (gPanoState->colEnd[((x) - gPanoVramX) / 64])
 
-void func_800662B4(void);
+void Pano_UploadStub(void);
 s32 func_800657A8(void) {
     u8* bits;
     u8* out;
@@ -32,8 +32,8 @@ s32 func_800657A8(void) {
     s16 lim;
     s16 top;
 
-    D_800CCD70.w = 16;
-    D_800CCD70.h = 16;
+    gPanoStripRect.w = 16;
+    gPanoStripRect.h = 16;
     if (gPanoState->unk1C == 1) {
         i = gPanoState->ringHi + 1;
         if (i > 0x6D) {
@@ -46,8 +46,8 @@ s32 func_800657A8(void) {
         for (n--; n != -1; n--) {
             k = gPanoState->count[i];
             if (k != 0) {
-                D_800CCD70.x = gPanoState->hiX;
-                D_800CCD70.y = gPanoState->hiY;
+                gPanoStripRect.x = gPanoState->hiX;
+                gPanoStripRect.y = gPanoState->hiY;
                 sh = 6;
                 lim = PANO_COL(gPanoState->hiX);
                 bits = gPanoState->bits + 8 + i * 2;
@@ -75,13 +75,13 @@ s32 func_800657A8(void) {
                             } while (sum < k);
                         }
                         top = PANO_COL(gPanoState->loX);
-                        gPanoState->loY += sum * D_800CCD70.h;
+                        gPanoState->loY += sum * gPanoStripRect.h;
                         if (gPanoState->loY >= top) {
                             do {
-                                gPanoState->loY = D_8005B394 + (gPanoState->loY - top);
-                                gPanoState->loX += D_800CCD70.w;
-                                if (gPanoState->loX >= (s16)(D_8005B390 + 0xC0)) {
-                                    gPanoState->loX = D_8005B390;
+                                gPanoState->loY = gPanoVramY + (gPanoState->loY - top);
+                                gPanoState->loX += gPanoStripRect.w;
+                                if (gPanoState->loX >= (s16)(gPanoVramX + 0xC0)) {
+                                    gPanoState->loX = gPanoVramX;
                                 }
                             } while (gPanoState->loY >= top);
                         }
@@ -105,24 +105,24 @@ s32 func_800657A8(void) {
                         func_800102A4(out, hdr);
                         hdr += 8;
                     }
-                    LoadImage(&D_800CCD70, (u32*)out);
+                    LoadImage(&gPanoStripRect, (u32*)out);
                     if (++gPanoState->unk26 > gPanoState->nTiles) {
                         gPanoState->unk26 = gPanoState->nTiles;
                     }
                     out += 0x200;
-                    D_800CCD70.y += D_800CCD70.h;
-                    if (D_800CCD70.y >= lim) {
-                        D_800CCD70.y = D_8005B394;
-                        D_800CCD70.x += D_800CCD70.w;
-                        if (D_800CCD70.x >= (s16)(D_8005B390 + 0xC0)) {
-                            D_800CCD70.x = D_8005B390;
+                    gPanoStripRect.y += gPanoStripRect.h;
+                    if (gPanoStripRect.y >= lim) {
+                        gPanoStripRect.y = gPanoVramY;
+                        gPanoStripRect.x += gPanoStripRect.w;
+                        if (gPanoStripRect.x >= (s16)(gPanoVramX + 0xC0)) {
+                            gPanoStripRect.x = gPanoVramX;
                         }
-                        lim = PANO_COL(D_800CCD70.x);
+                        lim = PANO_COL(gPanoStripRect.x);
                     }
                 }
-                gPanoState->hiX = D_800CCD70.x;
+                gPanoState->hiX = gPanoStripRect.x;
                 gPanoState->unk20 = 0;
-                gPanoState->hiY = D_800CCD70.y;
+                gPanoState->hiY = gPanoStripRect.y;
             }
             gPanoState->ringHi = i;
             i++;
@@ -147,8 +147,8 @@ s32 func_800657A8(void) {
         for (; n != -1; n--) {
             k = gPanoState->count[i];
             if (k != 0) {
-                D_800CCD70.x = gPanoState->loX;
-                D_800CCD70.y = gPanoState->loY;
+                gPanoStripRect.x = gPanoState->loX;
+                gPanoStripRect.y = gPanoState->loY;
                 sh = 0;
                 bits = gPanoState->bits + i * 2 + 9;
                 out = (u8*)gPanoState->out + gPanoState->acc[i] + (k - 1) * 0x200;
@@ -192,15 +192,15 @@ s32 func_800657A8(void) {
                                 }
                             } while (sum < k);
                         }
-                        gPanoState->hiY -= sum * D_800CCD70.h;
-                        if (gPanoState->hiY < D_8005B394) {
+                        gPanoState->hiY -= sum * gPanoStripRect.h;
+                        if (gPanoState->hiY < gPanoVramY) {
                             do {
-                                gPanoState->hiX -= D_800CCD70.w;
-                                if (gPanoState->hiX < (s16)D_8005B390) {
-                                    gPanoState->hiX = D_8005B390 - (D_800CCD70.w - 0xC0);
+                                gPanoState->hiX -= gPanoStripRect.w;
+                                if (gPanoState->hiX < (s16)gPanoVramX) {
+                                    gPanoState->hiX = gPanoVramX - (gPanoStripRect.w - 0xC0);
                                 }
-                                gPanoState->hiY = gPanoState->hiY + PANO_COL(gPanoState->hiX) - D_8005B394;
-                            } while (gPanoState->hiY < D_8005B394);
+                                gPanoState->hiY = gPanoState->hiY + PANO_COL(gPanoState->hiX) - gPanoVramY;
+                            } while (gPanoState->hiY < gPanoVramY);
                         }
                         gPanoState->unk2E -= sum;
                         if (gPanoState->unk2E < 0) {
@@ -218,24 +218,24 @@ s32 func_800657A8(void) {
                         func_800102A4(out, hdr);
                         hdr -= 8;
                     }
-                    LoadImage(&D_800CCD70, (u32*)out);
-                    D_800CCD70.y -= D_800CCD70.h;
+                    LoadImage(&gPanoStripRect, (u32*)out);
+                    gPanoStripRect.y -= gPanoStripRect.h;
                     out -= 0x200;
-                    if (D_800CCD70.y < D_8005B394) {
-                        D_800CCD70.x -= D_800CCD70.w;
-                        if (D_800CCD70.x < (s16)D_8005B390) {
-                            D_800CCD70.x = D_8005B390 - (D_800CCD70.w - 0xC0);
+                    if (gPanoStripRect.y < gPanoVramY) {
+                        gPanoStripRect.x -= gPanoStripRect.w;
+                        if (gPanoStripRect.x < (s16)gPanoVramX) {
+                            gPanoStripRect.x = gPanoVramX - (gPanoStripRect.w - 0xC0);
                             gPanoState->unk26 = gPanoState->nTiles;
                         }
-                        D_800CCD70.y = PANO_COL(D_800CCD70.x) - D_800CCD70.h;
+                        gPanoStripRect.y = PANO_COL(gPanoStripRect.x) - gPanoStripRect.h;
                     }
                     if (--gPanoState->unk24 < 0) {
                         gPanoState->unk24 = gPanoState->nTiles - 1;
                     }
                 }
                 gPanoState->unk20 = 0;
-                gPanoState->loX = D_800CCD70.x;
-                gPanoState->loY = D_800CCD70.y;
+                gPanoState->loX = gPanoStripRect.x;
+                gPanoState->loY = gPanoStripRect.y;
             }
             if (gPanoState->unk26 > gPanoState->nTiles) {
                 gPanoState->unk26 = gPanoState->nTiles;
@@ -253,7 +253,7 @@ s32 func_800657A8(void) {
         }
     }
     while (DrawSync(1) != 0) {
-        func_800662B4();
+        Pano_UploadStub();
     }
     func_800662BC();
     return 0;

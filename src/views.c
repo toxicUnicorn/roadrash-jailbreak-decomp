@@ -16,15 +16,15 @@ extern volatile s32 gTicks; // lower 16 bits of the tick counter / молодш�
 extern volatile s32 gTicksHi; // gTicks overflow / переповнення gTicks
 
 SplitLayout* P32 gCurLayout; // current layout / поточна розкладка
-s32 D_8005B458;
-s32 D_8005AD8C;
+s32 gLastTickTime;
+s32 gTickFrames;
 volatile s32 gLoadBarMode;
 volatile s32 gLoadBarFast;
 volatile s32 gLoadBarPos;
 volatile s32 gLoadBarBase;
-volatile s32 D_8005B464; // counter 0..3 that LoadBar_Draw increments each time the bar wraps to the start / лічильник 0..3, що його збільшує LoadBar_Draw щоразу, коли смуга повертається на початок
-volatile s32 D_8005B46C; // VSync counter / лічильник VSync
-Unk5B470* P32 gDisp;
+volatile s32 gLoadBarWraps; // counter 0..3 that LoadBar_Draw increments each time the bar wraps to the start / лічильник 0..3, що його збільшує LoadBar_Draw щоразу, коли смуга повертається на початок
+volatile s32 gVSyncCount; // VSync counter / лічильник VSync
+DispState* P32 gDisp;
 
 // Reads the screen layouts from Views.vi
 // Читає розкладки екрана з Views.vi
@@ -32,7 +32,7 @@ void Views_Load(void) {
     char path[0x400];
     s32 fd;
 
-    sprintf(path, "%sViews.vi", D_80052464);
+    sprintf(path, "%sViews.vi", gPathGlobals);
     fd = File_OpenOnDevice(path, gFileDevice);
     if (fd < 0) {
         printf("Cannot open %s for reading\n", path);
@@ -42,23 +42,31 @@ void Views_Load(void) {
     }
 }
 
+// Chooses split-screen layout i
+// Вибирає розкладку поділеного екрана i
 void Views_SetCur(s32 i) {
     gViews.cur = i;
 }
 
+// Chooses split-screen layout i and makes it current at once
+// Вибирає розкладку поділеного екрана i й одразу робить її поточною
 void Views_Select(s32 i) {
     gViews.cur = i;
     gCurLayout = &gViews.layouts[i];
 }
 
-void func_8001B6A8(void) {
-    D_8005B458 = 0;
-    D_8005AD8C = 0;
-    gGameState->unkC = 0;
+// Zeroes the frame clock
+// Обнуляє лічильники кадрів
+void Frame_ResetClock(void) {
+    gLastTickTime = 0;
+    gTickFrames = 0;
+    gGameState->time = 0;
     gGameState->frame = 0;
 }
 
-void func_8001B6C4(s32 x, s32 y, s32 w, s32 h) {
+// Fills a rectangle of VRAM with black
+// Заливає прямокутник VRAM чорним
+void Vram_ClearRect(s32 x, s32 y, s32 w, s32 h) {
     Rect16 r;
 
     r.x = x;
@@ -74,28 +82,28 @@ DISPENV* PutDispEnv(DISPENV* env);
 void EngineSnd_VSyncUpdate(void);
 void Pad_Poll(void);
 void LoadBar_Draw(void);
-extern s32 D_8005B588; // 1 — a frame is ready for the first DrawOTag / 1 — є готовий кадр для першого DrawOTag
-extern u32* P32 D_8005B59C;
+extern s32 gFrameShown; // 1 — a frame is ready for the first DrawOTag / 1 — є готовий кадр для першого DrawOTag
+extern u32* P32 gSkyOt;
 
 // VSync handler: counts frames, swaps the buffers after drawing finishes
 // Обробник VSync: рахує кадри, після завершення малювання перемикає буфери
 void Frame_VSyncCb(void) {
-    D_8005B46C++;
-    gGameState->unkC += 5;
-    gGameState->unk64++;
-    if (!gDisp->unk4 && DrawSync(1) == 0) {
+    gVSyncCount++;
+    gGameState->time += 5;
+    gGameState->loadTicks++;
+    if (!gDisp->flipped && DrawSync(1) == 0) {
         PutDrawEnv(&gDisp->buf[gDisp->drawIdx].draw);
         PutDispEnv(&gDisp->buf[gDisp->dispIdx].disp);
         gDisp->drawIdx = 1 - gDisp->drawIdx;
         gDisp->dispIdx = 1 - gDisp->dispIdx;
-        gDisp->unk4 = 1;
-        if (D_8005B588 == 1) {
-            D_8005B588 = 2;
-            DrawOTag(D_8005B59C + 4);
+        gDisp->flipped = 1;
+        if (gFrameShown == 1) {
+            gFrameShown = 2;
+            DrawOTag(gSkyOt + 4);
         }
     }
     EngineSnd_VSyncUpdate();
-    if (gGameState->unk64 & 1) {
+    if (gGameState->loadTicks & 1) {
         Pad_Poll();
     }
     if (gLoadBarMode != 0) {
@@ -111,6 +119,8 @@ static u16 gLoadTxt[140 * 20]; // pixels of LOADTXT.TIM (LoadBar_LoadText) / п�
 static s32 gLoadTxtOk;         // gLoadTxt is loaded / gLoadTxt завантажено
 #endif
 
+// Runs the loading bar quickly to its end and removes it
+// Швидко доводить смугу завантаження до кінця й прибирає її
 void LoadBar_Finish(void) {
     s32 n;
 
@@ -220,12 +230,12 @@ void LoadBar_Draw(void) {
         b.w = 136;
         b.h = 5;
     }
-    if (gLoadBarFast == 0 && gGameState->unk64 % 10 != 0) {
+    if (gLoadBarFast == 0 && gGameState->loadTicks % 10 != 0) {
         return;
     }
     if (gLoadBarFast == 0 && gLoadBarPos >= gLoadBarBase + b.w) {
         gLoadBarPos = gLoadBarBase;
-        D_8005B464 = (D_8005B464 + 1) & 3;
+        gLoadBarWraps = (gLoadBarWraps + 1) & 3;
     } else {
         gLoadBarPos += 1 + (-gLoadBarFast & 8); // +9 in fast mode (gLoadBarFast — 0 or 1) / +9 у швидкому режимі (gLoadBarFast — 0 або 1)
     }
@@ -317,6 +327,8 @@ void LoadBar_LoadText(void) {
     }
 }
 
+// Puts the «loading» picture into both frame buffers
+// Кладе картинку «завантаження» в обидва буфери кадру
 void LoadBar_LoadPreload(void) {
     Rect16 r;
     TIM_IMAGE img;
@@ -371,7 +383,7 @@ void LoadBar_Init(s32 mode) {
 #endif
         MoveImage(&r, draw.clip.x + 122, draw.clip.y + 160);
     }
-    D_8005B464 = 0;
+    gLoadBarWraps = 0;
 #ifdef PC_PORT
     {
         gLoadBarStart = PortClock_Seconds();
@@ -387,18 +399,22 @@ void LoadBar_Init(s32 mode) {
     gLoadBarFast = 0;
 }
 
-void func_8001BDB0(void) {
+// Installs the frame VSync handler
+// Встановлює обробник VSync для кадрів
+void Frame_InstallVSync(void) {
     EnterCriticalSection();
     VSync_Install();
     VSync_SetCb(Frame_VSyncCb);
     ExitCriticalSection();
 }
 
-void func_8001BDEC(void) {
-    gDisp->primNext = (u8*)PHYS_ADDR(gDisp->unkF0);
+// Starts the primitive buffer over
+// Починає буфер примітивів спочатку
+void PrimBuf_Rewind(void) {
+    gDisp->primNext = (u8*)PHYS_ADDR(gDisp->primBase);
 }
 
-extern Unk5B470 D_800D6CB8;
+extern DispState gDispState;
 
 // Sets up two w×h frame buffers (one above the other in VRAM); on screen — from row y
 // Налаштовує два буфери кадру w×h (один над одним у VRAM); на екрані — з рядка y
@@ -411,10 +427,10 @@ void Disp_SetupBuffers(s32 unused, s32 y, s32 w, s32 h) {
 
     DrawSync(0);
     VSync(0);
-    gDisp = &D_800D6CB8;
-    D_800D6CB8.w = w;
-    D_800D6CB8.h = h;
-    b = D_800D6CB8.buf;
+    gDisp = &gDispState;
+    gDispState.w = w;
+    gDispState.h = h;
+    b = gDispState.buf;
     for (vy = 0, i = 0, one = 1; i < 2; i++, b++, vy += 256) {
         d = &b->disp;
         SetDefDrawEnv(&b->draw, 0, vy, gDisp->w, gDisp->h);
@@ -430,6 +446,8 @@ void Disp_SetupBuffers(s32 unused, s32 y, s32 w, s32 h) {
     }
 }
 
+// Background colour of both frame buffers; isbg — whether to clear with it
+// Колір тла обох буферів кадру; isbg — чи очищати ним
 void Disp_SetBgColor(s32 isbg, u8 r, u8 g, u8 b) {
     DispBuf* d;
     s32 i;
@@ -456,35 +474,35 @@ void Views_Reload(void) {
     gCurLayout = &gViews.layouts[gViews.cur];
 }
 
-extern s16 D_8005AD84[]; // primitive buffer size (in 60-byte blocks) by the number of players / розмір буфера примітивів (у 60-байтових блоках) за кількістю гравців
+extern s16 gPrimBlocks[]; // primitive buffer size (in 60-byte blocks) by the number of players / розмір буфера примітивів (у 60-байтових блоках) за кількістю гравців
 void ResetGraph(s32);
 void SetGraphDebug(s32);
 void SetDispMask(s32);
 
-// Initial display setup: the state of D_800D6CB8 as gDisp, graphics and 384×240 frame buffers, a primitive buffer of
-// D_8005AD84[players - 1] blocks of 60 bytes (both gPrimFrameStart entries — from its start, the gPrimLast/gPrimEnd
+// Initial display setup: the state of gDispState as gDisp, graphics and 384×240 frame buffers, a primitive buffer of
+// gPrimBlocks[players - 1] blocks of 60 bytes (both gPrimFrameStart entries — from its start, the gPrimLast/gPrimEnd
 // limit — the last block)
-// Початкове налаштування відображення: стан D_800D6CB8 як gDisp, графіка й буфери кадру 384×240, буфер примітивів на
-// D_8005AD84[гравців - 1] блоків по 60 байт (обидва записи gPrimFrameStart — з його початку, межа gPrimLast/gPrimEnd —
+// Початкове налаштування відображення: стан gDispState як gDisp, графіка й буфери кадру 384×240, буфер примітивів на
+// gPrimBlocks[гравців - 1] блоків по 60 байт (обидва записи gPrimFrameStart — з його початку, межа gPrimLast/gPrimEnd —
 // останній блок)
 void Disp_Init(void) {
     u8* p;
 
-    gDisp = &D_800D6CB8;
-    gDisp->unkF0 = 0;
-    D_8005B46C = 0;
+    gDisp = &gDispState;
+    gDisp->primBase = 0;
+    gVSyncCount = 0;
     ResetGraph(0);
-    func_8001B6C4(0, 0, 0x400, 0x200);
+    Vram_ClearRect(0, 0, 0x400, 0x200);
     gDisp->dispIdx = 0;
     gDisp->drawIdx = 1;
     gDisp->unk7 = 0;
-    gDisp->unk4 = 1;
-    gDisp->primNext = (u8*)PHYS_ADDR(gDisp->unkF0);
+    gDisp->flipped = 1;
+    gDisp->primNext = (u8*)PHYS_ADDR(gDisp->primBase);
     Disp_SetupBuffers(0, 0, 0x180, 0xF0);
     SetGraphDebug(0);
     gDisp->unk0 = 0;
     SetDispMask(1);
-    func_8001BDEC();
+    PrimBuf_Rewind();
     DrawSync(0);
 #ifdef PC_PORT
     // the port's bigger buffer (Port_PrimBuffer) for the draw distance / більший буфер порту (Port_PrimBuffer) для
@@ -494,33 +512,35 @@ void Disp_Init(void) {
 
         p = Port_PrimBuffer(&n);
         if (p == NULL) {
-            n = D_8005AD84[gGameState->numPlayers - 1];
+            n = gPrimBlocks[gGameState->numPlayers - 1];
             p = Mem_Alloc(n * 60, 0);
         }
-        gDisp->unkF0 = (u32)p;
+        gDisp->primBase = (u32)p;
         p += n * 60 - 60;
     }
 #else
-    p = Mem_Alloc(D_8005AD84[gGameState->numPlayers - 1] * 60, 0);
-    gDisp->unkF0 = (u32)p;
-    p += D_8005AD84[gGameState->numPlayers - 1] * 60 - 60;
+    p = Mem_Alloc(gPrimBlocks[gGameState->numPlayers - 1] * 60, 0);
+    gDisp->primBase = (u32)p;
+    p += gPrimBlocks[gGameState->numPlayers - 1] * 60 - 60;
 #endif
     gPrimLast = (u8*)PHYS_ADDR((u32)p);
-    gPrimFrameStart[0] = (u8*)PHYS_ADDR(gDisp->unkF0);
-    gDisp->primNext = gPrimFrameStart[1] = (u8*)PHYS_ADDR(gDisp->unkF0);
+    gPrimFrameStart[0] = (u8*)PHYS_ADDR(gDisp->primBase);
+    gDisp->primNext = gPrimFrameStart[1] = (u8*)PHYS_ADDR(gDisp->primBase);
     gPrimEnd = gPrimLast;
 }
 
-void func_8001C178(void) {
-    if (gDisp->unkF0 != 0) {
+// Frees the primitive buffer
+// Звільняє буфер примітивів
+void PrimBuf_Free(void) {
+    if (gDisp->primBase != 0) {
 #ifdef PC_PORT
         unsigned n;
 
-        if ((void*)gDisp->unkF0 != Port_PrimBuffer(&n)) { // the port's buffer is not from the heap / буфер порту не з купи
-            Mem_Free((void*)gDisp->unkF0);
+        if ((void*)gDisp->primBase != Port_PrimBuffer(&n)) { // the port's buffer is not from the heap / буфер порту не з купи
+            Mem_Free((void*)gDisp->primBase);
         }
 #else
-        Mem_Free((void*)gDisp->unkF0);
+        Mem_Free((void*)gDisp->primBase);
 #endif
     }
 }
@@ -531,28 +551,30 @@ void Ot_Alloc(void) {
     s32 i;
 
     for (i = 0; i < 4; i++) {
-        D_800D75C0[i] = 0;
-        D_800D75D0[i].unk0 = 0;
+        gFrameShownAt[i] = 0;
+        gSunPixels[i].unk0 = 0;
     }
     if (gGameState->numPlayers == 1) {
-        gDisp->unkF4 = 2;
+        gDisp->numOts = 2;
     } else {
-        gDisp->unkF4 = 4;
+        gDisp->numOts = 4;
     }
-    for (i = 0; i < gDisp->unkF4; i++) {
-        gDisp->unkF8[i] = Mem_Alloc(0x1450, 0);
+    for (i = 0; i < gDisp->numOts; i++) {
+        gDisp->ots[i] = Mem_Alloc(0x1450, 0);
     }
-    gDisp->ot = gDisp->unkF8[0];
-    D_8005AE00 = 0;
+    gDisp->ot = gDisp->ots[0];
+    gPrimFrame = 0;
     ClearOTagR(gDisp->ot, 0x514);
 }
 
-void func_8001C298(void) {
+// Frees the buffers listed in gDisp->ots
+// Звільняє буфери зі списку gDisp->ots
+void Disp_FreeBufs(void) {
     s32 i;
 
-    for (i = 0; i < gDisp->unkF4; i++) {
-        if (gDisp->unkF8[i] != NULL) {
-            Mem_Free(gDisp->unkF8[i]);
+    for (i = 0; i < gDisp->numOts; i++) {
+        if (gDisp->ots[i] != NULL) {
+            Mem_Free(gDisp->ots[i]);
         }
     }
 }
@@ -577,12 +599,16 @@ void Prim_AddDrArea(s32 x, s32 y, s32 w, s32 h, s32 unused4, s32 unused5, u32* o
     ((PTag*)ot)->addr = (u32)p;
 }
 
+// The new frame waits for VSync to be shown
+// Новий кадр чекає на VSync, щоб його показали
 void Frame_ClearFlip(void) {
-    gDisp->unk4 = 0;
+    gDisp->flipped = 0;
 }
 
+// Waits until VSync has shown the frame
+// Чекає, доки VSync покаже кадр
 void Frame_WaitFlip(void) {
-    while (gDisp->unk4 == 0) {
+    while (gDisp->flipped == 0) {
         PORT_IDLE();
     }
 }
@@ -590,26 +616,32 @@ void Frame_WaitFlip(void) {
 // Once per frame: counts how many frames have passed since the previous call
 // Раз на кадр: рахує, скільки кадрів минуло від попереднього виклику
 void Frame_Tick(void) {
-    s32 t = gGameState->unkC;
+    s32 t = gGameState->time;
 
-    if (++D_8005AD8C == 60) {
-        D_8005AD8C = 0;
-        gGameState->unk64 = 0;
+    if (++gTickFrames == 60) {
+        gTickFrames = 0;
+        gGameState->loadTicks = 0;
     }
-    gGameState->unk20 = (u8)(gGameState->mode - 3) < 2 ? 0 : t - D_8005B458;
-    D_8005B458 = t;
+    gGameState->tickTime = (u8)(gGameState->mode - 3) < 2 ? 0 : t - gLastTickTime;
+    gLastTickTime = t;
 }
 
+// Number of the split-screen layout
+// Номер розкладки поділеного екрана
 s32 Views_GetCur(void) {
     return gViews.cur;
 }
 
+// Gives controller p button layout i
+// Дає контролерові p розкладку кнопок i
 void Pad_SetLayout(PadCtl* p, s32 i) {
     p->layout = gPadLayouts[i];
     p->layoutId = i + 1;
 }
 
 
+// Resets the state of all four controllers
+// Скидає стан усіх чотирьох контролерів
 void Pad_Init(void) {
     s32 i;
     s32 v;
@@ -628,27 +660,29 @@ void Pad_Init(void) {
     ExitCriticalSection();
 }
 
-void func_8001C590(void) {
+// Starts polling the controllers and resets their state
+// Запускає опитування контролерів і скидає їхній стан
+void Pad_Start(void) {
     s32 i;
 
-    PadInitDirect((u8*)D_800D70E0, (u8*)D_800D70E0 + 0x24);
+    PadInitDirect((u8*)gPadBufs, (u8*)gPadBufs + 0x24);
     for (i = 3; i >= 0; i--) {
-        D_800D7428[i].unk0 = i;
+        gPadActuators[i].port = i;
     }
-    D_800D7428[1].unk8 = 1;
-    D_800D7428[0].unk8 = 1;
+    gPadActuators[1].enabled = 1;
+    gPadActuators[0].enabled = 1;
     PadStartCom();
     Pad_Init();
 }
 
-extern s32 D_8005B478;
+extern s32 gPadMissing;
 extern u32 gPadKeyMasks[PADK_NUM]; // button masks (the 16th — 0x400, R3, not polled) / маски кнопок (16-та — 0x400, R3, не опитується)
 void Pad_UpdateVibration(s32 i, s32 b);
 
-// Polls the controllers: moves the responses from D_800D70E0 (via multitap — 8 bytes each from offset 2)
+// Polls the controllers: moves the responses from gPadBufs (via multitap — 8 bytes each from offset 2)
 // into gPadsLive, switches the layout when the type changes, counts presses and repeats of 15 buttons
 // (for analog — also 4 extreme axis positions). gGameState->monkey[i - 2] — the flag of controllers 2 and 3
-// Опитує контролери: переносить відповіді з D_800D70E0 (через мультитап — по 8 байтів із зсуву 2)
+// Опитує контролери: переносить відповіді з gPadBufs (через мультитап — по 8 байтів із зсуву 2)
 // у gPadsLive, міняє розкладку, коли змінюється тип, рахує натискання й повтори 15 кнопок
 // (для аналогового — ще 4 крайні положення осей). gGameState->monkey[i - 2] — прапорець контролерів 2 і 3
 void Pad_Poll(void) {
@@ -669,30 +703,30 @@ void Pad_Poll(void) {
     s32 t;
     s32 old;
 
-    D_8005B478 = 0;
-    tap = (D_800D70E0[1] >> 4) == 8;
+    gPadMissing = 0;
+    tap = (gPadBufs[1] >> 4) == 8;
     n = gGameState->numPads;
     if (!tap && n >= 3) {
-        if (D_8005B220 == 0) {
-            D_8005B478 = 1;
+        if (gDemoMode == 0) {
+            gPadMissing = 1;
         }
         n = 2;
     }
     for (i = 0; i < n; i++, p++) {
         p->analog = 0;
-        p->time = gGameState->unkC;
+        p->time = gGameState->time;
         if (tap) {
             for (k = 0; k < 8; k++) {
-                buf[k] = D_800D70E0[k + (i * 4 + 1) * 2];
+                buf[k] = gPadBufs[k + (i * 4 + 1) * 2];
             }
             raw = buf;
         } else {
-            raw = &D_800D70E0[i * 0x24];
+            raw = &gPadBufs[i * 0x24];
         }
         p->buttons = ~*(u32*)raw;
         if ((p->buttons & 0xFF) == 0) {
-            if (D_8005B220 == 0 && (i < 2 || gGameState->monkey[i - 2] == 1)) {
-                D_8005B478 = 1;
+            if (gDemoMode == 0 && (i < 2 || gGameState->monkey[i - 2] == 1)) {
+                gPadMissing = 1;
             }
             p->noPad = 1;
             p->buttons = 0;
@@ -838,19 +872,19 @@ s32 Pad_AnalogCurve(s32 x, u16* tbl) {
 typedef struct {
     /* 0x0 */ s32 x;
     /* 0x4 */ s32 y;
-} Unk540;
+} AnalogAxes;
 
-extern s32 D_800D6DD0[4]; // frames without throttle (idle vibration) / кадрів без газу (вібрація холостого ходу)
-extern Unk540 D_800CE540[4]; // player's analog axes (Pad_AnalogCurve) / аналогові осі гравця (Pad_AnalogCurve)
-extern s32 D_8005AF50;
-extern s32 D_8005AD90;
-extern s32 D_8005B478;
-extern s32 D_8005AD18[];
-extern u16 D_800541D4[][4];
-s32 func_800C2218(PadCtl* p, Racer* r, s32 k);
-void func_800C2348(PadCtl* p, Racer* r);
+extern s32 gPadIdleVibration[4]; // frames without throttle (idle vibration) / кадрів без газу (вібрація холостого ходу)
+extern AnalogAxes gAnalogAxes[4]; // player's analog axes (Pad_AnalogCurve) / аналогові осі гравця (Pad_AnalogCurve)
+extern s32 gResultsExit;
+extern s32 gPausedPlayer;
+extern s32 gPadMissing;
+extern s32 gHudChanged[];
+extern u16 gAnimDefs[][4];
+s32 Player_CycleWeapon(PadCtl* p, Racer* r, s32 k);
+void Player_ReadAttack(PadCtl* p, Racer* r);
 void Anim_StepEvents(PadCtl* p, Racer* r);
-void func_8008A998(u8* r, u32 k);
+void Camera_SetView(Player* r, u32 k);
 
 // Whether button k (mapped through p->layout) is held; in layout 2, while it is held, Down forces 0 and Up forces 1
 // Чи утримується кнопка k (за розкладкою p->layout); у розкладці 2, поки її утримують, Down дає 0, а Up — 1
@@ -870,13 +904,17 @@ static inline s32 Pad_Held(PadCtl* p, s32 k) {
 }
 
 // Once per frame: takes the controller state, switches the game mode (pause, quit) and converts
-// each player's buttons into the racer flags (unk230), the model flags (unk228) and vibration
+// each player's buttons into the racer flags (input), the model flags (unk228) and vibration
 // Раз на кадр: забирає стан контролерів, перемикає режим гри (пауза, вихід) і переводить
-// кнопки кожного гравця в прапорці гонщика (unk230), моделі (unk228) і вібрацію
+// кнопки кожного гравця в прапорці гонщика (input), моделі (unk228) і вібрацію
 #ifdef PC_PORT
 u8 gPortAnalogSteer[4]; // port.h
 static u8 sPortNitro[4]; // MODERN: a nitro asked for, bit 4 not yet taken / MODERN: нітро запитано, біт 4 ще не забрано
 #endif
+// Controllers for the frame: copies their state, handles pause and the frame time, then for each racer under control
+// sets the request bits (input; on foot, unk228 of the model), reads attacks, the horn, the view and sets vibration
+// Контролери за кадр: копіює їхній стан, обробляє паузу й час кадру, тоді для кожного керованого гонщика ставить біти
+// запитів (input; пішки — unk228 моделі), читає атаки, сигнал, вигляд і задає вібрацію
 void Pad_Frame(void) {
     PadCtl* p;
     Racer* r;
@@ -896,7 +934,7 @@ void Pad_Frame(void) {
     s32 a;
     s32 c;
     s32 w;
-    s32 spd; // |unk2A4| / unk22C->unkCC (16.16)
+    s32 spd; // |slideAngle| / spec->unkCC (16.16)
     s32 lvl; // vibration strength / сила вібрації
     s32 run; // vibration from the speed / вібрація від швидкості
     u32 id;
@@ -932,7 +970,7 @@ void Pad_Frame(void) {
         ExitCriticalSection();
         return;
     }
-    if (gGameState->mode == 1 && D_8005B478 != 0) {
+    if (gGameState->mode == 1 && gPadMissing != 0) {
         gGameState->mode = 3;
         changed = 1;
     } else {
@@ -946,20 +984,20 @@ void Pad_Frame(void) {
                 if ((*(u32*)gGameState & 0xFF0000FF) == 1) {
                     gGameState->mode = 3;
                     changed = 1;
-                    D_8005AD90 = i;
+                    gPausedPlayer = i;
                 } else if (gGameState->mode == 6) {
-                    D_8005AF50 = 1;
+                    gResultsExit = 1;
                 }
             }
         }
     }
-    if (gGameState->unk3 != 0) {
+    if (gGameState->warmUp != 0) {
         gGameState->mode = 1;
         changed = 1;
     }
     if (gGameState->mode == 1) {
         if (changed) {
-            if (gGameState->unk2 != 0) {
+            if (gGameState->pauseRequest != 0) {
                 gGameState->dt = 15;
                 gGameState->dtRaw = 15;
             } else {
@@ -967,14 +1005,14 @@ void Pad_Frame(void) {
                 gGameState->dtRaw = 0;
             }
         } else {
-            gGameState->dtRaw = gGameState->unkC - gGameState->unk14;
+            gGameState->dtRaw = gGameState->time - gGameState->prevTime;
         }
     } else {
         gGameState->dt = 0;
         gGameState->dtRaw = 0;
     }
-    gGameState->unk14 = gGameState->unkC;
-    if (D_8005B220 != 0) {
+    gGameState->prevTime = gGameState->time;
+    if (gDemoMode != 0) {
         if (gPads[0].buttons != 0 || gPads[1].buttons != 0 || gPads[2].buttons != 0 ||
             gPads[3].buttons != 0) {
             gGameState->mode = 2;
@@ -986,7 +1024,7 @@ void Pad_Frame(void) {
         Sfx_Pause(gGameState->mode == 3);
     }
     n = gGameState->numPads;
-    if ((D_800D70E0[1] >> 4) != 8 && n > 2) {
+    if ((gPadBufs[1] >> 4) != 8 && n > 2) {
         n = 2;
     }
     for (i = 0; i < n; i++) {
@@ -995,32 +1033,32 @@ void Pad_Frame(void) {
         case 0:
             pl = &gPlayers[0];
             r = gPlayer1Racer;
-            on = !(gPlayer1Racer->unk230 & 0x8000000);
+            on = !(gPlayer1Racer->input & 0x8000000);
             break;
         case 1:
             if (gPlayer2Racer != NULL) {
                 r = gPlayer2Racer;
                 pl = &gPlayers[1];
-                on = !(gPlayer2Racer->unk230 & 0x8000000);
+                on = !(gPlayer2Racer->input & 0x8000000);
             } else {
                 pl = NULL;
-                on = !(gPlayer1Racer->unk230 & 0x8000000);
-                r = gPlayer1Racer->unk358;
+                on = !(gPlayer1Racer->input & 0x8000000);
+                r = gPlayer1Racer->partner;
             }
             break;
         case 2:
             pl = NULL;
-            r = gPlayer1Racer->unk358;
+            r = gPlayer1Racer->partner;
             on = 0;
-            if (!(gPlayer1Racer->unk230 & 0x8000000)) {
+            if (!(gPlayer1Racer->input & 0x8000000)) {
                 on = gGameState->monkey[0] == 1;
             }
             break;
         default:
             pl = NULL;
-            r = gPlayer2Racer->unk358;
+            r = gPlayer2Racer->partner;
             on = 0;
-            if (!(gPlayer2Racer->unk230 & 0x8000000)) {
+            if (!(gPlayer2Racer->input & 0x8000000)) {
                 on = gGameState->monkey[1] == 1;
             }
             break;
@@ -1032,8 +1070,8 @@ void Pad_Frame(void) {
             PadCtl* pad = p;
 
             if (pad->analog) {
-                D_800CE540[i].x = Pad_AnalogCurve(pad->axis[1], gEnvTuning.curveX);
-                D_800CE540[i].y = Pad_AnalogCurve(pad->axis[2], gEnvTuning.curveY);
+                gAnalogAxes[i].x = Pad_AnalogCurve(pad->axis[1], gEnvTuning.curveX);
+                gAnalogAxes[i].y = Pad_AnalogCurve(pad->axis[2], gEnvTuning.curveY);
             }
 #ifdef PC_PORT
             // MODERN (port/src/input_pc.c): the left stick steers and the triggers drive as an analog pad's do (y — the
@@ -1044,13 +1082,13 @@ void Pad_Frame(void) {
                 int steer, pedal;
                 if (Port_PadAnalog(i, &steer, &pedal)) {
                     gPortAnalogSteer[i] = 1;
-                    D_800CE540[i].x = Pad_AnalogCurve(pedal, gEnvTuning.curveX);
-                    D_800CE540[i].y = Pad_AnalogCurve(steer, gEnvTuning.curveY);
+                    gAnalogAxes[i].x = Pad_AnalogCurve(pedal, gEnvTuning.curveX);
+                    gAnalogAxes[i].y = Pad_AnalogCurve(steer, gEnvTuning.curveY);
                 }
             }
 #endif
             m = r->model;
-            if (m->unk140 != 0) {
+            if (m->active != 0) {
                 if (m->u25C.animClass < 2) {
                     clr = 0;
                     set = 0;
@@ -1076,14 +1114,14 @@ void Pad_Frame(void) {
                         }
                     } else {
                         c = pad->ent[pad->layout[3]].timer > 0;
-                        hb = r->unk230 >> 1;
+                        hb = r->input >> 1;
                         hb &= 1;
                         if (!hb) {
                             set = -c & 3;
                         }
                         clr = ~-c & 2;
                         c = pad->ent[pad->layout[4]].timer > 0;
-                        hb = r->unk230 >> 6;
+                        hb = r->input >> 6;
                         hb &= 1;
                         if (!hb) {
                             set |= -c & 0x60;
@@ -1092,7 +1130,7 @@ void Pad_Frame(void) {
                             clr |= 0x40;
                         }
                         c = Pad_Held(pad, 5);
-                        hb = r->unk230 >> 8;
+                        hb = r->input >> 8;
                         hb &= 1;
                         bits = 0;
                         if (!hb) {
@@ -1105,7 +1143,7 @@ void Pad_Frame(void) {
                         }
                         clr |= ~-c & 0x100;
                         c = Pad_Held(pad, 6);
-                        hb = r->unk230 >> 9;
+                        hb = r->input >> 9;
                         hb &= 1;
                         bits = 0;
                         if (!hb) {
@@ -1132,7 +1170,7 @@ void Pad_Frame(void) {
                         // нітро, як Down із другим натисканням газу (біт 4). Біт 8 від Down тримається, поки A
                         // утримується і поки код гонки не забрав біт 4, інакше пізній біт 4 сам дав би віллі
                         if (Port_ControlsGet() == CONTROLS_MODERN) {
-                            if (!(r->unk230 & 4)) {
+                            if (!(r->input & 4)) {
                                 sPortNitro[i] = 0;
                             }
                             if (pad->ent[PADK_L3].pressed > 0 && r->nitros > 0 && pad->ent[pad->layout[3]].timer > 0) {
@@ -1165,53 +1203,53 @@ void Pad_Frame(void) {
                     if (!c) {
                         clr |= 8;
                     }
-                    r->unk230 = (r->unk230 & ~clr) | set;
+                    r->input = (r->input & ~clr) | set;
                     if ((r->hits + r->numHits - 1)->type != 0x10) {
-                        func_800C2348(pad, r);
+                        Player_ReadAttack(pad, r);
                     } else {
                         Anim_StepEvents(pad, r);
                     }
-                    if (r->model->anim != 0 && !(r->unk43C->unk0 & 0x40)) {
+                    if (r->model->anim != 0 && !(r->slot->flags & 0x40)) {
                         if (r->listNext == 0) {
-                            id = r->unk358->unkAC;
+                            id = r->partner->id;
                         } else {
-                            id = r->unkAC;
+                            id = r->id;
                         }
-                        D_8005AD18[id] |= func_800C2218(pad, r, -1);
+                        gHudChanged[id] |= Player_CycleWeapon(pad, r, -1);
                     }
                     j = 0;
                     if (gGameState->numPlayers > 1) {
                         j = i != 0;
                     }
-                    if ((gGameState->raceMode & 1) && gGameState->unk48[j] > 0x11 && pad->ent[PADK_DOWN].timer > 0 &&
+                    if ((gGameState->raceMode & 1) && gGameState->playerBike[j] > 0x11 && pad->ent[PADK_DOWN].timer > 0 &&
                         pad->ent[PADK_TRIANGLE].pressed != 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
-                        func_80018260();
-                        if (r->model->anim != 0 && !(r->unk43C->unk0 & 0x40)) {
+                        Music_CycleVolume();
+                        if (r->model->anim != 0 && !(r->slot->flags & 0x40)) {
                             if (r->listNext == 0) {
-                                id = r->unk358->unkAC;
+                                id = r->partner->id;
                             } else {
-                                id = r->unkAC;
+                                id = r->id;
                             }
-                            D_8005AD18[id] |= func_800C2218(pad, r, 1);
+                            gHudChanged[id] |= Player_CycleWeapon(pad, r, 1);
                         }
                     }
                     if (pad->ent[pad->layout[8]].pressed > 0) {
-                        Sfx_PlayVoice(r->unkAC, 0);
+                        Sfx_PlayVoice(r->id, 0);
                     }
                     if (pad->ent[pad->layout[8]].timer > 0) {
-                        r->model->unk228 |= 0x800000;
+                        r->model->moveFlags |= 0x800000;
                     } else {
-                        r->model->unk228 &= ~0x800000;
+                        r->model->moveFlags &= ~0x800000;
                     }
-                } else if (r->unk43C->unk28 == 0) {
+                } else if (r->slot->finishTime == 0) {
                     u32 f1;
                     u32 f2;
                     u32 flags;
                     Racer* rider = m;
                     s32 analog = pad->analog;
 
-                    if (D_800541D4[rider->anim][1] == 8) {
+                    if (gAnimDefs[rider->anim][1] == 8) {
                         f1 = ((pad->ent[PADK_UP].timer > 0) | (pad->ent[PADK_CROSS].timer > 0)) << 8;
                         if (pad->ent[PADK_LEFT].timer > 0) {
                             f1 |= 0x200;
@@ -1222,16 +1260,16 @@ void Pad_Frame(void) {
                         }
                         flags = f1 | f2;
                         w = 0;
-                        if (flags != 0 || (analog && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0))) {
+                        if (flags != 0 || (analog && (gAnalogAxes[i].x != 0 || gAnalogAxes[i].y != 0))) {
                             w = 1;
                         }
 #ifdef PC_PORT
-                        if (gPortAnalogSteer[i] && (D_800CE540[i].x != 0 || D_800CE540[i].y != 0)) { // as for the analog pad / як для аналогового пада
+                        if (gPortAnalogSteer[i] && (gAnalogAxes[i].x != 0 || gAnalogAxes[i].y != 0)) { // as for the analog pad / як для аналогового пада
                             w = 1;
                         }
 #endif
                         if (pad->ent[PADK_TRIANGLE].timer <= 0) {
-                            rider->unk228 &= ~0x1000;
+                            rider->moveFlags &= ~0x1000;
                         }
                     } else {
                         w = flags = 0;
@@ -1241,15 +1279,15 @@ void Pad_Frame(void) {
                         gPadsLive[i].ent[PADK_TRIANGLE].firstRep = -1;
                         gPadsLive[i].ent[PADK_TRIANGLE].pressed = 1;
                     }
-                    rider->unk228 = (rider->unk228 & ~0xF80) | (flags | (-w & 0x1000800));
+                    rider->moveFlags = (rider->moveFlags & ~0xF80) | (flags | (-w & 0x1000800));
                 }
                 if (pl != NULL) {
-                    if (pad->ent[pad->layout[0]].pressed != 0 && pl->unk304 == 0) {
+                    if (pad->ent[pad->layout[0]].pressed != 0 && pl->specialView == 0) {
                         Sfx_PlayWorld(0, 0, 0x6B, 0);
-                        func_8008A998((u8*)pl, (pl->unk21C + 1) & 3);
+                        Camera_SetView((u8*)pl, (pl->view + 1) & 3);
                     }
                     if (pad->ent[pad->layout[2]].timer > 0) {
-                        if ((u32)pl->unk21C < 4 && !(pl->flags & 1)) {
+                        if ((u32)pl->view < 4 && !(pl->flags & 1)) {
                             pl->flags |= 7;
                         }
                     } else if (pl->flags & 1) {
@@ -1257,15 +1295,15 @@ void Pad_Frame(void) {
                     }
                 }
             }
-            if (D_8005B220 == 0) {
-                if (D_800D7428[i].until[1] != 0) {
+            if (gDemoMode == 0) {
+                if (gPadActuators[i].until[1] != 0) {
                     goto idle;
                 }
                 a = r->speed <= 0x23C35;
                 spd = 0;
-                if (r->u260.bike.unk2A4 != 0) {
-                    t = ABS(r->u260.bike.unk2A4);
-                    spd = FIX_DIV_SIGNED(t, r->unk22C->unkCC);
+                if (r->u260.bike.slideAngle != 0) {
+                    t = ABS(r->u260.bike.slideAngle);
+                    spd = FIX_DIV_SIGNED(t, r->spec->unkCC);
                 }
                 if (r->u260.bike.unk2BC > 0x11FFF) {
                     s32 lo = 0x8000;
@@ -1274,17 +1312,17 @@ void Pad_Frame(void) {
                         spd = lo;
                     }
                 }
-                if (r->unk140 != 0 && r->model->u25C.animClass < 2) {
+                if (r->active != 0 && r->model->u25C.animClass < 2) {
                     if (spd == 0 && (!(r->u184.flags & 1) || a) && (r->state > 8 || !a)) {
                         goto off;
                     }
                     if (spd != 0) {
                         lvl = spd * 0x91 / 0x10000 + 0x6E;
-                        D_800D6DD0[i] = 0;
+                        gPadIdleVibration[i] = 0;
                     } else {
                         if (a) {
                             lvl = 50;
-                            if (++D_800D6DD0[i] > 600) {
+                            if (++gPadIdleVibration[i] > 600) {
                                 lvl = 0;
                             }
                         } else {
@@ -1296,47 +1334,47 @@ void Pad_Frame(void) {
                         if (run > 0x96) {
                             run = 0x96;
                         }
-                        D_800D6DD0[i] = 0;
+                        gPadIdleVibration[i] = 0;
                         lvl = run < lvl ? lvl : run;
                     }
                     Pad_SetVibrationB(i, -1, lvl);
                 } else {
                 off:
                     Pad_SetVibrationB(i, -1, 0);
-                    D_800D6DD0[i] = 0;
+                    gPadIdleVibration[i] = 0;
                 }
             }
         } else {
             Pad_SetVibrationB(i, -1, 0);
             Pad_SetVibrationA(i, -1, 0);
         idle:
-            D_800D6DD0[i] = 0;
+            gPadIdleVibration[i] = 0;
         }
     }
 }
 
 
-s32 D_8005AD90; // current input device / поточний пристрій вводу
-extern s16* P32 D_8005B558; // menu: [0] — item count, [1] — current item / меню: [0] — кількість пунктів, [1] — поточний
+s32 gPausedPlayer; // current input device / поточний пристрій вводу
+extern s16* P32 gPauseList; // menu: [0] — item count, [1] — current item / меню: [0] — кількість пунктів, [1] — поточний
 
-s32 D_8005B478; // Start is blocked in the menu (a controller is missing) / Start у меню заблоковано (бракує контролера)
+s32 gPadMissing; // Start is blocked in the menu (a controller is missing) / Start у меню заблоковано (бракує контролера)
 
-// Like Pad_MenuInput, but items are scrolled with Up/Down, and Start works only when D_8005B478 == 0
-// Як Pad_MenuInput, але пункти гортають Up/Down, а Start діє, лише якщо D_8005B478 == 0
+// Like Pad_MenuInput, but items are scrolled with Up/Down, and Start works only when gPadMissing == 0
+// Як Pad_MenuInput, але пункти гортають Up/Down, а Start діє, лише якщо gPadMissing == 0
 s32 Pad_MenuInputVert(void) {
     s32 r = 2;
-    PadCtl* p = &gPads[D_8005AD90];
+    PadCtl* p = &gPads[gPausedPlayer];
 
-    if (p->ent[PADK_START].pressed > 0 && D_8005B478 == 0) {
+    if (p->ent[PADK_START].pressed > 0 && gPadMissing == 0) {
         r = 7;
     } else if (p->ent[PADK_UP].pressed) {
-        if (--D_8005B558[1] < 0) {
-            D_8005B558[1] = D_8005B558[0] - 1;
+        if (--gPauseList[1] < 0) {
+            gPauseList[1] = gPauseList[0] - 1;
         }
         r = 5;
     } else if (p->ent[PADK_DOWN].pressed) {
-        if (++D_8005B558[1] >= D_8005B558[0]) {
-            D_8005B558[1] = 0;
+        if (++gPauseList[1] >= gPauseList[0]) {
+            gPauseList[1] = 0;
         }
         r = 5;
     } else if (p->ent[PADK_CROSS].pressed > 0) {
@@ -1351,18 +1389,18 @@ s32 Pad_MenuInputVert(void) {
 // Обробка кнопок у меню: 7 — Start, 5 — пункт назад/вперед через Left/Right (по колу), 4 — ×, 6 — △, 2 — нічого
 s32 Pad_MenuInput(void) {
     s32 r = 2;
-    PadCtl* p = &gPads[D_8005AD90];
+    PadCtl* p = &gPads[gPausedPlayer];
 
     if (p->ent[PADK_START].pressed > 0) {
         r = 7;
     } else if (p->ent[PADK_LEFT].pressed) {
-        if (--D_8005B558[1] < 0) {
-            D_8005B558[1] = D_8005B558[0] - 1;
+        if (--gPauseList[1] < 0) {
+            gPauseList[1] = gPauseList[0] - 1;
         }
         r = 5;
     } else if (p->ent[PADK_RIGHT].pressed) {
-        if (++D_8005B558[1] >= D_8005B558[0]) {
-            D_8005B558[1] = 0;
+        if (++gPauseList[1] >= gPauseList[0]) {
+            gPauseList[1] = 0;
         }
         r = 5;
     } else if (p->ent[PADK_CROSS].pressed > 0) {
@@ -1373,15 +1411,17 @@ s32 Pad_MenuInput(void) {
     return r;
 }
 
+// Small motor of controller i for t time units (a negative t switches it off)
+// Малий мотор контролера i на t одиниць часу (від'ємне t вимикає його)
 void Pad_SetVibrationA(s32 i, s32 t, s32 arg2) {
-    Unk7428* e = &D_800D7428[i];
+    PadActuators* e = &gPadActuators[i];
 
-    if (e->unk8 != 0 && t >= 0) {
+    if (e->enabled != 0 && t >= 0) {
         e->act[0] = 1;
         if (t == -1) {
             e->until[0] = 0;
         } else {
-            e->until[0] = gGameState->unkC + t;
+            e->until[0] = gGameState->time + t;
         }
     } else {
         e->act[0] = 0;
@@ -1389,15 +1429,17 @@ void Pad_SetVibrationA(s32 i, s32 t, s32 arg2) {
     }
 }
 
+// Large motor of controller i with strength flag for t time units; t = -1 — until changed
+// Великий мотор контролера i силою flag на t одиниць часу; t = -1 — до зміни
 void Pad_SetVibrationB(s32 i, s32 t, s32 flag) {
-    Unk7428* e = &D_800D7428[i];
+    PadActuators* e = &gPadActuators[i];
 
-    if (e->unk8 != 0 && flag != 0) {
+    if (e->enabled != 0 && flag != 0) {
         e->act[1] = flag;
         if (t == -1) {
             e->until[1] = 0;
         } else {
-            e->until[1] = gGameState->unkC + t;
+            e->until[1] = gGameState->time + t;
         }
     } else {
         e->act[1] = 0;
@@ -1405,49 +1447,51 @@ void Pad_SetVibrationB(s32 i, s32 t, s32 flag) {
     }
 }
 
+// Both motors: the small one for t1, the large one for t2 with strength flag
+// Обидва мотори: малий на t1, великий на t2 силою flag
 void Pad_SetVibration(s32 i, s32 t1, s32 t2, s32 flag) {
     Pad_SetVibrationA(i, t1, 1);
     Pad_SetVibrationB(i, t2, flag);
 }
 
-u8 D_8005AD94[8]; // vibration motor layout (PadSetActAlign); the definition itself, not extern — with extern the EXE does not match (ld warns about alignment 4 versus 8, this is harmless) / розкладка моторів вібрації (PadSetActAlign); саме визначення, не extern — з extern EXE не збігається (ld попереджає про вирівнювання 4 проти 8, це нешкідливо)
+u8 gPadActAlign[8]; // vibration motor layout (PadSetActAlign); the definition itself, not extern — with extern the EXE does not match (ld warns about alignment 4 versus 8, this is harmless) / розкладка моторів вібрації (PadSetActAlign); саме визначення, не extern — з extern EXE не збігається (ld попереджає про вирівнювання 4 проти 8, це нешкідливо)
 
 // Updates the vibration of controller i (for i == 1 first sets port 1 or 16 by b): turns off the motors whose time has
-// expired; depending on the port state (PadGetState) resets or sets up the motors (state 6 — layout D_8005AD94); for
+// expired; depending on the port state (PadGetState) resets or sets up the motors (state 6 — layout gPadActAlign); for
 // an already set-up controller, if PadInfoMode returns 0, sets the first motor to 0x40 and the second to 1 while the
 // first motor's time is still running, otherwise to 0
 // Оновлює вібрацію контролера i (для i == 1 спершу ставить порт 1 або 16 за b): вимикає мотори, час яких минув; за
-// станом порту (PadGetState) скидає або налаштовує мотори (стан 6 — розкладка D_8005AD94); для вже налаштованого
+// станом порту (PadGetState) скидає або налаштовує мотори (стан 6 — розкладка gPadActAlign); для вже налаштованого
 // контролера, якщо PadInfoMode повертає 0, ставить першому мотору 0x40, а другому — 1, поки час першого не минув,
 // інакше 0
 void Pad_UpdateVibration(s32 i, s32 b) {
-    Unk7428* e;
+    PadActuators* e;
     s32 port;
     s32 st;
     s32 k;
 
     if (i == 1) {
         if (b == 0) {
-            D_800D7428[1].unk0 = 16;
+            gPadActuators[1].port = 16;
         } else {
-            D_800D7428[1].unk0 = i;
+            gPadActuators[1].port = i;
         }
     }
-    e = &D_800D7428[i];
-    port = e->unk0;
+    e = &gPadActuators[i];
+    port = e->port;
     for (k = 0; k < 2; k++) {
-        if (e->until[k] != 0 && e->until[k] < gGameState->unkC) {
+        if (e->until[k] != 0 && e->until[k] < gGameState->time) {
             e->act[k] = 0;
             e->until[k] = 0;
         }
     }
     st = PadGetState(port);
     if (st == PadStateDiscon) {
-        e->unk4 = 0;
+        e->status = 0;
         return;
     }
     if (st == PadStateFindPad) {
-        e->unk4 = 0;
+        e->status = 0;
         for (k = 0; k < 2; k++) {
             e->act[k] = 0;
         }
@@ -1455,13 +1499,13 @@ void Pad_UpdateVibration(s32 i, s32 b) {
             e->until[k] = 0;
         }
     }
-    if (e->unk4 == 0) {
+    if (e->status == 0) {
         PadSetAct(port, e->act, 2);
         if (st == PadStateFindCTP1) {
-            e->unk4 = st;
+            e->status = st;
         } else if (st == PadStateStable) {
-            if (PadSetActAlign(port, D_8005AD94) != 0) {
-                e->unk4 = 1;
+            if (PadSetActAlign(port, gPadActAlign) != 0) {
+                e->status = 1;
             }
         }
     } else if (PadInfoMode(port, 2, 0) == 0) {
@@ -1493,6 +1537,8 @@ s32 Tick_Handler(void) {
     return 0;
 }
 
+// Starts the tick counter on root counter 2
+// Запускає лічильник тактів на кореневому лічильнику 2
 void Tick_Install(void) {
     EnterCriticalSection();
     gTickEvent = OpenEvent(0xF2000002, 2, 0x1000, Tick_Handler);
@@ -1508,9 +1554,13 @@ void Tick_Install(void) {
     gTicksHi = 0;
 }
 
-void func_8001E084(void) {
+// Empty in the original; called after the players' views
+// В оригіналі порожня; її викликано після виглядів гравців
+void Race_FrameStub(void) {
 }
 
+// Copies size bytes
+// Копіює size байтів
 void* Mem_Copy8(void* dst, void* src, s32 size) {
     u8* d = dst;
     u8* s = src;
@@ -1521,6 +1571,8 @@ void* Mem_Copy8(void* dst, void* src, s32 size) {
     return dst;
 }
 
+// Copies size bytes (a multiple of 4) by words
+// Копіює size байтів (кратно 4) словами
 void* Mem_Copy32(void* dst, void* src, s32 size) {
     u32* d = dst;
     u32* s = src;
@@ -1531,6 +1583,8 @@ void* Mem_Copy32(void* dst, void* src, s32 size) {
     return dst;
 }
 
+// Fills size bytes with c
+// Заповнює size байтів значенням c
 void* Mem_Set8(void* dst, s32 c, s32 size) {
     u8* d = dst;
 
@@ -1540,6 +1594,8 @@ void* Mem_Set8(void* dst, s32 c, s32 size) {
     return dst;
 }
 
+// Fills size bytes (a multiple of 4) with byte c; a negative c gives -1 words
+// Заповнює size байтів (кратно 4) байтом c; від'ємне c дає слова -1
 void* Mem_Set32(void* dst, u32 c, s32 size) {
     u32* d = dst;
     u32 v = c | (c << 8) | (c << 16) | (c << 24);

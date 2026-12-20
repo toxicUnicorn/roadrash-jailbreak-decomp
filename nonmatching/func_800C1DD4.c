@@ -1,10 +1,10 @@
-// func_800C1DD4 (G): ~98 differences, most of them a one-instruction shift. 1) In the r+0x440 == 0 branch the original
+// Player_PickTarget (G): ~98 differences, most of them a one-instruction shift. 1) In the r+0x440 == 0 branch the original
 // after `sh v0,0x12(sp)` re-reads q[1] (`lhu a0,0x12(sp)`) and stores it once more — GCC substitutes a register here.
 // 2) Different registers in the approximate distance (as in SlotQueue_PushByDist).
 // 2026-10-30: `q[1] = flag ? id : (u16)q[1];` (self-assignment) gives 83 instead of 98, but it is a trick — not taken.
 // Swapping a/b via a separate variable for the smaller one per Ghidra and u16 q[2] — no change. The re-read is probably
 // due to zero_extend (lhu) of a value from an s32 call
-// func_800C1DD4 (G): ~98 розбіжностей, більшість — зсув на одну інструкцію. 1) У гілці r+0x440 == 0 оригінал після `sh
+// Player_PickTarget (G): ~98 розбіжностей, більшість — зсув на одну інструкцію. 1) У гілці r+0x440 == 0 оригінал після `sh
 // v0,0x12(sp)` перечитує q[1] (`lhu a0,0x12(sp)`) і записує ще раз — GCC тут підставляє регістр.
 // 2) Інші регістри в наближеній відстані (як у SlotQueue_PushByDist).
 // 2026-10-30: `q[1] = flag ? id : (u16)q[1];` (присвоєння самому собі) дає 83 замість 98, але це штучний прийом — не
@@ -12,7 +12,7 @@
 // zero_extend (lhu) значення з s32-виклику
 s32 Grid_FindNearest(u8* p, s32 mask);
 
-void func_800C1DD4(u8* r) {
+void Player_PickTarget(u8* r) {
     u8* s = *(u8**)(r + 0x43C);
     u8* o = NULL;
     s16 q[2];
@@ -35,8 +35,8 @@ void func_800C1DD4(u8* r) {
         q[1] = *(u16*)(*(u8**)(r + 0x358) + 0xAC);
     } else {
         k = *(u16*)(r + 0xAC);
-        if (D_800CCB6C[k] != 0xE0 && gGameState->frame - 0x3B < D_800CCB70[k]) {
-            o = (u8*)&gRacerTbl[D_800CCB6C[k]];
+        if (gLastAttacker[k] != 0xE0 && gGameState->frame - 0x3B < gLastAttackFrame[k]) {
+            o = (u8*)&gRacerTbl[gLastAttacker[k]];
             a = *(s32*)(r + 0x1F8) - *(s32*)(o + 0x1F8);
             b = *(s32*)(r + 0x200) - *(s32*)(o + 0x200);
             a = ABS(a >> 16);
@@ -54,7 +54,7 @@ void func_800C1DD4(u8* r) {
         if (o == NULL) {
             q[1] = Grid_FindNearest(r + 0xAC, 1);
         } else {
-            q[1] = D_800CCB6C[*(u16*)(r + 0xAC)];
+            q[1] = gLastAttacker[*(u16*)(r + 0xAC)];
         }
     }
     h = (HitHist*)(r + 0x3BC) + (s8)r[0x3B2] - 1;

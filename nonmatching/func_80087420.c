@@ -66,7 +66,7 @@ void func_80087420(u8* c, s32 dt) {
             if (*(u32*)(m + 0x25C) < 2 && (*(u32*)(c + 0x224) & 0x20000000)) {
                 *(s32*)(c + 0x13C) = 0;
                 *(s32*)(c + 0x1E4) = 0;
-                *(s32*)(c + 0x1C8) = *(s32*)D_800CD7B8[*(s32*)(c + 0x220)].pad0;
+                *(s32*)(c + 0x1C8) = *(s32*)gCamSprings[*(s32*)(c + 0x220)].pad0;
             }
             *(u32*)(c + 0x224) &= ~0x20000000;
         }
@@ -149,7 +149,7 @@ void func_80087420(u8* c, s32 dt) {
             }
             *(u32*)(c + 0x224) = fl;
             if (k2 != 0) {
-                func_800871A8((s32*)(r + 0xB8), (s32*)(r + 0x1F8), k2, c, tgt);
+                Camera_ShiftPoint((s32*)(r + 0xB8), (s32*)(r + 0x1F8), k2, c, tgt);
             }
             if (*(u32*)(r + 0xB4) - 6 < 3 || *(u32*)(r + 0xB4) - 0xF < 3) {
                 Vec3_AddScaledS(tgt, (s16*)(r + 0x204), 0x4666, tgt);
@@ -157,7 +157,7 @@ void func_80087420(u8* c, s32 dt) {
         }
         if (*(u32*)(m + 0x228) & 0x40000000) {
             from = alt;
-            func_800871A8((s32*)(m + 0xB8), (s32*)(m + 0x1F8), *(s32*)(c + 0x460), c, alt);
+            Camera_ShiftPoint((s32*)(m + 0xB8), (s32*)(m + 0x1F8), *(s32*)(c + 0x460), c, alt);
         } else {
             from = (s32*)(m + 0xB8);
             if (rev == 0 && crash == 0) {
@@ -212,7 +212,7 @@ void func_80087420(u8* c, s32 dt) {
                 d[2] >>= 1;
             }
             len = Vec3_Len(d);
-            kind = (s16)D_800541D4[*(u16*)(m + 0x220)][1];
+            kind = (s16)gAnimDefs[*(u16*)(m + 0x220)][1];
             oth = (u32)(*(u16*)(m + 0x220) - 0x45) >= 2;
             up = 1;
             if (hold && len < 0x28F) {
@@ -282,7 +282,7 @@ void func_80087420(u8* c, s32 dt) {
             *(s32*)(c + 0x260) = yaw;
             *(s32*)(c + 0x264) = pitch;
             *(s32*)(c + 0x268) = 0;
-            *(s32*)(c + 0x26C) = *(s32*)D_800CD7B8[*(s32*)(c + 0x220)].pad0;
+            *(s32*)(c + 0x26C) = *(s32*)gCamSprings[*(s32*)(c + 0x220)].pad0;
         } else {
             if (ride != 0) {
                 if ((yaw <= old && *(s32*)(c + 0x26C) > 0) || (old <= yaw && *(s32*)(c + 0x26C) < 0)) {
@@ -290,8 +290,8 @@ void func_80087420(u8* c, s32 dt) {
                 }
                 Angle_SpringTo((s32*)(c + 0x260), yaw, dt, (s32*)(c + 0x26C), 0x186A7, 0x753F);
             } else {
-                *(s32*)(c + 0x26C) = *(s32*)D_800CD7B8[*(s32*)(c + 0x220)].pad0;
-                Angle_Approach((s32*)(c + 0x260), yaw, dt, *(s32*)D_800CD7B8[*(s32*)(c + 0x220)].pad0);
+                *(s32*)(c + 0x26C) = *(s32*)gCamSprings[*(s32*)(c + 0x220)].pad0;
+                Angle_Approach((s32*)(c + 0x260), yaw, dt, *(s32*)gCamSprings[*(s32*)(c + 0x220)].pad0);
             }
             Angle_SpringTo((s32*)(c + 0x264), pitch, dt, (s32*)(c + 0x268), 0x186A7, 0x753F);
         }

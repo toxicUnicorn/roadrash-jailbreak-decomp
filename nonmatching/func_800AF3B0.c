@@ -1,17 +1,17 @@
 // Draft (solo, 2026-10-29): 248 structural of 1112. Collision of racer r with surface h (type h[0] >> 5: 8 — a point
 // plane with normal n, 0..4 — an object from list gRacerList[type], its vertices and normals in h+0x18..0x112): choice
-// of check (slow movement, pushing object 4, air), the intersection point via func_800B5EB4 or an inlined test for type
+// of check (slow movement, pushing object 4, air), the intersection point via Seg_HitsRect or an inlined test for type
 // 8 (side/depth via pointers, as in the original), the hit Racer_Launch, reflection of impulse imp, then
 // Racer_CollideRacer/Racer_CollideObstacle with mode SEL01(...KIND...). The original spills most flags to the stack
 // (0x88..0xC8), ours has a different allocation: spd in fp in the original (ours on the stack), isPt in s6 in ours.
 // Чернетка (соло, 2026-10-29): 248 структурних з 1112. Зіткнення гонщика r із поверхнею h (тип h[0] >> 5: 8 — точкова
 // площина з нормаллю n, 0..4 — об'єкт зі списку gRacerList[тип], його вершини й нормалі в h+0x18..0x112): вибір
-// перевірки (повільний рух, штовхання об'єкта 4, повітря), точка перетину через func_800B5EB4 або вбудований тест для
+// перевірки (повільний рух, штовхання об'єкта 4, повітря), точка перетину через Seg_HitsRect або вбудований тест для
 // типу 8 (side/depth через вказівники, як в оригіналі), удар Racer_Launch, відбиття імпульсу imp, далі
 // Racer_CollideRacer/Racer_CollideObstacle з режимом SEL01(...KIND...). Оригінал тримає більшість прапорців на стеку
 // (0x88..0xC8), у нас — інший розподіл: spd у fp в оригіналі (у нас на стеку), isPt у нас у s6.
 void Racer_ReorientAfterHit(u8* r, s16* b, s16* c, s16* d, s32 e);
-s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8* c2, u8* c3, s16* u, s16* v, s32 w, s32 h, u32* inside, s32* out);
+s32 Seg_HitsRect(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8* c2, u8* c3, s16* u, s16* v, s32 w, s32 h, u32* inside, s32* out);
 
 #define DOT_S4(d, v) (Fix_MulInl((d)[0], (v)[0] << 4) + Fix_MulInl((d)[1], (v)[1] << 4) + Fix_MulInl((d)[2], (v)[2] << 4))
 #define SEL01(c, a, b) ((a) + (-(c) & ((b) - (a))))
@@ -19,7 +19,7 @@ s32 func_800B5EB4(s32* a, s32* b, s16* n, u8* pl, s32 base, s32* c0, u8* c1, u8*
 #define KIND ((fl & 4) ? 5 - BIG - 2 + BIG : 5 - BIG)
 
 void Racer_LandJump(u8* r, u8* a);
-s32 func_800AF3B0(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp) {
+s32 Racer_ResolveHit(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp) {
     s16 nb[3];
     s32 lo[3];
     s32 hi[3];
@@ -117,7 +117,7 @@ s32 func_800AF3B0(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp) {
             if (!(*(u32*)(obj4 + 0x250) & 0x200)) {
                 Racer_ReorientAfterHit(obj4, (s16*)(r + 0x1C2), (s16*)(r + 0x32E), (s16*)(r + 0x20A), spd);
                 push = 1;
-                Sfx_PlayWorld(*(s32*)(h + 0xC), *(s32*)(h + 0x14), func_80017B30(*(s32*)(h + 8)), 0);
+                Sfx_PlayWorld(*(s32*)(h + 0xC), *(s32*)(h + 0x14), HitSfx_ByForce(*(s32*)(h + 8)), 0);
             }
             *(u32*)(obj4 + 0x250) |= 0x400;
         }
@@ -296,7 +296,7 @@ skip:
                         dist = *(s32*)(h + 0x8C);
                     }
                 }
-                hit = func_800B5EB4(lo, hi, (s16*)(r + 0x210), r + 0x204, *(s32*)(r + 0x134) * 2, v0, v1, v2, v3, n0, n1,
+                hit = Seg_HitsRect(lo, hi, (s16*)(r + 0x210), r + 0x204, *(s32*)(r + 0x134) * 2, v0, v1, v2, v3, n0, n1,
                                     *(s32*)(h + 0x84) * 2, w, ps, pd);
             }
             if (hit < 0 && (fast || (fl & 1))) {
@@ -409,7 +409,7 @@ end:
     }
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
         if (*(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2) {
-            if (D_8005B220 != 0) {
+            if (gDemoMode != 0) {
                 return 1;
             }
             Racer_HitRumble(r, NULL, spd, (-(s32)obj4 & 0xD6945) + 0x165A1C, obj4 != NULL ? 2 : 1);

@@ -3,8 +3,8 @@
 // 1. Start: the original fully computes the event index (inst+0xC)*12 before loading base inst+4 and writes addu
 //    base,offset.
 // 2. The ModelEv_SetLoop call: in the original `andi a2,s6,0xff` (ev & 0xFF) comes first, in the lw delay slot, while
-//    ours has it after the D_8005B3E4 branch and with a nop. Permuter (score 605 → 295) suggests moving `... >> 4` into
-//    a separate variable before the call (reusing frame — a hack). A bitfield {4, 12, 16} for the D_800541D4 entry does
+//    ours has it after the gBikeSndIds branch and with a nop. Permuter (score 605 → 295) suggests moving `... >> 4` into
+//    a separate variable before the call (reusing frame — a hack). A bitfield {4, 12, 16} for the gAnimDefs entry does
 //    not help.
 // What has already helped: `v - cur` in comparisons without variable d, `(0x96 - hi)` in parentheses, `v = v * n < lim
 // ? v * n : lim`.
@@ -12,10 +12,10 @@
 // збігається, крім двох місць (решта розбіжностей — зсув на 1 інструкцію):
 // 1. Початок: індекс події (inst+0xC)*12 оригінал повністю обчислює до завантаження бази inst+4 і пише addu база,зсув.
 // 2. Виклик ModelEv_SetLoop: в оригіналі `andi a2,s6,0xff` (ev & 0xFF) стоїть першим, у слоті затримки lw, а в нас
-//    після гілки D_8005B3E4 і з nop. Permuter (score 605 → 295) радить винести `... >> 4` в окрему змінну перед
-//    викликом (повторне використання frame — хак). Бітове поле {4, 12, 16} для запису D_800541D4 не допомагає.
+//    після гілки gBikeSndIds і з nop. Permuter (score 605 → 295) радить винести `... >> 4` в окрему змінну перед
+//    викликом (повторне використання frame — хак). Бітове поле {4, 12, 16} для запису gAnimDefs не допомагає.
 // Що вже допомогло: `v - cur` у порівняннях без змінної d, `(0x96 - hi)` у дужках, `v = v * n < lim ? v * n : lim`.
-extern u8* D_8005B3E4;
+extern u8* gBikeSndIds;
 
 #define RD(o, off) (*(s32*)((u8*)(o) + (off)))
 #define INST(r, off) (*(s32*)((u8*)(r)->inst + (off)))
@@ -41,7 +41,7 @@ u8 func_800C3950(u8* m) {
     rider = r->rider;
     speed = RD(rider, 0x2A0);
     v = ABS(speed);
-    n = (s16)(*(u16*)((*(u8***)((u8*)INST(r, 0x28) + 4))[((Ev12*)INST(r, 4))[INST(r, 0xC)].id] + 0x10) - 1);
+    n = (s16)(*(u16*)((*(u8***)((u8*)INST(r, 0x28) + 4))[((AnimEv*)INST(r, 4))[INST(r, 0xC)].id] + 0x10) - 1);
     bike = (r->unk23C >> 5) & 1;
     lim = n << 16;
     if (bike) {
@@ -85,10 +85,10 @@ u8 func_800C3950(u8* m) {
                 }
             }
         } else {
-            chg = D_800541D4[r->anim][1] != 2;
+            chg = gAnimDefs[r->anim][1] != 2;
         }
         if (chg) {
-            if (D_800541D4[r->anim][1] == 2) {
+            if (gAnimDefs[r->anim][1] == 2) {
                 r->unk228 &= ~0x400000;
             } else {
                 r->unk228 |= 0x400000;
@@ -106,14 +106,14 @@ u8 func_800C3950(u8* m) {
             } else {
                 r->anim = 0x14;
             }
-            ModelEv_SetLoop((u8*)r->inst, (*(u32*)D_800541D4[r->anim] >> 4) & 0xFFF, ev & 0xFF, 0,
-                          D_8005B3E4 != NULL ? *(s32*)(D_8005B3E4 + 0x48) : 0);
+            ModelEv_SetLoop((u8*)r->inst, (*(u32*)gAnimDefs[r->anim] >> 4) & 0xFFF, ev & 0xFF, 0,
+                          gBikeSndIds != NULL ? *(s32*)(gBikeSndIds + 0x48) : 0);
             if (r->u260.mdl.unk260 != 0) {
                 r->u260.mdl.unk260 = 0;
             }
         }
         v = v * n < lim ? v * n : lim;
-        ((Ev12*)INST(r, 4))[INST(r, 0xC)].flags = ev;
+        ((AnimEv*)INST(r, 4))[INST(r, 0xC)].flags = ev;
         if (r->unk228 & 0x400000) {
             cur = (INST(r, 0x10) << 16) + (INST(r, 0x20) << 16) / INST(r, 0x18);
             if (v - cur > 0x20000) {
@@ -131,21 +131,21 @@ u8 func_800C3950(u8* m) {
         return 1;
     }
     anim = r->anim;
-    if (D_800541D4[anim][1] != 2) {
+    if (gAnimDefs[anim][1] != 2) {
         return 0;
     }
     switch (anim) {
     case 0x12:
     case 0x13:
-        return func_800C4550(0xB, r, 0);
+        return Racer_PlayAnim(0xB, r, 0);
     case 0x14:
-        return func_800C4550(0xD, r, 1);
+        return Racer_PlayAnim(0xD, r, 1);
     case 0x4A:
     case 0x4B:
-        return func_800C4550(0x4D, r, 0);
+        return Racer_PlayAnim(0x4D, r, 0);
     case 0x51:
     case 0x52:
-        return func_800C4550(0x4F, r, 1);
+        return Racer_PlayAnim(0x4F, r, 1);
     }
     return 0;
 }

@@ -127,7 +127,7 @@ void Pano_Draw(void) {
         w->lim = gPanoState->unk2E + 1;
     }
     w->row = 0;
-    w->tag = *D_8005B59C;
+    w->tag = *gSkyOt;
     do {
         w->na = w->bits[w->col] + gPanoState->first[w->col];
         w->nb = w->na + gPanoState->count[w->col];
@@ -206,6 +206,6 @@ void Pano_Draw(void) {
         }
         w->row++;
     } while (w->row < 25);
-    *D_8005B59C = w->tag;
+    *gSkyOt = w->tag;
     gDisp->primNext = (u8*)prim;
 }

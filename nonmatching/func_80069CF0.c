@@ -1,4 +1,4 @@
-extern s32 D_800CCA40[];
+extern s32 gQuadGt4SubdivEdges[];
 
 extern u32* D_1F800020;
 extern u32* D_1F800028;
@@ -47,7 +47,7 @@ void func_80069CF0(s32 n, u32 ids, s32 depth) {
         mid = &SUB_VTX[n + i];
         mid->uv = (((a->uv & ~0x100) + (b->uv & ~0x100)) >> 1) + (a->uv & b->uv & 0x100);
         mid->shade = (a->shade + b->shade) >> 1;
-        mid->c.rgb = (mid->c.rgb & 0xFF000000) | (D_800D4CA8[mid->shade & 0xFF] & 0xFFFFFF);
+        mid->c.rgb = (mid->c.rgb & 0xFF000000) | (gFadeTables[mid->shade & 0xFF] & 0xFFFFFF);
         mid->x = (a->x + b->x) >> 1;
         mid->y = (a->y + b->y) >> 1;
         z = (a->z + b->z) >> 1;
@@ -74,7 +74,7 @@ void func_80069CF0(s32 n, u32 ids, s32 depth) {
     v[7] = n + 3;
     v[8] = n + 4;
     depth++;
-    for (i = 0, q = D_800CCA40; i < 4; q++, i++) {
+    for (i = 0, q = gQuadGt4SubdivEdges; i < 4; q++, i++) {
         t = *q;
         ia = v[(s32)t >> 12];
         ib = v[((s32)t >> 8) & 0xF];

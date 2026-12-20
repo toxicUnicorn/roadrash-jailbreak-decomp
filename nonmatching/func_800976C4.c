@@ -18,7 +18,7 @@ void func_800976C4(u8* r, s32 dt) {
         hit = 0;
         nrm = NULL;
         if (((*(u16*)(r + 0xAC) >> 5) == 1) & ((*(u16*)(r + 0xAC) & 0x1F) < (s32)gGameState->numPlayers)) {
-            e = D_800D43C0 + *(u16*)(*(u8**)(r + 0x254) + 0xAC) * 28;
+            e = gResElemStates + *(u16*)(*(u8**)(r + 0x254) + 0xAC) * 28;
             if (*(s16*)(e + 0x16) != 0 && *(s32*)e == *(s32*)(r + 0x168)) {
                 dx = (*(s32*)(e + 4) - *(s32*)(r + 0xB8)) >> 16;
                 dz = (*(s32*)(e + 0xC) - *(s32*)(r + 0xC0)) >> 16;
@@ -77,7 +77,7 @@ void func_800976C4(u8* r, s32 dt) {
         }
         if (hit || face) {
             if (Obj_AlignToNormal(r, nrm, 0x80000) == 2) {
-                func_800C4550(0x2B, (Racer*)r, 3);
+                Racer_PlayAnim(0x2B, (Racer*)r, 3);
             }
         }
     }

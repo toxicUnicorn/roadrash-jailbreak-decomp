@@ -1,12 +1,12 @@
-// func_8003A9D8 (trkload): the code matches almost completely (240 of 275 due to a register shift). In the original the
+// Obj_UpdateShade (trkload): the code matches almost completely (240 of 275 due to a register shift). In the original the
 // constants -97 and -31 are hoisted out of the loop: -97 into a2 (preserved around calls), -31 into fp; in the build
 // -97 is in s8, and -31 is not hoisted. Permuter 15 min without improvements.
-// func_8003A9D8 (trkload): код збігається майже повністю (240 з 275 через зсув регістрів). В оригіналі константи -97 і
+// Obj_UpdateShade (trkload): код збігається майже повністю (240 з 275 через зсув регістрів). В оригіналі константи -97 і
 // -31 винесено з циклу: -97 в a2 (зберігається навколо викликів), -31 у fp; у збірці -97 в s8, а -31 не винесено.
 // Permuter 15 хв без покращень.
 s32 Obj_SegmentSidesDiffer(u8* o, u8* e);
 
-void func_8003A9D8(Obj3A9D8* p) {
+void Obj_UpdateShade(Obj3A9D8* p) {
     s32 tbl[6] = { 15, 15, 15, 7, 1, 1 };
     s32 st;
     u8* e;

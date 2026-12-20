@@ -24,7 +24,7 @@ void Route_ChooseFork(Unk36614* p) {
         Ent20List* list = at->list;
 
         if (r->hi == 1 && *(s16*)r == 0) {
-            Ent104* b = func_80039AFC(list->unk0);
+            Ent104* b = TrkLinks_Get(list->unk0);
             Ent24* e;
             Ent24* best;
             s32 bestDist;
@@ -73,7 +73,7 @@ void Route_ChooseFork(Unk36614* p) {
             }
             if (Fix_MulInl(bd[0], best->n[0] << 4) + Fix_MulInl(bd[1], best->n[1] << 4) +
                     Fix_MulInl(bd[2], best->n[2] << 4) < -0x83) {
-                RouteEnt* nr = (RouteEnt*)func_80039C90((Ent32Holder*)list, best->id);
+                RouteEnt* nr = (RouteEnt*)RouteList_FindRoute((Ent32Holder*)list, best->id);
                 RouteSeg* seg;
                 RouteNode* node;
 

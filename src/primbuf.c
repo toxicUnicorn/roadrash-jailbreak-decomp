@@ -6,71 +6,71 @@
 s32 gGeomOfsX; // current GTE projection center (Gte_SetCenter) / поточний центр проєкції GTE (Gte_SetCenter)
 s32 gGeomOfsY;
 
-s32 D_8005AE04; // oldest occupied frame buffer (freed first) / найстаріший зайнятий буфер кадру (звільниться першим)
-s32 D_8005B4D4;
-s32 D_8005B4D8; // depth offset for the ordering table / зсув глибини для таблиці впорядкування
-extern s32 D_80053224[10];
+s32 gOldestFrame; // oldest occupied frame buffer (freed first) / найстаріший зайнятий буфер кадру (звільниться першим)
+s32 gOtNearDepth;
+s32 gOtShift; // depth offset for the ordering table / зсув глибини для таблиці впорядкування
+extern s32 gOtShifts[10];
 
 // Selects the next frame buffer (waits until it is freed, but no longer than 60 frames), computes the size
 // of the ordering table from the depth range [near, far] and clears it
 // Вибирає наступний буфер кадру (чекає, поки його звільнять, але не довше за 60 кадрів), рахує розмір
 // таблиці впорядкування з діапазону глибин [near, far] і очищує її
 void PrimBuf_NextFrame(s32 near, s32 far) {
-    s32 i = D_8005AE00 + 1;
+    s32 i = gPrimFrame + 1;
 
-    if (i >= gDisp->unkF4) {
+    if (i >= gDisp->numOts) {
         i = 0;
     }
-    while (D_800D75D0[i].unk0 != 0) {
-        if ((u32)(D_8005B46C - D_800D75C0[i]) > 60) {
-            D_800D75D0[i].unk0 = 0;
+    while (gSunPixels[i].unk0 != 0) {
+        if ((u32)(gVSyncCount - gFrameShownAt[i]) > 60) {
+            gSunPixels[i].unk0 = 0;
         }
     }
     if (far < 0) {
-        D_8005B4D4 = 0;
+        gOtNearDepth = 0;
         far = 0x780;
-        D_8005B4D8 = D_80053224[0];
+        gOtShift = gOtShifts[0];
     } else if (near < 0) {
-        D_8005B4D4 = 0;
+        gOtNearDepth = 0;
         far += 0x780;
-        D_8005B4D8 = D_80053224[0];
+        gOtShift = gOtShifts[0];
     } else {
         s32 k;
 
         far = far - near + 0x780;
         k = near >> 11;
-        D_8005B4D4 = near - 0x3C0;
+        gOtNearDepth = near - 0x3C0;
         if (k >= 10) {
             k = 9;
         }
-        D_8005B4D8 = D_80053224[k];
+        gOtShift = gOtShifts[k];
     }
-    D_8005ADFC = (far + (1 << D_8005B4D8)) >> D_8005B4D8;
-    if (D_8005B4D4 < 0x1000) {
-        D_8005ADFC += 0x300;
+    gOtSize = (far + (1 << gOtShift)) >> gOtShift;
+    if (gOtNearDepth < 0x1000) {
+        gOtSize += 0x300;
     }
-    D_8005AE00 = i;
-    D_8005AE04 = i + 1;
+    gPrimFrame = i;
+    gOldestFrame = i + 1;
     gPrimFrameStart[i] = gDisp->primNext - 0x3C;
-    if (D_8005AE04 >= gDisp->unkF4) {
-        D_8005AE04 = 0;
+    if (gOldestFrame >= gDisp->numOts) {
+        gOldestFrame = 0;
     }
-    while (D_800D75D0[D_8005AE04].unk0 == 0 && D_8005AE04 != D_8005AE00) {
-        if (++D_8005AE04 >= gDisp->unkF4) {
-            D_8005AE04 = 0;
+    while (gSunPixels[gOldestFrame].unk0 == 0 && gOldestFrame != gPrimFrame) {
+        if (++gOldestFrame >= gDisp->numOts) {
+            gOldestFrame = 0;
         }
     }
-    D_800D75D0[D_8005AE00].unk0 = 1;
-    D_800D75C0[D_8005AE00] = D_8005B46C;
-    gDisp->ot = gDisp->unkF8[D_8005AE00];
-    if (D_8005ADFC >= 0x514) {
-        D_8005ADFC = 0x513;
+    gSunPixels[gPrimFrame].unk0 = 1;
+    gFrameShownAt[gPrimFrame] = gVSyncCount;
+    gDisp->ot = gDisp->ots[gPrimFrame];
+    if (gOtSize >= 0x514) {
+        gOtSize = 0x513;
     }
-    ClearOTagR(gDisp->ot, D_8005ADFC);
+    ClearOTagR(gDisp->ot, gOtSize);
 }
 
-s32 D_8005ADFC; // ordering table size / розмір таблиці впорядкування
-s32 D_8005AE00;
+s32 gOtSize; // ordering table size / розмір таблиці впорядкування
+s32 gPrimFrame;
 u8* P32 gPrimEnd;
 u8* P32 gPrimLast;
 
@@ -80,33 +80,33 @@ void PrimBuf_Flush(void* p, s32 size) {
     u32 v;
 
     printf("ERROR: Patch polygons exceeded maximum %d: attempting to flush\n", size);
-    DrawOTag(gDisp->ot + D_8005ADFC - 1);
+    DrawOTag(gDisp->ot + gOtSize - 1);
     DrawSync(0);
     printf("ERROR: recovery full prim list flushed\n");
-    ClearOTagR(gDisp->ot, D_8005ADFC);
+    ClearOTagR(gDisp->ot, gOtSize);
     DrawSync(0);
-    v = PHYS_ADDR(gDisp->unkF0);
+    v = PHYS_ADDR(gDisp->primBase);
     gPrimEnd = gPrimLast;
-    gPrimFrameStart[D_8005AE00] = (u8*)v;
+    gPrimFrameStart[gPrimFrame] = (u8*)v;
 }
 
-// Frees frame buffers shown more than 60 VSyncs ago and moves on to the next occupied one after cur (D_8005AE04); see
+// Frees frame buffers shown more than 60 VSyncs ago and moves on to the next occupied one after cur (gOldestFrame); see
 // the second loop of PrimBuf_NextFrame
-// Звільняє буфери кадрів, показані понад 60 VSync тому, і переходить до наступного зайнятого після cur (D_8005AE04);
+// Звільняє буфери кадрів, показані понад 60 VSync тому, і переходить до наступного зайнятого після cur (gOldestFrame);
 // див. другий цикл PrimBuf_NextFrame
 static inline void Frame_Next(void) {
-    s32 k = D_8005AE04;
+    s32 k = gOldestFrame;
 
-    if ((u32)(D_8005B46C - D_800D75C0[k]) > 60) {
-        D_800D75D0[k].unk0 = 0;
+    if ((u32)(gVSyncCount - gFrameShownAt[k]) > 60) {
+        gSunPixels[k].unk0 = 0;
     }
-    D_8005AE04 = D_8005AE00 + 1;
-    if (D_8005AE04 >= gDisp->unkF4) {
-        D_8005AE04 = 0;
+    gOldestFrame = gPrimFrame + 1;
+    if (gOldestFrame >= gDisp->numOts) {
+        gOldestFrame = 0;
     }
-    while (D_800D75D0[D_8005AE04].unk0 == 0 && D_8005AE04 != D_8005AE00) {
-        if (++D_8005AE04 >= gDisp->unkF4) {
-            D_8005AE04 = 0;
+    while (gSunPixels[gOldestFrame].unk0 == 0 && gOldestFrame != gPrimFrame) {
+        if (++gOldestFrame >= gDisp->numOts) {
+            gOldestFrame = 0;
         }
     }
 }
@@ -120,15 +120,15 @@ void* PrimBuf_Alloc(void* p, s32 size) {
 
     if (gPrimEnd == gPrimLast) {
     wrap:
-        p = (void*)PHYS_ADDR(gDisp->unkF0);
-        if ((u8*)p + size < gPrimFrameStart[D_8005AE04]) {
-            gPrimEnd = gPrimFrameStart[D_8005AE04];
+        p = (void*)PHYS_ADDR(gDisp->primBase);
+        if ((u8*)p + size < gPrimFrameStart[gOldestFrame]) {
+            gPrimEnd = gPrimFrameStart[gOldestFrame];
             return p;
         }
-        while (D_8005AE04 != D_8005AE00) {
+        while (gOldestFrame != gPrimFrame) {
             Frame_Next();
-            if ((u8*)p + size < gPrimFrameStart[D_8005AE04]) {
-                gPrimEnd = gPrimFrameStart[D_8005AE04];
+            if ((u8*)p + size < gPrimFrameStart[gOldestFrame]) {
+                gPrimEnd = gPrimFrameStart[gOldestFrame];
                 done = 1;
                 break;
             }
@@ -137,11 +137,11 @@ void* PrimBuf_Alloc(void* p, s32 size) {
             PrimBuf_Flush(p, size);
         }
     } else {
-        while (D_8005AE04 != D_8005AE00) {
+        while (gOldestFrame != gPrimFrame) {
             Frame_Next();
-            if (gPrimEnd != gPrimFrameStart[D_8005AE04]) {
-                if ((u8*)p < gPrimFrameStart[D_8005AE04]) {
-                    gPrimEnd = gPrimFrameStart[D_8005AE04];
+            if (gPrimEnd != gPrimFrameStart[gOldestFrame]) {
+                if ((u8*)p < gPrimFrameStart[gOldestFrame]) {
+                    gPrimEnd = gPrimFrameStart[gOldestFrame];
                 } else {
                     gPrimEnd = gPrimLast;
                     if (!((u8*)p + size < gPrimLast)) {
@@ -159,9 +159,9 @@ void* PrimBuf_Alloc(void* p, s32 size) {
         if (done) {
             return p;
         }
-        if (gPrimEnd != gPrimFrameStart[D_8005AE04]) {
-            if ((u8*)p < gPrimFrameStart[D_8005AE04]) {
-                gPrimEnd = gPrimFrameStart[D_8005AE04];
+        if (gPrimEnd != gPrimFrameStart[gOldestFrame]) {
+            if ((u8*)p < gPrimFrameStart[gOldestFrame]) {
+                gPrimEnd = gPrimFrameStart[gOldestFrame];
             } else {
                 gPrimEnd = gPrimLast;
                 if (!((u8*)p + size < gPrimLast)) {
@@ -263,7 +263,7 @@ s32 TexCache_Find(s32 id, s32 g) {
     s32 end = g * 24 + 24;
 
     for (i = g * 24; i < end; i++) {
-        if (id == D_800D9268[i].id) {
+        if (id == gTexCache[i].id) {
             return i;
         }
     }
@@ -282,8 +282,8 @@ void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g) {
     u32 n = gGameState->numPlayers;
     u32 kind = key >> 15;
     s32 i;
-    Unk9268* e;
-    Unk9268* t;
+    TexCacheEnt* e;
+    TexCacheEnt* t;
     s32 hi;
     u8* p;
 
@@ -291,7 +291,7 @@ void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g) {
     if (i == -1) {
         i = TexCache_Find(-1, g);
     }
-    t = D_800D9268;
+    t = gTexCache;
     e = &t[i];
     e->id = key;
     switch (kind) {
@@ -304,7 +304,7 @@ void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g) {
             LoadImage(&r, buf);
             r.y += 0x80;
             LoadImage(&r, buf2);
-            e->unk0 = k;
+            e->vramSlot = k;
             break;
         case 1:
             hi = (k & 1) << 7;
@@ -313,17 +313,17 @@ void TexCache_Restore(s32 k, u32 key, u32* buf, u32* buf2, s32 g) {
             r.w = 0x40;
             r.h = 0x80;
             LoadImage(&r, buf);
-            p = (u8*)D_800D76D0; // upper bytes of val of entry [g][k]: 0 and the v offset / старші байти val запису [g][k]: 0 і зсув по v
+            p = (u8*)gVram1Slots; // upper bytes of val of entry [g][k]: 0 and the v offset / старші байти val запису [g][k]: 0 і зсув по v
             p[g * 32 + k * 8 + 6] = 0;
             p[g * 32 + k * 8 + 7] = hi;
-            e->unk0 = k;
+            e->vramSlot = k;
             break;
     }
 }
 
 // Saves the VRAM area of slot k of group g (of the texture cache) into buf (and buf2 for table 0)
 // Зберігає область VRAM слота k групи g (кешу текстур) у buf (і buf2 для таблиці 0)
-void TexCache_Save(s32 k, u32 key, Unk34* buf, Unk34* buf2, s32 g) {
+void TexCache_Save(s32 k, u32 key, SunPixels* buf, SunPixels* buf2, s32 g) {
     s32 x;
     Rect16 r;
     u32 n = gGameState->numPlayers;
@@ -349,9 +349,9 @@ void TexCache_Save(s32 k, u32 key, Unk34* buf, Unk34* buf2, s32 g) {
     }
 }
 
-// Frees slot k of group g of the texture cache (by key >> 15: table D_800D7710 or D_800D76D0): marks it
+// Frees slot k of group g of the texture cache (by key >> 15: table gVram0Slots or gVram1Slots): marks it
 // free (-1) and moves the slot area in VRAM to x = (first group's column) * 64 + 256, y = 0
-// Звільняє слот k групи g кешу текстур (за key >> 15: таблиця D_800D7710 або D_800D76D0): позначає його
+// Звільняє слот k групи g кешу текстур (за key >> 15: таблиця gVram0Slots або gVram1Slots): позначає його
 // вільним (-1) і переносить область слота у VRAM на x = (стовпчик першої групи) * 64 + 256, y = 0
 void TexCache_FreeSlot(s32 k, u32 key, s32 g) {
     Rect16 r;
@@ -362,7 +362,7 @@ void TexCache_FreeSlot(s32 k, u32 key, s32 g) {
 
     switch (kind) {
         case 0:
-            D_800D7710[g][k].key = -1;
+            gVram0Slots[g][k].key = -1;
             x = gVramLayout[n - 1].slot[g].page & 0xF;
             r.x = ((k & 0xF) + x) << 6;
             r.y = 0;
@@ -371,7 +371,7 @@ void TexCache_FreeSlot(s32 k, u32 key, s32 g) {
             MoveImage(&r, dst, 0);
             break;
         case 1:
-            D_800D76D0[g][k].key = -1;
+            gVram1Slots[g][k].key = -1;
             r.x = ((gVramLayout[n - 1].slot[g + 2].page & 0xF) << 6) + ((k << 5) & 0x3C0);
             r.y = (((gVramLayout[n - 1].slot[g + 2].page & 0x10) << 4) + gVramLayout[n - 1].slot[g + 2].y) + ((k & 1) << 7);
             r.w = 0x40;
@@ -381,13 +381,13 @@ void TexCache_FreeSlot(s32 k, u32 key, s32 g) {
     }
 }
 
-extern TexGrid D_80053254[][22];
+extern TexGrid gTexLayouts[][22];
 
 // Finds in thr (descending) the threshold for t->key, takes slot *tbl[i] (0 if there is no exact match) and writes into
 // t the slot's palette and the coordinates of cell t->cell in the grid of group g
 // Знаходить у thr (за спаданням) межу для t->key, бере слот *tbl[i] (0, якщо точного збігу немає) і записує в t палітру
 // слота й координати клітинки t->cell у сітці групи g
-void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
+void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, TexCacheEnt* P32* tbl, s32 g) {
     u32 n = gGameState->numPlayers;
     s32 i = 0;
     s32 k;
@@ -400,12 +400,12 @@ void PtxTex_SetFromThreshold(PtxTex* t, s32* thr, Unk9268* P32* tbl, s32 g) {
     if (t->key != thr[i]) {
         i = 0;
     }
-    k = tbl[i]->unk0;
-    t->clut = D_800D7710[g][k].val;
+    k = tbl[i]->vramSlot;
+    t->clut = gVram0Slots[g][k].val;
     page = gVramLayout[n - 1].slot[g].page & 0xF;
     i = (((k & 0xF) + page) << 6)
-        + (D_80053254[n - 1][g].x + t->cell % D_80053254[n - 1][g].cols * D_80053254[n - 1][g].w);
-    y = (D_80053254[n - 1][g].y + t->cell / D_80053254[n - 1][g].cols) << 6;
+        + (gTexLayouts[n - 1][g].x + t->cell % gTexLayouts[n - 1][g].cols * gTexLayouts[n - 1][g].w);
+    y = (gTexLayouts[n - 1][g].y + t->cell / gTexLayouts[n - 1][g].cols) << 6;
     t->uv = y | ((i >> 4) & 0x3F);
 }
 
@@ -417,11 +417,11 @@ typedef struct {
 } KeyValB;
 
 // Chooses a level by thresholds lv (descending) and, by table tbl, sets the sprite's palette, v offset and uv (palette
-// position in VRAM: page of slot g + 2, cell of slot k); the entry of D_800D76D0 is addressed in bytes, as in
+// position in VRAM: page of slot g + 2, cell of slot k); the entry of gVram1Slots is addressed in bytes, as in
 // TexCache_Restore
 // Обирає рівень за порогами lv (за спаданням) і за таблицею tbl ставить спрайту палітру, зсув v та uv (місце палітри у
-// VRAM: сторінка слота g + 2, клітинка слота k); запис D_800D76D0 адресовано в байтах, як у TexCache_Restore
-void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g) {
+// VRAM: сторінка слота g + 2, клітинка слота k); запис gVram1Slots адресовано в байтах, як у TexCache_Restore
+void PtxTex_SetFromLevel(PtxTex* p, s32* lv, TexCacheEnt* P32* tbl, s32 g) {
     s32 i;
     s32 k;
     s32 c;
@@ -433,9 +433,9 @@ void PtxTex_SetFromLevel(PtxTex* p, s32* lv, Unk9268* P32* tbl, s32 g) {
     if (p->key != lv[i]) {
         i = 0;
     }
-    k = tbl[i]->unk0;
-    p->dv = ((KeyValB*)((u8*)D_800D76D0 + (g * 32 + k * 8)))->unk7;
-    p->clut = ((KeyValB*)((u8*)D_800D76D0 + (g * 32 + k * 8)))->unk4;
+    k = tbl[i]->vramSlot;
+    p->dv = ((KeyValB*)((u8*)gVram1Slots + (g * 32 + k * 8)))->unk7;
+    p->clut = ((KeyValB*)((u8*)gVram1Slots + (g * 32 + k * 8)))->unk4;
     c = (k >> 1) + gVramLayout[gGameState->numPlayers - 1].slot[g + 2].page;
     i = (c & 0xF) << 2;
     p->uv = ((((c & 0x10) << 4) + (((k & 1) << 7) + (p->cell + 0x60))) << 6) | (i | 3);

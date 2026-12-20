@@ -10,11 +10,11 @@
 // (тернарний оператор GCC зводить до копії fl); o->unk43C оригінал читає до q->unkAC; знак різниці route.dir — через
 // тимчасову копію (move v1,a2 / negu / move a2,v1); перевірка found перед внутрішнім циклом стоїть на одну інструкцію
 // раніше
-extern s32 D_8005B440;
-extern u8 D_800D38B0[];
+extern s32 gTauntSide;
+extern u8 gAttitudeSlots[];
 s32 Grid_FindNearest(void* p, s32 k);
 s32 Racer_CanInteractRival(u8* r, u8* o, s32 d);
-void func_800B92C0(u8* p);
+void Rival_PickAttack(u8* p);
 void HitHist_Push(s16* q, s32 a, Racer* e);
 s32 Plane_SignedDist(u8* a, u8* b, u8* c);
 
@@ -25,14 +25,14 @@ typedef struct {
     /* 0x2 */ u8 pad2[6];
 } HitHistRec;
 
-// Voice line of racer id (bank D_800D6AA0) for each nearby player (force — without distance checks): picks the line
+// Voice line of racer id (bank gSndSlots) for each nearby player (force — without distance checks): picks the line
 // kind (cand: player — 6 or 7, opponent — by profile unk43C->unk1), looks for a bank with that kind starting from a
-// random one, and plays it as a state-2 sound in a free entry of D_8005B410 (or once via Sfx_PlayWorld). For an
+// random one, and plays it as a state-2 sound in a free entry of gNearSndChs (or once via Sfx_PlayWorld). For an
 // opponent it also wakes the witness (HitHist_Push) and marks on the bike which side the line came from (bits 4 and 8
 // in unk23C)
-// Голосова репліка гонщика id (банк D_800D6AA0) для кожного гравця поблизу (force — без перевірок відстані): вибирає
+// Голосова репліка гонщика id (банк gSndSlots) для кожного гравця поблизу (force — без перевірок відстані): вибирає
 // вид репліки (cand: гравець — 6 або 7, суперник — за профілем unk43C->unk1), шукає банк із таким видом, починаючи з
-// випадкового, і грає її як звук стану 2 у вільному записі D_8005B410 (або разово через Sfx_PlayWorld). Для суперника
+// випадкового, і грає її як звук стану 2 у вільному записі gNearSndChs (або разово через Sfx_PlayWorld). Для суперника
 // ще й будить свідка (HitHist_Push) і ставить мотоциклу ознаку, з якого боку прозвучала репліка (біти 4 і 8 у unk23C)
 void Sfx_PlayVoice(u32 id, s32 force) {
     s32 cand[4];
@@ -76,7 +76,7 @@ void Sfx_PlayVoice(u32 id, s32 force) {
     lastSnd = 0;
     done = 0;
     for (i = 0; i < gGameState->numPlayers; i++) {
-        if (D_8005B410[i] == NULL) {
+        if (gNearSndChs[i] == NULL) {
             return;
         }
         o = gRacers[i];
@@ -84,13 +84,13 @@ void Sfx_PlayVoice(u32 id, s32 force) {
             if (ABS(o->unk144 - r->unk144) > 0xF000) {
                 continue;
             }
-            if (r->unkAC >= gGameState->numPlayers && D_8005B40C[i].unk2C != 0 && r->unk440 != 0) {
+            if (r->unkAC >= gGameState->numPlayers && gNearSnd[i].unk2C != 0 && r->unk440 != 0) {
                 continue;
             }
         }
-        first = D_8005B40C[i].first;
-        e = &D_8005B410[i][first];
-        end = first + D_8005B40C[i].count;
+        first = gNearSnd[i].first;
+        e = &gNearSndChs[i][first];
+        end = first + gNearSnd[i].count;
         for (j = first; j < end; j++, e++) {
             if (e->owner == id && e->state < 3) {
                 if (force == 0 && r->unkAC >= gGameState->numPlayers && r->unk440 != 0) {
@@ -149,11 +149,11 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                 k = ((GetRCnt(0xF2000002) & 0xFF) * 9) >> 8;
                 if (!found) {
                     for (n = 0; n < 9; n++) {
-                        if (D_800D6AA0[k].kinds[half] == kind) {
+                        if (gSndSlots[k].kinds[half] == kind) {
                             found = 1;
                         } else {
                             half ^= 1;
-                            if (D_800D6AA0[k].kinds[half] == kind) {
+                            if (gSndSlots[k].kinds[half] == kind) {
                                 found = 1;
                             }
                         }
@@ -170,8 +170,8 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                 return;
             }
             if (kind == 6 || ((r->unk43C->unk1 & 0xF) == 2 && r->unkAC < gGameState->numPlayers)) {
-                half = D_8005B440 == 0;
-                D_8005B440 = half;
+                half = gTauntSide == 0;
+                gTauntSide = half;
             }
             if (r->unk440 != 0 &&
                 ((u32)(kind - 0x44) < 2 || (kind == 7 && r->unkAC >= gGameState->numPlayers))) {
@@ -181,11 +181,11 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                 }
                 *(s16*)((u8*)r + 0x366) = t;
             }
-            bank = D_800D6AA0[k].bank;
-            snd = D_800D6AA0[k].snds[half];
+            bank = gSndSlots[k].bank;
+            snd = gSndSlots[k].snds[half];
         }
         j = first;
-        e = &D_8005B410[i][D_8005B40C[i].first];
+        e = &gNearSndChs[i][gNearSnd[i].first];
         found = 0;
         for (; j < end; j++, e++) {
             if (e->playing == 0) {
@@ -207,11 +207,11 @@ void Sfx_PlayVoice(u32 id, s32 force) {
                     o = &gRacerTbl[oid];
                     d = (o->unk144 - q->unk144) << 4;
                     if (ABS(d) <= 0x13FFFF && (o->unk230 & 0x8000000)) {
-                        ((u8*)o->unk43C)[0x10 + D_800D38B0[q->unkAC]] = 0xF;
+                        ((u8*)o->unk43C)[0x10 + gAttitudeSlots[q->unkAC]] = 0xF;
                         last = o->numHits - 1;
                         if ((u32)(((HitHistRec*)((u8*)o + 0x3BC))[last].id - 4) < 13 &&
                             Racer_CanInteractRival((u8*)o, (u8*)q, d)) {
-                            func_800B92C0((u8*)o->unk43C);
+                            Rival_PickAttack((u8*)o->unk43C);
                             msg[0] = 0x10;
                             msg[1] = r->unkAC;
                             HitHist_Push(msg, 2, o);
@@ -234,9 +234,9 @@ void Sfx_PlayVoice(u32 id, s32 force) {
             }
         }
         if ((kind & 0xFE) == 4 || (kind & 0xFE) == 0x44) {
-            D_800D6AA0[k].kinds[half] = (kind & 1) + 0x44;
+            gSndSlots[k].kinds[half] = (kind & 1) + 0x44;
         } else if (!done && !(kind & 8) && !one) {
-            D_800D6AA0[k].kinds[half] = -1;
+            gSndSlots[k].kinds[half] = -1;
         }
         if (!two) {
             e->owner = id;
@@ -249,13 +249,13 @@ void Sfx_PlayVoice(u32 id, s32 force) {
             NearSnd_Start(j, i, bank, snd);
             e->time = gGameState->unkC + 500;
             if (r->unkAC >= gGameState->numPlayers && force == 0) {
-                D_8005B40C[i].unk2C = 1;
+                gNearSnd[i].unk2C = 1;
             }
-            D_800D6AA0[k].unk8 = 3;
+            gSndSlots[k].unk8 = 3;
             e->src = k;
         } else {
             Sfx_PlayWorld(r->x, r->z, snd, bank);
-            D_800D6AA0[k].unk8 = 4;
+            gSndSlots[k].unk8 = 4;
         }
         done = 1;
         lastBank = bank;

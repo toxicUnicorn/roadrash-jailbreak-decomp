@@ -37,7 +37,7 @@ s32 func_800B74F0(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32
             continue;
         }
         Box_GetFace(a, b, j, pts[j][0], dirs[j][0]);
-        func_800B675C(a, b, j, n, NULL);
+        Box_FaceNormal(a, b, j, n, NULL);
         i = 7;
         q = a + ((idx >> (j * 4)) & 0xF) * 12;
         n[0] = -n[0];
@@ -52,7 +52,7 @@ s32 func_800B74F0(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32
                 continue;
             }
             Vec3_AddScaledS((s32*)p, v, -d, out);
-            if (!func_800B6D70((u8*)out, (u8*)pts[j], (u8*)dirs[j], 4, lim)) {
+            if (!Planes_AllAbove((u8*)out, (u8*)pts[j], (u8*)dirs[j], 4, lim)) {
                 continue;
             }
             d = lim < d ? d : lim;

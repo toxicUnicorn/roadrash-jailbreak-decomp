@@ -9,11 +9,11 @@
 
 typedef struct {
     /* 0x0 */ u8 pad0[4];
-    /* 0x4 */ Ent6 ent[4];
-} Ent6List;
+    /* 0x4 */ SegRange ent[4];
+} SegRangeList;
 
 // replay.c functions called by other TUs
 // Функції replay.c, які викликають інші TU
-void Replay_ApplyEnt6List(Ent6List* l, s32 idx);
+void Replay_ApplyEnt6List(SegRangeList* l, s32 idx);
 
 #endif // REPLAY_H

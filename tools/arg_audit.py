@@ -3,7 +3,7 @@
 
 How many arguments a function takes: from its C definition or (for asm) which of a0–a3 it reads before writing
 (a linear pass that ignores branches). Calls are counted across all of src (including NON_MATCHING).
-This is how func_800106DC in Ptx_PrepareDraw was found: a matrix in a2 that the original passed implicitly.
+This is how Mat_MulVec32 in Ptx_PrepareDraw was found: a matrix in a2 that the original passed implicitly.
 
   python3 -I tools/arg_audit.py [name ...]     — without names, checks every function that has calls
 
@@ -11,7 +11,7 @@ This is how func_800106DC in Ptx_PrepareDraw was found: a matrix in a2 that the 
 
 Скільки аргументів функція бере: з її C-визначення або (для asm) — які з a0–a3 вона читає до запису
 (лінійний прохід, без урахування гілок). Виклики рахуються в усьому src (зокрема в NON_MATCHING).
-Так знайдено func_800106DC у Ptx_PrepareDraw: матриця в a2, яку оригінал передавав неявно.
+Так знайдено Mat_MulVec32 у Ptx_PrepareDraw: матриця в a2, яку оригінал передавав неявно.
 
   python3 -I tools/arg_audit.py [назва ...]     — без назв перевіряє всі функції, що мають виклики
 """

@@ -97,7 +97,7 @@ void func_80068468(u8* r, s32 i) {
         gte_CopyRot(*(Mat**)0x1F8002BC, r + 0x68);
         if ((kind == 1 || kind == 4) && *(s32*)(r + 0x34) == 0 && *(s32*)(r + i * 4 + 0x2C) < 0x500) {
             c8 = (s32(*)[3])(r + 0xC4);
-            func_800669E8(r, v);
+            Obj_GetDrawPos(r, v);
             c8[4][0] = (v[0] << 10) - *(s32*)(r + 0xB8);
             c8[4][1] = (v[1] << 10) - *(s32*)(r + 0xBC);
             c8[4][2] = (v[2] << 10) - *(s32*)(r + 0xC0);
@@ -159,7 +159,7 @@ void func_80068468(u8* r, s32 i) {
     switch (kind) {
         case 1:
         case 4:
-            func_8006745C((u8**)r);
+            Model_DrawByBones((u8**)r);
             break;
         case 2:
             if (*(s32*)(r + 0x254) != 0
@@ -173,7 +173,7 @@ void func_80068468(u8* r, s32 i) {
         case 3:
         case 5:
         case 6:
-            func_80066B28((u8**)r);
+            Model_DrawFar((u8**)r);
             break;
     }
     *(Mat**)0x1F8002BC -= 1;

@@ -1,29 +1,29 @@
 // Draft (solo, 2026-10-29): 118 structural out of 617. For comparison the prototype in src (line ~4410) must be changed
 // to `s32 Obj_IsVisible(u8* o, s32 g);` — the function returns the visibility bit. Visibility of object o for camera k:
-// kind 1 (s8 o+0x48) — always; otherwise distance o+0x2C[k] against D_800CC6A4[type], model variant for the camera
+// kind 1 (s8 o+0x48) — always; otherwise distance o+0x2C[k] against gDrawDistLimits[type], model variant for the camera
 // (Model_SetVariant), flag 0x80 in o+0x24, position via the matrix stack 0x1F8002BC (copies — gte_CopyMatrix, as in the
-// original: t0/t1), view frustum with radius o+0x28; visible — bit 1 << k in o+9, matrix in o+0x88 and list D_8005B280.
+// original: t0/t1), view frustum with radius o+0x28; visible — bit 1 << k in o+9, matrix in o+0x88 and list gVisibleList.
 // Remaining: the frame (0x78 in the original, more s-registers), load order at the start.
 // Чернетка (соло, 2026-10-29): 118 структурних з 617. Для порівняння прототип у src (рядок ~4410) треба змінити на `s32
 // Obj_IsVisible(u8* o, s32 g);` — функція повертає біт видимості. Видимість об'єкта o для камери k: вид 1 (s8 o+0x48) —
-// завжди; інакше відстань o+0x2C[k] проти D_800CC6A4[тип], варіант моделі для камери (Model_SetVariant), прапорець 0x80
+// завжди; інакше відстань o+0x2C[k] проти gDrawDistLimits[тип], варіант моделі для камери (Model_SetVariant), прапорець 0x80
 // у o+0x24, положення через стек матриць 0x1F8002BC (копії — gte_CopyMatrix, як в оригіналі: t0/t1), піраміда видимості
-// з радіусом o+0x28; видимий — біт 1 << k в o+9, матриця в o+0x88 і список D_8005B280. Лишилися: кадр (в оригіналі
+// з радіусом o+0x28; видимий — біт 1 << k в o+9, матриця в o+0x88 і список gVisibleList. Лишилися: кадр (в оригіналі
 // 0x78, більше s-регістрів), порядок завантажень на початку.
-extern s32 D_800CC6A4[];
+extern s32 gDrawDistLimits[];
 
 #define MSTK (*(Mat**)0x1F8002BC)
 #define OBJ_FLAGS(o) (*(u32*)((o) + 0x24))
 #define OBJ_KIND(o) ((*(u16*)(*(u8**)(o) + 0xE) & 0x78) >> 3)
 
 // Visibility of object o for camera k: for kind 1 (o+0x48) — always (position in camera space in o+0x50); otherwise —
-// by distance o+0x2C[k] (limit D_800CC6A4 by model type), model variant for the camera, flag 0x80 (shadow/details),
+// by distance o+0x2C[k] (limit gDrawDistLimits by model type), model variant for the camera, flag 0x80 (shadow/details),
 // position via the matrix stack 0x1F8002BC and a view frustum check with radius o+0x28. A visible object gets bit 1 <<
-// k in o+9, a copy of the matrix in o+0x88 and, if o+0x34 is zero, is added to the list (*(u8**)&D_8005B280)
+// k in o+9, a copy of the matrix in o+0x88 and, if o+0x34 is zero, is added to the list (*(u8**)&gVisibleList)
 // Видимість об'єкта o для камери k: для виду 1 (o+0x48) — завжди (положення в просторі камери в o+0x50); інакше — за
-// відстанню o+0x2C[k] (межа D_800CC6A4 за типом моделі), варіант моделі для камери, прапорець 0x80 (тінь/деталі),
+// відстанню o+0x2C[k] (межа gDrawDistLimits за типом моделі), варіант моделі для камери, прапорець 0x80 (тінь/деталі),
 // положення через стек матриць 0x1F8002BC і перевірка піраміди видимості з радіусом o+0x28. Видимий об'єкт отримує біт
-// 1 << k у o+9, копію матриці в o+0x88 і, якщо o+0x34 нуль, стає в список (*(u8**)&D_8005B280)
+// 1 << k у o+9, копію матриці в o+0x88 і, якщо o+0x34 нуль, стає в список (*(u8**)&gVisibleList)
 s32 Obj_IsVisible(u8* o, s32 k) {
     s16 d[4];
     s16 sv[4];
@@ -73,7 +73,7 @@ s32 Obj_IsVisible(u8* o, s32 k) {
         goto vis;
     }
     {
-        s32 lim = D_800CC6A4[kind];
+        s32 lim = gDrawDistLimits[kind];
         s32 dist = *(s32*)(o + 0x2C + k * 4);
         s32 far = lim < dist;
 
@@ -203,12 +203,12 @@ s32 Obj_IsVisible(u8* o, s32 k) {
     }
 vis:
     if (*(s32*)(o + 0x34) == 0) {
-        if ((*(u8**)&D_8005B280) == NULL) {
-            (*(u8**)&D_8005B280) = o;
+        if ((*(u8**)&gVisibleList) == NULL) {
+            (*(u8**)&gVisibleList) = o;
             *(u8**)(o + 0xA8) = NULL;
         } else {
-            *(u8**)(o + 0xA8) = (*(u8**)&D_8005B280);
-            (*(u8**)&D_8005B280) = o;
+            *(u8**)(o + 0xA8) = (*(u8**)&gVisibleList);
+            (*(u8**)&gVisibleList) = o;
         }
     }
     return o[9] & (1 << k);

@@ -121,7 +121,7 @@ s32 func_800ADC74(u8* r, u8* p, s32 rad, s32* out, s32* dep) {
             code = 0x312;
         }
     }
-    Vec3_ScaleS(-Fix_Mul64(D_800CCE38, *(s32*)(r + 0x1E0)), (s16*)(r + 0x1C2), off);
+    Vec3_ScaleS(-Fix_Mul64(gCollDt, *(s32*)(r + 0x1E0)), (s16*)(r + 0x1C2), off);
     j = k;
     pts[k][0] = ((Vec3i*)(r + 0xC4))[idx[k]].unk0;
     pts[k][1] = ((Vec3i*)(r + 0xC4))[idx[k]].unk8;

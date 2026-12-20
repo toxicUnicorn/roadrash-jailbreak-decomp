@@ -173,11 +173,11 @@ extern void Prec_Store(void* addr, int slot);
     (MTC2((int)GTE_H(a, 0), 9), MTC2((int)GTE_H(a, 2), 10), MTC2((int)GTE_H(a, 4), 11),                 \
      gte_ldsvlcrow0(b), doCOP2(0x045E012), GTE_W(out, 0) = (int)MFC2(25) >> 8)
 
-// 1/√x through the table D_8005B560, like the inline gte_InvSqrt macro in inline_c.h (it modifies s as well: s is
+// 1/√x through the table gRsqrtTbl, like the inline gte_InvSqrt macro in inline_c.h (it modifies s as well: s is
 // left holding m << e)
-// 1/√x за таблицею D_8005B560, як вбудований макрос gte_InvSqrt в inline_c.h (він змінює й s: у ньому лишається
+// 1/√x за таблицею gRsqrtTbl, як вбудований макрос gte_InvSqrt в inline_c.h (він змінює й s: у ньому лишається
 // m << e)
-PORT_PS1_PTR_EXTERN(unsigned short, D_8005B560);
+PORT_PS1_PTR_EXTERN(unsigned short, gRsqrtTbl);
 static inline int gte_pc_InvSqrt(int* s) {
     int sh, m, v;
     MTC2(*s, 30);
@@ -185,7 +185,7 @@ static inline int gte_pc_InvSqrt(int* s) {
     if (sh <= 0) {
         sh = 0;
     }
-    v = PORT_PS1_PTR(unsigned short, D_8005B560)[*s >> sh];
+    v = PORT_PS1_PTR(unsigned short, gRsqrtTbl)[*s >> sh];
     m = (v >> 5) << (v & 0x1F);
     *s = m;
     return m >> (sh >> 1);

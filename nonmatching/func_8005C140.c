@@ -16,7 +16,7 @@ static inline s32 EvFlags_Arm(s32 f) {
 
 void func_8005C140(u8* o, s32 c, s32 mode, u8 flags, u8 id, s32 sh5, s32 arg, s32 f) {
     s32 lo = flags & 1;
-    Ev12* r = *(Ev12**)(o + 4);
+    AnimEv* r = *(AnimEv**)(o + 4);
     s32 first = r->id;
     s32 keep = r->flags & 1;
     s32 d;

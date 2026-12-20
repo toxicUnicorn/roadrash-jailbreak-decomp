@@ -35,7 +35,7 @@ s32 Fix_ArcSin(s32 x) {
         f = (x - base) >> sh;
         base += f << sh;
         idx += f;
-        p = &D_800527E0[idx];
+        p = &gAsinTbl[idx];
         r = ((((x - base) * (p[1] - p[0])) >> sh) + 8 + p[0]) >> 4;
     }
     if (neg) {

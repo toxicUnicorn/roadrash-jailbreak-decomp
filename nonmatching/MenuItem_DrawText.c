@@ -11,7 +11,7 @@ s32 MenuItem_DrawCourse(u8* m, u8* p);
 s32 MenuItem_DrawBike(u8* m, u8* p, s32 c);
 s32 MenuItem_DrawMonkey(u8* m, u8* p, s32 c);
 s32 Controls_Draw(u16* a, u8* b);
-s32 func_8007219C(u8* p, u8* q);
+s32 MenuItem_DrawPlayerName(u8* p, u8* q);
 s32 MenuItem_DrawPlayers(u8* m, u8* p);
 s32 MenuItem_DrawFugitive(u8* m, u8* p);
 s32 MenuItem_DrawTime(u8* m, u8* p);
@@ -22,14 +22,14 @@ s32 Results_DrawBonus(u8* m, u8* p);
 s32 Results_DrawCombatStats(u8* m, u8* p);
 s32 Career_DrawRank(u8* m, u8* p);
 s32 Profile_Draw(u16* a, u8* b);
-s32 func_800758D4(s32 a, u8* b);
+s32 MenuItem_DrawNothing(s32 a, u8* b);
 s32 Jukebox_Draw(u16* m, u8* e);
 s32 MemCard_DrawMessage(u8* a, u8* b, u32 k);
 s32 SaveSlot_Draw(u8* p, s32 type);
 s32 Credits_Draw(u16* m, u8* p);
 s32 Records_Draw(u8* m, u8* p);
 s32 NameEntry_DrawKeys(u8* m, u8* e);
-s32 func_80075AFC(s32 a, u8* b);
+s32 MenuItem_DrawTextBox(s32 a, u8* b);
 
 // Text item e: with bit 0x20 in +0xA and without bit 1 in m[0] — 1; likewise if fonts fs[2] and fs[1] are not loaded.
 // With bit 0x2000 in +0xA, kind s+8 (1–56) selects the line handler (rank, players, time etc.; 26 — the MS->msg
@@ -87,7 +87,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
             MenuItem_DrawMonkey((u8*)m, e, *(u16*)(s + 8));
             return 1;
         case 15:
-            func_8007219C((u8*)m, e);
+            MenuItem_DrawPlayerName((u8*)m, e);
             return 1;
         case 16:
             MenuItem_DrawPlayers((u8*)m, e);
@@ -112,7 +112,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
 
             if (g->msg != 0) {
                 gFonts[gMenuFontSlots[0]].clut = 0;
-                Font_DrawStrId(gMenuFontSlots[0], g->msg, (Rect16*)s, (u32*)(D_8009CFC8 + (g->otLayer * 4 + 4)),
+                Font_DrawStrId(gMenuFontSlots[0], g->msg, (Rect16*)s, (u32*)(gMenuOt + (g->otLayer * 4 + 4)),
                               *(s32*)(s + 0xC), *(u16*)(s + 0xA));
             }
             break;
@@ -130,7 +130,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
             Profile_Draw((u8*)m, e);
             return 1;
         case 31:
-            func_800758D4((s32)m, e);
+            MenuItem_DrawNothing((s32)m, e);
             return 1;
         case 10:
             Controls_Draw(m, e);
@@ -142,7 +142,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
             NameEntry_DrawKeys((u8*)m, e);
             return 1;
         case 56:
-            func_80075AFC((s32)m, e);
+            MenuItem_DrawTextBox((s32)m, e);
             return 1;
         case 40:
             Jukebox_Draw((u8*)m, e);
@@ -153,7 +153,7 @@ s32 MenuItem_DrawText(u16* m, u8* e) {
 
         if (t != NULL) {
             tbl[gMenuFontSlots[0]].clut = 0;
-            Font_DrawStrId(gMenuFontSlots[0], t[0], (Rect16*)s, (u32*)(D_8009CFC8 + (MS->otLayer * 4 + 4)), *(s32*)(t + 2),
+            Font_DrawStrId(gMenuFontSlots[0], t[0], (Rect16*)s, (u32*)(gMenuOt + (MS->otLayer * 4 + 4)), *(s32*)(t + 2),
                           ((s8*)t)[2]);
         }
     }

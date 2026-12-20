@@ -13,7 +13,7 @@
 // if/else; Vec3_ScaleS у кожній гілці face 0/2; запис сторони й грані — через пару вказівників sa/fa; зміна знака sv у
 // порядку 0, 1, 2. Лишилося: планування, t (0x134) не бере регістр rel, як в оригіналі; розкладка знакового ділення d/t
 // (FIX_DIV_SIGNED і порядки гілок inline дають 25–29).
-s32 func_800B71AC(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* face, s32* dist);
+s32 Box_FindEnteredPoint(u8* pts, s16* v, s32 sg, u8* orgs, u8* dirs, s32 mask, s32* face, s32* dist);
 s32 func_800B74F0(u8* r, s16* dir, s32 k, u8* a, u8* b, s32 mask, s32* face, s32* dist);
 u8* Coll_BikeBike(u8* r, u8* q, s32 fl, s32 ang, s32 lat, s32 lon, s32* a, s32* b, s32* v);
 s32 Racer_ClassifyApproach(u8* r, u8* o, s32* fl, s32* ang, s32* lat, s32* lon);
@@ -37,7 +37,7 @@ static inline s32 Fix_SDivInl3(s32 a, s32 b) {
     return Fix_Div(-a, -b);
 }
 
-u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
+u8* Coll_SweepRacers(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     s32 sv[3];
     s16 nrm[4];
     u8* obj[4];
@@ -102,14 +102,14 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     cnt = 2 << two;
     ra = *(s32*)(r + 0x1E0) - Fix_Mul64(Vec3_DotS((s16*)(r + 0x1C2), (s16*)(q + 0x1C2)), *(s32*)(q + 0x1E0));
     x = MAX_OF(MAX_OF(*(s32*)(r + 0x1E0), *(s32*)(q + 0x1E0)), ra);
-    ns = (Fix_Mul64(D_800CCE38, x) + 0x8000 >> 16) * 3 / 4;
+    ns = (Fix_Mul64(gCollDt, x) + 0x8000 >> 16) * 3 / 4;
     ns = CLAMP_LOHI(ns, 1, 4);
-    step = D_800CCE38;
+    step = gCollDt;
     if (ns > 1) {
-        step = D_800CCE38 / ns;
-        Vec3_ScaleS(Fix_Mul64(*(s32*)(r + 0x1E0), step - D_800CCE38), (s16*)(r + 0x1C2), v);
+        step = gCollDt / ns;
+        Vec3_ScaleS(Fix_Mul64(*(s32*)(r + 0x1E0), step - gCollDt), (s16*)(r + 0x1C2), v);
         Obj_Translate(r, (u8*)v, 0);
-        Vec3_ScaleS(Fix_Mul64(*(s32*)(q + 0x1E0), step - D_800CCE38), (s16*)(q + 0x1C2), v);
+        Vec3_ScaleS(Fix_Mul64(*(s32*)(q + 0x1E0), step - gCollDt), (s16*)(q + 0x1C2), v);
         Obj_Translate(q, (u8*)v, 0);
     }
     da = Fix_Mul64(step, ra);
@@ -149,14 +149,14 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
                 x = Fix_Mul64(*(s32*)(p + 0x12C), *(s32*)(o + 0x1D4) - *(s32*)(p + 0x1D4));
                 y = Fix_Mul64(*(s32*)(p + 0x128), *(s32*)(o + 0x1DC) - *(s32*)(p + 0x1DC));
                 rel = x + y;
-                side = func_800B71AC(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
+                side = Box_FindEnteredPoint(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
             } else {
                 rel = d;
                 side = func_800B74F0(p + 0xC4, p + 0x1C2, rel, o + 0xC4, o + 0x1B0, mode, &face, &dep);
             }
             if (side < 8) {
                 go = 0;
-                func_800B675C(o + 0xC4, o + 0x1B0, face, nrm, NULL);
+                Box_FaceNormal(o + 0xC4, o + 0x1B0, face, nrm, NULL);
                 dot = Vec3_DotS(nrm, (s16*)(p + 0x1C2));
                 if (rel < 0) {
                     dot = -dot;
@@ -267,7 +267,7 @@ u8* func_800AAD30(u8* r, u8* q, s32* a, s32* b, s32* v, s32* c) {
     out:
         if (c != NULL) {
             if (it < ns - 1) {
-                *c = D_800CCE38 - (it + 1) * step;
+                *c = gCollDt - (it + 1) * step;
             } else {
                 *c = 0;
             }

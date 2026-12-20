@@ -7,14 +7,14 @@
 // Гучність, панорама й висота (ефект Доплера) звуку з точки (x, z) для слухача i; (x2, z2) — та сама точка в
 // попередньому кадрі, порівнюється з попередньою позицією слухача. pitch може бути NULL
 void Snd_Calc3D(s32 i, s32 x, s32 z, s32 x2, s32 z2, s32* vol, s32* pan, s32* pitch, s32 shift) {
-    Unk48b* l = &D_8005B40C[i];
+    Unk48b* l = &gNearSnd[i];
     s32 ang = 0;
     s32 t;
     s32 a;
     s32 b;
     s32 d;
 
-    if (D_8005B40C == NULL) {
+    if (gNearSnd == NULL) {
         *vol = 0x7F;
         *pan = 0x40;
         return;

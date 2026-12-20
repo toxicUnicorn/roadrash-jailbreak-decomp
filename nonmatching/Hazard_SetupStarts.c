@@ -3,8 +3,8 @@
 // 3320 → 1775
 // Hazard_SetupStarts (I): ~260 інструкцій — структура збігається, але оригінал тримає на стеку більше значень (кадр
 // 0x70 проти 0x68: n, &nvar[k], k*16, &ids, t1) і інакше розподіляє s-регістри; permuter (900 с) — 3320 → 1775
-// Preset point D_8006EB10 (0x10 bytes)
-// Задана точка D_8006EB10 (0x10 байтів)
+// Preset point gHazardPoints (0x10 bytes)
+// Задана точка gHazardPoints (0x10 байтів)
 typedef struct {
     /* 0x0 */ s32 key;
     /* 0x4 */ s32 lo;
@@ -12,8 +12,8 @@ typedef struct {
     /* 0xC */ s16 var;
     /* 0xE */ s16 rad; // start radius (< 0 — take pos) / радіус старту (< 0 — узяти pos)
 } MapPoint;
-extern s32 D_8005B260;
-extern s32 D_8005B2AC;
+extern s32 gNextHazardPath;
+extern s32 gNumHazardStarts;
 void Hazard_SetupStarts(void) {
     s32 ids[6];
     MapPick* e;
@@ -39,9 +39,9 @@ void Hazard_SetupStarts(void) {
         gHazardPicks[i].var = -100;
         gHazardPicks[i].pos = 0;
     }
-    D_8005B260 = 0;
+    gNextHazardPath = 0;
     gHazardStarts = Mem_Alloc(0x30, 0);
-    D_8005B2AC = 0;
+    gNumHazardStarts = 0;
     for (p = 0; p < 2; p++) {
         k = gEnvFile.pair[gHazardPairIdx][p];
         if ((u32)k >= 6) {
@@ -63,17 +63,17 @@ void Hazard_SetupStarts(void) {
         }
         if (neg) {
             if (v < 6) {
-                ids[D_8005B260] = v;
-                gHazardPicks[i].var = D_8005B260;
-                D_8005B260++;
+                ids[gNextHazardPath] = v;
+                gHazardPicks[i].var = gNextHazardPath;
+                gNextHazardPath++;
             }
             continue;
         }
-        n = *(s32*)D_8006B8B4;
+        n = *(s32*)gHazardCount;
         for (m = 0; m < n; m++) {
-            s = &gHazardStarts[D_8005B2AC];
-            if (*(s32*)D_8006B8B4 != 0) {
-                t = &((MapPoint*)D_8006EB10)[m];
+            s = &gHazardStarts[gNumHazardStarts];
+            if (*(s32*)gHazardCount != 0) {
+                t = &((MapPoint*)gHazardPoints)[m];
             } else {
                 t = NULL;
             }
@@ -103,14 +103,14 @@ void Hazard_SetupStarts(void) {
                     s->slot[j] = -1;
                     break;
                 }
-                s->slot[j] = D_8005B260;
-                ids[D_8005B260++] = gEnvFile.var[k][v][j];
+                s->slot[j] = gNextHazardPath;
+                ids[gNextHazardPath++] = gEnvFile.var[k][v][j];
             }
-            D_8005B2AC++;
+            gNumHazardStarts++;
         }
     }
     gHazardPathBuf = Mem_Alloc(0x750, 0);
-    for (i = 0; i < D_8005B260; i++) {
+    for (i = 0; i < gNextHazardPath; i++) {
         if (ids[i] < 40) {
             Mem_Copy32(&gHazardPathBuf[i], &gEnvFile.path[ids[i]], sizeof(Path138));
         } else {
@@ -122,7 +122,7 @@ void Hazard_SetupStarts(void) {
     }
     gHazardsActive = 0;
     gHazardObjs = Mem_Alloc(0x348, 0);
-    D_8005B250 = Mem_Alloc(0x48, 0);
+    gHazardModels = Mem_Alloc(0x48, 0);
     for (i = 2; i >= 0; i--) {
         gHazardObjs[i].id = 0;
     }

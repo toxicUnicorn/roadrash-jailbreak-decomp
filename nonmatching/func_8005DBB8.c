@@ -16,7 +16,7 @@ typedef struct {
 } Sel24;
 
 s32 func_8005DBB8(u8* p) {
-    s32 n = D_800D6118;
+    s32 n = gPlayerPalSlot;
     u8* data;
     u8* q;
     s32 i;
@@ -26,8 +26,8 @@ s32 func_8005DBB8(u8* p) {
     s32 c;
     s32 m;
 
-    D_8006B898[1][3] = 0xFF;
-    D_8006B898[0][3] = 0xFF;
+    gPlayerPals[1][3] = 0xFF;
+    gPlayerPals[0][3] = 0xFF;
     data = p + 0x14;
     for (i = 0; i < gGameState->numPlayers; i++) {
         k = gGameState->unk48[i];
@@ -35,7 +35,7 @@ s32 func_8005DBB8(u8* p) {
         if (k >= 9) {
             t = (u32)(k - 9) < 9 ? 1 : 2;
         }
-        D_8006B898[i][0] = t;
+        gPlayerPals[i][0] = t;
         if (t != 2) {
             c = gGameState->numPlayers == 2 ? i : ((Sel24*)gPlayerRecs)[i].unkA;
             m = 3;
@@ -49,12 +49,12 @@ s32 func_8005DBB8(u8* p) {
                 n++;
                 q += 0x100;
             }
-            D_8006B898[i][0] = t;
-            D_8006B898[i][1] = c;
-            D_8006B898[i][2] = m;
-            D_8006B898[i][3] = n - m;
+            gPlayerPals[i][0] = t;
+            gPlayerPals[i][1] = c;
+            gPlayerPals[i][2] = m;
+            gPlayerPals[i][3] = n - m;
         }
-        D_800D6118 = n;
+        gPlayerPalSlot = n;
     }
     for (j = 0, q = data + 0x1200, n = 0x2B; j < 3; j++) {
         VramRow_Upload((u32*)q, n);

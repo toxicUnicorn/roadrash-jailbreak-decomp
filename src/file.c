@@ -60,6 +60,8 @@ s32 Cd_PosToLba(CdlLOC* loc);
 s32 PClseek(s32 fd, s32 offset, s32 whence);
 s32 PCread(s32 fd, void* buf, s32 size);
 
+// Prepares the file system; always 0
+// Готує файлову систему; завжди 0
 s32 File_Init(s32 arg0, s32 arg1, void* devices) {
     gFileDeviceTable = devices;
     File_InitTable();
@@ -78,6 +80,8 @@ s32 File_Exists(char* name) {
     return 0;
 }
 
+// Opens a file: in the ordinary mode on the current device, in mode 1 on another. -8 — no such device
+// Відкриває файл: у звичайному режимі на поточному пристрої, у режимі 1 — на іншому. -8 — такого пристрою немає
 s32 File_OpenOnDevice(char* name, s32 device) {
     if (device < gFileDeviceTable->count && device >= 0) {
         if (device == gFileDevice) {
@@ -88,27 +92,39 @@ s32 File_OpenOnDevice(char* name, s32 device) {
     return -8;
 }
 
+// The same as File_OpenOnDevice
+// Те саме, що File_OpenOnDevice
 s32 File_OpenOnDevice2(char* name, s32 device) {
     return File_OpenOnDevice(name, device);
 }
 
+// Closes a file; always 0
+// Закриває файл; завжди 0
 s32 File_CloseFd(s32 fd) {
     File_Close(fd);
     return 0;
 }
 
+// Does nothing in the original
+// В оригіналі нічого не робить
 s32 File_SetDataDir(void* dir) {
     return 0;
 }
 
+// The same as PSXFILE_Seek
+// Те саме, що PSXFILE_Seek
 s32 File_SeekFd(s32 fd, s32 offset, s32 whence) {
     return PSXFILE_Seek(fd, offset, whence);
 }
 
+// Reads a whole file into a new buffer; returns its size, negative — error
+// Читає весь файл у новий буфер; повертає його розмір, від'ємне — помилка
 s32 File_LoadAllocOnDevice(char* name, s32 device, void* P32* buf, s32* size, s32 arg4) {
     return *size = File_LoadAlloc(name, buf);
 }
 
+// Reads a whole file to addr; returns its size, negative — error
+// Читає весь файл за адресою addr; повертає його розмір, від'ємне — помилка
 s32 File_ReadFileDeviceToBuf(char* path, s32 device, void* addr, s32* size) {
     s32 fd;
     s32 n = -1;
@@ -168,10 +184,14 @@ s32 File_ReadUnaligned(s32 fd, u8* dst, s32 len, s32 unused) {
     return head + PSXFILE_Read(fd, len - head, dst + head);
 }
 
+// Starts a read; cb is called at its end
+// Починає читання; наприкінці викликає cb
 s32 File_ReadAsync(s32 fd, void* buf, u32 size, void (*cb)(void)) {
     return PSXFILE_ReadAsync(fd, size, buf, cb);
 }
 
+// Size of an open file
+// Розмір відкритого файлу
 s32 File_SizeFd(s32 fd) {
     return PSXFILE_Filesize(fd);
 }
@@ -182,14 +202,20 @@ s32 File_GetCdLoc(CdlLOC* loc, s32 fd) {
     return Cd_LbaToPos(loc, File_GetLba(fd));
 }
 
-s32 func_80014910(CdlLOC* loc, s32 lba) {
+// Sector number to CD time; always returns 0
+// Номер сектора в час CD; завжди повертає 0
+s32 File_LbaToLoc(CdlLOC* loc, s32 lba) {
     Cd_LbaToPos(loc, lba);
     return 0;
 }
 
-void func_80014930(void) {
+// Empty in the original
+// В оригіналі порожня
+void File_Stub(void) {
 }
 
+// Marks all file slots free and starts the CD
+// Позначає всі слоти файлів вільними й запускає CD
 void File_InitTable(void) {
     s32 i;
 
@@ -222,14 +248,20 @@ static inline s32 File_OpenMode(char* name, s32 mode) {
     return i;
 }
 
+// Opens a file in the ordinary mode
+// Відкриває файл у звичайному режимі
 s32 File_Open(char* name) {
     return File_OpenMode(name, 0);
 }
 
+// Opens a file in mode 1
+// Відкриває файл у режимі 1
 s32 File_OpenAlt(char* name) {
     return File_OpenMode(name, 1);
 }
 
+// Closes a file and frees its slot
+// Закриває файл і звільняє його слот
 void File_Close(u32 fd) {
     if (fd < FILE_MAX && (gFiles[fd].flags & 1)) {
         gFiles[fd].flags = 0;
@@ -258,6 +290,8 @@ s32 File_LoadAlloc(char* name, void* P32* buf) {
     return n;
 }
 
+// Reads up to size bytes from the current position and waits for the end
+// Читає до size байтів від поточної позиції й чекає на завершення
 s32 PSXFILE_Read(u32 fd, u32 size, void* buf) {
     s32 n;
 
@@ -302,6 +336,8 @@ s32 PSXFILE_ReadAsync(s32 fd, u32 size, void* buf, void (*cb)(void)) {
     return size;
 }
 
+// Size of an open file, -1 — it is not open
+// Розмір відкритого файлу, -1 — його не відкрито
 s32 PSXFILE_Filesize(s32 fd) {
     s32 n = -1;
 
@@ -342,6 +378,8 @@ s32 PSXFILE_Seek(s32 fd, s32 offset, s32 whence) {
     return pos;
 }
 
+// Moves the position and the CD head
+// Пересуває позицію й голівку CD
 s32 File_SeekCd(s32 fd, s32 offset, s32 whence) {
     s32 pos = PSXFILE_Seek(fd, offset, whence);
 
@@ -351,6 +389,8 @@ s32 File_SeekCd(s32 fd, s32 offset, s32 whence) {
     return pos;
 }
 
+// Current position, -1 — the file is not open
+// Поточна позиція, -1 — файл не відкрито
 s32 PSXFILE_Tell(s32 fd) {
     s32 pos = -1;
 
@@ -360,6 +400,8 @@ s32 PSXFILE_Tell(s32 fd) {
     return pos;
 }
 
+// Whether the end is reached, -1 — the file is not open
+// Чи досягнуто кінця, -1 — файл не відкрито
 s32 File_IsEof(s32 fd) {
     s32 r = -1;
 
@@ -370,6 +412,8 @@ s32 File_IsEof(s32 fd) {
     return r;
 }
 
+// First sector of the file on the disc, -1 — it is not open
+// Перший сектор файлу на диску, -1 — його не відкрито
 s32 File_GetLba(s32 fd) {
     s32 r = -1;
 
@@ -379,6 +423,8 @@ s32 File_GetLba(s32 fd) {
     return r;
 }
 
+// Handle of the file system below, -1 — the file is not open
+// Дескриптор нижчої файлової системи, -1 — файл не відкрито
 s32 PSXFILE_Handle(s32 fd) {
     s32 h = -1;
 
@@ -400,12 +446,16 @@ void PSXFILE_UpdateEof(s32 fd) {
     }
 }
 
+// An asynchronous read is over: calls the user's callback
+// Асинхронне читання завершено: викликає функцію користувача
 void PSXFILE_AsyncDone(void) {
     if (gFileAsyncCb != NULL) {
         PCALL(void (*)(void), gFileAsyncCb)();
     }
 }
 
+// Starts the CD with room for 500 files
+// Запускає CD з місцем на 500 файлів
 void PSXFILE_Init(void) {
     PSXFILE_InitCd(500);
 }
@@ -425,11 +475,15 @@ s32 PSXFILE_Open(char* name, s32* arg1, s32* size, s32 mode) {
     return r;
 }
 
+// Writing is not supported
+// Запису немає
 s32 PSXFILE_Write(void) {
     printf("Warning: write called but _PCIO not defined\n");
     return -1;
 }
 
+// Closes a file of the development PC (type 1 in the high half); CD files need nothing
+// Закриває файл комп'ютера розробника (тип 1 у старшій половині); для файлів CD робити нічого
 void PSXFILE_Close(u32 handle) {
     s32 id = handle & 0xFFFF;
 
@@ -438,10 +492,14 @@ void PSXFILE_Close(u32 handle) {
     }
 }
 
+// End of the read PSXFILE_ReadSync waits for
+// Кінець читання, на яке чекає PSXFILE_ReadSync
 void PSXFILE_SyncReadDone(void) {
     gFileReadDone = 1;
 }
 
+// Reads size bytes at position pos and waits
+// Читає size байтів з позиції pos і чекає
 s32 PSXFILE_ReadSync(s32 handle, s32 lba, s32 pos, void* buf, s32 size) {
     s32 id = handle & 0xFFFF;
 
@@ -462,6 +520,8 @@ s32 PSXFILE_ReadSync(s32 handle, s32 lba, s32 pos, void* buf, s32 size) {
     return size;
 }
 
+// Starts a read at position pos; from the development PC it is done at once
+// Починає читання з позиції pos; з комп'ютера розробника — одразу
 s32 PSXFILE_ReadAsyncRaw(s32 handle, s32 lba, s32 pos, void* buf, s32 size, void (*cb)(void)) {
     if ((u32)handle >> 16 == 1) {
         PClseek(handle, pos, 0);
@@ -480,6 +540,8 @@ s32 PSXFILE_ReadAsyncRaw(s32 handle, s32 lba, s32 pos, void* buf, s32 size, void
     return 1;
 }
 
+// Moves the CD head to position pos of the file
+// Пересуває голівку CD на позицію pos файлу
 void PSXFILE_SeekRaw(s32 handle, s32 lba, s32 pos) {
     if ((u32)handle >> 16 != 1) {
         CdRead_Seek(lba + pos / 2048);
@@ -497,6 +559,8 @@ void File_MakePath(char* dst, char* dir, char* name) {
     }
 }
 
+// Resets the CD reader and reads the directory for up to n files
+// Скидає читач CD і читає каталог на щонайбільше n файлів
 void PSXFILE_InitCd(s32 n) {
     gCdMode = CdlModeSpeed | CdlModeSize1;
     CdRead_Init();
@@ -519,6 +583,8 @@ void CdRead_Suspend(void) {
     gCdReader.state = 0;
 }
 
+// Returns the CD to the file reader after a movie
+// Повертає CD читачеві файлів після відео
 void CdRead_Resume(void) {
     CdReadyCallback(CdRead_ReadyCb);
     CdSyncCallback(NULL);
@@ -545,6 +611,8 @@ void CdRead_Seek(s32 lba) {
     CdControlF(CdlSetloc, (u8*)&loc);
 }
 
+// Sets the first sector of the next read (waits for the previous one)
+// Задає перший сектор наступного читання (чекає на попереднє)
 void CdRead_SetLba(s32 lba) {
     while (gCdReader.state != 0) {
         PORT_SPIN();
@@ -552,6 +620,8 @@ void CdRead_SetLba(s32 lba) {
     gCdReader.lba = lba + gCdTrackStart;
 }
 
+// Sets the end callback of the next read (waits for the previous one)
+// Задає зворотний виклик наступного читання (чекає на попереднє)
 void CdRead_SetCallback(void (*cb)(void)) {
     while (gCdReader.state != 0) {
         PORT_SPIN();
@@ -587,6 +657,8 @@ void CdRead_Start(void* buf, s32 size) {
     }
 }
 
+// End of the read CdRead_Sync waits for
+// Кінець читання, на яке чекає CdRead_Sync
 void CdRead_SyncDone(void) {
     gCdSyncDone = 1;
 }
@@ -784,6 +856,8 @@ s32 Cd_LbaToPos(CdlLOC* loc, s32 lba) {
     loc->minute = ITOB(loc->minute);
 }
 
+// Starts the CD and installs the reader's callbacks
+// Запускає CD і встановлює зворотні виклики читача
 void CdRead_Init(void) {
     CdInit();
     CdControlB(CdlSetmode, &gCdMode, NULL);

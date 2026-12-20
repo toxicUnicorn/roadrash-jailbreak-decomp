@@ -13,16 +13,16 @@ typedef struct {
     /* 0x8 */ s32 info; // bits 0–11 — signed angle in degrees, 12–15 — kind, 16–31 — parameter / біти 0–11 — кут у градусах зі знаком, 12–15 — вид, 16–31 — параметр
 } StartRec;
 
-extern StartRec* D_8005B340[];
-extern s32 D_8005B208[];
+extern StartRec* gStartObjs[];
+extern s32 gNumStartObjs[];
 extern u16 gNumPassengers;
-extern u8* D_800CCC18;
-extern u8* D_8005B330;
+extern u8* gStartVehicle;
+extern u8* gFinishCamObj;
 void Vec3S_MulMat(s16* v, s16* m, s16* out);
-void func_80068D20(u8* r, u8* e, s32 c);
+void Obj_DetachPart(u8* r, u8* e, s32 c);
 s32 ModelSlot_Alloc(u8* r, s32 flag);
 void func_8009432C(Racer* p);
-u8* func_800A2630(u8* a, s32 b);
+u8* Obj4_Spawn(u8* a, s32 b);
 
 
 void func_800C9420(s32 k) {
@@ -54,19 +54,19 @@ void func_800C9420(s32 k) {
     n = 0;
     fl = 1;
     i = 0;
-    D_800CCC18 = NULL;
+    gStartVehicle = NULL;
     cnt[0] = gNumPassengers;
     cnt[1] = gNumPassengers;
-    if (D_8005B208[k] > 0) {
+    if (gNumStartObjs[k] > 0) {
         off = 0;
         do {
-            info = D_8005B340[k][i].info;
+            info = gStartObjs[k][i].info;
             ang = -((info << 20) >> 8) / 360;
             kind = (info >> 12) & 0xF;
             id = id;
             if (*(s32*)((u8*)gPlayer1Racer + 0x16C) < 0) {
-                D_8005B340[k][i].pos = -D_8005B340[k][i].pos;
-                D_8005B340[k][i].x = -D_8005B340[k][i].x;
+                gStartObjs[k][i].pos = -gStartObjs[k][i].pos;
+                gStartObjs[k][i].x = -gStartObjs[k][i].x;
                 ang = (ang + 0x800) % 0x1000;
             }
             switch (kind) {
@@ -79,18 +79,18 @@ void func_800C9420(s32 k) {
                         t = gRacerTbl[n].unk43C->unk1 & 0xF;
                     }
                     o = (u8*)gRacerTbl + off;
-                    if (D_8005B330 == NULL) {
-                        D_8005B330 = o;
+                    if (gFinishCamObj == NULL) {
+                        gFinishCamObj = o;
                     }
                     if (k == 0) {
                         *(s32*)(*(u8**)(o + 0x22C) + 0xE0) = 0x141DDD;
                     }
-                    *(u32*)(o + 0x168) = D_80053174[1].key;
-                    *(s32*)(o + 0x170) = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+                    *(u32*)(o + 0x168) = gCheckpoints[1].key;
+                    *(s32*)(o + 0x170) = (gCheckpoints[1].pos << 16) + gStartObjs[k][i].pos;
                     *(s32*)(o + 0x16C) = *(s32*)((u8*)gPlayer1Racer + 0x16C);
                     *(s32*)(o + 0x124) = ang;
                     *(s16*)(o + 0x140) = 1;
-                    *(s32*)(o + 0x158) = D_8005B340[k][i].x;
+                    *(s32*)(o + 0x158) = gStartObjs[k][i].x;
                     func_8009432C((Racer*)o);
                     if (k != 0) {
                         *(u16*)(o + 0x3C6) = 0xE0;
@@ -126,22 +126,22 @@ void func_800C9420(s32 k) {
                         *(u8*)(*(u8**)((u8*)gPlayer1Racer + 0x354) + 0x23C) |= 0x10;
                     }
                     if (*(s8*)(b + 0x48) == 1) {
-                        func_80068D20(o, b, *(u8**)(o + 0x358) != NULL);
+                        Obj_DetachPart(o, b, *(u8**)(o + 0x358) != NULL);
                     }
                     *(s8*)(b + 0x48) = 3;
-                    pos.key = D_80053174[1].key;
+                    pos.key = gCheckpoints[1].key;
                     *(u32*)(b + 0x168) = pos.key;
-                    pos.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+                    pos.pos = (gCheckpoints[1].pos << 16) + gStartObjs[k][i].pos;
                     *(s32*)(b + 0x170) = pos.pos;
                     pos.dir = *(s32*)((u8*)gPlayer1Racer + 0x16C);
                     *(s32*)(b + 0x16C) = pos.dir;
-                    *(s32*)(b + 0x158) = D_8005B340[k][i].x;
-                    l = func_80039DFC(0, (s32*)&pos);
-                    if (l != NULL && func_8003A700(l, &pos, &at)) {
+                    *(s32*)(b + 0x158) = gStartObjs[k][i].x;
+                    l = RouteList_ForPos(0, (s32*)&pos);
+                    if (l != NULL && RouteAt_Set(l, &pos, &at)) {
                         Mem_Copy32(b + 0x148, &at, 0x20);
                         nd = (u8*)at.node;
                         Vec3_AddScaledS((s32*)(nd + 0x14), (s16*)(nd + 0xE), at.unk14, (s32*)(b + 0xB8));
-                        Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(nd + 2), D_8005B340[k][i].x, (s32*)(b + 0xB8));
+                        Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(nd + 2), gStartObjs[k][i].x, (s32*)(b + 0xB8));
                         *(s32*)(b + 0x1FC) = 0;
                         *(s16*)(b + 0x1B6) = *(s16*)(nd + 8);
                         *(s16*)(b + 0x1B8) = *(s16*)(nd + 0xA);
@@ -161,12 +161,12 @@ void func_800C9420(s32 k) {
                         *(s16*)(b + 0x1C4) = *(s16*)(b + 0x1BE);
                         *(s16*)(b + 0x1C6) = *(s16*)(b + 0x1C0);
                         Mat3_CopyS(9, (u16*)(b + 0x1B0), (u16*)(b + 0x204));
-                        func_8008BA18((Racer*)b);
+                        Obj_UpdateBox((Racer*)b);
                         *(s32*)(b + 0x124) = Fix_Atan2(*(s16*)(b + 0x1BC), *(s16*)(b + 0x1C0));
                         *(s32*)(b + 0x128) = Trig_SinCosInl(*(s32*)(b + 0x124), 1);
                         *(s32*)(b + 0x12C) = Trig_SinCosInl(*(s32*)(b + 0x124), 0);
                         *(s16*)(b + 0x140) = 1;
-                        func_80037450((Unk36614*)b);
+                        Obj_StepRoute((Unk36614*)b);
                         if (side != (gPlayer1Racer->unk43C->unk1 & 0xF)) {
                             (*(Racer**)(b + 0x254))->unk43C->unk2E = 2;
                             ev = 0x40;
@@ -189,12 +189,12 @@ void func_800C9420(s32 k) {
                         *(u16*)(o + 0x3C4) = 0;
                         o[0x3B2] = 2;
                         fl |= 0x800 | (((((u32)GetRCnt(0xF2000002) & 0xFF) * 3 >> 7) + 5) << 16);
-                        func_800C4550(ev, (Racer*)b, fl);
+                        Racer_PlayAnim(ev, (Racer*)b, fl);
                     }
                     break;
                 case 3:
-                    sd.seg = D_80053174[1].key;
-                    sd.pos = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+                    sd.seg = gCheckpoints[1].key;
+                    sd.pos = (gCheckpoints[1].pos << 16) + gStartObjs[k][i].pos;
                     sd.dir = *(s32*)((u8*)gPlayer1Racer + 0x16C);
                     sd.kind = (-(i & 1) & ~1) + 3; // odd — 1, even — 3 (a mask, as in CLAMP_LOHI) / непарні — 1, парні — 3 (маска, як у CLAMP_LOHI)
                     sd.id = id;
@@ -205,49 +205,49 @@ void func_800C9420(s32 k) {
                             *(s32*)(b + 0x1E0) = 0;
                             Vec3_AddScaledS((s32*)(*(u8**)(b + 0x154) + 0x14), (s16*)(*(u8**)(b + 0x154) + 0xE),
                                             *(s32*)(b + 0x15C), (s32*)(b + 0xB8));
-                            Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(*(u8**)(b + 0x154) + 2), D_8005B340[k][i].x,
+                            Vec3_AddScaledS((s32*)(b + 0xB8), (s16*)(*(u8**)(b + 0x154) + 2), gStartObjs[k][i].x,
                                             (s32*)(b + 0xB8));
                             Mat3_RotAxisS((s16*)(*(u8**)(b + 0x154) + 8), ang, (s16*)mat);
                             Mat3_MulS((s16*)(b + 0x1B0), (s16*)mat, (s16*)(b + 0x1B0));
                             *(s16*)(b + 0x1C2) = *(s16*)(b + 0x1BC);
                             *(s16*)(b + 0x1C4) = *(s16*)(b + 0x1BE);
                             *(s16*)(b + 0x1C6) = *(s16*)(b + 0x1C0);
-                            func_8008BA18((Racer*)b);
+                            Obj_UpdateBox((Racer*)b);
                             *(s32*)(b + 0x124) = Fix_Atan2(*(s16*)(b + 0x1BC), *(s16*)(b + 0x1C0));
                             *(s32*)(b + 0x128) = Trig_SinCosInl(*(s32*)(b + 0x124), 1);
                             *(s32*)(b + 0x12C) = Trig_SinCosInl(*(s32*)(b + 0x124), 0);
                         } else {
                             *(s32*)(b + 0x1E4) = 0x26666;
                             *(s32*)(b + 0x1E0) = 0;
-                            if (D_800CCC18 == NULL) {
-                                D_800CCC18 = b;
+                            if (gStartVehicle == NULL) {
+                                gStartVehicle = b;
                             }
                         }
                     }
                     break;
                 case 4:
                     Mem_Set32(desc, 0, 0x40);
-                    *(u32*)(desc + 8) = D_80053174[1].key;
-                    *(s32*)(desc + 0x24) = (D_80053174[1].pos << 16) + D_8005B340[k][i].pos;
+                    *(u32*)(desc + 8) = gCheckpoints[1].key;
+                    *(s32*)(desc + 0x24) = (gCheckpoints[1].pos << 16) + gStartObjs[k][i].pos;
                     *(s16*)(desc + 0x3C) = *(s32*)((u8*)gPlayer1Racer + 0x16C);
                     pos.dir = *(s16*)(desc + 0x3C);
                     *(u16*)(desc + 2) = id;
                     *(u16*)(desc + 0x3E) = id;
                     pos.key = *(u32*)(desc + 8);
                     pos.pos = *(s32*)(desc + 0x24);
-                    l = func_80039DFC(0, (s32*)&pos);
-                    if (l != NULL && func_8003A700(l, &pos, &at)) {
+                    l = RouteList_ForPos(0, (s32*)&pos);
+                    if (l != NULL && RouteAt_Set(l, &pos, &at)) {
                         nd = (u8*)at.node;
                         Vec3_AddScaledS((s32*)(nd + 0x14), (s16*)(nd + 0xE), at.unk14, (s32*)(desc + 0x14));
-                        Vec3_AddScaledS((s32*)(desc + 0x14), (s16*)(nd + 2), D_8005B340[k][i].x, (s32*)(desc + 0x14));
+                        Vec3_AddScaledS((s32*)(desc + 0x14), (s16*)(nd + 2), gStartObjs[k][i].x, (s32*)(desc + 0x14));
                         *(s16*)(desc + 0xC) = 3;
                         Mat3_RotAxisS((s16*)(nd + 8), ang, (s16*)mat);
                         Vec3S_MulMat((s16*)(nd + 0xE), (s16*)mat, (s16*)(desc + 0xE));
-                        func_800A2630(desc, (s32)gPlayer1Racer);
+                        Obj4_Spawn(desc, (s32)gPlayer1Racer);
                     }
                     break;
             }
             i++;
-        } while (i < D_8005B208[k]);
+        } while (i < gNumStartObjs[k]);
     }
 }

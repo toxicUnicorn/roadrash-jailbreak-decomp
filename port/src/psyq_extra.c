@@ -43,9 +43,9 @@ static s32 Fm16(s32 a, s32 b) {
     return (s32)(((u32)r >> 16) | ((u32)(r >> 32) << 16));
 }
 
-// func_8001005C: rotation matrix (s16 4.12, 3×3) from quaternion q (x, y, z, w in 16.16), normalized by |q|²
-// func_8001005C: матриця обертання (s16 4.12, 3×3) з кватерніона q (x, y, z, w у 16.16), з нормуванням на |q|²
-void func_8001005C(s32 outp, s32* q) {
+// Quat_ToMatFix: rotation matrix (s16 4.12, 3×3) from quaternion q (x, y, z, w in 16.16), normalized by |q|²
+// Quat_ToMatFix: матриця обертання (s16 4.12, 3×3) з кватерніона q (x, y, z, w у 16.16), з нормуванням на |q|²
+void Quat_ToMatFix(s32 outp, s32* q) {
     s16* m = (s16*)(size_t)(u32)outp;
     s32 x = q[0], y = q[1], z = q[2], w = q[3];
     u32 n = (u32)(Fm16(x, x) + Fm16(y, y) + Fm16(z, z) + Fm16(w, w));
@@ -68,13 +68,13 @@ void func_8001005C(s32 outp, s32* q) {
     m[6] = (xz - wy) >> 4;
 }
 
-// func_800102A4: out is a 16×16 block of u16 (a row is 0x20 bytes); hdr is 8 bytes holding one nibble n per row
+// PanoTile_CutRight: out is a 16×16 block of u16 (a row is 0x20 bytes); hdr is 8 bytes holding one nibble n per row
 // (the high nibble is for row 2i, the low one for row 2i + 1). If n ≠ 0, the last n + 1 elements of the row
 // (indices 15 - n .. 15) are zeroed
-// func_800102A4: out — блок 16×16 значень u16 (рядок займає 0x20 байтів); hdr — 8 байтів, у яких на кожен рядок
+// PanoTile_CutRight: out — блок 16×16 значень u16 (рядок займає 0x20 байтів); hdr — 8 байтів, у яких на кожен рядок
 // припадає один півбайт n (старший півбайт — для рядка 2i, молодший — для рядка 2i + 1). Якщо n ≠ 0, останні
 // n + 1 елементів рядка (індекси 15 - n .. 15) обнуляє
-void func_800102A4(u8* out, u8* hdr) {
+void PanoTile_CutRight(u8* out, u8* hdr) {
     s32 i, j, n;
 
     for (i = 0; i < 16; i++) {
@@ -95,11 +95,11 @@ static void SetRotTrans8(const u32* m) {
     }
 }
 
-// func_8001034C: RTPS for n vertices (SVECTOR) by matrix m (rotation + translation); out — 16 bytes per vertex
+// Gte_ProjectVertsClip: RTPS for n vertices (SVECTOR) by matrix m (rotation + translation); out — 16 bytes per vertex
 // (MAC3 at +8), sxy — SXY2, fl — clip flags: 0x20 z < 0x400, 0x10 z < 0x28, 8 y > 0xF0, 2 x < 0, 1 x > 0x180
-// func_8001034C: RTPS для n вершин (SVECTOR) матрицею m (обертання + зсув); out — по 16 байтів на вершину (MAC3
+// Gte_ProjectVertsClip: RTPS для n вершин (SVECTOR) матрицею m (обертання + зсув); out — по 16 байтів на вершину (MAC3
 // за +8), sxy — SXY2, fl — прапорці відсікання: 0x20 z < 0x400, 0x10 z < 0x28, 8 y > 0xF0, 2 x < 0, 1 x > 0x180
-void func_8001034C(u32* m, s32 n, u32* v, u8* out, u32* sxy, u8* fl) {
+void Gte_ProjectVertsClip(u32* m, s32 n, u32* v, u8* out, u32* sxy, u8* fl) {
     s32 i, z, x, y, f;
 
     if (n == 0) {
@@ -122,9 +122,9 @@ void func_8001034C(u32* m, s32 n, u32* v, u8* out, u32* sxy, u8* fl) {
     }
 }
 
-// func_800104C8: the same as func_8001034C, but without the clip flags
-// func_800104C8: те саме, що func_8001034C, але без прапорців відсікання
-void func_800104C8(u32* m, s32 n, u32* v, u8* out, u32* sxy) {
+// Gte_ProjectVerts: the same as Gte_ProjectVertsClip, but without the clip flags
+// Gte_ProjectVerts: те саме, що Gte_ProjectVertsClip, але без прапорців відсікання
+void Gte_ProjectVerts(u32* m, s32 n, u32* v, u8* out, u32* sxy) {
     s32 i;
 
     if (n == 0) {
@@ -141,11 +141,11 @@ void func_800104C8(u32* m, s32 n, u32* v, u8* out, u32* sxy) {
     }
 }
 
-// func_8001064C: copies the GTE rotation matrix and translation (control registers 0..7) into the light matrix
+// Gte_CopyRotToLight: copies the GTE rotation matrix and translation (control registers 0..7) into the light matrix
 // and background colour (control registers 8..15), then zeroes the rotation matrix and IR
-// func_8001064C: копіює матрицю обертання й зсув GTE (керувальні регістри 0..7) у матрицю світла й фоновий
+// Gte_CopyRotToLight: копіює матрицю обертання й зсув GTE (керувальні регістри 0..7) у матрицю світла й фоновий
 // колір (керувальні регістри 8..15), після чого обнуляє матрицю обертання та IR
-void func_8001064C(void) {
+void Gte_CopyRotToLight(void) {
     s32 i;
     u32 r[8];
 
@@ -163,11 +163,11 @@ void func_8001064C(void) {
     MTC2(0, 11);
 }
 
-// func_800106DC: out = m × v (m is s16 4.12 stored row by row; v and out are s32); every product is shifted
+// Mat_MulVec32: out = m × v (m is s16 4.12 stored row by row; v and out are s32); every product is shifted
 // right by 12 on its own, before the products are summed
-// func_800106DC: out = m × v (m — s16 у форматі 4.12, записана рядок за рядком; v і out — s32); кожен добуток
+// Mat_MulVec32: out = m × v (m — s16 у форматі 4.12, записана рядок за рядком; v і out — s32); кожен добуток
 // зсуваємо на 12 бітів праворуч окремо, ще до додавання
-void func_800106DC(s32* v, s32* out, void* mp) {
+void Mat_MulVec32(s32* v, s32* out, void* mp) {
     s16* m = (s16*)mp;
     s32 r;
 
@@ -329,8 +329,6 @@ void SsUtReverbOff(void) {
 int* CdIntToPos(int i, void* p);
 void DecDCTReset(int mode);
 void MenuFont_Upload(signed char slot);
-void Mat_Transpose(void* a, void* b);
-void Objs_CullForView(s32 i);
 
 // 80046664 is CdIntToPos (splat did not split it off: it treats the address as the middle of func_8004664C)
 // 80046664 — це CdIntToPos (splat її не відокремив: для нього ця адреса — середина func_8004664C)
@@ -354,16 +352,4 @@ void func_8004D7B4(s32 a) {
 // 80066188 — це MenuFont_Upload з оверлею F (Font_Load з оверлею I викликає її за адресою у F)
 void func_80066188(signed char slot) {
     MenuFont_Upload(slot);
-}
-
-// 80070F9C is Mat_Transpose of overlay G (called by vecmath.c, which is part of the EXE)
-// 80070F9C — це Mat_Transpose з оверлею G (її викликає vecmath.c, що входить до EXE)
-void func_80070F9C(void* src, void* m) {
-    Mat_Transpose(src, m);
-}
-
-// 8008D56C is Objs_CullForView of overlay G (called by main.c)
-// 8008D56C — це Objs_CullForView з оверлею G (її викликає main.c)
-void func_8008D56C(s32 i) {
-    Objs_CullForView(i);
 }

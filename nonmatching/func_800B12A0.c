@@ -6,7 +6,7 @@ static inline s32 Trig_CosS(s32 a) {
     return t[((a & 0xFFF) << 1) | 1];
 }
 
-s32 func_800AF3B0(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
+s32 Racer_ResolveHit(u8* r, u8* h, s16* n, s32 a3, s32 fl, s32* imp);
 
 void func_800B12A0(u8* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
     s32 slide;
@@ -47,7 +47,7 @@ void func_800B12A0(u8* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
     if (d < 0) {
         *(s32*)(o + 4) = 0x640000;
     }
-    if (func_800AF3B0(r, o, dir, side, kind, v)) {
+    if (Racer_ResolveHit(r, o, dir, side, kind, v)) {
         dot = Fix_Mul64(ABS(dot), *(s32*)(r + 0x1E0));
         if ((c & 0xF) == 8) {
             kind = 0;
@@ -91,7 +91,7 @@ void func_800B12A0(u8* r, s16* dir, s32 c, s32 d, u8* o, s32* v) {
                     break;
             }
             Sfx_PlayWorld(*(s32*)(r + 0xB8), *(s32*)(r + 0xC0), vol, 0);
-            if (*(u16*)(r + 0xAC) < gGameState->numPlayers && *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2 && D_8005B220 == 0) {
+            if (*(u16*)(r + 0xAC) < gGameState->numPlayers && *(u32*)(*(u8**)(r + 0x354) + 0x25C) < 2 && gDemoMode == 0) {
                 Racer_HitRumble(r, NULL, *(s32*)(r + 0x1E0), 0x165A1C, 1);
             }
             if (n >= 2) {

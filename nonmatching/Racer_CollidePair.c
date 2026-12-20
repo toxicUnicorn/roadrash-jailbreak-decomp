@@ -11,7 +11,7 @@
 s32 Racer_BounceObstacle(u8* r, s16* v, s32* spd, u8* o, s16* n, s32 a, s32 b, s32 c, s32 d, s32 e, s32 f);
 s32 Vec_ReflectPlane(s16* n, s16* v, s32* spd, s32* out, s32 k, s32 min, s32 flat);
 s32 Racer_CollideObstacle(u8* r, u8* o, s16* n, s32 mode);
-void func_800849D8(u8* r);
+void Racer_RandomizeLean(u8* r);
 
 // Dot product of a 16.16 vector and a 4.12 direction (s16)
 // Скалярний добуток вектора 16.16 і напрямку 4.12 (s16)
@@ -26,17 +26,17 @@ void func_800849D8(u8* r);
         (n)[2] = -(n)[2]; \
     }
 
-void func_80083864(s32 a, s32 b, s32 c, s32 d, s32* o1, s32* o2);
+void Coll_PushSpeeds(s32 a, s32 b, s32 c, s32 d, s32* o1, s32* o2);
 // Collision of racers a and b with normal n and hit kinds ka/kb (low byte — side; 0x200 — kind with a number):
 // remembers direction and speed before the hit (0x360/0x35C, bit 0x2000000). If either of them is knocked back (0x200)
-// — bounce Vec_ReflectPlane off the wall normal and func_800849D8; a lying one (0x400) — push via Racer_CollideObstacle
+// — bounce Vec_ReflectPlane off the wall normal and Racer_RandomizeLean; a lying one (0x400) — push via Racer_CollideObstacle
 // or "run-over" (0xA00). Otherwise computes impact angles 0x1921F − atan(n), classifies hits (side, rear, head-on) into
-// res[i] and for each — Racer_BounceObstacle (bounce, res < 0x10) or Obj_Push (push), with new speeds func_80083864
+// res[i] and for each — Racer_BounceObstacle (bounce, res < 0x10) or Obj_Push (push), with new speeds Coll_PushSpeeds
 // Зіткнення гонщиків a і b з нормаллю n і видами удару ka/kb (молодший байт — бік; 0x200 — вид із номером):
 // запам'ятовує напрям і швидкість до удару (0x360/0x35C, біт 0x2000000). Якщо хтось із них відкинутий (0x200) — відскок
-// Vec_ReflectPlane від нормалі стіни й func_800849D8; лежачого (0x400) — проштовхування Racer_CollideObstacle або
+// Vec_ReflectPlane від нормалі стіни й Racer_RandomizeLean; лежачого (0x400) — проштовхування Racer_CollideObstacle або
 // «переїзд» (0xA00). Інакше рахує кути удару 0x1921F − atan(n), класифікує удари (бічний, ззаду, лоб у лоб) у res[i] і
-// для кожного — Racer_BounceObstacle (відскок, res < 0x10) або Obj_Push (поштовх), з новими швидкостями func_80083864
+// для кожного — Racer_BounceObstacle (відскок, res < 0x10) або Obj_Push (поштовх), з новими швидкостями Coll_PushSpeeds
 s32 Racer_CollidePair(u8* a, u8* b, s32 ka, s32 kb, s16* n_) {
     u8* rr[2];
     s32 dv[3];
@@ -138,11 +138,11 @@ s32 Racer_CollidePair(u8* a, u8* b, s32 ka, s32 kb, s16* n_) {
         } else {
             if (*(u32*)(b + 0x238) & 0x200) {
                 if (Vec_ReflectPlane(n_, dir[0], spd[0], (s32*)(rr[0] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[0]), 0) >= 0) {
-                    func_800849D8(rr[0]);
+                    Racer_RandomizeLean(rr[0]);
                 }
                 NEG3(n_);
                 if (Vec_ReflectPlane(n_, dir[1], spd[1], (s32*)(rr[1] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[1]), 0) >= 0) {
-                    func_800849D8(rr[1]);
+                    Racer_RandomizeLean(rr[1]);
                 }
                 goto out;
             }
@@ -150,7 +150,7 @@ s32 Racer_CollidePair(u8* a, u8* b, s32 ka, s32 kb, s16* n_) {
             j = 1;
         }
         if (Vec_ReflectPlane(n_, dir[i], spd[i], (s32*)(rr[i] + 0x1C8), 5, Fix_Mul64(0xCCCC, *spd[i]), 0) >= 0) {
-            func_800849D8(rr[i]);
+            Racer_RandomizeLean(rr[i]);
         }
         o = rr[j];
         f = *(u32*)(o + 0x238);
@@ -417,7 +417,7 @@ kind:
             if (d < 0) {
                 d = 0;
             }
-            func_80083864(k, m, d, *spd[ord[1]], &sp2[ord[0]], &sp2[ord[1]]);
+            Coll_PushSpeeds(k, m, d, *spd[ord[1]], &sp2[ord[0]], &sp2[ord[1]]);
         }
         for (j = 0; j < 2; j++) {
             i = ord[j];

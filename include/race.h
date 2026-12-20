@@ -25,11 +25,11 @@ typedef struct {
     /* 0x07 */ s8 fugitive; // fugitive (string fugitive*6 + 0x129; course = fugitive + 0x26) / втікач (рядок fugitive*6 + 0x129; course = fugitive + 0x26)
     /* 0x08 */ s8 course; // track (Course_NameStrId) → gGameState->course / траса (Course_NameStrId) → gGameState->course
     /* 0x09 */ s8 opponents; // opponents on/off («Race Options») / суперники увімк./вимк. («Race Options»)
-    /* 0x0A */ s8 traffic; // traffic on/off → D_8005ACC4 / трафік увімк./вимк. → D_8005ACC4
-    /* 0x0B */ s8 cops; // police on/off → D_8005ACC0 / поліція увімк./вимк. → D_8005ACC0
-    /* 0x0C */ s8 savedScreen; // saved screen (func_8007FD20) / збережений екран (func_8007FD20)
+    /* 0x0A */ s8 traffic; // traffic on/off → gTrafficOn / трафік увімк./вимк. → gTrafficOn
+    /* 0x0B */ s8 cops; // police on/off → gCopsOn / поліція увімк./вимк. → gCopsOn
+    /* 0x0C */ s8 savedScreen; // saved screen (GameState_FromSave) / збережений екран (GameState_FromSave)
     /* 0x0D */ s8 savedItem; // saved item of screen returnScreen or savedScreen (gMenuScreens[screen]->sel) / збережений пункт екрана returnScreen або savedScreen (gMenuScreens[екран]->sel)
-    /* 0x0E */ s8 quota; // arrest quota: D_80099530[rank] → gGameState->arrestQuota / норма арештів: D_80099530[rank] → gGameState->arrestQuota
+    /* 0x0E */ s8 quota; // arrest quota: gRankQuotas[rank] → gGameState->arrestQuota / норма арештів: gRankQuotas[rank] → gGameState->arrestQuota
     /* 0x0F */ s8 demoCourse; // random track 0x20–0x25 / випадкова траса 0x20–0x25
     /* 0x10 */ s8 returnScreen; // return screen (MS->next) / екран повернення (MS->next)
     /* 0x11 */ u8 qualified; // qualifications passed (of 9) → gGameState->qualified / кваліфікацій пройдено (з 9) → gGameState->qualified
@@ -69,9 +69,9 @@ typedef struct {
     /* 0x4 */ s32 count;
     /* 0x8 */ s32 base;
     /* 0xC */ s16* P32 tbl;
-} Unk4C38;
+} IdMap;
 
-extern Unk4C38 gIdMaps[];
+extern IdMap gIdMaps[];
 
 extern Racer* P32 gRacerTbl;
 
@@ -105,7 +105,7 @@ extern EnvTuning gEnvTuning;
 // Hazard motion record (gHazardPathBuf, 0x138 bytes each): up to 7 path points
 // Запис руху перешкоди (gHazardPathBuf, по 0x138 байтів): до 7 точок шляху
 typedef struct Path138 {
-    /* 0x000 */ s8 unk0; // < 0 — motion not set yet; 1 — no tilt (> 1 — angle from roll) / < 0 — рух ще не задано; 1 — без нахилу (> 1 — кут із roll)
+    /* 0x000 */ s8 state; // < 0 — motion not set yet; 1 — no tilt (> 1 — angle from roll) / < 0 — рух ще не задано; 1 — без нахилу (> 1 — кут із roll)
     /* 0x001 */ s8 unk1; // 0 — base from player gPlayer1Racer, otherwise its own 0xF4 / 0 — база від гравця gPlayer1Racer, інакше — власна 0xF4
     /* 0x002 */ s8 unk2; // nonzero — direction only in the XZ plane / не нуль — напрям лише в площині XZ
     /* 0x003 */ u8 n; // number of points / кількість точок
@@ -163,8 +163,8 @@ typedef struct {
     /* 0x114 */ Path138* P32 path; // motion record from gHazardPathBuf / запис руху з gHazardPathBuf
 } Hazard118;
 
-// Pool object D_800CF660 (0x200 bytes; kind 3 in RacerSub.unk0); id ≠ 0 — busy
-// Об'єкт пулу D_800CF660 (0x200 байтів; вид 3 у RacerSub.unk0); id ≠ 0 — зайнятий
+// Pool object gTraffic (0x200 bytes; kind 3 in RacerSub.unk0); id ≠ 0 — busy
+// Об'єкт пулу gTraffic (0x200 байтів; вид 3 у RacerSub.unk0); id ≠ 0 — зайнятий
 typedef struct {
     /* 0x000 */ s32 unk0;
     /* 0x004 */ void* P32 buf; // 0x18 bytes (ObjPools_AllocEntryBufs); NULL — entry not prepared (Traffic_Spawn skips it) / 0x18 байтів (ObjPools_AllocEntryBufs); NULL — запис не підготовлено (Traffic_Spawn його пропускає)
@@ -177,7 +177,7 @@ typedef struct {
     /* 0x0B8 */ u8 padB8[0x134 - 0xB8];
     /* 0x134 */ s32 unk134;
     /* 0x138 */ u8 pad138[0x140 - 0x138];
-    /* 0x140 */ s16 unk140; // visibility flag, like Racer.unk140 / ознака видимості, як Racer.unk140
+    /* 0x140 */ s16 unk140; // visibility flag, like Racer.active / ознака видимості, як Racer.active
     /* 0x142 */ u8 pad142[2];
     /* 0x144 */ s32 unk144; // distance along the track / відстань уздовж траси
     /* 0x148 */ u8 pad148[0x168 - 0x148];
@@ -191,21 +191,21 @@ typedef struct {
     /* 0x1E4 */ u8 pad1E4[0x1FE - 0x1E4];
     /* 0x1FE */ u8 unk1FE;
     /* 0x1FF */ u8 target; // racer the object follows / гонщик, за яким іде об'єкт
-} Obj200;
+} TrafficObj;
 
-// Pool D_800CF650: 16 Obj200 objects (items is D_800CF660)
-// Пул D_800CF650: 16 об'єктів Obj200 (items — це D_800CF660)
+// Pool gTrafficPool: 16 TrafficObj objects (items is gTraffic)
+// Пул gTrafficPool: 16 об'єктів TrafficObj (items — це gTraffic)
 typedef struct {
     /* 0x00 */ s32 used; // used entries / зайнятих записів
     /* 0x04 */ s32 firstFree; // lowest free index / найменший вільний індекс
     /* 0x08 */ s32 last; // highest used index, -1 — none / найбільший зайнятий індекс, -1 — жодного
     /* 0x0C */ s32 numBufs; // entries with buf != NULL (ObjPools_AllocEntryBufs/FreeEntryBufs) / записів із buf != NULL (ObjPools_AllocEntryBufs/FreeEntryBufs)
-    /* 0x10 */ Obj200 items[16];
+    /* 0x10 */ TrafficObj items[16];
 } ObjPool;
 
-// The pool is declared as extern ObjPool only in I: in G, access via ObjPool changes codegen (func_8008C000), so s32[]
+// The pool is declared as extern ObjPool only in I: in G, access via ObjPool changes codegen (ObjPool_Free), so s32[]
 // is kept there
-// Пул оголошено як extern ObjPool лише в I: у G доступ через ObjPool змінює кодогенерацію (func_8008C000), там лишено
+// Пул оголошено як extern ObjPool лише в I: у G доступ через ObjPool змінює кодогенерацію (ObjPool_Free), там лишено
 // s32[]
 
 // Pool object gPoolObj23C (0x23C bytes, 4 of them; kind 2 in RacerSub.unk0)
@@ -230,19 +230,19 @@ typedef struct {
     /* 0x188 */ u8 pad188[0x21C - 0x188];
     /* 0x21C */ ModelInst* P32 inst; // instance from gInstPool / екземпляр із gInstPool
     /* 0x220 */ u8 pad220[0x223 - 0x220];
-    /* 0x223 */ s8 unk223;
+    /* 0x223 */ s8 resetMark;
     /* 0x224 */ u8 pad224[0x238 - 0x224];
     /* 0x238 */ u32 unk238;
-} Obj23C;
+} Kind2Obj;
 
-// Pool gPoolObj23C (0x800D4B70): 4 Obj23C entries on the heap (Race_AllocBuffers), counters as in ObjPool
-// Пул gPoolObj23C (0x800D4B70): 4 записи Obj23C у купі (Race_AllocBuffers), лічильники як в ObjPool
+// Pool gPoolObj23C (0x800D4B70): 4 Kind2Obj entries on the heap (Race_AllocBuffers), counters as in ObjPool
+// Пул gPoolObj23C (0x800D4B70): 4 записи Kind2Obj у купі (Race_AllocBuffers), лічильники як в ObjPool
 typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
     /* 0x0C */ s32 numBufs;
-    /* 0x10 */ Obj23C* P32 items; // NULL — pool not allocated / NULL — пул не виділено
+    /* 0x10 */ Kind2Obj* P32 items; // NULL — pool not allocated / NULL — пул не виділено
 } Pool23C;
 
 // Pool object gPoolObj254 (0x254 bytes; kind 4 in RacerSub.unk0): a crate, barrel etc. (Props_Step); begins like Racer
@@ -290,15 +290,15 @@ typedef struct {
     } ori;
     /* 0x244 */ s32 center[3]; // pos raised by half the height / pos, піднята на половину висоти
     /* 0x250 */ u32 flags;
-} Obj254;
+} CrateObj;
 
-// Pool gPoolObj254 (0x800CD6C8): Obj254 entries from items upward (items = D_800D1818)
-// Пул gPoolObj254 (0x800CD6C8): записи Obj254 від items угору (items = D_800D1818)
+// Pool gPoolObj254 (0x800CD6C8): CrateObj entries from items upward (items = gPropPoolMem)
+// Пул gPoolObj254 (0x800CD6C8): записи CrateObj від items угору (items = gPropPoolMem)
 typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
-    /* 0x0C */ Obj254* P32 items;
+    /* 0x0C */ CrateObj* P32 items;
 } Pool254;
 
 // Pool object gPoolObj1C4 (0x1C4 bytes; kind 5 in RacerSub.unk0)
@@ -306,17 +306,17 @@ typedef struct {
 typedef struct {
     /* 0x000 */ ModelDef* P32 def; // unkE, bits 7–11 — type / unkE, біти 7–11 — тип
     /* 0x004 */ u8 pad4[0x1C0];
-} Obj1C4;
+} SmallObj;
 
 // Pool gPoolObj1C4 (0x800CE598): creation and freeing count entries from items downward (items − i·0x1C4, gRacerList[5]
-// step is also −0x1C4), but func_80084BE8 and one more place in G count upward, as in the original
+// step is also −0x1C4), but Racer_JumpOffRamp and one more place in G count upward, as in the original
 // Пул gPoolObj1C4 (0x800CE598): створення і звільнення рахують записи від items униз (items − i·0x1C4, крок
-// gRacerList[5] теж −0x1C4), але func_80084BE8 і ще одне місце в G — угору, як в оригіналі
+// gRacerList[5] теж −0x1C4), але Racer_JumpOffRamp і ще одне місце в G — угору, як в оригіналі
 typedef struct {
     /* 0x00 */ s32 used;
     /* 0x04 */ s32 firstFree;
     /* 0x08 */ s32 last;
-    /* 0x0C */ Obj1C4* P32 items; // D_800D1818 + 0x1ED4
+    /* 0x0C */ SmallObj* P32 items; // gPropPoolMem + 0x1ED4
 } Pool1C4;
 
 extern Pool23C gPoolObj23C;
@@ -326,16 +326,16 @@ extern Pool1C4 gPoolObj1C4;
 typedef struct {
     /* 0x0 */ s32 id;
     /* 0x4 */ s32 slot;
-    /* 0x8 */ s32 unk8;
-    /* 0xC */ s32 unkC;
-} Ent16;
+    /* 0x8 */ s32 score;
+    /* 0xC */ s32 time;
+} RaceResult;
 
-extern Ent16 gRaceResults[19]; // [0] is unused / [0] не використовується
-extern Ent16 D_800D5DA8[18]; // = &gRaceResults[1]
+extern RaceResult gRaceResults[19]; // [0] is unused / [0] не використовується
+extern RaceResult gRaceResultsFrom1[18]; // = &gRaceResults[1]
 
-void func_800303BC(s32 i, s32 k, s32 v);
+void IdMap_SetIfFree(s32 i, s32 k, s32 v);
 
-s32 Results_HasRacer(Obj1F0* o);
+s32 Results_HasRacer(RouteObj* o);
 Racer* Race_FindLastRacer(void);
 
 void Progress_ClearCoursesWon(void);
@@ -351,7 +351,7 @@ void Results_FillUnfinished(void);
 
 s32 Race_GetPlace(Racer* r, s32 mode);
 
-void func_80012FC8(Racer* r, s32 idx);
+void Obj_InitBox(Racer* r, s32 idx);
 void Racer_ResetPhysics(Racer* r);
 
 void Player_InitFromRacer(Racer* src, Player* p, s32 id, s32 a3, s32 a4, s32 a5);

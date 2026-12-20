@@ -3,16 +3,16 @@
 // the SpFace struct, uv — at fixed addresses 0x1F800040/44/48, color — 0x1F80003E, as in the original). Backface
 // culling with nclip (for a quad — a second check with SXY1 = v3). Depth — Max_I of three/four vertices, OT cell —
 // Otz_FromZ (as in TrackObj_Draw). Remaining: load order and copies in the max computation, write order into the
-// primitive, s3/s6 for D_800CC994/D_800D4CA8.
+// primitive, s3/s6 for gFaceCluts/gFadeTables.
 // Чернетка (соло, 2026-10-29): 92 структурних з 533. Грані групи i моделі o: трикутники (POLY_FT3, 0x28 байтів) і
 // чотирикутники (POLY_FT4, 0x30) з текстурою; поточна грань — у scratchpad 0x1F80003C (заголовок і номери вершин через
 // структуру SpFace, uv — за сталими адресами 0x1F800040/44/48, колір — 0x1F80003E, як в оригіналі). Відсікання задніх
 // граней nclip (для чотирикутника — друга перевірка з SXY1 = v3). Глибина — Max_I трьох/чотирьох вершин, комірка OT —
 // Otz_FromZ (як у TrackObj_Draw). Лишилися: порядок завантажень і копії в обчисленні максимуму, порядок записів у
-// примітив, s3/s6 для D_800CC994/D_800D4CA8.
-extern u32* D_800CCE2C;
-extern u8* D_800CCE34;
-extern u32 D_800CC994[];
+// примітив, s3/s6 для gFaceCluts/gFadeTables.
+extern u32* gFaceOt;
+extern u8* gFaceVerts;
+extern u32 gFaceCluts[];
 
 #define gte_ldsxy3(r0, r1, r2) __asm__ volatile("mtc2\t%0, $12\n\tmtc2\t%2, $14\n\tmtc2\t%1, $13" : : "r"(r0), "r"(r1), "r"(r2))
 #define gte_ldsxy1(r0) __asm__ volatile("mtc2\t%0, $13" : : "r"(r0))
@@ -40,10 +40,10 @@ void Faces_DrawTextured(u8* o, s32 i) {
     s32 k;
 
     n = *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
+    gFaceOt = *(u32**)((u8*)gDisp + 0x108);
     *(u32**)0x1F800020 = (u32*)gDisp->primNext;
     w = (u32*)(*(u8**)(*(u8**)o + 0x38) + *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12));
-    D_800CCE34 = *(u8**)(*(u8**)o + 0x34) + 4;
+    gFaceVerts = *(u8**)(*(u8**)o + 0x34) + 4;
     if ((u32)*(u32**)0x1F800020 + n * 0x28 >= gPrimEnd) {
         *(u32**)0x1F800020 = PrimBuf_Alloc(*(u32**)0x1F800020, n * 0x28);
     }
@@ -69,10 +69,10 @@ void Faces_DrawTextured(u8* o, s32 i) {
         c = VTX_Z(SP_FACE->v[2]);
         z = Max_I(Max_I(a, b), c);
         k = Otz_FromZ(z);
-        **(u32**)0x1F800020 = D_800CCE2C[k] | 0x09000000;
+        **(u32**)0x1F800020 = gFaceOt[k] | 0x09000000;
         p = *(u32**)0x1F800020;
-        p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
-        p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x24000000;
+        p[1] = gFaceCluts[(SP_FACE->hdr & 0xFF) >> 3];
+        p[2] = gFadeTables[*(u8*)0x1F80003E] | 0x24000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[0]];
         p[6] = *(u32*)0x1F800044;
@@ -81,7 +81,7 @@ void Faces_DrawTextured(u8* o, s32 i) {
         p[8] = *(u16*)0x1F800048;
         p[9] = 0xE2000000;
         p[7] = ((u32*)gVertSxy)[SP_FACE->v[2]];
-        D_800CCE2C[k] = (u32)p;
+        gFaceOt[k] = (u32)p;
     }
     n = *(s32*)(*(u8**)(*(u8**)o + 0x28) + i * 12 + 8);
     if ((u32)*(u32**)0x1F800020 + n * 0x30 >= gPrimEnd) {
@@ -119,10 +119,10 @@ void Faces_DrawTextured(u8* o, s32 i) {
         d = VTX_Z(SP_FACE->v[4]);
         z = Max_I(Max_I(a, b), Max_I(c, d));
         k = Otz_FromZ(z);
-        **(u32**)0x1F800020 = D_800CCE2C[k] | 0x0B000000;
+        **(u32**)0x1F800020 = gFaceOt[k] | 0x0B000000;
         p = *(u32**)0x1F800020;
-        p[1] = D_800CC994[(SP_FACE->hdr & 0xFF) >> 3];
-        p[2] = D_800D4CA8[*(u8*)0x1F80003E] | 0x2C000000;
+        p[1] = gFaceCluts[(SP_FACE->hdr & 0xFF) >> 3];
+        p[2] = gFadeTables[*(u8*)0x1F80003E] | 0x2C000000;
         p[4] = *(u32*)0x1F800040;
         p[3] = ((u32*)gVertSxy)[SP_FACE->v[1]];
         p[6] = *(u32*)0x1F800044;
@@ -133,7 +133,7 @@ void Faces_DrawTextured(u8* o, s32 i) {
         p[9] = ((u32*)gVertSxy)[SP_FACE->v[3]];
         p[11] = 0xE2000000;
         *(u32**)0x1F800020 = p + 12;
-        D_800CCE2C[k] = (u32)p;
+        gFaceOt[k] = (u32)p;
     }
     gDisp->primNext = (u8*)*(u32**)0x1F800020;
 }

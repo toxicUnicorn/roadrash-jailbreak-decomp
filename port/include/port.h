@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.6-beta"
+#define RRJ_VERSION "0.6.1-beta"
 
 // P32 marks a pointer that is 4 bytes wide, as on the PS1, also in a 64-bit port build (x64 Windows, Switch):
 // structures in PS1 RAM keep their layout. Clang's __ptr32 __uptr (-fms-extensions) zero-extends it on use, so
@@ -190,9 +190,9 @@ int Port_AutopilotRival(int speed); // speed of a rival under RRJ_AUTOPILOT / ш
 // boot.c: the port's bigger primitive buffer and its size in 60-byte blocks; NULL — use the game's own (Disp_Init)
 // boot.c: більший буфер примітивів порту і його розмір у 60-байтових блоках; NULL — брати власний буфер гри (Disp_Init)
 void* Port_PrimBuffer(unsigned* blocks);
-// src/views.c: 1 — Pad_Frame put the stick and the triggers into D_800CE540 for this pad, so the race takes the
+// src/views.c: 1 — Pad_Frame put the stick and the triggers into gAnalogAxes for this pad, so the race takes the
 // steering and the throttle from there, as for an analog pad (Racers_UpdateSteer)
-// src/views.c: 1 — Pad_Frame поклав стик і курки в D_800CE540 для цього пада, тож гонка бере звідти кермо й газ,
+// src/views.c: 1 — Pad_Frame поклав стик і курки в gAnalogAxes для цього пада, тож гонка бере звідти кермо й газ,
 // як для аналогового пада (Racers_UpdateSteer)
 extern unsigned char gPortAnalogSteer[4];
 

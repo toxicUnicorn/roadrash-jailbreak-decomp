@@ -20,8 +20,8 @@ typedef struct {
     /* 0x1 */ u8 v;
     /* 0x2 */ u16 nclut;
 } TexPos;
-extern TexPos D_8006B4C0[];
-extern Rect16 D_8005B398;
+extern TexPos gTexRectDefs[];
+extern Rect16 gSunStripRect;
 void TexRects_Load(u16* p, u8* src) {
     Rect16 r;
     TIM_IMAGE img;
@@ -42,12 +42,12 @@ void TexRects_Load(u16* p, u8* src) {
         w[i] += (s32)src;
         e = &gTexRects[i];
         Tim_Load(&img, (u32*)w[i]);
-        r.x = D_8006B4C0[i].u + ((t[0x36] & 0xF) << 6);
-        r.y = D_8006B4C0[i].v + (t[0x35] + ((t[0x36] & 0x10) << 4));
+        r.x = gTexRectDefs[i].u + ((t[0x36] & 0xF) << 6);
+        r.y = gTexRectDefs[i].v + (t[0x35] + ((t[0x36] & 0x10) << 4));
         r.w = img.prect->w;
         r.h = img.prect->h;
-        e->u = D_8006B4C0[i].u * 4;
-        e->v = ((t[0x36] & 0x10) << 4) + t[0x35] + D_8006B4C0[i].v;
+        e->u = gTexRectDefs[i].u * 4;
+        e->v = ((t[0x36] & 0x10) << 4) + t[0x35] + gTexRectDefs[i].v;
         e->w = r.w * 4;
         e->h = img.prect->h;
         LoadImage(&r, img.paddr);
@@ -56,12 +56,12 @@ void TexRects_Load(u16* p, u8* src) {
         } else {
             e->tpage = ((r.y & 0x100) >> 4) | ((r.x & 0x3FF) >> 6) | ((r.y & 0x200) << 2);
         }
-        e->nclut = D_8006B4C0[i].nclut;
+        e->nclut = gTexRectDefs[i].nclut;
         for (j = 0; j < e->nclut; j++) {
             ((s32*)src)[k + 22] += (s32)src;
-            r.x = ((t[0x36] & 0xF) << 6) + (*(u16*)&D_80053254[(n - 1) * 0xB0 + 0x68] +
-                                             (k % D_80053254[(n - 1) * 0xB0 + 0x6C]) * D_80053254[(n - 1) * 0xB0 + 0x6E]);
-            r.y = ((t[0x36] & 0x10) << 4) + (*(u16*)&D_80053254[(n - 1) * 0xB0 + 0x6A] + k / D_80053254[(n - 1) * 0xB0 + 0x6C]);
+            r.x = ((t[0x36] & 0xF) << 6) + (*(u16*)&gTexLayouts[(n - 1) * 0xB0 + 0x68] +
+                                             (k % gTexLayouts[(n - 1) * 0xB0 + 0x6C]) * gTexLayouts[(n - 1) * 0xB0 + 0x6E]);
+            r.y = ((t[0x36] & 0x10) << 4) + (*(u16*)&gTexLayouts[(n - 1) * 0xB0 + 0x6A] + k / gTexLayouts[(n - 1) * 0xB0 + 0x6C]);
             r.w = 16;
             r.h = 1;
             LoadImage(&r, (u32*)((s32*)src)[k++ + 22]);
@@ -69,12 +69,12 @@ void TexRects_Load(u16* p, u8* src) {
         }
     }
     t = (u8*)&gVramLayout[n - 1];
-    D_8005B398.x = ((t[0x36] & 0xF) << 6) + 12;
-    D_8005B398.w = 0x20;
-    D_8005B398.h = 1;
-    D_8005B398.y = t[0x35] + ((t[0x36] & 0x10) << 4) + 0x78;
+    gSunStripRect.x = ((t[0x36] & 0xF) << 6) + 12;
+    gSunStripRect.w = 0x20;
+    gSunStripRect.h = 1;
+    gSunStripRect.y = t[0x35] + ((t[0x36] & 0x10) << 4) + 0x78;
     for (i = 15; i >= 0; i--) {
         buf[i] = 0;
     }
-    LoadImage(&D_8005B398, (u32*)buf);
+    LoadImage(&gSunStripRect, (u32*)buf);
 }

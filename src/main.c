@@ -4,6 +4,8 @@
 #include "prim2d.h"
 #include "cddir.h"
 
+// Starts the memory card driver
+// Запускає драйвер карти пам'яті
 void MemCard_Init(void) {
     DisableInterrupts();
     InitCARD(0);
@@ -14,6 +16,8 @@ void MemCard_Init(void) {
     ChangeClearPAD(0);
 }
 
+// Stops the memory card driver
+// Зупиняє драйвер карти пам'яті
 void MemCard_Stop(void) {
     DisableInterrupts();
     StopCARD();
@@ -26,21 +30,23 @@ extern GameState gGameStateData;
 // Типовий стан гри. Записи нулів — два ланцюгові присвоєння: лише такий порядок записів збігається з оригіналом.
 void GameState_Init(void) {
     gGameState = &gGameStateData;
-    gGameState->unk3 = 1;
+    gGameState->warmUp = 1;
     gGameState->raceMode = 0x22;
     gGameState->course = 4;
-    gGameState->unk38 = gGameState->qualified = gGameState->difficulty = gGameState->rankTier = gGameState->unk2C =
-        gGameState->unk2A = gGameState->unk28 = gGameState->unkC = 0;
+    gGameState->unk38 = gGameState->qualified = gGameState->difficulty = gGameState->rankTier = gGameState->stallTime =
+        gGameState->stallOver = gGameState->stall = gGameState->time = 0;
     gGameState->numPlayers = 1;
-    gGameState->unk48[1] = 9;
+    gGameState->playerBike[1] = 9;
     gGameState->raceFlags = 3;
     gGameState->arrestQuota = 3;
-    gGameState->unk5C = gGameState->unk58 = gGameState->unk48[0] = 0;
+    gGameState->unk5C = gGameState->unk58 = gGameState->playerBike[0] = 0;
     gGameState->unk60 = 1;
     gGameState->rival = 1;
-    gGameState->unk8 = 0x78;
+    gGameState->timeLimit = 0x78;
 }
 
+// Starts all modules; the first mode is the menu
+// Запускає всі модулі; перший режим — меню
 void Game_Init(void) {
     GameState_Init();
     gGameState->mode = 2;
@@ -56,15 +62,17 @@ void Game_Init(void) {
         Sfx_Pause(0);
     }
     MemCard_Init();
-    func_8001C590();
+    Pad_Start();
     Snd_SysInit();
-    func_8001BDB0();
+    Frame_InstallVSync();
     File_SetDataDir(gDataDir);
     Sfx_Pause(1);
     Tick_Install();
-    func_800229B0();
+    Stream_Init();
 }
 
+// Loads overlay id (OVL_*) at addr, repeating until it succeeds
+// Завантажує оверлей id (OVL_*) за адресою addr, повторюючи до успіху
 void Overlay_Load(s32 id, void* addr) {
     char path[0x80];
     s32 size;
@@ -101,6 +109,8 @@ void Overlay_Load(s32 id, void* addr) {
 
 INCLUDE_RODATA("rodata/main", D_800107CC);
 
+// Last preparations before the first frame: model instances and animations, distances, collision grid, sounds
+// Останні приготування перед першим кадром: екземпляри моделей та анімації, відстані, сітка зіткнень, звуки
 void Race_Start(void) {
     RacerList* list = gRacerList;
     s32 i = *list->lastIndex;
@@ -112,58 +122,58 @@ void Race_Start(void) {
         model = racer->model;
         v = InstPool_Alloc(&gInstPool, model);
         model->inst = v;
-        if (D_800CE190[0] != 0) {
-            func_80012858(v, D_800CE190[0]);
+        if (gAnimSets[0] != 0) {
+            ModelInst_SetAnimSet(v, gAnimSets[0]);
         }
-        func_800C4550((model->unkAC & 1) ? 4 : 6, model, 1);
-        if (racer->unk140 != 0) {
-            func_8008B99C(racer);
-            func_8008BA18(racer);
+        Racer_PlayAnim((model->id & 1) ? 4 : 6, model, 1);
+        if (racer->active != 0) {
+            Obj_UpdateSection(racer);
+            Obj_UpdateBox(racer);
         } else {
-            func_80093F94(racer, 1);
+            Racer_OnVisibleChange(racer, 1);
         }
         if ((racer->state >= 6 && racer->state <= 8) || (racer->state >= 15 && racer->state <= 17)) {
-            model = racer->unk358->model;
+            model = racer->partner->model;
             v = InstPool_Alloc(&gInstPool, model);
             model->inst = v;
-            if (D_800CE190[6] != 0) {
-                func_80012858(v, D_800CE190[6]);
+            if (gAnimSets[6] != 0) {
+                ModelInst_SetAnimSet(v, gAnimSets[6]);
             }
-            if (model->unk23C & 0x20) {
-                func_800C4550(0x4D, model, 1);
+            if (model->modelBits & 0x20) {
+                Racer_PlayAnim(0x4D, model, 1);
             }
         }
         racer = (Racer*)((u8*)racer + list->stride);
     }
-    func_800A41EC();
+    Coll_Init();
     Coll_Step(0);
-    func_8008D89C();
-    func_8009C308();
+    SlotQueues_Rebuild();
+    Triggers_CheckAll();
     if (!(gGameState->raceMode & 1)) {
-        func_800901A8(1);
+        Racers_StartHits(1);
     }
-    if (D_8005B220 != 0) {
-        gPlayer1Racer->unk230 |= 0x8000000;
-        func_80012764(0);
+    if (gDemoMode != 0) {
+        gPlayer1Racer->input |= 0x8000000;
+        Racer_SelectBikeSpec(0);
     }
 #ifdef PC_PORT
     // RRJ_AUTOPILOT (tests): the game's AI rides player 1's bike, as in the demo above
     // RRJ_AUTOPILOT (тести): мотоцикл гравця 1 веде ШІ гри, як у демо вище
     if (Port_Autopilot()) {
-        gPlayer1Racer->unk230 |= 0x8000000;
+        gPlayer1Racer->input |= 0x8000000;
     }
 #endif
     EngineSnd_InitPlayers();
     if (gGameState->numPlayers == 1) {
-        while (D_800CD670.unk24 == 2) {
+        while (gMusicStrm.state == 2) {
             Blk_ProcessNew();
             Music_Step();
         }
     } else {
-        func_800164B4();
+        CountdownSfx_Start2P();
     }
     RaceSnd_Init();
-    if (D_8005B220 != 0) {
+    if (gDemoMode != 0) {
         Sfx_Pause(0);
     }
 }
@@ -174,58 +184,62 @@ void Race_Start(void) {
 // Цикл гравців — for (GCC сам ставить перевірку перед do-while і не перечитує gGameState), Hud_DrawFrame — без
 // аргументу.
 // Після переходу в паузу поля пишуться прямо через gGameState (не через gs): тоді gs лишається в a0.
-extern s32 D_8005AD48;
+extern s32 gCopStartFlags;
 extern s32 gHazardsActive;
 
+// One frame of the race: streams (a late one pauses the game, mode 4), the world step, animation, the view of each
+// player, the HUD, then results or the pause menu
+// Один кадр гонки: потоки (запізнілий призупиняє гру, режим 4), крок світу, анімація, вигляд кожного гравця, HUD, тоді
+// результати або меню паузи
 void Race_Frame(void) {
     GameState* gs;
     u32 i;
     DrawBuffer* db;
     s8 mode;
 
-    func_8002305C();
+    Race_StepStreams();
     gs = gGameState;
-    if (gs->unk28 != 0) {
-        if (D_8005B220 != 0) {
+    if (gs->stall != 0) {
+        if (gDemoMode != 0) {
             gs->mode = 2;
-            gGameState->unk28 = 0;
+            gGameState->stall = 0;
             goto update;
         }
         if (gs->mode == 4) {
             goto update;
         }
-        gs->unk1 = gs->mode;
+        gs->resumeMode = gs->mode;
         gGameState->mode = 4;
-        gGameState->unk2A = 0;
-        gGameState->unk2C = gGameState->unkC;
+        gGameState->stallOver = 0;
+        gGameState->stallTime = gGameState->time;
         Sfx_Pause(1);
         SpuStrm_Pause(1);
     } else {
         if (gs->mode != 4) {
             goto update;
         }
-        gs->unk2A = 1;
-        if (gs->unk1 == 1) {
+        gs->stallOver = 1;
+        if (gs->resumeMode == 1) {
             gs->mode = 3;
             Sfx_Pause(1);
             SpuStrm_Pause(1);
         } else {
-            gs->mode = gs->unk1;
-            Sfx_Pause(gGameState->unk1 == 3);
-            SpuStrm_Pause(gGameState->unk1 == 3);
+            gs->mode = gs->resumeMode;
+            Sfx_Pause(gGameState->resumeMode == 3);
+            SpuStrm_Pause(gGameState->resumeMode == 3);
         }
     }
 
 update:
     if (gGameState->mode == 1) {
-        func_80012524();
-        func_8008CFDC();
+        Race_StepFrame();
+        Objs_UpdateDistances();
     }
     AnimSfx_PlayDue(&gInstPool);
-    if (gGameState->mode == 1 || D_8005B230 > 0) {
+    if (gGameState->mode == 1 || gCountdown > 0) {
         gGameState->savedSp = GetSp();
         SetSp(0x1F8003E4);
-        func_8005E1D8(&gInstPool);
+        InstPool_Step(&gInstPool);
         SetSp(gGameState->savedSp);
         Objs_ResetMarked();
     }
@@ -246,31 +260,31 @@ update:
                 }
             }
         }
-        func_8002F2E8(i);
-        func_800674C8();
-        if (gRacers[i]->unkAC < gGameState->numPlayers && D_800D5758[i].unk27 == 0xFF) {
+        Camera_SetupFrame(i);
+        VisibleList_Clear();
+        if (gRacers[i]->id < gGameState->numPlayers && gRacerProfiles[i].place == 0xFF) {
             ObjNode_AddKind7(gRacers[i], 3, 600, 0);
         }
-        func_8008D56C(i);
-        func_800358C0(i);
+        Objs_CullForView(i);
+        PtxGrp_Prepare(i);
         Frame_BeginPlayer(i);
         if (gHazardsActive != 0) {
-            func_800A2138(i);
+            Hazards_PrepareDraw(i);
         }
         Ptx_DrawPlayer(i);
         Hud_DrawOt(i);
         if (gSunFlare.visible[i] != 0) {
-            SunFlare_ReadVram(i, D_800CD660);
+            SunFlare_ReadVram(i, gFrameOrigin);
         }
     }
 
     SetGeomOffset(0xC0, 0x78);
-    func_8001E084();
-    SetDrawTPage(&D_800CD668, 1, 1, 0);
-    db = D_8005B5AC;
-    D_800CD668.tag = db->ot[0] | 0x1000000;
-    db->ot[0] = (u32)&D_800CD668 & 0xFFFFFF;
-    Prim_AddDrArea(D_800CD660->x, D_800CD660->y, 0x180, 0xF0, 0, 0, db->ot);
+    Race_FrameStub();
+    SetDrawTPage(&gFrameTpage, 1, 1, 0);
+    db = gDrawBuf;
+    gFrameTpage.tag = db->ot[0] | 0x1000000;
+    db->ot[0] = (u32)&gFrameTpage & 0xFFFFFF;
+    Prim_AddDrArea(gFrameOrigin->x, gFrameOrigin->y, 0x180, 0xF0, 0, 0, db->ot);
 #ifdef PC_PORT
     Port_HudBegin(gGameState->numPlayers == 1); // the HUD in a wide frame (one player) / HUD у широкому кадрі (один гравець)
 #endif
@@ -278,11 +292,11 @@ update:
 #ifdef PC_PORT
     Port_HudEnd();
 #endif
-    func_8002CA5C();
+    Hud_FrameStub();
     mode = gGameState->mode;
     if (mode == 6) {
-        if ((gGameState->raceMode & 1) && D_8005AD48 != 0) {
-            D_8005AD48 = 0;
+        if ((gGameState->raceMode & 1) && gCopStartFlags != 0) {
+            gCopStartFlags = 0;
         }
 #ifdef PC_PORT
         Port_HudBegin(2); // the results panel in a wide frame: to the centre / панель результатів у широкому кадрі: до центру
@@ -297,22 +311,26 @@ update:
 #ifdef PC_PORT
     Port_HudEnd();
 #endif
-    DrawOTag(D_8005B5AC->ot);
+    DrawOTag(gDrawBuf->ot);
     Frame_ClearFlip();
     Sfx_Frame();
 }
 
+// Stops all modules
+// Зупиняє всі модулі
 void Game_Shutdown(void) {
     Vlc_Free();
     MemCard_Stop();
     Snd_SysQuit();
-    func_800229F4(2);
+    Stream_Shutdown(2);
     Sys_Shutdown();
 }
 
 // Table of 4 words in rodata of TU game; the code reads only the first word (overlay load address)
 // Таблиця з 4 слів у rodata TU game; код читає лише перше слово (адресу завантаження оверлеїв)
 
+// The game: the menu overlay, then the loader and race overlays, again and again until mode 0
+// Гра: оверлей меню, тоді оверлеї завантажувача й гонки, знову й знову, доки режим не 0
 s32 main(void) {
     Exc_SaveGp();
     Heap_InitDefault();
@@ -320,22 +338,22 @@ s32 main(void) {
     RsqrtTbl_Init();
     if (gGameState->mode == 2) {
         Overlay_Load(OVL_F, gOverlayArea);
-        func_8007FEDC();
+        Menu_RunFirst();
     }
     while (gGameState->mode != 0) {
         if (gGameState->mode == 2) {
             Overlay_Load(OVL_F, gOverlayArea);
             LoadBar_Finish();
-            func_8007FF4C();
+            Menu_RunAfterRace();
         }
         Overlay_Load(OVL_I, gOverlayArea);
         Globals_Load(); // Globals_Load
         do {
-            func_80063B90();
+            Race_Load();
             Overlay_Load(OVL_G, gOverlayArea);
             Snd_ResetVoices();
             if (gGameState->numPlayers == 1) {
-                func_800247A0();
+                Music_Start();
                 SpuStrm_Pause(0);
             }
             Race_Start();
@@ -343,39 +361,39 @@ s32 main(void) {
             while (gGameState->mode != 0 && gGameState->mode != 2 && gGameState->mode != 5) {
                 Pad_Frame();
                 PORT_TRACE_MODE("Pad_Frame");
-                if (gGameState->unk3 != 0) {
-                    D_8005B228 = 0x50000;
+                if (gGameState->warmUp != 0) {
+                    gCrashEndDelay = 0x50000;
                     gVisibleCount[1] = 0;
                     gVisibleCount[0] = 0;
-                    func_8008AB00(0x446);
+                    Race_StepWorld(0x446);
                     Camera_Step(&gPlayers[0], 0x446);
                     if (gGameState->numPlayers >= 2) {
                         Camera_Step(&gPlayers[1], 0x446);
                     }
-                    func_8008CFDC();
-                    func_8005E1D8(&gInstPool);
-                    gGameState->unk3 = 0;
+                    Objs_UpdateDistances();
+                    InstPool_Step(&gInstPool);
+                    gGameState->warmUp = 0;
                 } else {
                     Frame_Tick();
                 }
                 PORT_TRACE_MODE("Frame_Tick");
                 Race_Frame();
                 PORT_TRACE_MODE("Race_Frame");
-                if (gGameState->unk2 != 0) {
+                if (gGameState->pauseRequest != 0) {
                     gGameState->mode = 3;
-                    gGameState->unk2 = 0;
+                    gGameState->pauseRequest = 0;
                     Sfx_Pause(1);
                     SpuStrm_Pause(1);
                 }
             }
             Frame_WaitFlip();
-            func_80022FC0();
+            Race_CloseStreams();
             Overlay_Load(OVL_I, gOverlayArea);
-            func_80063A20();
+            Race_Unload();
             if (gGameState->mode != 5) {
                 break;
             }
-            func_80063FA0();
+            Career_RestoreRecs();
         } while (gGameState->mode == 5);
     }
     Game_Shutdown();
@@ -383,12 +401,12 @@ s32 main(void) {
 }
 
 // Frame step: clamps dtRaw to 30, stores gs->dt, computes step t = dt * 218 and updates all players (remembers the
-// previous position; for players with flag 0x100 — check func_800A421C).
+// previous position; for players with flag 0x100 — check Camera_Collide).
 // t is computed from gs->dt, not from dt: cse replaces the field read with a copy, hence move a0,a1 in the original
 // Крок кадру: обмежує dtRaw до 30, зберігає gs->dt, рахує крок t = dt * 218 і оновлює всіх гравців (запам'ятовує
-// попередню позицію; для гравців з прапорцем 0x100 — перевірка func_800A421C).
+// попередню позицію; для гравців з прапорцем 0x100 — перевірка Camera_Collide).
 // t рахується з gs->dt, а не з dt: читання поля cse замінює копією, звідси move a0,a1 в оригіналі
-void func_80012524(void) {
+void Race_StepFrame(void) {
     s32 dt;
     s32 t;
     u32 i;
@@ -405,14 +423,14 @@ void func_80012524(void) {
         gPlayerAtRouteEnd = 0;
         gs->frame += dt;
         t = gs->dt * 218;
-        func_8008AB00(t);
+        Race_StepWorld(t);
         for (i = 0; i < gGameState->numPlayers; i++) {
             p = &gPlayers[i];
             p->prevPos[0] = *(s32*)&p->pos.x;
             p->prevPos[1] = *(s32*)&p->pos.y;
             p->prevPos[2] = *(s32*)&p->pos.z;
             Camera_Step(p, t);
-            if ((p->flags & 0x100) && func_800A421C(p)) {
+            if ((p->flags & 0x100) && Camera_Collide(p)) {
                 Cam_UpdateAim(p);
             }
         }
@@ -423,36 +441,36 @@ void func_80012524(void) {
 
 extern s32 gNumPassengers;
 
-// Resets marked (unk223 < 0) objects of both arrays to their initial position
-// Скидає позначені (unk223 < 0) об'єкти обох масивів у початкову позицію
+// Resets marked (resetMark < 0) objects of both arrays to their initial position
+// Скидає позначені (resetMark < 0) об'єкти обох масивів у початкову позицію
 void Objs_ResetMarked(void) {
     Passenger* p;
     Passenger* end;
-    Obj23C* q;
-    Obj23C* qend;
+    Kind2Obj* q;
+    Kind2Obj* qend;
 
     p = gPassengers;
     end = p + gNumPassengers;
     for (; p < end; p++) {
-        if (p->unk223 < 0) {
+        if (p->resetMark < 0) {
             p->speed = 0;
             p->x = p->pos[0] << 10;
             p->z = p->pos[2] << 10;
-            p->unk228 |= 2;
+            p->moveFlags |= 2;
         }
-        p->unk223 = 0;
+        p->resetMark = 0;
     }
     if (gPoolObj23C.items != NULL) {
         qend = gPoolObj23C.items + 4;
         for (q = gPoolObj23C.items; q < qend; q++) {
-            if (q->unk223 < 0) {
+            if (q->resetMark < 0) {
                 if (!(q->unk184 & 1)) {
                     q->unkB8 = q->unkC << 10;
                     q->unkC0 = q->unk14 << 10;
                 }
                 q->unk238 |= 2;
             }
-            q->unk223 = 0;
+            q->resetMark = 0;
         }
     }
 }

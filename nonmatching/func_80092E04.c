@@ -14,17 +14,17 @@
 // початку групи. Лишилося: у блоці «b на ділянку» ціль перечитує пам'ять після кожного запису (схоже на inline-функції
 // векторів), порядок ABS у близькості та записи хвоста.
 s32 Rider_WalkToBike(u8* r, u8* o, s16* n, s16* dir);
-void func_80098F2C(u8* r, s16* n, s16* dir, s32 len, s32 flag);
-void func_80099710(u8* r, s16* a, s16* b, s32 s);
-void func_8009989C(u8* r, u8* o, s32* v, s32 sq, s32 have, s32 k);
-void func_800903F4(u8* r, s32 reset);
+void Rider_StartWalk(u8* r, s16* n, s16* dir, s32 len, s32 flag);
+void Rider_WalkAround(u8* r, s16* a, s16* b, s32 s);
+void Rider_TurnToward(u8* r, u8* o, s32* v, s32 sq, s32 have, s32 k);
+void Racer_PutOnBike(u8* r, s32 reset);
 void Racer_MountBike(u8* r);
 void Racer_Finish(u8* r, s32 k);
-void func_80086AF8(u8* p);
+void Camera_ResetMotion(u8* p);
 void Player_OnCrashEvent(s32 crash);
 void Racer_RouteDir(u8* r);
-extern s32 D_8005B220;
-extern s32 D_8005B228;
+extern s32 gDemoMode;
+extern s32 gCrashEndDelay;
 
 void func_80092E04(u8* r, s32 dt) {
     s16 nv[4];
@@ -88,7 +88,7 @@ void func_80092E04(u8* r, s32 dt) {
                 lo += lo >> 1;
                 len = hi - (hi >> 5) - (hi >> 7) + (lo >> 2) + (lo >> 6);
                 if (len < 0x19) {
-                    D_8005B228 = 0x20000;
+                    gCrashEndDelay = 0x20000;
                 }
             }
         }
@@ -98,7 +98,7 @@ void func_80092E04(u8* r, s32 dt) {
     }
     hit = 0;
     if ((*(u32*)(b + 0x228) & 0x1000) || (*(s32*)(r + 0x358) != 0 && *(s32*)(r + 0x440) != 0 && !ride)
-        || (human && D_8005B220 != 0)) {
+        || (human && gDemoMode != 0)) {
         hit = 1;
     }
     far = 0;
@@ -118,7 +118,7 @@ void func_80092E04(u8* r, s32 dt) {
     }
     hit = hit || (far && (*(u32*)(r + 0x230) & 0x8000000));
     st = *(u16*)(b + 0x220);
-    if (D_800541D4[st][1] != 8) {
+    if (gAnimDefs[st][1] != 8) {
         if (st - 0x45 >= 2) {
             return;
         }
@@ -200,7 +200,7 @@ void func_80092E04(u8* r, s32 dt) {
         *(s16*)(r + 0x188) = 4;
         *(s16*)(r + 0x18A) = 1;
         *(u32*)(r + 0x184) &= ~1;
-        func_8003A9D8(r);
+        Obj_UpdateShade(r);
         s = *(u8**)(r + 0x358);
         if (s != NULL && *(s32*)(r + 0x440) != 0) {
             Mem_Copy32(s + 0x148, r + 0x148, 0x20);
@@ -268,12 +268,12 @@ void func_80092E04(u8* r, s32 dt) {
                 *(s16*)(b + 0x188) = 4;
                 *(s16*)(b + 0x18A) = 1;
                 *(u32*)(b + 0x184) &= ~1;
-                func_8003A9D8(b);
+                Obj_UpdateShade(b);
                 return;
             }
             pl = &gPlayers[*(u16*)(r + 0xAC)];
             pl->flags = (pl->flags | 6) & 0xFF807FFF;
-            func_80086AF8((u8*)pl);
+            Camera_ResetMotion((u8*)pl);
         }
         Racer_MountBike(r);
         return;
@@ -309,7 +309,7 @@ void func_80092E04(u8* r, s32 dt) {
                 }
                 if (ride && sq < 0x40000) {
                     if (*(s32*)(r + 0x1E0) == 0) {
-                        func_800903F4(r, 0);
+                        Racer_PutOnBike(r, 0);
                     }
                 } else {
                     side = (*(u32*)(b + 0x228) & 0x18) != 0;
@@ -329,13 +329,13 @@ void func_80092E04(u8* r, s32 dt) {
                                         Racer_Finish(r, 8);
                                     }
                                 }
-                                func_80098F2C(b, nv, dir, sq, big);
+                                Rider_StartWalk(b, nv, dir, sq, big);
                             }
                             if (*(u32*)(b + 0x228) & 0x10) {
-                                func_80099710(b, nv, dir, dt);
+                                Rider_WalkAround(b, nv, dir, dt);
                             }
                         } else {
-                            func_8009989C(b, r, d, sq, big, dt);
+                            Rider_TurnToward(b, r, d, sq, big, dt);
                         }
                     }
                 }

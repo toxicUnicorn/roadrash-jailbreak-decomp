@@ -62,7 +62,7 @@ void Props_Step(s32 dt) {
         if (*(u16*)(e + 0xAC) != 0) {
             if (*(u32*)(e + 0x250) & 0x100) {
                 Vec3_AddScaledS((s32*)(e + 0xB8), (s16*)(e + 0x1B6), -(*(s32*)(e + 0x138) >> 1), (s32*)(e + 0x244));
-                func_80037450((Unk36614*)e);
+                Obj_StepRoute((Unk36614*)e);
                 Prop_SnapToGround(e);
                 if (!(*(u32*)(e + 0x250) & 2)) {
                     if (*(u32*)(e + 0x250) & 4) {
@@ -250,8 +250,8 @@ void Props_Step(s32 dt) {
                             *(s32*)(e + 0x1E8) = 0;
                             *(u32*)(e + 0x250) |= 0x1800;
                         }
-                        func_8007198C(q, (Mat*)(e + 0x1B0));
-                        func_8008BA18((Racer*)e);
+                        Quat_ToMatT(q, (Mat*)(e + 0x1B0));
+                        Obj_UpdateBox((Racer*)e);
                     }
                     if (*(u32*)(e + 0x250) & 0x400) {
                         *(u32*)(e + 0x250) &= ~0x400;

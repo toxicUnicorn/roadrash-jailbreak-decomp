@@ -64,8 +64,8 @@ s32 HitHist_Push(s16* q, s32 mode, Racer* e) {
     p->unk4 = 0;
     p->unk6 = 0;
     p->unk6 = ((u32)(gGameState->frame * 0x884 + 0x8000) >> 16) | 0xC000;
-    if ((*(u32*)(r + 0x230) & 0x8000000) && D_800541D4[*(u16*)(*(u8**)(r + 0x354) + 0x220)][1] == 3) {
-        func_800C4550(*(u16*)(D_8005AD4C + (*(u8**)(r + 0x354))[0x239] * 12), *(Racer**)(r + 0x354), 2);
+    if ((*(u32*)(r + 0x230) & 0x8000000) && gAnimDefs[*(u16*)(*(u8**)(r + 0x354) + 0x220)][1] == 3) {
+        Racer_PlayAnim(*(u16*)(gAnimGrps + (*(u8**)(r + 0x354))[0x239] * 12), *(Racer**)(r + 0x354), 2);
     }
     return 1;
 }

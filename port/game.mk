@@ -27,10 +27,10 @@ endif
 # relies on the signed one / -fsigned-char (Switch): звичайний char знаковий на PS1 (MIPS) і x86, але беззнаковий на
 # AArch64; код гри розраховує на знаковий
 # -fms-extensions: __ptr32 for P32 in 64-bit builds / __ptr32 для P32 у 64-бітних збірках
-# -O1, not -O2: several symbols of gen/syms_addr.txt are different names for overlapping memory (D_800CF650[4..] is
-# D_800CF660), and LLVM takes distinct globals for distinct objects; with -O2's GVN and inlining a value written
+# -O1, not -O2: several symbols of gen/syms_addr.txt are different names for overlapping memory (gTrafficPool[4..] is
+# gTraffic), and LLVM takes distinct globals for distinct objects; with -O2's GVN and inlining a value written
 # through one name could be forwarded stale past a write through the other
-# -O1, не -O2: кілька символів gen/syms_addr.txt — різні назви однієї пам'яті (D_800CF650[4..] — це D_800CF660), а
+# -O1, не -O2: кілька символів gen/syms_addr.txt — різні назви однієї пам'яті (gTrafficPool[4..] — це gTraffic), а
 # LLVM вважає різні глобальні змінні різними об'єктами; з GVN і вбудовуванням -O2 значення, записане через одну назву,
 # могло б передатися застарілим повз запис через іншу
 GAME_OPT := -O1

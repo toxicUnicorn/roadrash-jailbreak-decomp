@@ -14,35 +14,35 @@
 // s0), аргумент ObjSlotInfo_Setup — окрема змінна who; цикл слота через goto retry
 // Створює гонщика і його модель (fl: 1 — гравець 1, 8 — гравець 2, 4 — заданий id у fl >> 4): слот у таблиці used,
 // профіль і банду, ім'я файлу моделі, анімації (для гравця 1), положення на маршруті pos (ділянка, зсув, напрям)
-extern char D_80052E44[];
-extern char D_80052E6C[];
-extern char D_80052E58[];
-extern char D_80052E80[];
-extern char D_80052E1C[];
-extern char D_80052DF4[];
-extern char D_80052E94[];
-extern char D_80052E30[];
-extern char D_80052E08[];
-extern char D_80052ED0[];
-extern char D_80052EBC[];
-extern char D_80052EA8[];
-extern u8 D_8006B8A0[];
-extern Racer* D_8005B26C;
-extern s32 D_8005AD40;
-extern void* D_8005B248;
-extern u8 D_800D38B0[];
-extern u8 D_800D38C8[];
-extern u32 D_8005AD48;
+extern char gPathAnim2[];
+extern char gPathAnimJ3[];
+extern char gPathAnim3[];
+extern char gPathAnimB[];
+extern char gPathAnim1[];
+extern char gPathAnimW[];
+extern char gPathAnimSb[];
+extern char gPathAnimS1[];
+extern char gPathAnimSw[];
+extern char gPathAnimJ[];
+extern char gPathAnimS[];
+extern char gPathAnimP[];
+extern u8 gRacerNameProfiles[];
+extern Racer* gLastSpawned;
+extern s32 gLoadedBikes;
+extern void* gBikeSpecs;
+extern u8 gAttitudeSlots[];
+extern u8 gAttitudeOwners[];
+extern u32 gCopStartFlags;
 
-extern u8 D_800CF018[];
-extern char D_80052DE0[];
-extern char D_8005243C[];
+extern u8 gWeaponModels[];
+extern char gPathWeapons[];
+extern char gPathModels[];
 
 typedef struct {
     char s[3];
 } Ext3;
 
-void func_8006AD24(void* dst);
+void StartPos_Copy(void* dst);
 u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     char name[0x80];
     char ext[4];
@@ -86,7 +86,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     }
     if (fl & 8) {
         gPlayer2Racer = (Racer*)r;
-        D_8005B26C = (Racer*)r;
+        gLastSpawned = (Racer*)r;
     }
     m = (u8*)Passenger_Alloc(id);
     if (m == NULL) {
@@ -118,7 +118,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             goto retry;
         }
         *used |= 1 << (col + row * 10);
-        D_8006B8A0[*(u16*)(r + 0xAC)] = row;
+        gRacerNameProfiles[*(u16*)(r + 0xAC)] = row;
         slot = col + row * 8 + 1;
         if (gGameState->raceMode == 0x21) {
             row = *(u32*)((u8*)gPlayer1Racer + 0xB4) < 9;
@@ -135,9 +135,9 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         }
         who = col + row * 8 + 1;
     }
-    D_800D38B0[*(u16*)(r + 0xAC)] = slot;
-    D_800D38C8[slot] = *(u16*)(r + 0xAC);
-    *(Unk48**)(r + 0x43C) = &D_800D5758[slot];
+    gAttitudeSlots[*(u16*)(r + 0xAC)] = slot;
+    gAttitudeOwners[slot] = *(u16*)(r + 0xAC);
+    *(Unk48**)(r + 0x43C) = &gRacerProfiles[slot];
     ObjSlotInfo_Setup(tbl, who, (Racer*)r);
     if ((gGameState->raceMode == 0x21 || gGameState->raceMode == 0x2C) &&
         (((ObjSlotInfo*)*(u8**)(r + 0x43C))->unk1 & 0xF) != (gPlayer1Racer->unk43C->unk1 & 0xF)) {
@@ -150,7 +150,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     }
     (*(u8**)(r + 0x43C))[0x26] = func_80066E1C((Racer*)r);
     if ((fl & 9) && (!(gGameState->raceMode & 1) || gGameState->raceMode == 0x21)) {
-        v = func_8005DD9C((fl ^ 1) & 1);
+        v = Player_PaletteVariant((fl ^ 1) & 1);
         if (v != -1) {
             *(u32*)(r + 0x24) = (*(u32*)(r + 0x24) & 0xFFFC0FFF) | ((v & 0x3F) << 12);
             *(u32*)(*(u8**)(r + 0x354) + 0x24) =
@@ -168,7 +168,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     if (fl & 9) {
         prof = gGameState->unk48[(fl & 1) ^ 1];
         (*(u8**)(r + 0x43C))[1] = prof / 9;
-        n = func_80065648();
+        n = Player_StartRank();
         (*(u8**)(r + 0x43C))[1] |= n << 4;
         if (n < 2) {
             n = 8;
@@ -185,12 +185,12 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         if (fl & 8) {
             lane = 4;
         }
-        strcpy(name, D_8005243C);
+        strcpy(name, gPathModels);
         v = prof;
         if (prof > 8 && (gGameState->raceMode & 8) && gGameState->monkey[*(u16*)(r + 0xAC)] != 1) {
             v = prof - 9;
         }
-        strcat(name, (char*)func_80064034(0, v));
+        strcat(name, (char*)RiderModel_Name(0, v));
     } else {
         b = (*(u8**)(r + 0x43C))[1];
         lane = b & 0xF;
@@ -201,14 +201,14 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         }
         prof = n * 9 + grp * 3 + gGameState->difficulty;
     }
-    *(u8**)(r + 0x22C) = (u8*)D_8005B248 + lane * 0x1C0;
-    if (!((1 << lane) & D_8005AD40)) {
+    *(u8**)(r + 0x22C) = (u8*)gBikeSpecs + lane * 0x1C0;
+    if (!((1 << lane) & gLoadedBikes)) {
         n = strlen(name);
         name[n] = '.';
         *(Ext3*)ext = *(Ext3*)"ph";
         name[n + 1] = 0;
         strcat(name, ext);
-        func_80065558(name, *(u8**)(r + 0x22C));
+        BikeSpec_Load(name, *(u8**)(r + 0x22C));
     }
     if (fl & 9) {
         if (gGameState->raceMode & 1) {
@@ -230,9 +230,9 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             *(u32*)(r + 0x230) |= 0x10000000;
         }
     }
-    D_8005AD40 |= 1 << lane;
+    gLoadedBikes |= 1 << lane;
     *(s32*)(r + 0xB4) = Model_ApplyVariant(r, 2, prof, 1);
-    func_80012FC8(r, 0);
+    Obj_InitBox(r, 0);
     *(u32*)(r + 0x21C) = 0;
     *(s32*)(r + 0x13C) = **(s32**)(r + 0x22C) + *(s32*)(*(u8**)(r + 0x354) + 0x13C);
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
@@ -246,35 +246,35 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         n = 0;
     }
     *(s32*)(m + 0xB4) = Model_ApplyVariant(m, 1, same * 9 + n * 3 + gGameState->difficulty, 1);
-    func_80012FC8(m, 0);
-    func_80012838(r, m, 2, 0);
+    Obj_InitBox(m, 0);
+    Obj_AttachPart(r, m, 2, 0);
     if (fl & 1) {
-        D_800CE190[1] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E44);
-        D_800CE190[2] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? D_80052E6C : D_80052E58);
+        gAnimSets[1] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnim2);
+        gAnimSets[2] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? gPathAnimJ3 : gPathAnim3);
         if (!(gGameState->raceMode & 8)) {
-            D_800CE190[4] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E80);
-            D_800CE190[0] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E1C);
-            D_800CE190[3] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052DF4);
-            D_800CE190[6] = 0;
+            gAnimSets[4] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimB);
+            gAnimSets[0] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnim1);
+            gAnimSets[3] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimW);
+            gAnimSets[6] = 0;
         } else {
-            D_800CE190[4] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E94);
-            D_800CE190[0] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E30);
-            D_800CE190[3] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052E08);
-            D_800CE190[6] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? D_80052ED0 : D_80052EBC);
+            gAnimSets[4] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimSb);
+            gAnimSets[0] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimS1);
+            gAnimSets[3] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimSw);
+            gAnimSets[6] = (s32)DmPool_Load((DmPool*)&gInstPool, gGameState->raceMode == 0x2C ? gPathAnimJ : gPathAnimS);
         }
-        if (D_8005B254 == 0) {
-            D_800CE190[5] = 0;
+        if (gHasPool23C == 0) {
+            gAnimSets[5] = 0;
         } else {
-            D_800CE190[5] = (s32)DmPool_Load((DmPool*)&gInstPool, D_80052EA8);
+            gAnimSets[5] = (s32)DmPool_Load((DmPool*)&gInstPool, gPathAnimP);
         }
-        p = strrchr(D_80052DE0, '.');
+        p = strrchr(gPathWeapons, '.');
         if (p == NULL) {
-            strcat(D_80052DE0, ".");
-            strcat(D_80052DE0, ext);
+            strcat(gPathWeapons, ".");
+            strcat(gPathWeapons, ext);
         } else if (strncmp(p + 1, ext, 3) != 0) {
             strcpy(p + 1, ext);
         }
-        q = D_800CF018;
+        q = gWeaponModels;
         for (i = 0; i < 8; i++) {
             Model_ApplyVariant(q, 5, 0, 1);
             q += 0xAC;
@@ -294,12 +294,12 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
     if (ABS(pos[1]) < 0x83) {
         pos[1] = 0x83;
     }
-    func_8006AD24(r + 0x148);
-    Mem_Copy32(r + 0x168, D_800CF578, 0xC);
+    StartPos_Copy(r + 0x148);
+    Mem_Copy32(r + 0x168, gPlayer1Route, 0xC);
     r[0x216] = 1;
     d = pos[1];
     RoutePos_Advance((RoutePos*)(r + 0x168), tp, d - (d >> 7) - (d >> 6));
-    d = func_80039DFC(0, tp);
+    d = RouteList_ForPos(0, tp);
     if (d == 0) {
         Mem_Copy32(r + 0x168, tp, 0xC);
         *(s16*)(r + 0x140) = 0;
@@ -311,7 +311,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
         *(s32*)(r + 0x174) = 0;
         *(s32*)(r + 0x184) = 0;
     } else {
-        if (D_800CF578[0] == tp[0]) {
+        if (gPlayer1Route[0] == tp[0]) {
             pos[0] = -pos[0];
             pos[1] = -pos[1];
         }
@@ -319,7 +319,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             pos[0] = -pos[0];
             pos[1] = -pos[1];
         }
-        if (func_8003A700(d, tp, r + 0x148)) {
+        if (RouteAt_Set(d, tp, r + 0x148)) {
             s = *(u8**)(r + 0x154);
             d = pos[0];
             pos[0] = d - (d >> 7) - (d >> 6);
@@ -334,11 +334,11 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             *(s32*)(r + 0x1D4) = *(s32*)(r + 0xB8);
             *(s32*)(r + 0x1D8) = *(s32*)(r + 0xBC);
             *(s32*)(r + 0x1DC) = *(s32*)(r + 0xC0);
-            func_8006AD24(at);
+            StartPos_Copy(at);
             placed = 0;
             if ((gGameState->raceMode & 1) && *(u16*)(r + 0xAC) < gGameState->numPlayers &&
                 ((*(u8**)(r + 0x43C))[1] & 0xF) == 2) {
-                D_8005AD48 |= 1;
+                gCopStartFlags |= 1;
                 RoutePos_FromAt(r + 0x1C2, r + 0x148, r + 0x168);
                 Route_UpdateMove(r, 1, 0, -1);
                 placed = Racer_PlaceOnTrack((Racer*)r);
@@ -356,7 +356,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
                 *(s16*)(r + 0x1BC) = *(s16*)(s + 0xE);
                 *(s16*)(r + 0x1BE) = *(s16*)(s + 0x10);
                 *(s16*)(r + 0x1C0) = *(s16*)(s + 0x12);
-                if (D_800CF578[0] == tp[0] && D_800CF578[1] < 0) {
+                if (gPlayer1Route[0] == tp[0] && gPlayer1Route[1] < 0) {
                     *(s16*)(r + 0x1BC) = -*(s16*)(r + 0x1BC);
                     *(s16*)(r + 0x1BE) = -*(s16*)(r + 0x1BE);
                     *(s16*)(r + 0x1C0) = -*(s16*)(r + 0x1C0);
@@ -395,7 +395,7 @@ u8* func_80065A94(s32* pos, u8* tbl, u32 slot, u32* used, u32 fl) {
             *(s16*)(r + 0x332) = *(s16*)(r + 0x1B4);
             RoutePos_FromAt(r + 0x1C2, r + 0x148, r + 0x168);
             Route_UpdateMove(r, 1, 0, -1);
-            func_8003DF54(r, 1, -1);
+            Obj_UpdateZones(r, 1, -1);
             goto done;
         }
         *(s32*)(r + 0x15C) = 0;
@@ -450,7 +450,7 @@ done:
         }
     }
     if (*(u16*)(r + 0xAC) >= gGameState->numPlayers && ((*(u8**)(r + 0x43C))[1] & 0xF) == 2) {
-        func_800644C8(r);
+        CopProfile_Store(r);
         *(s16*)(r + 0x140) = 0;
         r[0x3A0] |= 0x30;
     }

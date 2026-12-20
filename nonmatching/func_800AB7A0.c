@@ -1,15 +1,15 @@
-// func_800AB7A0 (G, collision of two racers r and q): 24 instructions, only scheduling in the D_800CCF78 group block
-// (the original loads gPlayer2Racer earlier and the D_800CCF78 address later). Techniques: side = n == 0x1F separately
+// func_800AB7A0 (G, collision of two racers r and q): 24 instructions, only scheduling in the gCollMasks group block
+// (the original loads gPlayer2Racer earlier and the gCollMasks address later). Techniques: side = n == 0x1F separately
 // (otherwise fold makes from (n == 0x1F) + 1 a conditional expression with branches), m = k − 1 separately (otherwise
 // id − (k − 1) → (id + 1) − k), search conditions via ||, a single return res at the end.
-// func_800AB7A0 (G, зіткнення двох гонщиків r і q): 24 інструкції, лише планування в блоці групи D_800CCF78 (оригінал
-// раніше завантажує gPlayer2Racer і пізніше — адресу D_800CCF78). Прийоми: side = n == 0x1F окремо (інакше fold робить
+// func_800AB7A0 (G, зіткнення двох гонщиків r і q): 24 інструкції, лише планування в блоці групи gCollMasks (оригінал
+// раніше завантажує gPlayer2Racer і пізніше — адресу gCollMasks). Прийоми: side = n == 0x1F окремо (інакше fold робить
 // з (n == 0x1F) + 1 умовний вираз із переходами), m = k − 1 окремо (інакше id − (k − 1) → (id + 1) − k), умови пошуку
 // через ||, один return res наприкінці.
 void Coll_SharedDir(Racer* a, Racer* b, s16* out);
 
-// Group of racer id (2 bits from D_800CCF70)
-// Група гонщика id (2 біти з D_800CCF70)
+// Group of racer id (2 bits from gCollMasksCopy)
+// Група гонщика id (2 біти з gCollMasksCopy)
 
 s32 func_800AB7A0(u8* r, u8* q, s32 noRec) {
     s32 v[4];
@@ -46,20 +46,20 @@ s32 func_800AB7A0(u8* r, u8* q, s32 noRec) {
         id = *(u16*)(q + 0xAC);
         t = 0;
         if (id < gGameState->numPlayers) {
-            k = (id == 1) & (((u32)D_800CCF78[0] >> 2) & 1);
+            k = (id == 1) & (((u32)gCollMasks[0] >> 2) & 1);
             m = k - 1;
-            D_800CCF78[*(u16*)(r + 0xAC) >> 4] |= (id - m) << ((*(u16*)(r + 0xAC) & 0xF) * 2);
+            gCollMasks[*(u16*)(r + 0xAC) >> 4] |= (id - m) << ((*(u16*)(r + 0xAC) & 0xF) * 2);
             if (q == (u8*)gPlayer2Racer) {
                 t = k == 0;
             }
-            D_800CCF78[0] |= t << 3;
+            gCollMasks[0] |= t << 3;
         }
-        D_800CCF80 = Racer_Group3(*(u16*)(r + 0xAC)) ? D_800CCF80 | (1 << *(u16*)(r + 0xAC)) : D_800CCF80;
-        D_800CCF80 = Racer_Group3(*(u16*)(q + 0xAC)) ? D_800CCF80 | (1 << *(u16*)(q + 0xAC)) : D_800CCF80;
-        if (noRec == 0 && D_800CCF68 != 0) {
-            for (i = 0; i < D_800CCF68; i++) {
-                if ((D_800CCE48[i].a == *(u16*)(r + 0xAC) && D_800CCE48[i].b == *(u16*)(q + 0xAC)) ||
-                    (D_800CCE48[i].a == *(u16*)(q + 0xAC) && D_800CCE48[i].b == *(u16*)(r + 0xAC))) {
+        gCollGroup3Mask = Racer_Group3(*(u16*)(r + 0xAC)) ? gCollGroup3Mask | (1 << *(u16*)(r + 0xAC)) : gCollGroup3Mask;
+        gCollGroup3Mask = Racer_Group3(*(u16*)(q + 0xAC)) ? gCollGroup3Mask | (1 << *(u16*)(q + 0xAC)) : gCollGroup3Mask;
+        if (noRec == 0 && gNumCollHits != 0) {
+            for (i = 0; i < gNumCollHits; i++) {
+                if ((gCollHits[i].a == *(u16*)(r + 0xAC) && gCollHits[i].b == *(u16*)(q + 0xAC)) ||
+                    (gCollHits[i].a == *(u16*)(q + 0xAC) && gCollHits[i].b == *(u16*)(r + 0xAC))) {
                     return 0;
                 }
             }
@@ -87,9 +87,9 @@ s32 func_800AB7A0(u8* r, u8* q, s32 noRec) {
     if (kind == 2) {
         hit = Coll_BikeBike(r, q, fl, ang, lat, lon, &b, &a, v);
     } else if (kind == 1) {
-        hit = func_800AAD30(q, r, &a, &b, v, &c);
+        hit = Coll_SweepRacers(q, r, &a, &b, v, &c);
         if (*(u8**)(r + 0x358) != NULL && hit == NULL) {
-            hit = func_800AAD30(r, q, &b, &a, v, &c);
+            hit = Coll_SweepRacers(r, q, &b, &a, v, &c);
         }
     } else {
         hit = func_800AA140((u8*)q, (u8*)r, &a, &b, (u8*)v);
@@ -120,11 +120,11 @@ s32 func_800AB7A0(u8* r, u8* q, s32 noRec) {
                 *(u32*)(r + 0x228) = (u32)c >= *(u32*)(r + 0x228) ? c : *(u32*)(r + 0x228);
                 *(u32*)(q + 0x228) = (u32)c >= *(u32*)(q + 0x228) ? c : *(u32*)(q + 0x228);
             }
-            for (i = 0; i < D_800CCF68; i++) {
-                if (D_800CCE48[i].a == *(u16*)(hit + 0xAC) && D_800CCE48[i].b == *(u16*)(o + 0xAC)) {
+            for (i = 0; i < gNumCollHits; i++) {
+                if (gCollHits[i].a == *(u16*)(hit + 0xAC) && gCollHits[i].b == *(u16*)(o + 0xAC)) {
                     break;
                 }
-                if (D_800CCE48[i].a == *(u16*)(o + 0xAC) && D_800CCE48[i].b == *(u16*)(hit + 0xAC)) {
+                if (gCollHits[i].a == *(u16*)(o + 0xAC) && gCollHits[i].b == *(u16*)(hit + 0xAC)) {
                     break;
                 }
             }
@@ -132,17 +132,17 @@ s32 func_800AB7A0(u8* r, u8* q, s32 noRec) {
                 Coll_RacerRacer(hit, o, x, y);
                 return 1;
             }
-            if (noRec != 0 && i < D_800CCF68) {
+            if (noRec != 0 && i < gNumCollHits) {
                 return 1;
             }
-            D_800CCE48[i].a = *(u16*)(hit + 0xAC);
-            D_800CCE48[i].v[0] = v[0];
-            D_800CCE48[i].v[1] = v[1];
-            D_800CCF68++;
-            D_800CCE48[i].v[2] = v[2];
-            D_800CCE48[i].b = *(u16*)(o + 0xAC);
-            D_800CCE48[i].unk1C = x | (y << 16);
-            if (D_800CCF80 & (1 << *(u16*)(hit + 0xAC))) {
+            gCollHits[i].a = *(u16*)(hit + 0xAC);
+            gCollHits[i].v[0] = v[0];
+            gCollHits[i].v[1] = v[1];
+            gNumCollHits++;
+            gCollHits[i].v[2] = v[2];
+            gCollHits[i].b = *(u16*)(o + 0xAC);
+            gCollHits[i].unk1C = x | (y << 16);
+            if (gCollGroup3Mask & (1 << *(u16*)(hit + 0xAC))) {
                 func_800A7AB4(hit, (u8*)v, *(u16*)(o + 0xAC));
             }
         } else {

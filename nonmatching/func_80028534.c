@@ -13,9 +13,9 @@ void Quad_RotatedVerts(s16* out, s16* c, s32 ang, s32 size);
 // Спрайт (текстура 5, колір 0x60) посередині між двома вершинами моделі на екрані; розмір — подвоєна більша з різниць
 // координат, з перспективою за глибиною
 void Model_DrawMidSprite(TrackObj* o) {
-    Unk37D8Row* r = &D_800537D8[o->unkB4];
+    Unk37D8Row* r = &gNodePoints[o->unkB4];
     Ent14s* s = &((BoneData*)o->bones[o->def->numBones - 1].part)->tbl->ent[r->hdr.unk0];
-    s8* q = D_800536F0[r->hdr.unk1];
+    s8* q = gNodeAxes[r->hdr.unk1];
     s32 lim = gGeomScreen;
     s32 z = *(s32*)(gVertCam + s->v[0] * 16 + 8);
     Point16* pts = gVertSxy;

@@ -26,22 +26,22 @@ static inline void Prim_SetDigitUVT(u8* q, u8* e) {
 }
 
 static inline void Ot_AddChainAtT(u32* ot, u8* last, u8* p, s32 i) {
-    *(u32*)last = (D_800CC68C[*(s8*)(last + 0x20)] << 24) | *ot;
+    *(u32*)last = (gPrimLenTbl[*(s8*)(last + 0x20)] << 24) | *ot;
     *ot = (u32)(p + i * 0x24) & 0xFFFFFF;
 }
 
-extern u8 D_800D4710[];
-extern s32 D_8005AD14;
+extern u8 gPlaceDigitUv[];
+extern s32 gHudSplitMode;
 
-// Player entry in D_800D81F0 (0x24 bytes)
-// Запис гравця в D_800D81F0 (0x24 байти)
+// Player entry in gItemCounters (0x24 bytes)
+// Запис гравця в gItemCounters (0x24 байти)
 typedef struct {
     /* 0x00 */ u8 unk0;
     /* 0x01 */ u8 unk1; // count (counter on the HUD) / кількість (лічильник на HUD)
     /* 0x02 */ u8 pad2[0x24 - 2];
 } Unk81F0;
 
-extern Unk81F0 D_800D81F0[];
+extern Unk81F0 gItemCounters[];
 
 // Number n (up to 29) as digits: tens (if any) in primitive p+0xD8, units in p+0xFC; together with frame p+0xB4 into ot
 // Число n (до 29) цифрами: десятки (якщо є) у примітиві p+0xD8, одиниці в p+0xFC; разом із рамкою p+0xB4 до ot
@@ -62,9 +62,9 @@ static inline void Hud_DrawCount(u32* ot, u8* p, s32 n) {
         }
     }
     if (tens != 0) {
-        Prim_SetDigitUVT(p + 0xD8, D_800D4710 + tens * 16);
+        Prim_SetDigitUVT(p + 0xD8, gPlaceDigitUv + tens * 16);
     }
-    Prim_SetDigitUVT(p + 0xFC, D_800D4710 + ones * 16);
+    Prim_SetDigitUVT(p + 0xFC, gPlaceDigitUv + ones * 16);
     Ot_AddChainAtT(ot, p + 0xFC, p, n < 10 ? 7 : 6);
 }
 
@@ -104,13 +104,13 @@ void func_8005F030(u32* ot, u8* p, u8* st, u8* r, s32 i, s32 skip) {
 
     e = NULL;
     if (*(s32*)(r + 0x358) != 0 && *(s32*)(r + 0x440) != 0) {
-        e = &D_800D81F0[*(u16*)(r + 0xAC) + 2];
+        e = &gItemCounters[*(u16*)(r + 0xAC) + 2];
     }
-    n = D_800D81F0[i].unk1;
+    n = gItemCounters[i].unk1;
     if (e != NULL) {
         n += e->unk1;
     }
-    if ((gGameState->raceMode & 0x10) && D_8005AD14 == 2) {
+    if ((gGameState->raceMode & 0x10) && gHudSplitMode == 2) {
         Hud_DrawCount(ot, p, n);
     } else {
         if (skip != 0 || *(s32*)(st + 0x8C) > 0 || n == 0) {

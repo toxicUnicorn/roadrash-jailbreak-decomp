@@ -35,11 +35,11 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
 
     m = *(u8**)ob;
     n = *(s32*)(*(u8**)(m + 0x28) + i * 12 + 4);
-    D_800CCE2C = *(u32**)((u8*)gDisp + 0x108);
+    gFaceOt = *(u32**)((u8*)gDisp + 0x108);
     SP_PRIM = (u32*)gDisp->primNext;
-    D_800CCE28 = *(u8**)(m + 0x34) + 4;
+    gModelVerts = *(u8**)(m + 0x34) + 4;
     w = (u32*)(*(u8**)(m + 0x3C) + *(s32*)(*(u8**)(m + 0x28) + i * 12));
-    D_800CCE34 = *(u8**)(m + 0x34) + 4;
+    gFaceVerts = *(u8**)(m + 0x34) + 4;
     sub = (SubVtx*)0x1F800100;
     for (; n != 0; n--, w += 5) {
         SP_W48 = w[3];
@@ -82,7 +82,7 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             if (SP_PRIM + 12 >= (u32*)gPrimEnd) {
                 SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x30);
             }
-            *SP_PRIM = D_800CCE2C[k] | 0x0B000000;
+            *SP_PRIM = gFaceOt[k] | 0x0B000000;
             p = SP_PRIM;
             p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
             p[2] = VCOL(SP_W48 >> 16) | 0x34000000;
@@ -96,7 +96,7 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             p[11] = 0xE2000000;
             SP_PRIM = p + 12;
             p[10] = SP_W48 & 0xFFFF;
-            D_800CCE2C[k] = (u32)p;
+            gFaceOt[k] = (u32)p;
         }
     }
     n = *(s32*)(*(u8**)(*(u8**)ob + 0x28) + i * 12 + 8);
@@ -160,7 +160,7 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             if (SP_PRIM + 15 >= (u32*)gPrimEnd) {
                 SP_PRIM = PrimBuf_Alloc(SP_PRIM, 0x3C);
             }
-            *SP_PRIM = D_800CCE2C[k] | 0x0E000000;
+            *SP_PRIM = gFaceOt[k] | 0x0E000000;
             p = SP_PRIM;
             p[1] = ((u32*)0x1F800078)[*(u8*)0x1F80003C >> 4];
             p[2] = VCOL(SP_W4C & 0xFFFF) | 0x3C000000;
@@ -177,7 +177,7 @@ void Faces_DrawGouraudClip(u8* ob, s32 i) {
             SP_PRIM = p + 15;
             p[14] = 0xE2000000;
             p[12] = SXY(SP_W50 & 0xFFFF);
-            D_800CCE2C[k] = (u32)p;
+            gFaceOt[k] = (u32)p;
         }
     }
     gDisp->primNext = (u8*)SP_PRIM;

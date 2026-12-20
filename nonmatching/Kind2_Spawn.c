@@ -7,13 +7,13 @@
 // виду читається до записів 0x1B6..0x1BA, як у Ghidra).
 // Вибір вигляду (Kind2_PickLook) оригінал має окремо в трьох гілках id (< 0x13, 0x15, решта) — у нас GCC зливає дві з
 // них; ранні return 0 і невдача — через спільний вихід; регістри s0/s1 для s і d навпаки.
-extern s16 D_800CE580;
+extern s16 gPassengerModelSet;
 void RouteNode_Project(s32* pos, RouteNode* m, s32* a, s32* b);
 
 // Look of a kind-2 object s: for kind s[0x236] with a nonzero unk0 — randomly 1 or 2, otherwise 0
 // Вигляд об'єкта s виду 2: для виду s[0x236] з ненульовим unk0 — випадково 1 або 2, інакше 0
 static inline void Kind2_PickLook(u8* s, u8* p) {
-    if (D_800CCC20[s[0x236]].unk0 != 0) {
+    if (gPassengerCfgs[s[0x236]].unk0 != 0) {
         *p = (Rand_Next() & 1) ? 1 : 2;
     } else {
         *p = 0;
@@ -37,18 +37,18 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     u8* q;
     s32 spd;
 
-    if (gInstPool.count == gInstPool.capacity || D_800CE580 == 0) {
+    if (gInstPool.count == gInstPool.capacity || gPassengerModelSet == 0) {
         return NULL;
     }
     pos.key = *(s32*)(d + 8);
     pos.pos = *(s32*)(d + 0x24);
     pos.dir = *(s16*)(d + 0x3C);
-    l = func_80039DFC(0, (s32*)&pos);
+    l = RouteList_ForPos(0, (s32*)&pos);
     if (l == NULL) {
         return NULL;
     }
     s = NULL;
-    if (gPoolObj23C.items != NULL && gPoolObj23C.firstFree < 4 && gPoolObj23C.used < D_800D8744) {
+    if (gPoolObj23C.items != NULL && gPoolObj23C.firstFree < 4 && gPoolObj23C.used < gMaxPassengers) {
         i = gPoolObj23C.firstFree;
         for (j = i + 1, o = (u8*)gPoolObj23C.items + j * 0x23C; j < 4; j++, o += 0x23C) {
             if (*(u16*)(o + 0xAC) == 0 && *(s32*)(o + 4) != 0) {
@@ -74,7 +74,7 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     if (*(s32*)(d + 0x28) != 0) {
         *(s32*)(d + 0x1C) += (Rand_Next() % *(u32*)(d + 0x28)) << 16;
     }
-    if (!func_8003A700(l, &pos, &at)) {
+    if (!RouteAt_Set(l, &pos, &at)) {
         goto fail;
     }
     if ((pos.key >> 16) == 1) {
@@ -110,7 +110,7 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         s[0x236] = Rand_Next() % 19;
         Kind2_PickLook(s, p);
     }
-    func_80012FC8(s, 0);
+    Obj_InitBox(s, 0);
     if (att != 0) {
         *(s32*)(s + 0xB8) = *(s32*)(d + 0x14);
         *(s32*)(s + 0xBC) = *(s32*)(d + 0x18);
@@ -122,7 +122,7 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         *(s32*)(s + 0xC0) = *(s32*)((u8*)n + 0x1C);
         Vec3_AddScaledS((s32*)((u8*)n + 0x14), (s16*)((u8*)n + 0xE), *(s32*)(s + 0x15C), (s32*)(s + 0xB8));
     }
-    spd = D_800CCC20[s[0x236]].speed;
+    spd = gPassengerCfgs[s[0x236]].speed;
     *(s16*)(s + 0x1B6) = 0;
     *(s16*)(s + 0x1B8) = 0x1000;
     *(s16*)(s + 0x1BA) = 0;
@@ -152,7 +152,7 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
         goto fail;
     }
     Route_UpdateMove(s, 1, 0, -1);
-    func_8003DF54((Obj1F0*)s, 1, -1);
+    Obj_UpdateZones((Obj1F0*)s, 1, -1);
     t = *(s32*)(s + 0x158);
     if (t < 0 && t < *(s32*)(s + 0x190)) {
         Vec3_AddScaledS((s32*)(s + 0xB8), (s16*)((u8*)n + 2), *(s32*)(s + 0x190) - t + 0x10000, (s32*)(s + 0xB8));
@@ -188,12 +188,12 @@ u8* Kind2_Spawn(u8* d, s32 att, Racer* x) {
     s[0x48] = 3;
     if (*(ModelInst**)(s + 0x21C) == NULL) {
     fail:
-        func_8008C000(s + 0xAC, 2);
+        ObjPool_Free(s + 0xAC, 2);
         return NULL;
     }
-    func_800CAAF0(s);
+    Kind2_StepState(s);
     Obj_RestartByType(s);
-    func_800CB02C(s);
+    Kind2_ReactToPlayer(s);
     *(s32*)(s + 0xB0) = -1;
     *(s32*)(s + 0x224) = gGameState->frame;
     if (s[0x236] == 0) {

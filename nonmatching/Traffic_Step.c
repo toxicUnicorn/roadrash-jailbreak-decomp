@@ -5,28 +5,28 @@
 // Traffic_Step (G, 2026-10-28, з Ghidra): 23 структурні розбіжності з 562 — планування й регістри: розміщення перевірок
 // відстані до гравця (−0x140000…0x280000 / 0…0x5A0000), порядок lhu у запереченні напрямків, кілька move біля Fix_Div;
 // permuter (15 хв) дав лише хаки з new_var. У src прототип — `void Traffic_Step(void* a)`, тут dt
-extern s32 D_800530F0[];
+extern s32 gCopStartLimits[];
 u8* func_800BE7D8(u8* r);
 void Traffic_TryLaneChange(u8* r, s32 dt);
 
-void func_8009B4C0(u8* r, s32 a, s32 force);
-void func_8009F9EC(u8* r, u16* id);
+void Traffic_StepJunction(u8* r, s32 a, s32 force);
+void Traffic_Honk(u8* r, u16* id);
 // Traffic movement step for list gRacerList[3] over time dt. For each visible vehicle (Obj_CheckVisible): speed 0x1E0
 // grows by acceleration 0x1E4 × dt (in mode unk39 1–2 slow vehicles of kind 0/0xF stop, the others brake with −0x26666
 // near the player). Speed cap: 0x8F0D8 if flag 8 is set in 0x1FD; when bit 0 of raceMode is set and field 0xB4 is 0 — a
-// limit derived from the difficulty (D_800530F0) and the speed of the player's racer, and the vehicle stops if
-// func_800A05D4 returns non-zero. Then advances the route point (Route_AdvanceBy); on a new section takes its
+// limit derived from the difficulty (gCopStartLimits) and the speed of the player's racer, and the vehicle stops if
+// Traffic_IsClearOfRacer returns non-zero. Then advances the route point (Route_AdvanceBy); on a new section takes its
 // directions (reversed if the dot product is negative) and angle 0x124; smoothly shifts the lateral offset 0x158
-// towards a random one (func_8009E768), sets position 0xB8 and handles collisions (func_800BE7D8, func_8009F6F8). A
-// vehicle that is no longer visible or has reached the end of the section is passed to func_8008C000(…, 3)
+// towards a random one (Traffic_LateralOffset), sets position 0xB8 and handles collisions (func_800BE7D8, Traffic_IsOutOfSight). A
+// vehicle that is no longer visible or has reached the end of the section is passed to ObjPool_Free(…, 3)
 // Крок руху трафіку зі списку gRacerList[3] за час dt. Для кожної видимої машини (Obj_CheckVisible): швидкість 0x1E0
 // зростає на прискорення 0x1E4 × dt (у режимі unk39 1–2 повільні машини виду 0/0xF зупиняються, решта біля гравця
 // гальмує з −0x26666). Межа швидкості: 0x8F0D8, якщо в 0x1FD встановлено прапорець 8; коли встановлено біт 0 raceMode і
-// поле 0xB4 дорівнює 0 — межа, що залежить від складності (D_800530F0) і швидкості гонщика гравця, а якщо func_800A05D4
+// поле 0xB4 дорівнює 0 — межа, що залежить від складності (gCopStartLimits) і швидкості гонщика гравця, а якщо Traffic_IsClearOfRacer
 // повертає не нуль, машина зупиняється. Далі просуває точку маршруту (Route_AdvanceBy); на новій ділянці бере її
 // напрямки (обернені, якщо скалярний добуток від’ємний) і кут 0x124; плавно зсуває бічне зміщення 0x158 до випадкового
-// (func_8009E768), ставить позицію 0xB8 й обробляє зіткнення (func_800BE7D8, func_8009F6F8). Машину, якої вже не видно
-// або яка доїхала до кінця ділянки, передає у func_8008C000(…, 3)
+// (Traffic_LateralOffset), ставить позицію 0xB8 й обробляє зіткнення (func_800BE7D8, Traffic_IsOutOfSight). Машину, якої вже не видно
+// або яка доїхала до кінця ділянки, передає у ObjPool_Free(…, 3)
 void Traffic_Step(s32 dt) {
     RacerList* l = &gRacerList[3];
     s32 n = *l->lastIndex;
@@ -56,12 +56,12 @@ void Traffic_Step(s32 dt) {
     s32 v[4];
 
     for (; n >= 0; n--, e += l->stride) {
-        if (e == NULL || *(u16*)(e + 0xAC) == 0 || func_8009FE90((Racer*)e) == 0) {
+        if (e == NULL || *(u16*)(e + 0xAC) == 0 || Traffic_IsOnTrack((Racer*)e) == 0) {
             continue;
         }
         *(s16*)(e + 0x140) = Obj_CheckVisible(e + 0xAC);
         if (*(s16*)(e + 0x140) == 0) {
-            func_8008C000(e + 0xAC, 3);
+            ObjPool_Free(e + 0xAC, 3);
             continue;
         }
         fl = 0;
@@ -71,7 +71,7 @@ void Traffic_Step(s32 dt) {
         boost = 0;
         if ((gGameState->raceMode & 1) && *(s32*)(e + 0xB4) == 0) {
             boost = 1;
-            if (func_800A05D4(e) != 0) {
+            if (Traffic_IsClearOfRacer(e) != 0) {
                 *(s32*)(e + 0x1E4) = 0;
                 *(s32*)(e + 0x1E0) = 0;
             }
@@ -85,8 +85,8 @@ void Traffic_Step(s32 dt) {
                     continue;
                 }
             } else if (gPlayer1Racer->unk43C->unk28 == 0) {
-                dist = *(s32*)(e + 0x170) - (D_8005317A << 16);
-                if ((*(s32*)(e + 0x16C) ^ D_8005B2E8) >= 0) {
+                dist = *(s32*)(e + 0x170) - (gCheckpoint1Pos << 16);
+                if ((*(s32*)(e + 0x16C) ^ gRaceDir) >= 0) {
                     if (dist > -0x140000) {
                         if (dist <= 0x27FFFF) {
                             *(s32*)(e + 0x1E4) = -0x26666;
@@ -109,7 +109,7 @@ void Traffic_Step(s32 dt) {
             } else {
                 lim = 0x141DDD;
                 if (boost) {
-                    k = D_800530F0[gGameState->difficulty];
+                    k = gCopStartLimits[gGameState->difficulty];
                     top = FIX_DIV_SIGNED(0x9C0000, k);
                     pl = gRacers[(gPlayer1Racer->unk43C->unk1 & 0xF) != 2];
                     if (pl != NULL) {
@@ -169,18 +169,18 @@ void Traffic_Step(s32 dt) {
                    (*(s32*)(e + 0x16C) < 0 && step >= pos)) {
             goto drop;
         }
-        if (func_8009FE90((Racer*)e) == 0) {
+        if (Traffic_IsOnTrack((Racer*)e) == 0) {
             continue;
         }
         RoutePos_FromAt(e + 0x1C2, (RouteAt*)(e + 0x148), (RoutePos*)(e + 0x168));
-        side = func_8003DDB0((Obj1F0*)e);
+        side = Obj_FindInterval((Obj1F0*)e);
         Route_UpdateMove(e, 0, 0, side);
-        func_8003DF54((Obj1F0*)e, 0, side);
-        func_8003A9D8(e);
+        Obj_UpdateZones((Obj1F0*)e, 0, side);
+        Obj_UpdateShade(e);
         Obj_SetRouteEnt((Unk3AF9C*)(e + 0xAC), 1, 0);
         *(s32*)(e + 0x144) = Racer_TrackDist(e + 0xAC);
         Vec3_AddScaledS((s32*)(seg + 0x14), (s16*)(seg + 0xE), *(s32*)(e + 0x15C), v);
-        want = ABS(func_8009E768(e)); // the macro calls the function three times, like the original / макрос викликає функцію тричі, як і оригінал
+        want = ABS(Traffic_LateralOffset(e)); // the macro calls the function three times, like the original / макрос викликає функцію тричі, як і оригінал
         if (*(s8*)(e + 0x1FC) < 0) {
             want = -want;
         }
@@ -226,21 +226,21 @@ void Traffic_Step(s32 dt) {
         hit = func_800BE7D8(e);
         if (hit != NULL && (e[0x1FD] & 0x10)) {
             if (!(fl & 1)) {
-                func_8009F9EC(e, (u16*)hit);
+                Traffic_Honk(e, (u16*)hit);
             }
-            if (func_8009F6F8((Racer*)e, (RacerSub*)hit) != 0) {
+            if (Traffic_IsOutOfSight((Racer*)e, (RacerSub*)hit) != 0) {
             drop:
                 *(s16*)(e + 0x140) = 0;
-                func_8008C000(e + 0xAC, 3);
+                ObjPool_Free(e + 0xAC, 3);
                 continue;
             }
         }
         if (*(s32*)(e + 0x1E0) < (0x141DDD << boost) >> 1 && !(e[0x1FD] & 0x11)) {
             *(s32*)(e + 0x1E4) = 0x26666;
         }
-        func_8009B4C0(e, dt, seg0 != seg);
+        Traffic_StepJunction(e, dt, seg0 != seg);
         e[0x1FD] &= 0x7F;
-        func_8008BA18((Racer*)e);
+        Obj_UpdateBox((Racer*)e);
         Traffic_TryLaneChange(e, dt);
     }
 }

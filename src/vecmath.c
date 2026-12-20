@@ -6,7 +6,7 @@
 
 // Table of normalized roots (RsqrtTbl_Init)
 // Таблиця нормалізованих коренів (RsqrtTbl_Init)
-u16* P32 D_8005B560;
+u16* P32 gRsqrtTbl;
 
 // Here Fix_Mul64 is declared as returning s32: its callers use only v0
 // Тут Fix_Mul64 оголошено з результатом s32: функції, які її викликають, беруть лише v0
@@ -25,6 +25,8 @@ void Vec2_Rotate(s32 ang, s32* v) {
     v[1] = Fix_Mul64(s, x) + Fix_Mul64(c, v[1]);
 }
 
+// v *= k
+// v *= k
 void Vec2_Scale(s32* v, s32 k) {
     v[0] = Fix_Mul64(k, v[0]);
     v[1] = Fix_Mul64(k, v[1]);
@@ -50,18 +52,22 @@ s32 Vec2_Normalize(s32* v) {
     return 0;
 }
 
+// Dot product
+// Скалярний добуток
 s32 Vec2_Dot(s32* a, s32* b) {
     return Fix_Mul64(a[0], b[0]) + Fix_Mul64(a[1], b[1]);
 }
 
+// Length of v
+// Довжина v
 s32 Vec2_Len(s32* v) {
     return SquareRoot12(Fix_MulInl(v[0], v[0]) + Fix_MulInl(v[1], v[1])) << 2;
 }
 
-// Table D_8005B560 of 0x400 u16 values for k = 0..0x3FF: x = √(2³¹ / (k / 2, at least 1)) (SquareRoot12 << 2),
+// Table gRsqrtTbl of 0x400 u16 values for k = 0..0x3FF: x = √(2³¹ / (k / 2, at least 1)) (SquareRoot12 << 2),
 // normalized to 21 bits by the leading zero count (GTE LZCS/LZCR): the upper bits are x << 5, the lower 5 hold the
 // shift
-// Таблиця D_8005B560 з 0x400 значень u16 для k = 0..0x3FF: x = √(2³¹ / (k / 2, не менше 1)) (SquareRoot12 << 2),
+// Таблиця gRsqrtTbl з 0x400 значень u16 для k = 0..0x3FF: x = √(2³¹ / (k / 2, не менше 1)) (SquareRoot12 << 2),
 // нормалізоване до 21 біта за кількістю провідних нулів (LZCS/LZCR GTE): старші біти x << 5, у молодших 5 — зсув
 void RsqrtTbl_Init(void) {
     u32 k;
@@ -69,7 +75,7 @@ void RsqrtTbl_Init(void) {
     u32 x;
     s32 n;
 
-    D_8005B560 = Mem_Alloc(0x800, 0);
+    gRsqrtTbl = Mem_Alloc(0x800, 0);
     for (k = 0, i = 0; i < 0x400; k++, i++) {
         x = SquareRoot12(0x80000000 / ((k >> 1) + ((k - 2) >> 31))) << 2;
         if (x != 0) {
@@ -84,7 +90,7 @@ void RsqrtTbl_Init(void) {
         }
         x <<= 5;
         x |= n;
-        D_8005B560[i] = x;
+        gRsqrtTbl[i] = x;
     }
 }
 
@@ -157,6 +163,8 @@ s32 Vec3S_Normalize(s16* v) {
     return sq;
 }
 
+// Length of x
+// Довжина x
 s32 Vec3_Len(s32* x) {
     return SquareRoot12(Vec3_LenSq(x)) << 2;
 }
@@ -169,6 +177,8 @@ void Vec3_AddScaled(s32* a, s32* b, s32 k, s32* out) {
     out[2] = Fix_MulInl(b[2], k) + a[2];
 }
 
+// Dot product
+// Скалярний добуток
 s32 Vec3_Dot(s32* a, s32* b) {
     return Fix_MulInl(a[0], b[0]) + Fix_MulInl(a[1], b[1]) + Fix_MulInl(a[2], b[2]);
 }
@@ -206,6 +216,8 @@ void Vec3_Combine(s32* a, s32* b, s32* out, s32 ka, s32 kb) {
     out[2] = Fix_MulInl(ka, a[2]) + Fix_MulInl(kb, b[2]);
 }
 
+// out = k · v
+// out = k · v
 void Vec3_Scale(s32 k, s32* v, s32* out) {
     out[0] = Fix_Mul64(k, v[0]);
     out[1] = Fix_Mul64(k, v[1]);
@@ -280,12 +292,16 @@ void Vec3S_RotatePair(s16* v, s16* w, s32 ang) {
     v[2] = tmp[2];
 }
 
+// out = k · sv, where sv is 4.12
+// out = k · sv, де sv — 4.12
 void Vec3_ScaleS(s32 k, s16* sv, s32* out) {
     out[0] = Fix_MulInl(k, sv[0] << 4);
     out[1] = Fix_MulInl(k, sv[1] << 4);
     out[2] = Fix_MulInl(k, sv[2] << 4);
 }
 
+// out = k · v, result in 4.12
+// out = k · v, результат — 4.12
 void Vec3_ScaleToS(s32 k, s32* v, s16* out) {
     out[0] = Fix_Mul64(k, v[0]) >> 4;
     out[1] = Fix_Mul64(k, v[1]) >> 4;
@@ -317,13 +333,15 @@ void Vec3S_MulMat(s16* v, s16* m, s16* out) {
     out[2] = (v[0] * m[2] >> 12) + (v[1] * m[5] >> 12) + (v[2] * m[8] >> 12);
 }
 
+// Squared length of v
+// Квадрат довжини v
 s32 Vec3_LenSq(s32* v) {
     return Fix_MulInl(v[0], v[0]) + Fix_MulInl(v[1], v[1]) + Fix_MulInl(v[2], v[2]);
 }
 
 Cam* P32 gCams[2];
 
-void func_80070F9C(s16* src, Mat* m);
+void Mat_Transpose(s16* src, Mat* m);
 void TransposeMatrix(Mat* src, Mat* dst);
 
 // Sets up player i's camera from their position and orientation
@@ -332,7 +350,7 @@ void Cam_SetupPlayer(s32 i) {
     Player* p = &gPlayers[i];
     Cam* c = gCams[i];
 
-    func_80070F9C(p->rot[0], &c->rot);
+    Mat_Transpose(p->rot[0], &c->rot);
     TransposeMatrix(&c->rot, &c->view);
     c->view.m[1][0] = c->view.m[1][0] * 3413 >> 12;
     c->view.m[1][1] = c->view.m[1][1] * 3413 >> 12;
@@ -343,10 +361,12 @@ void Cam_SetupPlayer(s32 i) {
     c->posK[0] = c->pos[0] >> 10;
     c->posK[1] = c->pos[1] >> 10;
     c->posK[2] = c->pos[2] >> 10;
-    c->unk7C = p->u2E8.lo;
+    c->yaw = p->u2E8.lo;
 }
 
-void func_8002F2E8(s32 a) {
+// Sets up the camera of player a for drawing
+// Готує камеру гравця a до малювання
+void Camera_SetupFrame(s32 a) {
     Cam_SetupPlayer(a);
 }
 
@@ -363,40 +383,40 @@ void Player_InitFromRacer(Racer* src, Player* p, s32 id, s32 a3, s32 a4, s32 a5)
     p->unk134 = 0x2000;
     p->unk140 = 1;
     p->flags = 0x100;
-    p->unkAC = id;
-    p->unk220 = a3;
-    p->unk21C = a3;
+    p->id = id;
+    p->userView = a3;
+    p->view = a3;
     p->state = 0;
     p->unk138 = 0x1CCCC;
-    p->unk13C = 0;
-    p->unk228 = 0;
+    p->yawTime = 0;
+    p->viewFlags = 0;
     p->unk294 = 0;
     p->followBlend = 0;
-    p->unk26C = 0;
-    p->unk268 = 0;
+    p->yawSpring = 0;
+    p->pitchSpring = 0;
     p->unk45C = 0x10000;
     if (a4 != 0) {
-        p->unk304 = 1;
-        p->unk228 |= 0x40;
+        p->specialView = 1;
+        p->viewFlags |= 0x40;
     } else {
-        k = (src->unk43C->unk0 & 0x20) || (gGameState->raceMode & 1);
-        p->unk304 = k;
+        k = (src->slot->flags & 0x20) || (gGameState->raceMode & 1);
+        p->specialView = k;
         if (k) {
-            p->unk21C = 7;
+            p->view = 7;
             p->flags &= ~0x100;
         } else {
             p->flags |= 6;
         }
     }
-    Mem_Copy32(p->unk148, &src->at, sizeof(RouteAt));
+    Mem_Copy32(p->at, &src->at, sizeof(RouteAt));
     Mem_Copy32(&p->routeId, &src->route, sizeof(RoutePos));
-    Obj_SetRouteEnt((Unk3AF9C*)&p->unkAC, 0, (Racer*)src);
-    p->unk1EC = src->unk1EC;
-    p->unk1F0 = src->unk1F0;
-    Mem_Copy32(p->unk174, src->unk174, 0x38);
-    *(s32*)&p->pos.x = src->unk1F8[0];
-    *(s32*)&p->pos.y = src->unk1F8[1];
-    *(s32*)&p->pos.z = src->unk1F8[2];
+    Obj_SetRouteEnt((RouteEntObj*)&p->id, 0, (Racer*)src);
+    p->unk1EC = src->zoneList;
+    p->unk1F0 = src->zoneRef;
+    Mem_Copy32(p->unk174, src->road, 0x38);
+    *(s32*)&p->pos.x = src->basePos[0];
+    *(s32*)&p->pos.y = src->basePos[1];
+    *(s32*)&p->pos.z = src->basePos[2];
     p->unk2D4 = 0;
     p->unk2D0 = 0;
     p->unk2E0 = 0;

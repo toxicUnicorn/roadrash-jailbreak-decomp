@@ -1,7 +1,7 @@
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
-void func_800C9E74(void);
+void Player1_StepApproach(void);
 
-void func_800BADB8(u8* r, HitHist* h) {
+void HitHist_React(u8* r, HitHist* h) {
     s32 k;
     s32 s;
     s32 a;
@@ -13,7 +13,7 @@ void func_800BADB8(u8* r, HitHist* h) {
     ObjSlotInfo* slot;
 
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers && (gGameState->unk39 == 1 || gGameState->unk39 == 2)) {
-        func_800C9E74();
+        Player1_StepApproach();
     } else if (*(s32*)(r + 0x1E0) > 0x8000) {
         grp = (*(u8**)(r + 0x43C))[1] & 0xF;
         if (gGameState->unk39 >= 4 && grp != ((*(u8**)((u8*)gPlayer1Racer + 0x43C))[1] & 0xF)) {
@@ -67,14 +67,14 @@ void func_800BADB8(u8* r, HitHist* h) {
     }
     m = *(u8**)(r + 0x354);
     if ((h->unk6 & 0x8000) && *(s32*)(m + 0x25C) == 1 && !(*(u16*)(m + 0x220) >= 0x1A && *(u16*)(m + 0x220) < 0x26) &&
-        D_800541D4[*(u16*)(m + 0x220)][1] != 3) {
+        gAnimDefs[*(u16*)(m + 0x220)][1] != 3) {
         slot = *(ObjSlotInfo**)(r + 0x43C);
-        func_800C4550((*(u16*)(r + 0xAC) < gGameState->numPlayers && slot->unk28 != 0 && slot->place < 4 && gGameState->unk39 == 0) ? 1 : 9,
+        Racer_PlayAnim((*(u16*)(r + 0xAC) < gGameState->numPlayers && slot->unk28 != 0 && slot->place < 4 && gGameState->unk39 == 0) ? 1 : 9,
                       (Racer*)m, 2);
     }
     if (*(u16*)(r + 0xAC) < gGameState->numPlayers) {
         if (!(gPlayers[*(u16*)(r + 0xAC)].unk228 & 0x44) && gGameState->raceMode != 0x2C) {
-            func_8008A998((u8*)&gPlayers[*(u16*)(r + 0xAC)], 10);
+            Camera_SetView((u8*)&gPlayers[*(u16*)(r + 0xAC)], 10);
         }
     }
 }

@@ -9,15 +9,15 @@
 // допомогли (2026-10-30): одна умова через && і `a = e; b = r;` з обміном за Ghidra, змінна id (u16/u32) після
 // перевірок, параметри помічників u16/s32, розгорнутий вираз без inline, Racer_Group3 зі зміною параметра (`id &= 0xF`)
 // — копії немає
-extern u32 D_800CCF70[];
+extern u32 gCollMasksCopy[];
 s32 func_800AB7A0(u8* r, u8* q, s32 noRec);
 
 static inline u32 Racer_Group(u32 id) {
-    return D_800CCF70[id >> 4] >> ((id & 0xF) * 2);
+    return gCollMasksCopy[id >> 4] >> ((id & 0xF) * 2);
 }
 
 static inline u32 Racer_Group3(u32 id) {
-    return (D_800CCF70[id >> 4] >> ((id & 0xF) * 2)) & 3;
+    return (gCollMasksCopy[id >> 4] >> ((id & 0xF) * 2)) & 3;
 }
 
 void func_800A7AB4(u8* r, u8* v, u16 skip) {

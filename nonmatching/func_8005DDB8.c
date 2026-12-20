@@ -2,8 +2,8 @@
 // prologue); because of the shift the diff does not line up; the rest is not yet verified
 // func_8005DDB8 (I): оригінал читає gGameState->numPlayers після p[0xC] (у нас планувальник піднімає його над
 // прологом), через зсув diff не сходиться; решта ще не вивірена
-extern s32 D_8005AE08[];
-extern s32 D_8005AE10[];
+extern s32 gMaxModelTex16[];
+extern s32 gMaxModelTex256[];
 void Tim_Load(TIM_IMAGE* img, u32* tim);
 void DrawSync(s32 mode);
 void func_8005DDB8(void* buf) {
@@ -35,7 +35,7 @@ void func_8005DDB8(void* buf) {
             }
         }
         s = &gModelVarTbl;
-        if (s->cnt[0] >= D_8005AE08[np - 1]) {
+        if (s->cnt[0] >= gMaxModelTex16[np - 1]) {
             return;
         }
         v = &s->v[s->cnt[0]];
@@ -64,7 +64,7 @@ void func_8005DDB8(void* buf) {
         } else {
             n = s->cnt[4];
         }
-        t = &D_80053254[(np - 1) * 0xB0];
+        t = &gTexLayouts[(np - 1) * 0xB0];
         r.w = 0x80;
         r.h = 1;
         r.y = 0x1FF - n / 3;
@@ -85,7 +85,7 @@ void func_8005DDB8(void* buf) {
         }
         s = &gModelVarTbl;
         np--;
-        if (s->cnt[1] >= D_8005AE10[np]) {
+        if (s->cnt[1] >= gMaxModelTex256[np]) {
             return;
         }
         v = &s->w[s->cnt[1]];
@@ -106,7 +106,7 @@ void func_8005DDB8(void* buf) {
         v->unk6 = r.x;
         LoadImage(&r, img.paddr);
         s->cnt[1]++;
-        t = &D_80053254[np * 0xB0];
+        t = &gTexLayouts[np * 0xB0];
         n = s->cnt[4];
         r.w = 0x80;
         r.h = 1;

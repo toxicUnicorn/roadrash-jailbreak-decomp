@@ -215,7 +215,7 @@ void Port_SetPrimBuffer(void* p) {
 }
 
 void* Port_PrimBuffer(unsigned* blocks) {
-    *blocks = (PRIMBUF_SIZE - PROPPOOL_SIZE) / 60; // in 60-byte blocks, as D_8005AD84 / у 60-байтових блоках, як D_8005AD84
+    *blocks = (PRIMBUF_SIZE - PROPPOOL_SIZE) / 60; // in 60-byte blocks, as gPrimBlocks / у 60-байтових блоках, як gPrimBlocks
     return sPrimBuf;
 }
 

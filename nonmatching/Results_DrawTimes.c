@@ -37,68 +37,68 @@ void Results_DrawTimes(void) {
             min = t / 18000;
             sec = t / 300 - min * 60;
             cs = t / 3 - t / 300 * 100;
-            s1 = D_8005B544[0x9C];
-            s2 = D_8005B544[0x9D];
-            s3 = D_8005B544[0x8E];
+            s1 = gStrings[0x9C];
+            s2 = gStrings[0x9D];
+            s3 = gStrings[0x8E];
             sprintf(buf, D_8005BD04, s2, s3, min, sec, cs);
             rc.y = y + 0x2D;
-            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+            Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
             rc.y = y + 0x3C;
-            Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
+            Font_DrawStr(gGameFont, buf, &rc, gHudOt, 0x14506E, 2);
             break;
         case 0xFD:
             t = *(s32*)(*(u8**)(a + 0x43C) + 0x28);
             min = t / 18000;
             sec = t / 300 - min * 60;
             cs = t / 3 - t / 300 * 100;
-            s1 = D_8005B544[0x9E];
-            s3 = D_8005B544[0x8E];
+            s1 = gStrings[0x9E];
+            s3 = gStrings[0x8E];
             sprintf(buf, D_8005BCF0, s3, min, sec, cs);
             rc.y = y + 0x2D;
-            Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+            Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
             rc.y = y + 0x3C;
-            Font_DrawStr(D_8005AD2C, buf, &rc, D_8005B598, 0x14506E, 2);
+            Font_DrawStr(gGameFont, buf, &rc, gHudOt, 0x14506E, 2);
             break;
         case 0xFA:
             if ((*(u8**)(b + 0x43C))[0x27] == 0xFA || (*(u8**)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
+                s1 = gStrings[0xA1];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
             } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
+                s1 = gStrings[0x9F];
+                s2 = gStrings[0xA0];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
                 rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s2, &rc, gHudOt, 0x14506E, 2);
             }
             break;
         case 0xFF:
             if ((*(u8**)(b + 0x43C))[0x27] == 0xFA || (*(u8**)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
+                s1 = gStrings[0xA1];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
             } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
+                s1 = gStrings[0x9F];
+                s2 = gStrings[0xA0];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
                 rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s2, &rc, gHudOt, 0x14506E, 2);
             }
             break;
         default:
             if ((*(u8**)(b + 0x43C))[0x27] == 0xFA || (*(u8**)(b + 0x43C))[0x27] == 0xFF) {
-                s1 = D_8005B544[0xA1];
+                s1 = gStrings[0xA1];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
             } else {
-                s1 = D_8005B544[0x9F];
-                s2 = D_8005B544[0xA0];
+                s1 = gStrings[0x9F];
+                s2 = gStrings[0xA0];
                 rc.y = y + 0x2D;
-                Font_DrawStr(D_8005AD2C, s1, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s1, &rc, gHudOt, 0x14506E, 2);
                 rc.y = y + 0x3C;
-                Font_DrawStr(D_8005AD2C, s2, &rc, D_8005B598, 0x14506E, 2);
+                Font_DrawStr(gGameFont, s2, &rc, gHudOt, 0x14506E, 2);
             }
             break;
     }

@@ -13,20 +13,20 @@
 // вже після `0x10C += dur`. Лишилось: у циклі похідної loop.c виносить seg*4 з циклу (в оригіналі — щоразу заново зі
 // стека), через це dur у s7 замість s6.
 extern u8* gHazardStarts;
-extern s32 D_8005B2AC;
+extern s32 gNumHazardStarts;
 void Racer_Eliminate(Racer* r);
 void Spline_BasisDeriv(s32 t, s32* p1, s32* p2, s32* p3, s32* p4);
 
 // Movement of the three gHazardObjs objects (0x118 bytes each) along entry e (0x114, Path138): while there are none
 // (gHazardsActive), searches gHazardStarts (16 bytes each) for an entry for the segment of player gPlayer1Racer within
-// distance and creates the objects (func_800A0EC4) at the player's position or at a route point at that distance.
+// distance and creates the objects (Hazard_SpawnLinked) at the player's position or at a route point at that distance.
 // Objects without flag 1 at distance ≥ 0x259 from the player (> 300 if field 0xB4 is nonzero) are removed
 // (Racer_Eliminate). On segment 0x108 (time 0x110 from start 0x10C) it drives the position with a Hermite spline
 // (p — points, q — tangents), direction — by the derivative (Vec3_NormalizeFix), builds basis 0xC4, velocity 0xDC and
 // vector 0xD6; after the last segment moves straight at velocity 0xDC
 // Рух трьох об'єктів gHazardObjs (по 0x118 байтів) за записом e (0x114, Path138): поки жодного немає (gHazardsActive),
 // шукає в gHazardStarts (по 16 байтів) запис для ділянки гравця gPlayer1Racer у межах відстані й створює об'єкти
-// (func_800A0EC4) у позиції гравця або в точці маршруту на цій відстані. Об'єкти без прапорця 1 на
+// (Hazard_SpawnLinked) у позиції гравця або в точці маршруту на цій відстані. Об'єкти без прапорця 1 на
 // відстані ≥ 0x259 від гравця (> 300, якщо поле 0xB4 ненульове) прибирає (Racer_Eliminate). На відрізку 0x108 (час
 // 0x110 від початку 0x10C) веде положення сплайном Ерміта (p — точки, q — дотичні), напрям — похідною
 // (Vec3_NormalizeFix), будує базис 0xC4, швидкість 0xDC і вектор 0xD6; після останнього відрізка рухає прямо зі
@@ -70,7 +70,7 @@ void Hazard_UpdateAll(s32 dt) {
     r = gPlayer1Racer;
     if (gHazardsActive == 0) {
         if (*(s16*)((u8*)r + 0x140) != 0) {
-            for (i = 0; i < D_8005B2AC; i++) {
+            for (i = 0; i < gNumHazardStarts; i++) {
                 ent = gHazardStarts + i * 16;
                 if (*(s8*)(ent + 0xC) != 0 && *(s32*)ent == *(s32*)((u8*)r + 0x168)) {
                     rad = *(s16*)(ent + 0xE);
@@ -101,7 +101,7 @@ void Hazard_UpdateAll(s32 dt) {
                             pos = (u8*)r + 0x1F8;
                             m = (s16*)((u8*)r + 0x204);
                         }
-                        func_800A0EC4(ent, (s32)pos, (s32)m);
+                        Hazard_SpawnLinked(ent, (s32)pos, (s32)m);
                         break;
                     }
                 }
@@ -143,7 +143,7 @@ void Hazard_UpdateAll(s32 dt) {
             continue;
         }
         if (e->unk0 < 0 && *(s32*)(o + 0x110) == 0) {
-            func_800A0F9C((Path138*)e);
+            Path138_Turn((Path138*)e);
         }
         if (e->unk1 != 0) {
             m = (s16*)(o + 0xF4);
@@ -208,7 +208,7 @@ void Hazard_UpdateAll(s32 dt) {
             v[k] = Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1) +
                    Fix_Mul64(dur, Fix_Mul64(e->q[k][seg], b2) + Fix_Mul64(e->q[k][seg + 1], b3));
         }
-        func_800A1318(o, v, (u8*)m);
+        Hazard_PlaceOnPath(o, v, (u8*)m);
         Spline_BasisDeriv(t, &b0, &b1, &b2, &b3);
         for (k = 0; k < 3; k++) {
             v[k] = Fix_Mul64(e->q[k][seg], b2) + FIX_DIV_SIGNED(Fix_Mul64(e->p[k][seg], b0) + Fix_Mul64(e->p[k][seg + 1], b1), dur) + Fix_Mul64(e->q[k][seg + 1], b3);

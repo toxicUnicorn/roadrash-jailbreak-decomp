@@ -1,14 +1,14 @@
 // Route_AtFromPos (trkload, 2026-10-28, from Ghidra): 57 differing of 99, 18 structural — the original stores all
 // fields of at after computing seg and node (ours hoists the at->list store into the j slot of the single-route
 // branch), l in a0 instead of a2
-// Sets position at from position p: route group func_80039DFC, in it the route entry (the only one or with key p->key
+// Sets position at from position p: route group RouteList_ForPos, in it the route entry (the only one or with key p->key
 // if its upper half is 0), the section and the first node; the distance p->pos − start, clamped to 0…len, is converted
-// to a node via func_80037524. 0 — no group or the route does not fit, otherwise 1
+// to a node via RouteAt_MoveBy. 0 — no group or the route does not fit, otherwise 1
 // Route_AtFromPos (trkload, 2026-10-28, з Ghidra): 57 розбіжних з 99, 18 структурних — оригінал записує всі поля at
 // після обчислення seg і node (у нас запис at->list піднято в слот j гілки одного маршруту), l у a0 замість a2
-// Ставить положення at за позицією p: група маршрутів func_80039DFC, у ній запис маршруту (єдиний або з ключем p->key,
+// Ставить положення at за позицією p: група маршрутів RouteList_ForPos, у ній запис маршруту (єдиний або з ключем p->key,
 // якщо його старша половина 0), ділянка й перший вузол; відстань p->pos − start, обмежену 0…len, перетворює на вузол
-// через func_80037524. 0 — групи немає або маршрут не підходить, інакше 1
+// через RouteAt_MoveBy. 0 — групи немає або маршрут не підходить, інакше 1
 s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
     s32 r = 0;
     RouteEnt* e = NULL;
@@ -18,7 +18,7 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
     s32 i;
     s32 d;
 
-    l = func_80039DFC(NULL, p);
+    l = RouteList_ForPos(NULL, p);
     if (l != NULL) {
         if (l->unk10 == 0) {
             e = l->routes;
@@ -50,7 +50,7 @@ s32 Route_AtFromPos(RoutePos* p, RouteAt* at) {
         if (d > e->len) {
             d = e->len;
         }
-        func_80037524(at, d);
+        RouteAt_MoveBy(at, d);
         r = 1;
     }
     return r;

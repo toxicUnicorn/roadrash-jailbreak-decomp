@@ -4,23 +4,23 @@
 // PrimBuf_Alloc (primbuf, відновлено 2026-10-29 зі старої чернетки): 8 розбіжностей.
 // Лишилася розкладка блоків: в оригіналі вихід із циклу «gPrimEnd = …; done = 1» стоїть одразу після першого if (перед
 // перевіркою циклу). Permuter (10 хв) — лише хаки
-// Frees frame buffers shown more than 60 VSyncs ago and moves to the next occupied one after cur (D_8005AE04); see the
+// Frees frame buffers shown more than 60 VSyncs ago and moves to the next occupied one after cur (gOldestFrame); see the
 // second loop of PrimBuf_NextFrame
-// Звільняє буфери кадрів, показані понад 60 VSync тому, і переходить до наступного зайнятого після cur (D_8005AE04);
+// Звільняє буфери кадрів, показані понад 60 VSync тому, і переходить до наступного зайнятого після cur (gOldestFrame);
 // див. другий цикл PrimBuf_NextFrame
 static inline void Frame_Next(void) {
-    s32 k = D_8005AE04;
+    s32 k = gOldestFrame;
 
-    if ((u32)(D_8005B46C - D_800D75C0[k]) > 60) {
-        D_800D75D0[k].unk0 = 0;
+    if ((u32)(gVSyncCount - gFrameShownAt[k]) > 60) {
+        gSunPixels[k].unk0 = 0;
     }
-    D_8005AE04 = D_8005AE00 + 1;
-    if (D_8005AE04 >= gDisp->unkF4) {
-        D_8005AE04 = 0;
+    gOldestFrame = gPrimFrame + 1;
+    if (gOldestFrame >= gDisp->unkF4) {
+        gOldestFrame = 0;
     }
-    while (D_800D75D0[D_8005AE04].unk0 == 0 && D_8005AE04 != D_8005AE00) {
-        if (++D_8005AE04 >= gDisp->unkF4) {
-            D_8005AE04 = 0;
+    while (gSunPixels[gOldestFrame].unk0 == 0 && gOldestFrame != gPrimFrame) {
+        if (++gOldestFrame >= gDisp->unkF4) {
+            gOldestFrame = 0;
         }
     }
 }
@@ -36,25 +36,25 @@ void* PrimBuf_Alloc(void* p, s32 size) {
     wrap:
         p = (void*)(gDisp->unkF0 & 0xFFFFFF);
         end = (u8*)p + size;
-        if (end < gPrimFrameStart[D_8005AE04]) {
-            gPrimEnd = gPrimFrameStart[D_8005AE04];
+        if (end < gPrimFrameStart[gOldestFrame]) {
+            gPrimEnd = gPrimFrameStart[gOldestFrame];
             return p;
         }
-        while (D_8005AE04 != D_8005AE00) {
+        while (gOldestFrame != gPrimFrame) {
             Frame_Next();
-            if (end < gPrimFrameStart[D_8005AE04]) {
-                gPrimEnd = gPrimFrameStart[D_8005AE04];
+            if (end < gPrimFrameStart[gOldestFrame]) {
+                gPrimEnd = gPrimFrameStart[gOldestFrame];
                 done = 1;
                 break;
             }
         }
     } else {
         end = (u8*)p + size;
-        while (D_8005AE04 != D_8005AE00) {
+        while (gOldestFrame != gPrimFrame) {
             Frame_Next();
-            if (gPrimEnd != gPrimFrameStart[D_8005AE04]) {
-                if ((u8*)p < gPrimFrameStart[D_8005AE04]) {
-                    gPrimEnd = gPrimFrameStart[D_8005AE04];
+            if (gPrimEnd != gPrimFrameStart[gOldestFrame]) {
+                if ((u8*)p < gPrimFrameStart[gOldestFrame]) {
+                    gPrimEnd = gPrimFrameStart[gOldestFrame];
                 } else {
                     gPrimEnd = gPrimLast;
                     if (!(end < gPrimLast)) {
@@ -72,9 +72,9 @@ void* PrimBuf_Alloc(void* p, s32 size) {
         if (done) {
             return p;
         }
-        if (gPrimEnd != gPrimFrameStart[D_8005AE04]) {
-            if ((u8*)p < gPrimFrameStart[D_8005AE04]) {
-                gPrimEnd = gPrimFrameStart[D_8005AE04];
+        if (gPrimEnd != gPrimFrameStart[gOldestFrame]) {
+            if ((u8*)p < gPrimFrameStart[gOldestFrame]) {
+                gPrimEnd = gPrimFrameStart[gOldestFrame];
             } else {
                 gPrimEnd = gPrimLast;
                 if (!((u8*)p + size < gPrimLast)) {

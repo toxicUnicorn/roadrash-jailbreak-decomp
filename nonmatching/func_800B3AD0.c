@@ -2,18 +2,18 @@
 // and stack slot shifts. Collision of r with track edges: segments trk+0x64 (4 bytes each: edge index, count), edges
 // trk+0x60 of 0x28 bytes each (kind +2, parameter +4, ends +8/+0x14, normal +0x20, +0x26). For each edge — the
 // traversal direction, flags f (0x10/8 — flat or side edge of the segment, 0x400/0x10000/0x20000 — joints for the
-// vehicle), the approximate distance DIST2D, depth: iterating over the 8 corners r+0xC4 by table D_800CCAA0
+// vehicle), the approximate distance DIST2D, depth: iterating over the 8 corners r+0xC4 by table gEdgeOrder
 // (Ray_PlaneDist), or Plane_FindDeepestOf8, then a push Obj_Translate / a handler by kind / a HitRec entry in
-// D_800CCE48. Racer_HitObstacleSfx is called here with three arguments (the function does not read the third, pk; the
+// gCollHits. Racer_HitObstacleSfx is called here with three arguments (the function does not read the third, pk; the
 // call through a cast reproduces the a2 store).
 // Чернетка (соло, 2026-10-29): 1246 структурних з 1992 — більшість через інший розмір кадру (у нас 288, в оригіналі
 // 296) і зсуви стекових слотів. Зіткнення r з ребрами доріжки: сегменти trk+0x64 (по 4 байти: індекс ребра, кількість),
 // ребра trk+0x60 по 0x28 байтів (вид +2, параметр +4, кінці +8/+0x14, нормаль +0x20, +0x26). Для кожного ребра — напрям
 // обходу, прапорці f (0x10/8 — плаский чи бічний край сегмента, 0x400/0x10000/0x20000 — стики для машини), наближена
-// відстань DIST2D, глибина: перебір 8 кутів r+0xC4 за таблицею D_800CCAA0 (Ray_PlaneDist), або Plane_FindDeepestOf8,
-// далі поштовх Obj_Translate / обробник за видом / запис HitRec у D_800CCE48. Racer_HitObstacleSfx тут викликано з
+// відстань DIST2D, глибина: перебір 8 кутів r+0xC4 за таблицею gEdgeOrder (Ray_PlaneDist), або Plane_FindDeepestOf8,
+// далі поштовх Obj_Translate / обробник за видом / запис HitRec у gCollHits. Racer_HitObstacleSfx тут викликано з
 // трьома аргументами (третій, pk, функція не читає; виклик через приведення відтворює запис a2).
-extern u32 D_800CCAA0[];
+extern u32 gEdgeOrder[];
 s32 Ray_PlaneDist(s32* p, s16* dir, s16* n, s32* q);
 
 // Approximate length of (x, z): max − max/32 − max/128 + 3/8·min + 3/128·min
@@ -229,7 +229,7 @@ s32 func_800B3AD0(u8* r, s32 a) {
                         if ((f & 0x10800) != 0x10000) {
                             return 1;
                         }
-                        func_800A451C(car, 1);
+                        Camera_HeadingFromMove(car, 1);
                         g = f | 0x800;
                     }
                     f = g & ~0x20000;
@@ -412,7 +412,7 @@ s32 func_800B3AD0(u8* r, s32 a) {
                         goto next;
                     }
                 }
-                dep = Fix_Mul64(D_800CCE38, *(s32*)(r + 0x1E0));
+                dep = Fix_Mul64(gCollDt, *(s32*)(r + 0x1E0));
                 corner &= ~0xD;
                 f = g;
                 if (isCar) {
@@ -463,7 +463,7 @@ s32 func_800B3AD0(u8* r, s32 a) {
             test:
                 if (m2 != 0) {
                     hit = 0;
-                    tab = &D_800CCAA0[corner];
+                    tab = &gEdgeOrder[corner];
                     do {
                         u32 c = 7 - hit;
                         u8* cp;
@@ -488,10 +488,10 @@ s32 func_800B3AD0(u8* r, s32 a) {
                             if (human) {
                                 k = Vec3_DotS(nrm, dir);
                                 if (-k > 0x83 && dep > 0x83) {
-                                    imp = SDivInl(Fix_Mul64(D_800CCE38, dd), Fix_Mul64(-k, dep));
+                                    imp = SDivInl(Fix_Mul64(gCollDt, dd), Fix_Mul64(-k, dep));
                                 }
-                                m2 = D_800CCE38;
-                                if ((s32)imp < D_800CCE38) {
+                                m2 = gCollDt;
+                                if ((s32)imp < gCollDt) {
                                     m2 = imp;
                                 }
                             }
@@ -729,7 +729,7 @@ s32 func_800B3AD0(u8* r, s32 a) {
                                         ((void (*)(u8*, s16*, s32))Racer_HitObstacleSfx)((u8*)&gPassengers[ac & 0x1F], nrm, pk);
                                     }
                                 } else if (t == 4) {
-                                    func_800B3344((u8*)gPoolObj254.items + (ac & 0x1F) * 0x254, NULL, nrm, -1);
+                                    Prop_BounceOffPlane((u8*)gPoolObj254.items + (ac & 0x1F) * 0x254, NULL, nrm, -1);
                                 }
                             } else {
                                 if (f & 0x20000) {
@@ -764,10 +764,10 @@ s32 func_800B3AD0(u8* r, s32 a) {
                             } else {
                                 *(u32*)(rider + 0x228) = imp;
                             }
-                            if (!(*(u16*)(r + 0x140) & 4) || D_800CCF68 > 7) {
+                            if (!(*(u16*)(r + 0x140) & 4) || gNumCollHits > 7) {
                                 func_800B12A0(rider, nrm, pk, w, e, pc);
                             } else {
-                                HitRec* h = &D_800CCE48[D_800CCF68];
+                                HitRec* h = &gCollHits[gNumCollHits];
 
                                 h->a = *(u16*)(rider + 0xAC);
                                 h->unkC = (s32)e;
@@ -782,9 +782,9 @@ s32 func_800B3AD0(u8* r, s32 a) {
                                 h->t = dd;
                                 h->v[2] = pc[2];
                                 if ((s32)human > 1) {
-                                    D_800CCF68 += Coll_AddPair(h);
+                                    gNumCollHits += Coll_AddPair(h);
                                 } else {
-                                    D_800CCF68++;
+                                    gNumCollHits++;
                                 }
                             }
                         }
