@@ -207,6 +207,7 @@ extern unsigned int gHeapBase, gHeapSize;
 
 #define PRIMBUF_ADDR 0x80400000u
 #define PRIMBUF_SIZE 0x400000u
+#define PROPPOOL_SIZE 0x10000u
 static void* sPrimBuf;
 
 void Port_SetPrimBuffer(void* p) {
@@ -214,8 +215,14 @@ void Port_SetPrimBuffer(void* p) {
 }
 
 void* Port_PrimBuffer(unsigned* blocks) {
-    *blocks = PRIMBUF_SIZE / 60; // in 60-byte blocks, as D_8005AD84 / у 60-байтових блоках, як D_8005AD84
+    *blocks = (PRIMBUF_SIZE - PROPPOOL_SIZE) / 60; // in 60-byte blocks, as D_8005AD84 / у 60-байтових блоках, як D_8005AD84
     return sPrimBuf;
+}
+
+// The pools of roadside objects (draw distance): the end of the same memory, as the game keeps 32-bit pointers to them
+// Пули придорожніх об'єктів (дальність промальовування): кінець тієї самої пам'яті, бо гра тримає 32-бітні вказівники на них
+void* Port_PropPool(void) {
+    return (char*)sPrimBuf + PRIMBUF_SIZE - PROPPOOL_SIZE;
 }
 
 void Port_PsyQStart(void) {

@@ -48,6 +48,12 @@ static SDL_atomic_t sCardSaving; // a save is under way (snapshot taken, file no
 static struct { unsigned int desc; int spec; } sCardQ[32];
 static int sCardHead, sCardTail;
 static SDL_atomic_t sCardDirty; // the card has changed since it was last saved to the file / карта змінилася після останнього збереження у файл
+static SDL_atomic_t sCardWrote; // SDL_GetTicks of the last write by the game / SDL_GetTicks останнього запису гри
+
+static void CardTouched(void) {
+    SDL_AtomicSet(&sCardWrote, (int)SDL_GetTicks());
+    SDL_AtomicSet(&sCardDirty, 1);
+}
 static int sCardLog = -1;        // RRJ_CARDLOG
 
 static void CardChecksum(unsigned char* f) {
@@ -81,6 +87,16 @@ static void CardFormat(void) {
     memcpy(sCard + 63 * 128, sCard, 128);
 }
 
+// One save by the game is a burst of ~70 frame writes, so the file is written once, 200 ms after the last of them
+// Одне збереження в грі — це серія з ~70 записів кадрів, тож файл пишемо один раз, через 200 мс після
+// останнього з них
+#define CARD_SAVE_DELAY_MS 200
+
+static int CardQuiet(void) {
+    // signed: a write during the subtraction gives a small negative age, not a huge one / зі знаком: запис під час віднімання дає малий від'ємний вік, а не величезний
+    return SDL_AtomicGet(&sCardDirty) && (Sint32)(SDL_GetTicks() - (Uint32)SDL_AtomicGet(&sCardWrote)) >= CARD_SAVE_DELAY_MS;
+}
+
 // Saves the card: writes a temporary file and then replaces the card file with it, so a crash in the middle of
 // saving cannot leave a truncated card. What is written is a snapshot taken under the interrupt lock, so the
 // game can keep writing to the card meanwhile.
@@ -95,7 +111,11 @@ static void CardFormat(void) {
 // taken without it: the game no longer runs, and a thread stuck with the lock must not lose the save
 // lockMs < 0: чекає на замок переривань скільки треба; інакше (на виході) не довше за lockMs, потім знімок робимо без
 // нього: гра вже не працює, а потік, що застряг із замком, не має коштувати збереження
-static int CardSaveTry(int lockMs) {
+// quiet: saves only when the last write is CARD_SAVE_DELAY_MS old. Checked under the lock, so a burst of writes that begins
+// just before the snapshot postpones the save
+// quiet: зберігає, лише коли від останнього запису минуло CARD_SAVE_DELAY_MS. Перевіряємо під замком, тож серія записів, що
+// почалася перед самим знімком, відкладає збереження
+static int CardSaveTry(int lockMs, int quiet) {
     static unsigned char snap[CARD_SIZE];
     char tmp[PATH_LEN + 8];
     FILE* f;
@@ -107,7 +127,7 @@ static int CardSaveTry(int lockMs) {
         locked = 0;
         fprintf(stderr, "CARD: the interrupt lock is held by thread %X, saving without it\n", (unsigned)PortIrq_Owner());
     }
-    if (!SDL_AtomicCAS(&sCardSaving, 0, 1)) {
+    if ((quiet && !CardQuiet()) || !SDL_AtomicCAS(&sCardSaving, 0, 1)) {
         if (locked) PortIrq_Unlock();
         return 0;
     }
@@ -131,7 +151,7 @@ static int CardSaveTry(int lockMs) {
 }
 
 static void CardSave(void) {
-    CardSaveTry(-1);
+    CardSaveTry(-1, 0);
 }
 
 static int sInSw; // the software event handler is running now / зараз працює обробник програмної події
@@ -141,11 +161,6 @@ static void CardDeliver(unsigned int desc, int spec) {
     Port_DeliverEvent(desc, spec);
     sInSw = 0;
 }
-
-// One save by the game is a burst of ~70 frame writes, so the file is written once, 200 ms after the last of them
-// Одне збереження в грі — це серія з ~70 записів кадрів, тож файл пишемо один раз, через 200 мс після
-// останнього з них
-#define CARD_SAVE_DELAY_MS 200
 
 // At exit: a save under way finishes first (it no longer needs the interrupt lock, which exit() may be holding), then
 // whatever is still unsaved is written. The dirty flag is cleared when the snapshot is taken, so without the wait an
@@ -166,7 +181,7 @@ static void CardFlush(void) {
             SDL_Delay(1);
             continue;
         }
-        if (!SDL_AtomicGet(&sCardDirty) || CardSaveTry(1000)) break;
+        if (!SDL_AtomicGet(&sCardDirty) || CardSaveTry(1000, 0)) break;
     }
 }
 
@@ -201,17 +216,26 @@ void PortCard_Close(void) {
     fprintf(stderr, "CARD: close: done\n");
 }
 
+// Saves the file when the game has not written to the card for a while. Counted from the last write, not from the last
+// event: the save screen asks for the state of the card hundreds of times a second, each time from the handler of the
+// event before, so the queue never gets empty there, and "Game Saved" was shown while the file was not written yet
+// Зберігає файл, коли гра вже якийсь час не писала на карту. Відлік від останнього запису, а не від останньої події:
+// екран збереження питає стан карти сотні разів на секунду, щоразу з обробника попередньої події, тож черга там ніколи не
+// порожніє, і «Game Saved» було на екрані, поки файл ще не записано
+static void CardSaveIfQuiet(void) {
+    if (CardQuiet()) { // without the lock first: this runs after every event / спершу без замка: це виконується після кожної події
+        CardSaveTry(-1, 1);
+    }
+}
+
 static int CardThread(void* arg) {
     (void)arg;
     fprintf(stderr, "CARD: thread %X\n", (unsigned)SDL_ThreadID()); // for the exit log / для журналу виходу
     for (;;) {
         int r = SDL_AtomicGet(&sCardDirty) ? SDL_SemWaitTimeout(sCardEv, CARD_SAVE_DELAY_MS) : SDL_SemWait(sCardEv);
-        if (SDL_AtomicGet(&sCardQuit)) break;
-        if (r == SDL_MUTEX_TIMEDOUT) {
-            if (SDL_AtomicGet(&sCardQuit)) break; // PortCard_Close saves it itself / PortCard_Close збереже сам
-            CardSave();
-            continue;
-        }
+        if (SDL_AtomicGet(&sCardQuit)) break; // PortCard_Close saves it itself / PortCard_Close збереже сам
+        CardSaveIfQuiet();
+        if (r == SDL_MUTEX_TIMEDOUT) continue;
         for (;;) {
             unsigned int desc;
             int spec;
@@ -231,6 +255,7 @@ static int CardThread(void* arg) {
             if (!SDL_AtomicGet(&sCardQuit)) CardDeliver(desc, spec);
             PortIrq_Unlock();
             if (SDL_AtomicGet(&sCardQuit)) break;
+            CardSaveIfQuiet();
         }
     }
     SDL_SemPost(sCardDone);
@@ -362,7 +387,7 @@ int _card_write(int chan, int block, unsigned char* buf) {
         if (block >= 0 && block < CARD_FRAMES) {
             PortIrq_Lock(); // not halfway through a save's snapshot / не посеред знімка для збереження
             memcpy(sCard + block * 128, buf, 128);
-            SDL_AtomicSet(&sCardDirty, 1); // CardThread saves the file once the burst of writes ends / CardThread збереже файл, коли серія записів закінчиться
+            CardTouched(); // CardThread saves the file once the burst of writes ends / CardThread збереже файл, коли серія записів закінчиться
             PortIrq_Unlock();
         }
         CardPost(EV_HW, block >= 0 && block < CARD_FRAMES ? SPEC_IOE : SPEC_ERROR);

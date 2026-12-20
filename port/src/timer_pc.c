@@ -322,6 +322,17 @@ static const struct { const char* name; unsigned short bit; } sPadNames[] = {
     {"l2", 0x100}, {"r2", 0x200}, {"l1", 0x400}, {"r1", 0x800}, {"triangle", 0x1000}, {"circle", 0x2000},
     {"cross", 0x4000}, {"square", 0x8000}};
 
+unsigned short Port_PadBit(const char* name) {
+    int i;
+
+    for (i = 0; i < (int)(sizeof(sPadNames) / sizeof(sPadNames[0])); i++) {
+        if (strcmp(name, sPadNames[i].name) == 0) {
+            return sPadNames[i].bit;
+        }
+    }
+    return 0;
+}
+
 unsigned short PsyX_ForcedButtons(void) {
     static const char* script;
     static int init;
@@ -356,6 +367,6 @@ unsigned short PsyX_ForcedButtons(void) {
             p++;
         }
     }
-    return r;
+    return r | Port_RemoteButtons();
 }
 

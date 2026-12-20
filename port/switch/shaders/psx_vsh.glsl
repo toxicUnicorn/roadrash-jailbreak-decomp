@@ -5,10 +5,9 @@
 // Без PGXP: позиція, помножена на глибину вершини w («виправлення хитання»; w = 0 означає 1)
 
 layout(location = 0) in vec4 a_position;	// x, y, page, clut
-layout(location = 1) in float a_zw;			// w
+layout(location = 1) in vec2 a_zw;			// w, the depth by the drawing order / w, глибина за чергою малювання
 layout(location = 2) in vec4 a_texcoord;	// u, v, colour multiplier, dither
 layout(location = 3) in vec4 a_color;
-layout(location = 4) in vec4 a_extra;		// texcoord.xy offset, unused.xy
 
 layout(location = 0) out vec4 v_texcoord;
 layout(location = 1) out vec4 v_color;
@@ -25,12 +24,13 @@ layout(std140, binding = 0) uniform Uniforms
 void main()
 {
 	v_texcoord = a_texcoord;
-	v_texcoord.xy += a_extra.xy * 0.5;
 	v_color = a_color;
 	v_color.xyz *= a_texcoord.z;
 	v_page_clut.x = int(fract(a_position.z / 16.0) * 1024.0 + 0.5);
 	v_page_clut.y = int(floor(a_position.z / 16.0) * 256.0);
 	v_page_clut.z = int(fract(a_position.w / 64.0) * 1024.0 + 0.5);
 	v_page_clut.w = int(floor(a_position.w / 64.0));
-	gl_Position = u.Projection * vec4(a_position.xy, 0.0, 1.0) * (a_zw != 0.0 ? a_zw : 1.0);
+	gl_Position = u.Projection * vec4(a_position.xy, 0.0, 1.0);
+	gl_Position.z = a_zw.y;
+	gl_Position *= a_zw.x != 0.0 ? a_zw.x : 1.0;
 }

@@ -621,15 +621,15 @@ int main(int argc, char** argv) {
     gPortGameThread = SDL_ThreadID();
     padConfigureInput(1, HidNpadStyleSet_NpadStandard); // once, for the browser and the error screen / один раз, для вибору образу й екрана помилки
     Port_TimerInit();
-    ok = MapLow(0x80000000u, 0x200000) && MapLow(0x1F800000u, 0x3000);
-    fprintf(stderr, "PS1 RAM and scratchpad: %s\n", ok ? "ok" : "FAILED");
+    ok = MapLow(0x80000000u, 0x200000) && MapLow(0x1F800000u, 0x3000) && MapLow(0x80400000u, 0x400000);
+    fprintf(stderr, "PS1 RAM, scratchpad and primitive buffer: %s\n", ok ? "ok" : "FAILED");
     if (!ok) {
-        ShowError("Cannot map the PS1 memory addresses (0x80000000, 0x1F800000).\n"
+        ShowError("Cannot map the PS1 memory addresses (0x80000000, 0x80400000, 0x1F800000).\n"
                   "Close the game and start it again (the system layout changes with every start).\n"
                   "Atmosphere is required.");
         return 1;
     }
-    Port_SetPrimBuffer(MapLow(0x80400000u, 0x400000) ? (void*)(uintptr_t)0x80400000u : NULL);
+    Port_SetPrimBuffer((void*)(uintptr_t)0x80400000u);
 
     image = ChooseImage();
     if (image == NULL) {

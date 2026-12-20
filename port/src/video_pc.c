@@ -11,9 +11,11 @@
 // Поки меню відкрите, гра стоїть: її потік виконує цикл меню, звук на паузі, а замок «переривань» утримано, тож
 // потоки CD, таймерів і карти пам'яті теж чекають.
 #include <SDL.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "PsyX/PsyX_effects.h"
 #include "port.h"
 
 enum { ASPECT_4_3, ASPECT_16_9, ASPECT_STRETCH, ASPECT_COUNT };
@@ -31,8 +33,58 @@ static int sMenuVisible;  // the menu is drawn / меню видно
 static int sMenuClose;
 static int sSel;          // the selected item / вибраний пункт
 
-enum { ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_SHADOWS, ITEM_WOBBLE, ITEM_CONTROLS, ITEM_RESUME, ITEM_QUIT, ITEM_COUNT };
-#define ITEM_LAST_SETTING ITEM_CONTROLS // items up to it change with Left/Right / пункти до нього міняються Left/Right
+enum {
+    ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_SHADOWS, ITEM_WOBBLE, ITEM_CONTROLS,
+    ITEM_AA, ITEM_SOFTSHADOWS, ITEM_BLOOM, ITEM_SHARPEN, ITEM_VIVID, ITEM_VIGNETTE, ITEM_SCANLINES,
+    ITEM_VSYNC, ITEM_DYNRES, ITEM_HUD, ITEM_LIGHTING, ITEM_GRAPHICS, ITEM_RESUME, ITEM_QUIT, ITEM_BACK, ITEM_COUNT
+};
+#define ITEM_LAST_SETTING ITEM_LIGHTING // items up to it change with Left/Right / пункти до нього міняються Left/Right
+
+// The two pages: SETTINGS and, from its item GRAPHICS, the picture's extras
+// Дві сторінки: SETTINGS і, з її пункту GRAPHICS, додаткові ефекти картинки
+static const int kPageMain[] = {ITEM_DISPLAY, ITEM_RESOLUTION, ITEM_ASPECT, ITEM_DRAWDIST, ITEM_SHADOWS,
+                                ITEM_WOBBLE, ITEM_CONTROLS, ITEM_GRAPHICS, ITEM_RESUME, ITEM_QUIT};
+#define GRAPHICS_NUM 12
+static const int kPageGraphics[GRAPHICS_NUM] = {ITEM_LIGHTING, ITEM_AA, ITEM_SOFTSHADOWS, ITEM_BLOOM, ITEM_SHARPEN,
+                                    ITEM_VIVID, ITEM_VIGNETTE, ITEM_SCANLINES, ITEM_VSYNC, ITEM_HUD, ITEM_DYNRES, ITEM_BACK};
+// Riders and cars pass from light to shade smoothly (a fix, so on at first) or at once, as on the PS1
+// Гонщики й машини переходять зі світла в тінь плавно (це виправлення, тож спершу ввімкнено) або миттєво, як на PS1
+static int sSmoothLighting = 1;
+
+static int sHudShown = 1; // the race HUD; 0 — only the road and the riders / HUD гонки; 0 — лише траса й гонщики
+// VSync: g_cfg_swapInterval (PsyCross), applied before every frame / VSync: g_cfg_swapInterval (PsyCross), діє перед кожним кадром
+extern int g_cfg_swapInterval;
+
+static int sGraphicsPage; // the page GRAPHICS is open / відкрито сторінку GRAPHICS
+
+// Anti-aliasing: FXAA works on the finished picture; SSAA draws the scene larger (its pixels 2 or 4 times as many) and
+// scales it down. The Switch has FXAA only: in handheld mode the scene stays 720p, and the dock's larger resolutions
+// are SSAA already
+// Згладжування: FXAA обробляє готову картинку; SSAA малює сцену більшою (пікселів удвічі або вчетверо більше) і
+// зменшує її. На Switch є лише FXAA: у руках сцена лишається 720p, а більші роздільності в доку вже і є SSAA
+enum { AA_OFF, AA_FXAA, AA_FXAA_HQ, AA_SSAA_2X, AA_SSAA_4X, AA_COUNT };
+static const char* const kAaIni[AA_COUNT] = {"off", "fxaa", "fxaahq", "ssaa2x", "ssaa4x"};
+static const char* const kAaName[AA_COUNT] = {"OFF", "FXAA", "FXAA HQ", "SSAA 2X", "SSAA 4X"};
+static int sAa;
+
+// The effects with the steps OFF, LOW, MEDIUM, HIGH / Ефекти з кроками OFF, LOW, MEDIUM, HIGH
+#define FX_STEPS 4
+static const struct {
+    int item;
+    const char* ini;
+    int* value;
+} kEffects[] = {{ITEM_SOFTSHADOWS, "softshadows", &g_fx.softShadows}, {ITEM_BLOOM, "bloom", &g_fx.bloom},
+                {ITEM_SHARPEN, "sharpen", &g_fx.sharpen},             {ITEM_VIVID, "vivid", &g_fx.vivid},
+                {ITEM_VIGNETTE, "vignette", &g_fx.vignette},          {ITEM_SCANLINES, "scanlines", &g_fx.scanlines}};
+#define EFFECTS_NUM ((int)(sizeof(kEffects) / sizeof(kEffects[0])))
+
+static int AaCount(void) {
+    return Plat_FixedScreen() ? AA_SSAA_2X : AA_COUNT;
+}
+
+static void ApplyAa(void) {
+    g_fx.fxaa = sAa == AA_FXAA ? 1 : sAa == AA_FXAA_HQ ? 2 : 0;
+}
 
 // Draw distance, % of the original: step 0 — CLASSIC (the game as it was), the others — MODERN with a slider
 // Дальність промальовування, % від оригінальної: крок 0 — CLASSIC (гра як була), решта — MODERN із повзунком
@@ -71,7 +123,34 @@ static void IniSetInt(const char* key, int value) {
     Plat_IniSet("video", key, v);
 }
 
+// The index of the value of key in names, 0 if it is none of them / Номер значення ключа в names, 0, якщо його там немає
+static int IniName(const char* key, const char* const* names, int count) {
+    char v[32];
+    int i;
+    Plat_IniGet("video", key, names[0], v, sizeof(v));
+    for (i = 0; i < count; i++) {
+        if (SDL_strcasecmp(v, names[i]) == 0) return i;
+    }
+    return 0;
+}
+
+#ifdef RRJ_BOT
+static int sBench; // RRJ_BENCH is changing the settings / RRJ_BENCH міняє налаштування
+#endif
+
 static void SaveSettings(void) {
+    int i;
+
+#ifdef RRJ_BOT
+    if (sBench) return;
+#endif
+
+    IniSetInt("smoothlighting", sSmoothLighting);
+    IniSetInt("vsync", g_cfg_swapInterval);
+    IniSetInt("hud", sHudShown);
+    if (Plat_FixedScreen()) IniSetInt("dynamicres", !g_fx.fixedRes);
+    Plat_IniSet("video", "antialiasing", kAaIni[sAa]);
+    for (i = 0; i < EFFECTS_NUM; i++) IniSetInt(kEffects[i].ini, *kEffects[i].value);
     IniSetInt("fullscreen", sFullscreen);
     Plat_IniSet("video", "aspect", kAspectIni[sAspect]);
     if (sWinW > 0 && sWinH > 0) {
@@ -107,6 +186,16 @@ void Port_VideoInit(int* width, int* height) {
         }
     }
     g_gtePrecise = IniInt("wobblefix", 0) != 0;
+    sSmoothLighting = IniInt("smoothlighting", 1) != 0;
+    g_cfg_swapInterval = IniInt("vsync", 0) != 0;
+    sHudShown = IniInt("hud", 1) != 0;
+    g_fx.fixedRes = Plat_FixedScreen() && IniInt("dynamicres", 1) == 0;
+    sAa = IniName("antialiasing", kAaIni, AaCount());
+    ApplyAa();
+    for (i = 0; i < EFFECTS_NUM; i++) {
+        int step = IniInt(kEffects[i].ini, 0);
+        *kEffects[i].value = step < 0 ? 0 : step >= FX_STEPS ? FX_STEPS - 1 : step;
+    }
     Plat_IniGet("video", "aspect", kAspectIni[ASPECT_4_3], v, sizeof(v));
     sAspect = ASPECT_4_3;
     for (i = 0; i < ASPECT_COUNT; i++) {
@@ -223,6 +312,20 @@ void Port_Frame2D(void) {
 // проти z), щоб боки широкої картинки не лишалися порожніми
 int Port_WideX(int x) {
     return (int)(((long long)x * g_gteWideScale) >> 12);
+}
+
+// The distant panorama: 110 columns per circle, of which the game draws 25, from 0x1BB/0x1000 of a circle left of the
+// view direction. How many more each side of the widened view needs; ten at most, as columns further round come
+// close to the plane of the camera and do not project
+// Далека панорама: 110 стовпців на коло, з яких гра малює 25, починаючи за 0x1BB/0x1000 кола ліворуч від напрямку
+// погляду. Скільки ще треба з кожного боку розширеного поля зору; щонайбільше десять, бо дальші стовпці підходять
+// до площини камери й не проєктуються
+int Port_PanoExtra(void) {
+    const double turn = 6.283185307179586, half = turn * 0x1BB / 0x1000;
+    int n;
+    if (g_gteWideScale >= 4096) return 0;
+    n = (int)ceil((atan(tan(half) * 4096.0 / g_gteWideScale) - half) * 110.0 / turn);
+    return n > 10 ? 10 : n;
 }
 
 // ---- The HUD in a wide frame. The game registers its HUD primitives (address range and their X on the 4:3 frame);
@@ -360,6 +463,69 @@ int Port_HudAnchor(unsigned int addr, int frameW, int* anchorX, float* scale) {
     return 1;
 }
 
+#ifdef RRJ_BOT
+PORT_PS1_PTR_EXTERN(unsigned char, gGameState);
+
+// RRJ_BENCH=1 (Switch, docked): what each graphics setting costs the GPU. During a race it takes the settings of kBench in
+// turns, 45 frames each, so that all of them see the same road, and writes the average time of each after every round
+// RRJ_BENCH=1 (Switch, у доці): скільки коштує GPU кожне графічне налаштування. Під час гонки по черзі бере налаштування з
+// kBench, по 45 кадрів, щоб усі бачили ту саму дорогу, і після кожного кола пише середній час кожного
+static void Bench(void) {
+    static const struct {
+        const char* name;
+        int lines, fxaa, soft, bloom, sharpen, vivid, vignette, scanlines, shadowDist, drawDist;
+    } kBench[] = {
+        {"4K, all as the user has", 2160, 2, 3, 0, 3, 0, 1, 0, 6, 8},
+        {"4K, no soft shadows", 2160, 2, 0, 0, 3, 0, 1, 0, 6, 8},
+        {"4K, no post effects", 2160, 0, 3, 0, 0, 0, 0, 0, 6, 8},
+        {"4K, every post effect", 2160, 2, 3, 3, 3, 3, 3, 3, 6, 8},
+        {"4K, classic shadow distance", 2160, 2, 3, 0, 3, 0, 1, 0, 0, 8},
+        {"4K, classic draw distance", 2160, 2, 3, 0, 3, 0, 1, 0, 6, 0},
+        {"4K, no effects", 2160, 0, 0, 0, 0, 0, 0, 0, 6, 8},
+        {"4K, no effects, classic distances", 2160, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+        {"1440p, all", 1440, 2, 3, 0, 3, 0, 1, 0, 6, 8},
+        {"1440p, no effects", 1440, 0, 0, 0, 0, 0, 0, 0, 6, 8},
+        {"1080p, all", 1080, 2, 3, 0, 3, 0, 1, 0, 6, 8},
+        {"1080p, all but FXAA", 1080, 0, 3, 0, 3, 0, 1, 0, 6, 8},
+        {"1080p, no effects", 1080, 0, 0, 0, 0, 0, 0, 0, 6, 8},
+    };
+    enum { NUM = sizeof(kBench) / sizeof(kBench[0]), FRAMES = 45, SKIP = 15 };
+    extern double g_portGpuLastSec;
+    static double sSum[NUM];
+    static int sCount[NUM], sOn = -1, sItem, sFrame, sRound;
+    unsigned char* gs = PORT_PS1_PTR(unsigned char, gGameState);
+    int i, w, h;
+
+    if (sOn < 0) sOn = SDL_getenv("RRJ_BENCH") != NULL && Plat_FixedScreen();
+    if (!sOn || !sWideFrame || gs == NULL || gs[0] != 1 || Plat_ResolutionLocked(&w, &h)) return;
+    sBench = 1;
+    if (sFrame >= SKIP) {
+        sSum[sItem] += g_portGpuLastSec;
+        sCount[sItem]++;
+    }
+    if (++sFrame >= FRAMES) {
+        sFrame = 0;
+        if (++sItem == NUM) {
+            sItem = 0;
+            fprintf(stderr, "bench: round %d\n", ++sRound);
+            for (i = 0; i < NUM; i++) fprintf(stderr, "bench: %6.2f ms  %s\n", sSum[i] * 1000.0 / sCount[i], kBench[i].name);
+        }
+    }
+    sFsH = kBench[sItem].lines;
+    sFsW = sFsH * 16 / 9;
+    g_fx.fixedRes = 1;
+    g_fx.fxaa = kBench[sItem].fxaa;
+    g_fx.softShadows = kBench[sItem].soft;
+    g_fx.bloom = kBench[sItem].bloom;
+    g_fx.sharpen = kBench[sItem].sharpen;
+    g_fx.vivid = kBench[sItem].vivid;
+    g_fx.vignette = kBench[sItem].vignette;
+    g_fx.scanlines = kBench[sItem].scanlines;
+    sShadowDist = kBench[sItem].shadowDist;
+    sDrawDist = kBench[sItem].drawDist;
+}
+#endif
+
 // Called by GR_SwapWindow for every shown frame: where the picture goes in the window (rect: x, y from the top
 // left, w, h) and the size to draw the scene at. The scene is drawn at the size it is shown at (sharp in any
 // window), or at the chosen resolution in full screen
@@ -385,6 +551,9 @@ void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4
         }
         g_gteProjections = 0;
         HudNextFrame();
+#ifdef RRJ_BOT
+        Bench();
+#endif
     }
     if (sAspect == ASPECT_4_3 || sMenuFrame) { // a menu's 3D models keep the 4:3 projection / 3D-моделі меню лишаються в проєкції 4:3
         g_gteWideScale = 4096;
@@ -401,6 +570,17 @@ void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4
     } else {
         *sceneW = rect[2];
         *sceneH = rect[3];
+    }
+    if (sAa == AA_SSAA_2X || sAa == AA_SSAA_4X) {
+        // 2 or 4 times as many pixels, but no larger than any OpenGL 3.3 GPU can draw
+        // удвічі або вчетверо більше пікселів, але не більше, ніж намалює будь-який GPU з OpenGL 3.3
+        double k = sAa == AA_SSAA_4X ? 2.0 : 1.41421356;
+        if (*sceneW * k > 8192.0) k = 8192.0 / *sceneW;
+        if (*sceneH * k > 8192.0) k = 8192.0 / *sceneH;
+        if (k > 1.0) {
+            *sceneW = (int)(*sceneW * k + 0.5);
+            *sceneH = (int)(*sceneH * k + 0.5);
+        }
     }
 }
 
@@ -491,7 +671,37 @@ static void ToggleFullscreen(void) {
 }
 
 static void Change(int item, int dir) {
+    int i;
+
+    for (i = 0; i < EFFECTS_NUM; i++) {
+        if (kEffects[i].item == item) {
+            *kEffects[i].value = (*kEffects[i].value + FX_STEPS + dir) % FX_STEPS;
+            SaveSettings();
+            return;
+        }
+    }
     switch (item) {
+    case ITEM_LIGHTING:
+        sSmoothLighting = !sSmoothLighting;
+        SaveSettings();
+        break;
+    case ITEM_VSYNC:
+        g_cfg_swapInterval = !g_cfg_swapInterval;
+        SaveSettings();
+        break;
+    case ITEM_DYNRES:
+        g_fx.fixedRes = !g_fx.fixedRes;
+        SaveSettings();
+        break;
+    case ITEM_HUD:
+        sHudShown = !sHudShown;
+        SaveSettings();
+        break;
+    case ITEM_AA:
+        sAa = (sAa + AaCount() + dir) % AaCount();
+        ApplyAa();
+        SaveSettings();
+        break;
     case ITEM_DISPLAY:
         ToggleFullscreen();
         break;
@@ -546,12 +756,41 @@ int Port_ShadowDistance(void) {
     return kShadowDist[sShadowDist];
 }
 
+int Port_SmoothLighting(void) {
+    return sSmoothLighting;
+}
+
+int Port_HudShown(void) {
+    return sHudShown;
+}
+
 int Port_WobbleFix(void) {
     return g_gtePrecise;
 }
 
+static void OpenPage(int graphics) {
+    sGraphicsPage = graphics;
+    sSel = graphics ? kPageGraphics[0] : ITEM_GRAPHICS;
+}
+
+// Esc, B: from the page GRAPHICS back to SETTINGS, from there to the game
+// Esc, B: зі сторінки GRAPHICS назад до SETTINGS, звідти — до гри
+static void GoBack(void) {
+    if (sGraphicsPage) {
+        OpenPage(0);
+    } else {
+        sMenuClose = 1;
+    }
+}
+
 static void Activate(void) {
     switch (sSel) {
+    case ITEM_GRAPHICS:
+        OpenPage(1);
+        break;
+    case ITEM_BACK:
+        OpenPage(0);
+        break;
     case ITEM_RESUME:
         sMenuClose = 1;
         break;
@@ -570,8 +809,26 @@ static void Activate(void) {
     }
 }
 
+static const int* Page(int* count) {
+    static int page[GRAPHICS_NUM];
+    int i, n = 0;
+
+    if (!sGraphicsPage) {
+        *count = (int)(sizeof(kPageMain) / sizeof(int));
+        return kPageMain;
+    }
+    for (i = 0; i < GRAPHICS_NUM; i++) { // DYNAMIC RES is a setting of the Switch only / DYNAMIC RES — налаштування лише для Switch
+        if (kPageGraphics[i] != ITEM_DYNRES || Plat_FixedScreen()) page[n++] = kPageGraphics[i];
+    }
+    *count = n;
+    return page;
+}
+
 static void Move(int dir) {
-    sSel = (sSel + ITEM_COUNT + dir) % ITEM_COUNT;
+    int n, i = 0;
+    const int* page = Page(&n);
+    while (i < n - 1 && page[i] != sSel) i++;
+    sSel = page[(i + n + dir) % n];
 }
 
 // Whether the settings menu runs (PsyCross turns the motors off meanwhile)
@@ -640,7 +897,7 @@ int Port_EventHook(SDL_Event* e) {
             break;
         case SDL_SCANCODE_ESCAPE:
         case SDL_SCANCODE_BACKSPACE:
-            if (!e->key.repeat) sMenuClose = 1;
+            if (!e->key.repeat) GoBack();
             break;
         }
         return 1;
@@ -654,7 +911,7 @@ int Port_EventHook(SDL_Event* e) {
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, -1); break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: if (sSel <= ITEM_LAST_SETTING) Change(sSel, 1); break;
         case SDL_CONTROLLER_BUTTON_A: Activate(); break; // the bottom button (Cross) / нижня кнопка (Хрестик)
-        case SDL_CONTROLLER_BUTTON_B:
+        case SDL_CONTROLLER_BUTTON_B: GoBack(); break;
         case SDL_CONTROLLER_BUTTON_START:
         case SDL_CONTROLLER_BUTTON_BACK: sMenuClose = 1; break;
         }
@@ -704,7 +961,8 @@ void Port_MenuCheck(void) {
     PortIrq_Lock();
     sMenuOpen = sMenuVisible = 1;
     sMenuClose = 0;
-    sSel = 0;
+    sGraphicsPage = 0;
+    sSel = kPageMain[0];
     BuildModes();
     while (!sMenuClose) {
         PsyX_UpdateInput(); // the events go through Port_EventHook / події проходять через Port_EventHook
@@ -787,8 +1045,31 @@ static void SliderValue(char* out, int size, int step, int steps, int percent) {
 }
 
 static void ItemValue(int item, char* out, int size) {
-    int w, h;
+    static const char* const kSteps[FX_STEPS] = {"OFF", "LOW", "MEDIUM", "HIGH"};
+    int w, h, i;
+
+    for (i = 0; i < EFFECTS_NUM; i++) {
+        if (kEffects[i].item == item) {
+            snprintf(out, size, "%s", kSteps[*kEffects[i].value]);
+            return;
+        }
+    }
     switch (item) {
+    case ITEM_LIGHTING:
+        snprintf(out, size, "%s", sSmoothLighting ? "SMOOTH" : "CLASSIC");
+        break;
+    case ITEM_VSYNC:
+        snprintf(out, size, "%s", g_cfg_swapInterval ? "ON" : "OFF");
+        break;
+    case ITEM_DYNRES:
+        snprintf(out, size, "%s", g_fx.fixedRes ? "OFF" : "ON");
+        break;
+    case ITEM_HUD:
+        snprintf(out, size, "%s", sHudShown ? "ON" : "OFF");
+        break;
+    case ITEM_AA:
+        snprintf(out, size, "%s", kAaName[sAa]);
+        break;
     case ITEM_DISPLAY:
         snprintf(out, size, "%s", sFullscreen ? "FULL SCREEN" : "WINDOW");
         break;
@@ -826,26 +1107,30 @@ static void ItemValue(int item, char* out, int size) {
 
 // Called by GR_SwapWindow after the picture is in the window / Викликає GR_SwapWindow, коли картинка вже у вікні
 void Port_DrawOverlay(int drawW, int drawH) {
-    static const char* const kLabels[ITEM_COUNT] = {"DISPLAY", "RESOLUTION", "ASPECT RATIO", "DRAW DISTANCE", "SHADOWS",
-                                                          "WOBBLE FIX", "CONTROLS", "RESUME", "QUIT GAME"};
+    static const char* const kLabels[ITEM_COUNT] = {
+        "DISPLAY", "RESOLUTION", "ASPECT RATIO", "DRAW DISTANCE", "SHADOWS", "WOBBLE FIX", "CONTROLS",
+        "ANTI-ALIASING", "SOFT SHADOWS", "BLOOM", "SHARPEN", "VIVID COLOR", "VIGNETTE", "SCANLINES",
+        "VSYNC", "DYNAMIC RES", "HUD", "LIGHTING", "GRAPHICS...", "RESUME", "QUIT GAME", "BACK"};
     const unsigned bg = RGBA(16, 16, 24), border = RGBA(150, 150, 170), bar = RGBA(120, 20, 20);
     const unsigned text = RGBA(200, 200, 200), hi = RGBA(255, 220, 60);
-    int i, scale, lw, lh;
+    int i, n, scale, lw, lh;
+    const int* page = Page(&n);
     const int locked = Plat_ResolutionLocked(&lw, &lh);
 
     if (!sMenuVisible) return;
     FillRect(0, 0, PANEL_W, PANEL_H, border);
     FillRect(2, 2, PANEL_W - 4, PANEL_H - 4, bg);
-    Text((PANEL_W - 8 * 8) / 2, 10, "SETTINGS", hi);
-    for (i = 0; i < ITEM_COUNT; i++) {
-        int y = 28 + i * 13 + (i >= ITEM_RESUME ? 4 : 0);
+    Text((PANEL_W - 8 * 8) / 2, 10, sGraphicsPage ? "GRAPHICS" : "SETTINGS", hi);
+    for (i = 0; i < n; i++) {
+        const int item = page[i];
+        int y = 28 + i * 12 + (item > ITEM_LAST_SETTING && item != ITEM_GRAPHICS ? 4 : 0);
         char v[40], line[48];
-        unsigned c = i == sSel ? hi : text;
-        if (i == sSel) FillRect(6, y - 2, PANEL_W - 12, 12, bar);
-        Text(16, y, kLabels[i], c);
-        ItemValue(i, v, sizeof(v));
+        unsigned c = item == sSel ? hi : text;
+        if (item == sSel) FillRect(6, y - 2, PANEL_W - 12, 12, bar);
+        Text(16, y, kLabels[item], c);
+        ItemValue(item, v, sizeof(v));
         if (v[0]) {
-            snprintf(line, sizeof(line), i == sSel && !(locked && i == ITEM_RESOLUTION) ? "< %s >" : "  %s", v); // no arrows: not to be changed / без стрілок: не змінюється
+            snprintf(line, sizeof(line), item == sSel && !(locked && item == ITEM_RESOLUTION) ? "< %s >" : "  %s", v); // no arrows: not to be changed / без стрілок: не змінюється
             Text(136, y, line, c);
         }
     }
@@ -854,7 +1139,13 @@ void Port_DrawOverlay(int drawW, int drawH) {
         Port_ControlsHint(h);
         for (i = 0; i < 4; i++) Text((PANEL_W - (int)strlen(h[i]) * 8) / 2, PANEL_H - 64 + i * 12, h[i], text);
     }
-    Text((PANEL_W - 19 * 8) / 2, PANEL_H - 16, "ESC / START: RESUME", border);
+    if (sSel == ITEM_SOFTSHADOWS || sSel == ITEM_HUD) Text((PANEL_W - 28 * 8) / 2, PANEL_H - 32, "SHOWN AFTER THE GAME RESUMES", border); // the paused frame is not drawn anew / кадр на паузі не малюється наново
+    if (sSel == ITEM_DYNRES) Text((PANEL_W - 28 * 8) / 2, PANEL_H - 30, g_fx.fixedRes ? "KEEPS RESOLUTION, NOT 60 FPS" : "LOWERS RESOLUTION FOR 60 FPS", border);
+    if (sGraphicsPage) {
+        Text((PANEL_W - 13 * 8) / 2, PANEL_H - 16, "ESC / B: BACK", border);
+    } else {
+        Text((PANEL_W - 19 * 8) / 2, PANEL_H - 16, "ESC / START: RESUME", border);
+    }
 
     scale = drawW * 6 / 10 / PANEL_W;
     if (drawH * 6 / 10 / PANEL_H < scale) scale = drawH * 6 / 10 / PANEL_H;

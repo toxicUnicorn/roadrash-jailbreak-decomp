@@ -16,11 +16,12 @@ case $ARCH in
   aarch64) B=port/build-switch; PRE=; AS="$LLVM_MINGW/bin/clang --target=aarch64-none-elf" ;;
   *) echo "unknown RRJ_ARCH=$ARCH"; exit 1 ;;
 esac
+[ -n "$RRJ_BOT" ] && B=$B-bot
 T=$LLVM_MINGW/bin
 O=$B/game
 mkdir -p $O port/gen
 python3 port/gen_syms.py port/gen/syms_$ARCH.s port/gen/syms.txt "$PRE"
-make -s -f port/game.mk -j"$(nproc)" LLVM_MINGW="$LLVM_MINGW" DEVKITPRO="$DEVKITPRO" ARCH=$ARCH B=$B
+make -s -f port/game.mk -j"$(nproc)" LLVM_MINGW="$LLVM_MINGW" DEVKITPRO="$DEVKITPRO" ARCH=$ARCH B=$B RRJ_BOT=$RRJ_BOT
 $AS -c port/gen/syms_$ARCH.s -o $O/syms.o
 # Some functions have the same name in several overlays (on the PS1 they sit at the same address in different
 # overlay files). In each overlay such a function is renamed to <prefix>_ovl_<x><name>. At present the only one is

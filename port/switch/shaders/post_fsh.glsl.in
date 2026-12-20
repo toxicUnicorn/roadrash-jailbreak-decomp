@@ -1,0 +1,43 @@
+#version 460
+// The effects over the finished scene for deko3d; the functions are effects_post.inc of PsyCross, the same as with OpenGL.
+// CMake makes one file per pass: 0 FXAA, 1 the bright parts, 2 blur, 3 the picture on the screen
+// Ефекти над готовою сценою для deko3d; функції — це effects_post.inc із PsyCross, ті самі, що з OpenGL. CMake робить
+// по файлу на прохід: 0 — FXAA, 1 — яскраві частини, 2 — розмиття, 3 — картинка на екрані
+#define PASS @PASS@
+
+layout(location = 0) in vec2 v_uv;
+layout(location = 0) out vec4 fragColor;
+
+layout(binding = 0) uniform sampler2D s_src;
+layout(binding = 1) uniform sampler2D s_bloom;
+
+layout(std140, binding = 0) uniform Uniforms
+{
+	vec4 srcPart;	// the used part of the source image: its size (0..1) and the last texel centre in it
+	vec4 bloomPart;	// використана частина зображення-джерела: її розмір (0..1) і центр останнього текселя в ній
+	vec4 px;
+	vec4 fx;
+	vec4 fx2;
+} u;
+
+#define U_PX (u.px.xy)
+#define U_FX (u.fx)
+#define U_FX2 (u.fx2)
+
+vec4 srcAt(vec2 uv) { return textureLod(s_src, clamp(uv * u.srcPart.xy, vec2(0.0), u.srcPart.zw), 0.0); }
+vec4 bloomAt(vec2 uv) { return textureLod(s_bloom, clamp(uv * u.bloomPart.xy, vec2(0.0), u.bloomPart.zw), 0.0); }
+
+@POST_GLSL@
+
+void main()
+{
+#if PASS == 0
+	fragColor = vec4(fxFxaa(v_uv), 1.0);
+#elif PASS == 1
+	fragColor = vec4(fxBright(v_uv), 1.0);
+#elif PASS == 2
+	fragColor = vec4(fxBlur(v_uv, U_PX), 1.0);
+#else
+	fragColor = vec4(fxFinal(v_uv), 1.0);
+#endif
+}

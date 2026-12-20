@@ -66,7 +66,8 @@ projected X towards the centre (`g_gteWideScale` in PsyCross) and frames with 3D
 the sides is seen instead of a stretched picture; frames with no 3D (menus, movies) stay 4:3. The game's "is it on
 screen" tests use the widened view (`PORT_WIDE_X`), and its HUD primitives are registered with the port
 (`Port_HudStatic`, `Port_HudPrims`), so PsyCross narrows them towards the edge they belong to and they keep their
-shape. The distant panorama is still decoded for the 4:3 view only. Alt+Enter switches full screen too. The settings
+shape. The distant panorama gets more columns on each side
+(`Port_PanoExtra`, `Pano_PortExtra`), as many as fit its ring in VRAM. Alt+Enter switches full screen too. The settings
 are kept in `rrj.ini`, section `[video]` (`port/src/video_pc.c`). PsyCross draws the scene into a framebuffer of
 its own and `GR_SwapWindow` fits it into the window with black bars, so a resized or maximized window keeps the
 picture's shape.
@@ -91,6 +92,25 @@ only while the word there is unchanged (`Prec_Get`). A polygon gets the exact pl
 vertices are known (as DuckStation does, so no seams), and the vertex shader multiplies the position by the depth,
 so GL interpolates the texture with perspective. The subdivision midpoints of near faces are no longer pushed
 across their edges (that hid whole-pixel cracks and made the near road edge wave).
+
+GRAPHICS is a second page of the menu; its settings are in `[video]` too: `smoothlighting` (1 by default: riders and cars fade
+between light and shade over half a second, `Shade_Update` in `src/trackobj.c`; 0: they switch at once, as on the PS1, which
+flickers where the road is shaded in patches), `antialiasing` (`off`, `fxaa`, `fxaahq`, `ssaa2x`,
+`ssaa4x`) and, from 0 (off) to 3, `softshadows`, `bloom`, `sharpen`, `vivid`, `vignette`,
+`scanlines`; `vsync` (0 by default) and `hud` (1 by default; 0: races without the HUD, only the road and the riders). PsyCross gets the effects in `g_fx` (`PsyX_effects.h`):
+- SSAA only makes the scene larger (`Port_VideoLayout`); the rest of the anti-aliasing and the effects are passes over the
+  finished scene (`effects_post.inc`, the same shader text for OpenGL and deko3d; `FxPresent`, `PostPass`), with the menu
+  drawn after them. With all of them off the scene is copied to the screen as before.
+- The PS1 draws back to front, so every pixel was shaded several times. `SetDrawOrder` gives each primitive a depth from its
+  place in that order, and `DrawAllSplits` draws the opaque ones front to back and then the semi-transparent ones in order:
+  the picture is the same, but covered pixels are rejected before their shader runs. `RRJ_NOFTB=1` draws in the old order.
+- A bike's shadow is recognised by the mask setting (GP0 E6 = 3), which the game uses only there. `GR_DrawSoftShadow` draws
+  it up to seven times (fewer for small, far shadows), shifted, with a stencil bit for each pass, which also keeps overlapping quads from darkening twice.
+
+On the Switch `AdaptScene` (`PsyX_render_dk.cpp`) holds 60 FPS: it sums the GPU's time over the lists of a frame, and above
+13.5 ms draws the scene smaller in steps of 1/16 (no less than 3/4 of the shown height), later larger again. The chosen
+resolution is thus the largest one; the first 40 changes are in the log. DYNAMIC RES OFF (`[video] dynamicres=0`, the Switch only)
+turns it off: the chosen resolution stays, whatever the FPS.
 
 The menu also picks the gamepad control scheme, kept in `[input] controls=classic|modern` (`port/src/input_pc.c`).
 Classic leaves the pad to PsyCross. Modern, while a race runs, maps the SDL pad to PlayStation buttons itself
@@ -148,12 +168,17 @@ How it runs:
 
 ## Debug environment variables
 
+Those marked "test build" are the bot's: they work only in a build made with `RRJ_BOT=1 bash port/build.sh` (it goes to
+`port/build-*-bot`); the released builds do not contain the bot.
+
 | Variable | Effect |
 |---|---|
 | `RRJ_FPS=1` | once a second: frames shown, present time, idle/spin time, min..max frame interval; on the Switch also the time the GPU took to draw the scene |
 | `RRJ_PROF=<s>[,<n>]` | sampling profiler: n seconds (5) from second s, writes the addresses to `prof.txt` |
 | `RRJ_PAD="t:btn,t+dur:btn"` | scripted pad presses (times in seconds); with the Modern controls in races `cross`/`square` also push the triggers and `left`/`right` the stick |
-| `RRJ_AUTOPILOT=1` | the game's AI rides player 1's bike in races, as in the demo (it uses the "finished" flag, so race results are not meaningful) |
+| `RRJ_BENCH=1` | (test build) Switch in the dock: during a race measures what each graphics setting costs the GPU and writes it to the log (with `RRJ_AUTOPILOT=1` it needs no driver); the settings in `rrj.ini` stay |
+| `RRJ_AUTOPILOT=1` | (test build) the game's AI rides player 1's bike in races, as in the demo; the place it finishes in counts. `RRJ_AUTOPILOT=<percent>` below 100 also slows the rivals down to that part of their speed, so that it wins |
+| `RRJ_REMOTE=<folder>` | (test build) a script plays: it appends `<button> <seconds>` or `shot <file.bmp>` (Windows only) lines to `<folder>/cmd` and reads the game's state (menu screen, course, rank, place, speed) from `<folder>/state` |
 | `RRJ_SHOT=<s>[,<s>…]` | writes `vram_N.bmp` and `screen_N.bmp` to the player data folder at these seconds |
 | `RRJ_QUIT=<s>` | leaves the game at that second, as the settings menu's Quit does (tests of the exit path) |
 | `RRJ_BURST=<s>,<n>,<ms>` | from second s writes n screenshots `burst_NNN.bmp`, one every ms milliseconds |

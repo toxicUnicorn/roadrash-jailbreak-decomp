@@ -110,7 +110,22 @@ static Reg* CtxReg(CONTEXT* c, int r) {
 
 static __thread int sFixReg = -1;
 static __thread Reg sFixOld, sFixDelta;
-static volatile LONG sLowHits;
+static volatile LONG_PTR sLowSites[64];
+
+// 1 the first time the code at ip touches low memory: every such place (a NULL pointer of the original game, mostly) gets
+// one line in the log
+// 1, коли код за адресою ip уперше звертається до нижньої пам'яті: кожне таке місце (здебільшого нульовий вказівник
+// оригінальної гри) дістає один рядок у журналі
+static int NewLowSite(ULONG_PTR ip) {
+    int i;
+    for (i = 0; i < (int)(sizeof(sLowSites) / sizeof(sLowSites[0])); i++) {
+        LONG_PTR old = sLowSites[i];
+        if (old == 0) old = (LONG_PTR)InterlockedCompareExchangePointer((PVOID volatile*)&sLowSites[i], (PVOID)ip, NULL);
+        if (old == 0) return 1;
+        if (old == (LONG_PTR)ip) return 0;
+    }
+    return 0;
+}
 static size_t sExeLo, sExeHi; // address range of rrj.exe / діапазон адрес rrj.exe
 
 static void InitExeRange(void) {
@@ -228,7 +243,7 @@ static LONG WINAPI LowMemHandler(EXCEPTION_POINTERS* e) {
         *CtxReg(c, reg) += sFixDelta;
         c->EFlags |= 0x100;
         gPortLowHits++;
-        if (InterlockedIncrement(&sLowHits) <= 20) {
+        if (NewLowSite((ULONG_PTR)r->ExceptionAddress)) {
             fprintf(stderr, "low memory: %s %08lX at %p\n", r->ExceptionInformation[0] ? "write" : "read",
                     (unsigned long)r->ExceptionInformation[1], r->ExceptionAddress);
         }
@@ -443,6 +458,7 @@ int main(int argc, char** argv) {
     const char* image;
     void* ram;
     void* spad;
+    void* pb; // the primitive buffer and the object pools / буфер примітивів і пули об'єктів
 
     gPortGameThread = SDL_ThreadID();
     Port_TimerInit();
@@ -545,19 +561,16 @@ int main(int argc, char** argv) {
     spad = VirtualAlloc((void*)0x1F800000u, 0x3000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     // A bigger primitive buffer than the PS1's 120 KB, past the 2 MB of RAM (Port_PrimBuffer): the draw distance
     // draws more and more detailed models in a frame. The ordering table keeps 24-bit addresses, so it still reaches
-    // there; if the addresses are taken, the game keeps its own buffer
+    // there. Its end holds the pools of roadside objects (Port_PropPool), so the game cannot do without it
     // Більший буфер примітивів, ніж 120 КБ на PS1, за межами 2 МБ RAM (Port_PrimBuffer): дальність промальовування
     // малює за кадр більше й детальніших моделей. Таблиця впорядкування зберігає 24-бітні адреси, тож дістає й туди;
-    // якщо ці адреси зайняті, гра лишається з власним буфером
-    {
-        void* pb = VirtualAlloc((void*)0x80400000u, 0x400000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        Port_SetPrimBuffer(pb);
-        fprintf(stderr, "primitive buffer: %s\n", pb ? "4 MB at 0x80400000" : "the game's own");
-    }
+    // наприкінці лежать пули придорожніх об'єктів (Port_PropPool), тож без нього гра не працює
+    pb = VirtualAlloc((void*)0x80400000u, 0x400000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    Port_SetPrimBuffer(pb);
 
-    if (ram == NULL || spad == NULL) {
-        fprintf(stderr, "failed to allocate PS1 memory (ram=%p spad=%p)\n", ram, spad);
-        MessageBoxA(NULL, "Cannot reserve the PS1 memory addresses (0x80000000, 0x1F800000).\n\n"
+    if (ram == NULL || spad == NULL || pb == NULL) {
+        fprintf(stderr, "failed to allocate PS1 memory (ram=%p spad=%p primitive buffer=%p)\n", ram, spad, pb);
+        MessageBoxA(NULL, "Cannot reserve the PS1 memory addresses (0x80000000, 0x80400000, 0x1F800000).\n\n"
                           "64-bit Windows 10/11 is required.", "Road Rash: Jailbreak", MB_ICONERROR);
         return 1;
     }

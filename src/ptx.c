@@ -2050,3 +2050,251 @@ s32 RouteNode_ProjFromEdge(s32 a, s32 b, RouteNode* m, s32* pos) {
     }
     return Dot_RelInl(m->r1, pos, o);
 }
+
+#ifdef PC_PORT
+// How bright the road is under a point of the world. The Gouraud faces of the track carry a baked light level per corner
+// (the number of a colour in the scene palette), and the shade of trees, bridges and buildings is in it
+// Наскільки світла дорога під точкою світу. Гуро-грані траси мають записаний рівень світла в кожному куті (номер кольору
+// в палітрі сцени), і саме в ньому — тінь дерев, мостів і будинків
+typedef struct {
+    s16 x, y, z;
+    u8 light;
+    u8 pad;
+} RoadVtx;
+
+typedef struct {
+    s32 first;
+    s32 numTris;
+    s32 numQuads;
+} RoadFaceGroup;
+
+#define ROAD_SLOTS 24
+#define ROAD_PARTS 8 // unk38 has 4 bits for each / unk38 має по 4 біти на кожну
+#define ROAD_REACH 0x200 // a face farther above or below the point is another road / грань, вища чи нижча від точки понад це, — інша дорога
+
+// What is known of a loaded section: bounds of its faces by part and kind (0 — Gouraud, 1 — road strips), relative to
+// the section, and how many corners of the road have each light level (by 4)
+// Що відомо про завантажену ділянку: межі граней за частиною й видом (0 — гуро, 1 — смуги дороги) відносно ділянки та
+// скільки кутів дороги мають кожен рівень світла (по 4)
+static struct {
+    PtxHdr* hdr;
+    s32 id;
+    struct {
+        s16 x0, x1, z0, z1;
+    } box[ROAD_PARTS][2];
+    u16 hist[64];
+} sRoad[ROAD_SLOTS];
+static float sRoadLit; // level of the road in full light / рівень дороги на повному світлі
+
+typedef struct {
+    const u32* w;
+    s32 tris; // of 5 words / по 5 слів
+    s32 quads; // of 6 words / по 6 слів
+} RoadFaces;
+
+static RoadFaces Road_Faces(PtxHdr* hdr, s32 part, s32 kind) {
+    const RoadFaceGroup* g = (const RoadFaceGroup*)(u32)hdr->off[2] + hdr->unk4 + part + hdr->unk6 * (1 + kind);
+    RoadFaces f;
+
+    f.w = (const u32*)((const u8*)(u32)hdr->off[7] + g->first);
+    f.tris = kind ? 0 : g->numTris; // the strips are quads only / смуги — лише чотирикутники
+    f.quads = g->numQuads;
+    return f;
+}
+
+// Next face of f: numbers of its corners (3 or 4, *n) / Наступна грань f: номери її кутів (3 або 4, *n)
+static const u16* Road_NextFace(RoadFaces* f, s32* n) {
+    const u32* w = f->w;
+
+    if (f->tris > 0) {
+        f->tris--;
+        f->w += 5;
+        *n = 3;
+        return (const u16*)w + 7;
+    }
+    if (f->quads > 0) {
+        f->quads--;
+        f->w += 6;
+        *n = 4;
+        return (const u16*)w + 8;
+    }
+    return NULL;
+}
+
+// Light of triangle abc at (x, z), *y — its height there; 0 if the point is outside
+// Світло трикутника abc у точці (x, z), *y — його висота там; 0, якщо точка зовні
+static s32 Road_TriLight(const RoadVtx* a, const RoadVtx* b, const RoadVtx* c, s32 x, s32 z, float* light, float* y) {
+    const float bx = b->x - a->x, bz = b->z - a->z, cx = c->x - a->x, cz = c->z - a->z;
+    const float px = x - a->x, pz = z - a->z;
+    const float d = bx * cz - cx * bz;
+    float u, v;
+
+    if (d == 0.0f) {
+        return 0;
+    }
+    u = (px * cz - cx * pz) / d;
+    v = (bx * pz - px * bz) / d;
+    if (u < -0.001f || v < -0.001f || u + v > 1.002f) {
+        return 0;
+    }
+    *light = a->light + u * ((s32)b->light - a->light) + v * ((s32)c->light - a->light);
+    *y = a->y + u * (b->y - a->y) + v * (c->y - a->y);
+    return 1;
+}
+
+// Fills sRoad[s] for the section just loaded / Заповнює sRoad[s] для щойно завантаженої ділянки
+static void Road_Scan(s32 s, PtxHdr* hdr, const RoadVtx* vtx) {
+    s32 k, kind, i, n;
+
+    sRoad[s].hdr = hdr;
+    sRoad[s].id = gPtxSlots[s].id;
+    memset(sRoad[s].hist, 0, sizeof(sRoad[s].hist));
+    for (k = 0; k < ROAD_PARTS; k++) {
+        for (kind = 0; kind < 2; kind++) {
+            s16 x0 = 0x7FFF, x1 = -0x8000, z0 = 0x7FFF, z1 = -0x8000;
+
+            if (k < hdr->unk6) {
+                RoadFaces f = Road_Faces(hdr, k, kind);
+                const u16* v;
+
+                while ((v = Road_NextFace(&f, &n)) != NULL) {
+                    for (i = 0; i < n; i++) {
+                        const RoadVtx* p = &vtx[v[i]];
+
+                        x0 = p->x < x0 ? p->x : x0;
+                        x1 = p->x > x1 ? p->x : x1;
+                        z0 = p->z < z0 ? p->z : z0;
+                        z1 = p->z > z1 ? p->z : z1;
+                        if (kind == 1) {
+                            sRoad[s].hist[p->light >> 2]++;
+                        }
+                    }
+                }
+            }
+            sRoad[s].box[k][kind].x0 = x0;
+            sRoad[s].box[k][kind].x1 = x1;
+            sRoad[s].box[k][kind].z0 = z0;
+            sRoad[s].box[k][kind].z1 = z1;
+        }
+    }
+}
+
+// Level of full light: four fifths of the road corners in all the loaded sections are not brighter
+// Рівень повного світла: чотири п'ятих кутів дороги в усіх завантажених ділянках не світліші за нього
+static void Road_FindLit(void) {
+    s32 total = 0;
+    s32 sum = 0;
+    s32 k, i;
+
+    for (k = 0; k < ROAD_SLOTS; k++) {
+        for (i = 0; sRoad[k].hdr != NULL && i < 64; i++) {
+            total += sRoad[k].hist[i];
+        }
+    }
+    if (total == 0) {
+        return;
+    }
+    for (i = 0; i < 64; i++) {
+        for (k = 0; k < ROAD_SLOTS; k++) {
+            sum += sRoad[k].hdr != NULL ? sRoad[k].hist[i] : 0;
+        }
+        if (sum * 5 >= total * 4) {
+            break;
+        }
+    }
+    sRoadLit = i * 4 + 2;
+}
+
+// Forgets all sections: another course can get the same addresses and numbers (Ptx_ResetAll)
+// Забуває всі ділянки: інша траса може отримати ті самі адреси й номери (Ptx_ResetAll)
+void Port_RoadReset(void) {
+    memset(sRoad, 0, sizeof(sRoad));
+    sRoadLit = 0.0f;
+}
+
+// Brings sRoad in line with the sections loaded now / Узгоджує sRoad із ділянками, завантаженими зараз
+static void Road_Update(void) {
+    s32 changed = 0;
+    s32 s;
+
+    for (s = 0; s < ROAD_SLOTS; s++) {
+        PtxSlot* e = &gPtxSlots[s];
+        PtxHdr* hdr = e->unk4;
+
+        if (e->id == -1 || e->unk8 == -1 || hdr == NULL || !func_800363F0(e) || hdr->off[7] == 0) {
+            changed |= sRoad[s].hdr != NULL;
+            sRoad[s].hdr = NULL;
+        } else if (sRoad[s].hdr != hdr || sRoad[s].id != e->id) {
+            Road_Scan(s, hdr, (const RoadVtx*)((u8*)(u32)hdr->off[5] + 4));
+            changed = 1;
+        }
+    }
+    if (changed) {
+        Road_FindLit();
+    }
+}
+
+// Light of the road under point pos (world, 16.16): 1 — full, 0 — black; -1 — no road there. Of several faces (a bridge
+// over the road) takes the one nearest in height
+// Світло дороги під точкою pos (світ, 16.16): 1 — повне, 0 — чорно; -1 — дороги там немає. З кількох граней (міст над
+// дорогою) бере найближчу за висотою
+float Port_RoadLight(const s32* pos) {
+    float best = ROAD_REACH;
+    float res = -1.0f;
+    s32 s, k, kind, n;
+
+    Road_Update();
+    for (s = 0; s < ROAD_SLOTS; s++) {
+        PtxHdr* hdr = sRoad[s].hdr;
+        const RoadVtx* vtx;
+        s32 x, y, z;
+
+        if (hdr == NULL) {
+            continue;
+        }
+        vtx = (const RoadVtx*)((u8*)(u32)hdr->off[5] + 4);
+        x = (pos[0] >> 10) - hdr->pos[0];
+        y = (pos[1] >> 10) - hdr->pos[1];
+        z = (pos[2] >> 10) - hdr->pos[2];
+        for (k = 0; k < hdr->unk6 && k < ROAD_PARTS; k++) {
+            for (kind = 0; kind < 2; kind++) {
+                RoadFaces f;
+                const u16* v;
+
+                if (x < sRoad[s].box[k][kind].x0 || x > sRoad[s].box[k][kind].x1 || z < sRoad[s].box[k][kind].z0 ||
+                    z > sRoad[s].box[k][kind].z1) {
+                    continue;
+                }
+                f = Road_Faces(hdr, k, kind);
+                while ((v = Road_NextFace(&f, &n)) != NULL) {
+                    const RoadVtx* a = &vtx[v[0]];
+                    const RoadVtx* b = &vtx[v[1]];
+                    const RoadVtx* c = &vtx[v[2]];
+                    const RoadVtx* d = &vtx[v[n - 1]];
+                    float light, h;
+
+                    if ((a->x < x && b->x < x && c->x < x && d->x < x) || (a->x > x && b->x > x && c->x > x && d->x > x) ||
+                        (a->z < z && b->z < z && c->z < z && d->z < z) || (a->z > z && b->z > z && c->z > z && d->z > z)) {
+                        continue;
+                    }
+                    if (!Road_TriLight(a, b, c, x, z, &light, &h) &&
+                        (n == 3 || (!Road_TriLight(b, c, d, x, z, &light, &h) &&
+                                    !Road_TriLight(a, c, d, x, z, &light, &h)))) {
+                        continue;
+                    }
+                    h = h > y ? h - y : y - h;
+                    if (h < best) {
+                        best = h;
+                        res = light;
+                    }
+                }
+            }
+        }
+    }
+    if (res < 0.0f || sRoadLit <= 0.0f) {
+        return -1.0f;
+    }
+    return res < sRoadLit ? res / sRoadLit : 1.0f;
+}
+
+#endif // PC_PORT

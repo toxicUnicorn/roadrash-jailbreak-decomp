@@ -708,6 +708,11 @@ void Sfx_SetLoopAddr(s32 off, u32 h) {
     SndChan* c = &gSnd.chans[SND_CHAN(h)];
     s32 addr;
 
+#ifdef PC_PORT
+    if (c->sample == NULL) { // the voice has been released: the original took the address from the kernel's RAM / голос уже звільнено: оригінал брав адресу з пам'яті ядра
+        return;
+    }
+#endif
     if (SND_SERIAL(c->handle) == SND_SERIAL(h)) {
         addr = c->sample->spuAddr + off;
         a.voice = 1 << c->voice;

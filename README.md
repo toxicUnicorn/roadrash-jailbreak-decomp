@@ -43,7 +43,7 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   and 2D screens stay at the original PS1 resolution and are scaled up. The picture keeps its proportions in any window
   (black bars at the sides);
 - **widescreen**: in 16:9 (or "fit window") races show more of the road at the sides instead of a stretched
-  picture, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
+  picture, up to the far-away panorama, and the HUD, the pause menu and the loading window keep their shape; menus and movies stay 4:3;
 - **settings menu** (Esc, or Select+Start on a gamepad; − and + on the Switch): aspect ratio (4:3, 16:9, fit window),
   draw distance, shadow distance, wobble fix, control scheme (classic or modern), the resolution (on the Switch only in
   the dock; handheld is always 720p), and on Windows also window or full screen (Alt+Enter switches it);
@@ -51,6 +51,12 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   farther ahead, and models keep their detailed versions farther away;
 - **shadow distance** up to 10× the original, a setting of its own: distant riders have shadows too, instead of getting
   them right in front of you;
+- **graphics options** (settings menu → GRAPHICS, all off at first): anti-aliasing (FXAA, FXAA HQ and, on Windows, 2X / 4X
+  supersampling), soft shadows, bloom, sharpening, livelier colour, vignette and
+  scanlines; VSync, and a switch that hides the race HUD. On the Switch the scene's resolution goes down by itself when the GPU needs longer than a frame, and back up
+  when it can (DYNAMIC RES turns this off);
+- **smooth lighting**: riders and cars no longer flicker under trees, where the original switched them between light and dark
+  several times a second (switchable, GRAPHICS → LIGHTING);
 - **wobble fix**: textures with correct perspective and 3D without the PS1's whole-pixel jitter (like PGXP in
   emulators), switchable;
 - keyboard and gamepads: Xbox, PlayStation 4/5, Switch Pro, Steam Controller and others supported by SDL2,
@@ -58,7 +64,8 @@ Nintendo Switch that runs homebrew. How to start: [Windows](#windows), [Nintendo
   stick steering, triggers for the throttle and the brake).
 
 **Status:** the game has not been played through to the end yet, but most likely it can be: all 1717 game functions
-compile back into PS1 code byte-identical to the original. The ports themselves are an alpha, so expect bugs.
+compile back into PS1 code byte-identical to the original, and an automated test rider has finished the first two levels of the
+campaign on Windows. The ports are a beta: nearly everything works, but expect some bugs.
 
 The small blue patch near the bottom-left corner of the EA logo movie is not a bug: the original shows it too.
 
@@ -119,7 +126,6 @@ before). **Found a bug?** Open an issue and attach both logs.
 
 ### Roadmap
 - the original 320×240 look as a resolution option, and a frame rate setting;
-- the far-away panorama drawn across the whole 16:9 view;
 - ports to other platforms (Linux, macOS and more);
 - playing the game through to the end and fixing what turns up;
 - clearer names and types in the decompiled code.

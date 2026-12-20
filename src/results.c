@@ -94,7 +94,11 @@ Racer* Race_FindLastRacer(void) {
         if (Results_HasRacer((Obj1F0*)r)) {
             continue;
         }
+#ifdef PC_PORT
+        if (best == NULL || r->unk144 < bestDist) { // a distance of 0 is a racer on the line / відстань 0 — гонщик на лінії
+#else
         if (bestDist == 0 || r->unk144 < bestDist) {
+#endif
             bestDist = r->unk144;
             best = r;
         }

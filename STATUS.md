@@ -4,7 +4,7 @@
 executable and the three overlays. Only crt0 and the PsyQ libraries are still built from the original assembly.
 See the table in [README.md](README.md#decompilation-status).
 
-**Ports 0.5.2-alpha (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
+**Ports 0.6-beta (Windows and Nintendo Switch):** both come from the same source, under the same version. Menus,
 movies, saves, sound and races at 60 fps work, with a Classic and a Modern (analog) control scheme. A settings menu (Esc,
 Select+Start on a gamepad, − and + on the Switch) chooses:
 - the aspect ratio: 4:3, 16:9 or fit window; wide, races show more of the road at the sides;
@@ -13,12 +13,12 @@ Select+Start on a gamepad, − and + on the Switch) chooses:
 - the wobble fix: perspective-correct textures and no 3D jitter, like PGXP;
 - the resolution: on Windows the window's or the full screen's; on the Switch in the dock 1080p, or 1440p and 4K scaled
   down to it, while handheld is always 720p;
-- on Windows, window or full screen.
+- on Windows, window or full screen;
+- GRAPHICS: anti-aliasing, soft shadows, bloom, sharpening and other effects, VSync, and races without the HUD.
 
 The Switch version is homebrew (`rrj.nro`) and draws with deko3d. With 0.4-alpha on a real console, at stock clocks and with 4K and the
 longest distances, races ran at 60 fps. The game has not been played through to the end yet, but most likely it can be:
-all its functions match the original byte for byte.
+all its functions match the original byte for byte, and an automated test rider has finished the first two levels of the campaign on Windows.
 
-**Next:** the original 320×240 look as a resolution option and a frame rate setting, the far-away panorama across the
-whole 16:9 view, ports to other platforms (Linux, macOS and more), playing the game through to the end, and clearer
+**Next:** the original 320×240 look as a resolution option and a frame rate setting, ports to other platforms (Linux, macOS and more), playing the game through to the end, and clearer
 names and types in the decompiled code.

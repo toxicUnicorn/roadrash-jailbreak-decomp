@@ -40,6 +40,10 @@ CFLAGS  := -w -std=gnu89 $(GAME_OPT) -g -fno-omit-frame-pointer -fcommon -fno-st
            -DNON_MATCHING -DPC_PORT -DM2CTX '-DINCLUDE_ASM(F,N)=' '-DINCLUDE_RODATA(F,N)=' \
            -Iport/include -Iinclude -Isrc -Isrc/ovl_f -Isrc/ovl_g -Isrc/ovl_i
 
+ifneq ($(RRJ_BOT),)
+CFLAGS  += -DRRJ_BOT
+endif
+
 SRCS    := $(wildcard src/*.c src/ovl_*/*.c)
 OBJS    := $(addprefix $(O)/,$(notdir $(SRCS:.c=.o)))
 vpath %.c src src/ovl_f src/ovl_g src/ovl_i

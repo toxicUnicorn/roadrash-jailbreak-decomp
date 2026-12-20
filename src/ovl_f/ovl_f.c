@@ -1804,6 +1804,11 @@ void func_800602BC(s32 a) {
 }
 
 void func_800602D4(void) {
+#ifdef PC_PORT
+    if (gSndRing == NULL) { // a movie without sound; the original wrote to address 0x7B20 / ролик без звуку; оригінал писав за адресою 0x7B20
+        return;
+    }
+#endif
     gSndRing->ticking = 1;
 }
 
@@ -4506,7 +4511,17 @@ s8 MenuFont_Attach(u8* p) {
     u8* d;
 
     if (gClutNext == 0) {
+#ifdef PC_PORT
+        // a bug of the original: before the first font there is no current one, and the write went to address 3
+        // помилка оригіналу: до першого шрифту поточного немає, і запис ішов за адресою 3
+        u16 clut = Clut_Upload(D_80053A68, (s16)D_8005B548, (s16)D_8005B54A);
+
+        if (D_8005B554 != NULL) {
+            D_8005B554->clut = clut;
+        }
+#else
         D_8005B554->clut = Clut_Upload(D_80053A68, (s16)D_8005B548, (s16)D_8005B54A);
+#endif
         D_8005B54A++;
     }
     i = D_8005B540 + 1;
@@ -5354,6 +5369,13 @@ void Menu_ValidateBeforeShow(s32 a) {
     cur = *(s16*)(scr + 4);
     gActiveScreen = (MenuScreen*)scr;
     e = (u8*)(u32)(cur * 0x78 + *(s32*)(scr + 0x10));
+#ifdef PC_PORT
+    // a screen without a table of items: the original read the first one at address 8
+    // екран без таблиці пунктів: оригінал читав перший за адресою 8
+    if (*(s32*)(scr + 0x10) == 0) {
+        gActiveScreen->sel = 0;
+    } else
+#endif
     if (!(*(u16*)(e + 8) == 0xC || *(u16*)(e + 8) == 0xD || *(s16*)(e + 8) == 0x11) ||
         ((*(u32*)e & 0x40000000) && (D_800D70E0[1] >> 4) != 8) ||
         ((*(u32*)e & 0x2000000) && D_800D7428[MS->player].unk4 != 1) ||

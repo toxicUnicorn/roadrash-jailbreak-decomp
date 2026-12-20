@@ -42,9 +42,26 @@ function(rrj_shader stage glsl name)
 endfunction()
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/shaders)
 rrj_shader(vert ${CMAKE_CURRENT_SOURCE_DIR}/shaders/psx_vsh.glsl PsxVsh)
+# the effects over the scene are written once, for OpenGL and deko3d: PsyCross includes this file as a C++ string
+# ефекти над сценою написано один раз, для OpenGL і deko3d: PsyCross підключає цей файл як рядок C++
+function(rrj_effects file var)
+  set(path ${TP}/PsyCross/src/render/${file})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${path})
+  file(READ ${path} text)
+  string(REPLACE "R\"GLSL(" "" text "${text}")
+  string(REPLACE ")GLSL\"" "" text "${text}")
+  set(${var} "${text}" PARENT_SCOPE)
+endfunction()
+rrj_effects(effects_post.inc POST_GLSL)
+
 foreach(TEXFMT 0 4 8 16 32)
   configure_file(shaders/psx_fsh.glsl.in ${CMAKE_BINARY_DIR}/shaders/psx${TEXFMT}_fsh.glsl @ONLY)
   rrj_shader(frag ${CMAKE_BINARY_DIR}/shaders/psx${TEXFMT}_fsh.glsl Psx${TEXFMT}Fsh)
+endforeach()
+rrj_shader(vert ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post_vsh.glsl PostVsh)
+foreach(PASS 0 1 2 3)
+  configure_file(shaders/post_fsh.glsl.in ${CMAKE_BINARY_DIR}/shaders/post${PASS}_fsh.glsl @ONLY)
+  rrj_shader(frag ${CMAKE_BINARY_DIR}/shaders/post${PASS}_fsh.glsl Post${PASS}Fsh)
 endforeach()
 
 add_library(psycross STATIC ${PSYCROSS_SRCS} ${SHADER_SRCS})
@@ -68,6 +85,9 @@ add_executable(rrj_game ${PORT}/src/main_switch.c ${PORT}/src/exc_switch.c ${POR
   ${PORT}/src/input_pc.c)
 target_include_directories(rrj_game PRIVATE ${PORT}/include)
 target_compile_definitions(rrj_game PRIVATE _GNU_SOURCE)
+if(RRJ_BOT)
+  target_compile_definitions(rrj_game PRIVATE RRJ_BOT)
+endif()
 target_compile_options(rrj_game PRIVATE $<$<COMPILE_LANGUAGE:C>:-fno-omit-frame-pointer -Wall -Wno-unused-parameter>)
 # the exception handler must not touch the faulting code's SIMD registers, nor call memcpy for its byte loops
 # обробник винятків не має чіпати SIMD-регістри коду зі збоєм і кликати memcpy для своїх побайтових циклів

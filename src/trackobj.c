@@ -81,7 +81,11 @@ typedef struct {
 
 // Lighting colour of polygon vertex i for Gouraud primitives
 // Колір освітлення вершини i полігона для гуро-примітивів
+#ifdef PC_PORT
+#define POLY_VTX_COL(i) (sShadeCol[SPAD_LIT[ext[poly->v[i]]] & 31])
+#else
 #define POLY_VTX_COL(i) (SPAD_COL[SPAD_LIT[ext[poly->v[i]]] >> SPAD_SHADE_SHIFT])
+#endif
 #define POLY_UV0_CLUT ((poly->uv0 + clut) | SPAD_CLUT[poly->pal])
 // Depth of the vertex whose screen coordinates are at address sxy (a gVertSxy entry is 4 bytes, a gVertCam one is 16)
 // Глибина вершини, чиї екранні координати лежать за адресою sxy (запис gVertSxy має 4 байти, gVertCam — 16)
@@ -122,6 +126,159 @@ static inline void Obj_DrawShadow(void* obj, s32 k, s32 kind) {
         Obj_DrawShadowQuad(o, k, pos, up);
     }
 }
+
+#ifdef PC_PORT
+// The game darkens a whole model in the zones it marks under trees and in tunnels, and under trees it does so at random
+// (func_8003A9D8), so riders and cars flickered, and were dark or light regardless of the road under them. Here a model
+// takes its shade from the light baked into the road below it (Port_RoadLight), so it darkens where the shade is seen.
+// CLASSIC lighting in the settings keeps the game's way
+// Гра затемнює всю модель у позначених зонах під деревами й у тунелях, причому під деревами — навмання (func_8003A9D8),
+// тож гонщики й машини мерехтіли і були темними чи світлими незалежно від дороги під ними. Тут модель бере тінь зі
+// світла, записаного в дорогу під нею (Port_RoadLight), тому темнішає там, де тінь видно. Освітлення CLASSIC у
+// налаштуваннях лишає спосіб гри
+#define SHADE_FULL 0.5f // the road this much darker than in full light puts the model in full shade / дорога, темніша на стільки за повне світло, дає моделі повну тінь
+#define SHADE_FADE 0.4 // seconds from light to shade at most / секунд від світла до тіні, не швидше
+#define SHADE_FORGET 0.5 // an object not drawn for so long starts with its shade at once / об'єкт, якого стільки не малювали, починає одразу зі своєю тінню
+
+static u32 sShadeCol[32]; // SPAD_COL for the object being drawn / SPAD_COL для об'єкта, який малюємо
+
+// Shade of object o: 0 — light, 1 — full shade; mode — the game's own shadeMode
+// Тінь об'єкта o: 0 — світло, 1 — повна тінь; mode — shadeMode самої гри
+static float Shade_Get(TrackObj* o, s32 mode) {
+    static struct {
+        TrackObj* obj;
+        float shade;
+        float want;
+        double time;
+    } sObj[128];
+    const double now = PortClock_Seconds();
+    s32 slot = -1;
+    s32 oldest = 0;
+    s32 fresh;
+    s32 i;
+
+    if (!Port_SmoothLighting()) {
+        return mode != 0;
+    }
+    if (o->owner != NULL) { // a rider has the shade of the bike / гонщик має тінь мотоцикла
+        o = (TrackObj*)o->owner;
+    }
+    for (i = 0; i < 128; i++) {
+        if (sObj[i].obj == o) {
+            slot = i;
+            break;
+        }
+        if (sObj[i].time < sObj[oldest].time) {
+            oldest = i;
+        }
+    }
+    fresh = slot < 0 || now - sObj[slot].time > SHADE_FORGET;
+    if (slot < 0) {
+        slot = oldest;
+        sObj[slot].obj = o;
+    }
+    if (fresh || now - sObj[slot].time > 0.008) { // once a frame / раз на кадр
+        float light = Port_RoadLight(o->pos);
+        float step = (float)((now - sObj[slot].time) / SHADE_FADE);
+        float d;
+
+        if (light >= 0.0f) {
+            float s = (1.0f - light) / SHADE_FULL;
+
+            sObj[slot].want = s > 1.0f ? 1.0f : s;
+        } else if (fresh) {
+            sObj[slot].want = mode == 1; // no road below: a tunnel by the game's mark / дороги внизу немає: тунель за позначкою гри
+        } // otherwise as it was: off the road, in a jump / інакше як було: поза дорогою, у стрибку
+        d = sObj[slot].want - sObj[slot].shade;
+        if (fresh || (d <= step && d >= -step)) {
+            sObj[slot].shade = sObj[slot].want;
+        } else {
+            sObj[slot].shade += d > 0.0f ? step : -step;
+        }
+        sObj[slot].time = now;
+    }
+    return sObj[slot].shade;
+}
+
+// Fills sShadeCol for object o; a flat one has no lighting and no shade
+// Заповнює sShadeCol для об'єкта o; плаский не має ні освітлення, ні тіні
+static void Shade_Update(TrackObj* o, s32 mode, s32 flat) {
+    const s32 t = flat ? 0 : (s32)(Shade_Get(o, mode) * 256.0f);
+    s32 i;
+
+    for (i = 0; i < 32; i++) {
+        u32 a = SPAD_COL[i];
+        u32 b = SPAD_COL[i >> 1];
+        u32 rb = ((a & 0xFF00FF) * (256 - t) + (b & 0xFF00FF) * t) >> 8;
+        u32 g = ((a & 0xFF00) * (256 - t) + (b & 0xFF00) * t) >> 8;
+
+        sShadeCol[i] = (rb & 0xFF00FF) | (g & 0xFF00);
+    }
+}
+#endif
+
+#ifdef PC_PORT
+// Faces of the model being drawn, with their exact depth. The ordering table has one entry for a range of depths, and in
+// it the faces came in the order of the model: the near and the far side of a rider's neck changed places from frame to
+// frame, and the neck flickered. Here the faces of one entry are drawn from the farthest to the nearest
+// Грані моделі, яку малюємо, з точною глибиною. Таблиця впорядкування має один запис на діапазон глибин, і в ньому грані
+// йшли в порядку моделі: ближній і дальній боки шиї гонщика щокадру мінялися місцями, і шия мерехтіла. Тут грані одного
+// запису малюємо від найдальшої до найближчої
+static struct {
+    s32 key;
+    s32 z;
+    u32* prim;
+} sSort[1024];
+static s32 sSortNum;
+
+// Adds the collected faces to ot: the last one added to an entry is drawn first, so the nearest are added first
+// Додає зібрані грані в ot: останню додану до запису малюємо першою, тож першими додаємо найближчі
+static void ModelSort_Link(u32* ot) {
+    s32 gap;
+    s32 i;
+
+    for (gap = sSortNum / 2; gap > 0; gap /= 2) {
+        for (i = gap; i < sSortNum; i++) {
+            s32 key = sSort[i].key;
+            s32 z = sSort[i].z;
+            u32* prim = sSort[i].prim;
+            s32 j = i;
+
+            // equal depths keep the original order / однакові глибини зберігають початковий порядок
+            while (j >= gap && (sSort[j - gap].key > key || (sSort[j - gap].key == key && sSort[j - gap].prim > prim))) {
+                sSort[j] = sSort[j - gap];
+                j -= gap;
+            }
+            sSort[j].key = key;
+            sSort[j].z = z;
+            sSort[j].prim = prim;
+        }
+    }
+    for (i = 0; i < sSortNum; i++) {
+        sSort[i].prim[0] |= ot[sSort[i].z];
+        ot[sSort[i].z] = (u32)sSort[i].prim;
+    }
+    sSortNum = 0;
+}
+
+// Face p of len words for ordering table entry z / Грань p з len слів для запису z таблиці впорядкування
+#define MODEL_LINK(len)                                                      \
+    {                                                                        \
+        p[0] = len;                                                          \
+        sSort[sSortNum].key = key;                                           \
+        sSort[sSortNum].z = z;                                               \
+        sSort[sSortNum].prim = p;                                            \
+        if (++sSortNum == (s32)(sizeof(sSort) / sizeof(sSort[0]))) {         \
+            ModelSort_Link(ot);                                              \
+        }                                                                    \
+    }
+#else
+#define MODEL_LINK(len)     \
+    {                       \
+        p[0] = ot[z] | len; \
+        ot[z] = (u32)p;     \
+    }
+#endif
 
 // Draws the model of object o for player k: first the auxiliary parts by kind (def->unkE bits 3..6), then prepares
 // palettes in the scratchpad (texture set gModelVars[o->var]) and for each bone outputs the mesh polygons: textured
@@ -218,7 +375,12 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
     SPAD_SHADE_SHIFT = fl.shadeMode && !fl.flat;
     lit = !(gGameState->raceMode & 0x10) && ext != NULL && !fl.flat;
     i = (gSceneLight.shade + (kind == 3) * 8) >> SPAD_SHADE_SHIFT;
+#ifdef PC_PORT
+    Shade_Update(o, fl.shadeMode, fl.flat);
+    col = sShadeCol[(gSceneLight.shade + (kind == 3) * 8) & 31];
+#else
     col = SPAD_COL[i];
+#endif
     bone = o->bones;
     pts = gVertSxy;
     p = (u32*)gDisp->primNext;
@@ -236,6 +398,9 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
         for (poly = (MeshPoly*)(FLDP(mesh, u32*, 0x14) + 1); n != 0; n--, poly++) {
             u32 w;
             s32 z;
+#ifdef PC_PORT
+            s32 key;
+#endif
             u8 c0;
             u8 c1;
             u8 c2;
@@ -258,7 +423,15 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
             p3 = p2 >> 16;
             p2 = (p2 & 0xFFFF) * 4 + (u32)pts;
             p3 = p3 * 4 + (u32)pts;
+#ifdef PC_PORT
+            // the original counts the third vertex twice and leaves out the fourth: the middle of the face is elsewhere
+            // оригінал рахує третю вершину двічі й пропускає четверту: середина грані насправді не там
+            key = SXY_DEPTH(p0) + SXY_DEPTH(p1) + SXY_DEPTH(p2);
+            key = (w & 0x20000000) ? key + SXY_DEPTH(p3) : key + key / 3;
+            z = key >> (sh + 2);
+#else
             z = (SXY_DEPTH(p0) + SXY_DEPTH(p1) + SXY_DEPTH(p2) + SXY_DEPTH(p2)) >> (sh + 2);
+#endif
             z = Otz_FromZ(z);
             p0 = *(u32*)p0;
             p1 = *(u32*)p1;
@@ -280,8 +453,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                 }
                 p3 = *(u32*)p3;
                 if (!lit) {
-                    p[0] = ot[z] | 0x09000000;
-                    ot[z] = (u32)p;
+                    MODEL_LINK(0x09000000);
                     p[1] = col | 0x2C000000;
                     p[2] = p0;
                     PREC_COPY(&p[2], &pts[poly->v[0]]);
@@ -298,8 +470,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     ((u16*)p)[0x12] = w + clut;
                     p += 10;
                 } else {
-                    p[0] = ot[z] | 0x0C000000;
-                    ot[z] = (u32)p;
+                    MODEL_LINK(0x0C000000);
                     p[1] = POLY_VTX_COL(0) | 0x3C000000;
                     p[4] = POLY_VTX_COL(1);
                     p[7] = POLY_VTX_COL(3);
@@ -324,8 +495,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     continue;
                 }
                 if (!lit) {
-                    p[0] = ot[z] | 0x07000000;
-                    ot[z] = (u32)p;
+                    MODEL_LINK(0x07000000);
                     p[1] = col | 0x24000000;
                     p[2] = p0;
                     PREC_COPY(&p[2], &pts[poly->v[0]]);
@@ -338,8 +508,7 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
                     ((u16*)p)[0xE] = poly->uv2 + clut;
                     p += 8;
                 } else {
-                    p[0] = ot[z] | 0x09000000;
-                    ot[z] = (u32)p;
+                    MODEL_LINK(0x09000000);
                     p[1] = POLY_VTX_COL(0) | 0x34000000;
                     p[4] = POLY_VTX_COL(1);
                     p[7] = POLY_VTX_COL(2);
@@ -357,6 +526,9 @@ void TrackObj_Draw(TrackObj* o, s32 k) {
             }
         }
     }
+#ifdef PC_PORT
+    ModelSort_Link(ot);
+#endif
     gDisp->primNext = (u8*)p;
     if (fl.shadow) {
         Obj_DrawShadow(o, k, kind);

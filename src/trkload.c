@@ -1541,6 +1541,26 @@ Ent20List* func_80039DFC(Unk39DFC* o, void* b) {
 // Чи видно об'єкт o гравцям: шукає його файл траси (0 — немає), ставить на маршрут точку pt (func_8003A700), далі
 // перевіряє відстань до гравців (Player_IsNear). Невидимому гонщику, далекому від гравців уздовж траси (> 200), ставить
 // біт 5 в unk3A0
+#ifdef PC_PORT
+// Player_IsNear by the draw distance (Port_ObjRadius). Cops keep the original's distance: it decides who chases the player
+// Player_IsNear за дальністю промальовування (Port_ObjRadius). Копи лишаються з відстанню оригіналу: вона вирішує, хто
+// женеться за гравцем
+static s32 Obj_PortIsNear(RacerSub* o, s32 player, s32 add, s32 far) {
+    u32 kind = o->unk0 >> 5;
+    s32 r = Port_ObjRadius();
+
+    if (Player_IsNear(kind, &o->pt, player, add, far)) {
+        Port_PropSeen(o->unk0);
+        return 1;
+    }
+    if (r == 0 || kind >= 6 || (kind < 2 && (gRacerTbl[o->unk0 & 0x1F].unk43C->unk1 & 0xF) == 2)) {
+        return 0;
+    }
+    return Port_PlayerDist(&o->pt) < (far ? r + 30 : r);
+}
+#define Player_IsNear(kind, pt, player, add, far) Obj_PortIsNear(o, player, add, far)
+#endif
+
 s32 Obj_CheckVisible(RacerSub* o) {
     Ent20List* l;
     s32 vis = 0;
@@ -1637,6 +1657,10 @@ s32 Obj_CheckVisible(RacerSub* o) {
     }
     return vis;
 }
+
+#ifdef PC_PORT
+#undef Player_IsNear
+#endif
 
 Ent24* func_8003A37C(Ent104* l, s32 id) {
     Ent24* e;

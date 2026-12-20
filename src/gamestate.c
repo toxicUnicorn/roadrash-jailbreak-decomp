@@ -304,6 +304,25 @@ void func_80012FC8(Racer* r, s32 idx) {
     }
 }
 
+#ifdef PC_PORT
+// The draw distance (port's settings menu): objects are shown up to 120 units times the setting (Obj_IsTooFar), so they have
+// to exist a little farther. 0 — the original's distances are enough; a split screen keeps them too
+// Дальність промальовування (меню налаштувань порту): об'єкти видно до 120 одиниць, помножених на налаштування
+// (Obj_IsTooFar), тож існувати вони мають трохи далі. 0 — досить відстаней оригіналу; розділений екран теж лишається з ними
+int Port_ObjRadius(void) {
+    s32 r = 120 * Port_DrawDistance() / 100 + 30;
+
+    return gGameState->numPlayers == 1 && !(gGameState->raceMode & 0x10) && r > 200 ? r : 0;
+}
+
+int Port_PlayerDist(const void* pt) {
+    s32 dx = gPlayers[0].pos.x.i - ((const FixVec3*)pt)->x.i;
+    s32 dz = gPlayers[0].pos.z.i - ((const FixVec3*)pt)->z.i;
+
+    return Vec_ApproxLen(dx, 0, dz);
+}
+#endif
+
 // Whether player player is closer than the threshold to point pt (approximate distance without a square root)
 // Чи гравець player ближче за поріг до точки pt (наближена відстань без кореня)
 s32 Player_IsNear(u32 mode, FixVec3* pt, s32 player, s32 add, s32 far) {

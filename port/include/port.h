@@ -7,7 +7,7 @@
 #ifndef RRJ_PORT_H
 #define RRJ_PORT_H
 
-#define RRJ_VERSION "0.5.2-alpha"
+#define RRJ_VERSION "0.6-beta"
 
 // P32 marks a pointer that is 4 bytes wide, as on the PS1, also in a 64-bit port build (x64 Windows, Switch):
 // structures in PS1 RAM keep their layout. Clang's __ptr32 __uptr (-fms-extensions) zero-extends it on use, so
@@ -61,6 +61,14 @@
 // ---- timer_pc.c: clock, "interrupt" emulation at the game's wait points
 // ---- timer_pc.c: годинник, імітація «переривань» у точках очікування гри
 double PortClock_Seconds(void);
+unsigned short Port_PadBit(const char* name); // button of pad 1 by its RRJ_PAD name, 0 — none / кнопка пада 1 за назвою з RRJ_PAD, 0 — немає
+// The test bot (RRJ_AUTOPILOT, RRJ_REMOTE, RRJ_BENCH) is only in test builds, made with RRJ_BOT=1 (port/build.sh)
+// Бот для тестів (RRJ_AUTOPILOT, RRJ_REMOTE, RRJ_BENCH) є лише в тестових збірках, зроблених із RRJ_BOT=1 (port/build.sh)
+#ifdef RRJ_BOT
+unsigned short Port_RemoteButtons(void); // buttons held by RRJ_REMOTE (debug_pc.c) / кнопки, які тримає RRJ_REMOTE (debug_pc.c)
+#else
+#define Port_RemoteButtons() 0
+#endif
 void PortTimer_Start(int id, double hz, int (*fn)(void));
 void PortTimer_Stop(int id);
 int Port_VBlankPump(void); // 1 if the game's VSync handler was called / 1, якщо викликано обробник VSync гри
@@ -172,7 +180,13 @@ void Port_ControlsHint(char lines[4][40]); // the settings menu's hint, with the
 // стика, *pedal — курки (нижче центру газ, вище — гальмо); 0 — керування лишається цифровим (інша схема, немає
 // пада або повертає хрестовина)
 int Port_PadAnalog(int slot, int* steer, int* pedal);
+#ifdef RRJ_BOT
 int Port_Autopilot(void); // RRJ_AUTOPILOT set: the game's AI rides player 1's bike (tests) / задано RRJ_AUTOPILOT: мотоцикл гравця 1 веде ШІ гри (тести)
+int Port_AutopilotRival(int speed); // speed of a rival under RRJ_AUTOPILOT / швидкість суперника за RRJ_AUTOPILOT
+#else
+#define Port_Autopilot() 0
+#define Port_AutopilotRival(speed) (speed)
+#endif
 // boot.c: the port's bigger primitive buffer and its size in 60-byte blocks; NULL — use the game's own (Disp_Init)
 // boot.c: більший буфер примітивів порту і його розмір у 60-байтових блоках; NULL — брати власний буфер гри (Disp_Init)
 void* Port_PrimBuffer(unsigned* blocks);
@@ -192,11 +206,15 @@ void Port_MenuRequest(void);
 int Port_MenuOpen(void); // 1 while the settings menu runs / 1, поки працює меню налаштувань
 int Port_ShadowDistance(void); // how far shadows are drawn, % of the original (100 — CLASSIC) / як далеко малюємо тіні, % від оригіналу (100 — CLASSIC)
 int Port_DrawDistance(void); // the draw distance, % of the original (100 — CLASSIC) / дальність промальовування, % від оригінальної (100 — CLASSIC)
+int Port_SmoothLighting(void); // 1 — models are shaded as the road under them, 0 — by the game's own zones, as on the PS1 / 1 — моделі затінені так, як дорога під ними, 0 — за зонами самої гри, як на PS1
+float Port_RoadLight(const int* pos); // light of the road under a world point, 0..1, -1 — no road (ptx.c) / світло дороги під точкою світу, 0..1, -1 — дороги немає
+void Port_RoadReset(void); // a course is being set up: forget the light of the old one (ptx.c) / готується траса: забути світло попередньої
 int Port_WobbleFix(void); // video_pc.c: 1 — the WOBBLE FIX menu item is on / 1 — пункт меню WOBBLE FIX увімкнено
 void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
 void Port_DrawOverlay(int drawW, int drawH);
 // widescreen: the game's visibility tests and its HUD (PC_PORT blocks) / широкий екран: перевірки видимості гри та її HUD (блоки PC_PORT)
 int Port_WideX(int x);
+int Port_PanoExtra(void); // panorama columns to add on each side / скільки стовпців панорами додати з кожного боку
 void Port_HudBegin(int on);
 void Port_HudEnd(void);
 void Port_HudPrims(const void* begin, const void* end, int x0, int x1);
@@ -204,6 +222,7 @@ void Port_HudSpan(const void* begin, const void* end);
 void Port_HudStatic(const void* begin, const void* end, int x0, int x1);
 void Port_HudClear(void);
 int Port_HudScale(void);
+int Port_HudShown(void); // 0 — HUD OFF in the settings / 0 — у налаштуваннях HUD OFF
 
 // ---- spu_mix.c
 void SpuMix_Pause(int on);
@@ -223,6 +242,17 @@ const unsigned char* PsyX_DebugFont(void); // the TIM of the PsyQ debug font (Fn
 
 // ---- PC_PORT blocks of the game code / блоки PC_PORT у коді гри
 extern int gPortLoadScreenY; // src/views.c: VRAM y of the track-map loading screen, -1 — none / y у VRAM екрана завантаження з картою, -1 — немає
+
+// Draw distance: the game creates roadside objects, cars and riders only near the player; these follow the setting instead
+// Дальність промальовування: гра створює придорожні об'єкти, машини й гонщиків лише поблизу гравця; це йде за повзунком
+#define PORT_PROPS 32 // objects of pools 4 and 5 each (the number is 5 bits of their id) / об'єктів у пулах 4 і 5 (номер — 5 бітів їхнього id)
+#define PORT_POOL1C4 0x4A80 // offsets in Port_PropPool: pool 5 after 32 entries of pool 4, the slot table after both / зміщення в Port_PropPool: пул 5 після 32 записів пулу 4, таблиця місць після обох
+#define PORT_PROPSLOTS 0x8300
+void* Port_PropPool(void); // boot.c
+int Port_ObjRadius(void); // src/gamestate.c: how far from the player objects live, 0 — as in the original / як далеко від гравця живуть об'єкти, 0 — як в оригіналі
+int Port_PlayerDist(const void* pt); // src/gamestate.c: distance from player 1 to a FixVec3 point / відстань від гравця 1 до точки FixVec3
+void Port_PropSeen(unsigned id); // src/ovl_g: the object came as near as the original creates it / об'єкт наблизився на відстань, на якій його створює оригінал
+void Port_PropReset(void); // src/ovl_g: the pools are emptied / пули спорожнено
 
 // PsyQ DISPENV/DRAWENV fields that the port reads by byte offset (offsets as in the PsyCross structs)
 // Поля DISPENV/DRAWENV з PsyQ, які порт читає за зміщенням у байтах (зміщення — як у структурах PsyCross)

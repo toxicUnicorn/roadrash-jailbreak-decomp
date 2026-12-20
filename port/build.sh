@@ -5,6 +5,8 @@
 # Збирає порт (запускати у WSL): libgame.a (build_game.sh), PsyCross, виконуваний файл. RRJ_ARCH обирає ціль:
 # i686 (port/build-win32/rrj.exe + SDL2.dll), x86_64 (port/build-win64), aarch64 (Switch:
 # port/build-switch/rrj.nro). Без RRJ_ARCH збираємо всі цілі релізу: exe для Windows і NRO для Switch.
+# RRJ_BOT=1 makes a test build with the bot (RRJ_AUTOPILOT, RRJ_REMOTE, RRJ_BENCH) in a folder of its own, port/build-*-bot
+# RRJ_BOT=1 робить тестову збірку з ботом (RRJ_AUTOPILOT, RRJ_REMOTE, RRJ_BENCH) у власній теці port/build-*-bot
 set -e
 cd "$(dirname "$0")"
 . ./versions.env
@@ -20,6 +22,10 @@ case $RRJ_ARCH in
   aarch64) B=build-switch ;;
   *) echo "unknown RRJ_ARCH=$RRJ_ARCH"; exit 1 ;;
 esac
+if [ -n "$RRJ_BOT" ]; then
+  B=$B-bot
+  CMAKE_ARGS="$CMAKE_ARGS -DRRJ_BOT=1"
+fi
 bash ./build_game.sh
 if [ $RRJ_ARCH = aarch64 ]; then
   export DEVKITPRO

@@ -116,11 +116,17 @@ static void DumpVram(int sec) {
 
 // Takes the RRJ_SHOT screenshots when their time comes; called from VSync and Port_Idle (on the game thread)
 // Робить знімки RRJ_SHOT, коли настає їхній час; її викликають VSync і Port_Idle (у потоці гри)
+#ifdef RRJ_BOT
+static void Remote(void);
+#endif
 void Port_ShotCheck(void) {
     static const char* shots;
     static int next = -2;
     static double quitAt = -2;
 
+#ifdef RRJ_BOT
+    Remote();
+#endif
     // RRJ_QUIT=<s>: leaves the game at that second as the settings menu's Quit does (tests of the exit path)
     // RRJ_QUIT=<с>: виходить із гри в цю секунду так само, як пункт Quit меню налаштувань (перевірка виходу)
     if (quitAt == -2) quitAt = getenv("RRJ_QUIT") ? atof(getenv("RRJ_QUIT")) : -1;
@@ -167,6 +173,141 @@ static int StateLogOn(void) {
     if (on < 0) on = getenv("RRJ_STATELOG") != NULL;
     return on;
 }
+
+#ifdef RRJ_BOT
+// RRJ_REMOTE=<folder>: the game is played by a script. Each line the script appends to <folder>/cmd is "<button> <seconds>"
+// (a button name of RRJ_PAD) or "shot <file.bmp>"; presses queue up, 0.25 s apart. Four times a second the game writes its
+// state to <folder>/state: menu screen and item, race mode, course, rank, qualifications, the player's place and speed
+// RRJ_REMOTE=<тека>: грою керує сценарій. Кожен рядок, який сценарій дописує в <тека>/cmd, — це «<кнопка> <секунди>» (назва
+// кнопки з RRJ_PAD) або «shot <файл.bmp>»; натискання стають у чергу з проміжком 0,25 с. Чотири рази на секунду гра пише
+// свій стан у <тека>/state: екран і пункт меню, режим гонки, траса, звання, кваліфікації, місце й швидкість гравця
+#define PS1_U8(a) (*(unsigned char*)(uintptr_t)(a))
+#define PS1_S8(a) (*(signed char*)(uintptr_t)(a))
+#define PS1_S16(a) (*(short*)(uintptr_t)(a))
+#define PS1_S32(a) (*(int*)(uintptr_t)(a))
+static struct {
+    unsigned short bits;
+    float hold;
+} sKeys[64];
+static int sKeyHead, sKeyTail;
+static int sKeyBusy; // a press or the gap after it / натискання або пауза після нього
+
+unsigned short Port_RemoteButtons(void) {
+    static double until, gapEnd;
+    static unsigned short cur;
+    double now = PortClock_Seconds();
+
+    if (cur != 0 && now >= until) {
+        cur = 0;
+        gapEnd = now + 0.25;
+    }
+    if (cur == 0 && now >= gapEnd && sKeyTail != sKeyHead) {
+        cur = sKeys[sKeyTail % 64].bits;
+        until = now + sKeys[sKeyTail % 64].hold;
+        sKeyTail++;
+    }
+    sKeyBusy = cur != 0 || now < gapEnd;
+    return cur;
+}
+
+static void Remote(void) {
+    static const char* dir;
+    static int init;
+    static long pos;
+    static double next;
+    static int skip; // the rest of a line too long for a command / решта рядка, задовгого для команди
+    char path[PORT_PATH_MAX];
+    char line[300];
+    double now = PortClock_Seconds();
+    FILE* f;
+
+    if (!init) {
+        init = 1;
+        dir = getenv("RRJ_REMOTE");
+        if (dir != NULL && strlen(dir) + sizeof("/state") > sizeof(path)) {
+            fprintf(stderr, "RRJ_REMOTE: the path is too long\n");
+            dir = NULL;
+        }
+    }
+    if (dir == NULL || now < next) {
+        return;
+    }
+    next = now + 0.25;
+    snprintf(path, sizeof(path), "%s/cmd", dir);
+    f = fopen(path, "rb");
+    if (f != NULL) {
+        fseek(f, pos, SEEK_SET);
+        while (sKeyHead - sKeyTail < 64 && fgets(line, sizeof(line), f) != NULL) {
+            char name[260] = "";
+            char arg[260] = "";
+
+            if (strchr(line, '\n') == NULL) {
+                if (strlen(line) < sizeof(line) - 1) {
+                    break; // still being written / ще дописують
+                }
+                pos = ftell(f);
+                skip = 1;
+                continue;
+            }
+            if (skip) {
+                pos = ftell(f);
+                skip = 0;
+                continue;
+            }
+
+            sscanf(line, "%259s %259[^\r\n]", name, arg);
+            if (strcmp(name, "shot") == 0 && (sKeyHead != sKeyTail || sKeyBusy)) {
+                break; // after the presses before it / після натискань, що перед ним
+            }
+            pos = ftell(f);
+            if (strcmp(name, "shot") == 0) {
+                ScreenShot(arg);
+            } else if (Port_PadBit(name) != 0) {
+                sKeys[sKeyHead % 64].bits = Port_PadBit(name);
+                sKeys[sKeyHead % 64].hold = arg[0] ? (float)atof(arg) : 0.15f;
+                sKeyHead++;
+            }
+        }
+        fclose(f);
+    }
+    snprintf(path, sizeof(path), "%s/state", dir);
+    {
+        char out[400];
+        int n = 0;
+        unsigned char* gs = GAME_STATE;
+        int race = gs != NULL && gs[0] != 2 && gs[0] != 3; // 2 — menus, 3 — loading / 2 — меню, 3 — завантаження
+        unsigned r = race ? (unsigned)PS1_S32(0x8005B38C) : 0; // gPlayer1Racer
+
+        n += snprintf(out + n, sizeof(out) - n, "t=%.1f mode=%d rmode=%d keys=%d rank=%d qual=%d course=%d award=%d wins=%d,%d,%d losses=%d busted=%d wrecked=%d",
+                now, gs ? gs[0] : -1, gs ? gs[4] : -1, sKeyHead - sKeyTail, PS1_S8(0x800D80DC), PS1_U8(0x800D80E9),
+                PS1_S8(0x800D80E0), PS1_S8(0x800D80ED), PS1_S16(0x800D80F8), PS1_S16(0x800D80FA), PS1_S16(0x800D80FC),
+                PS1_S16(0x800D80FE), PS1_S16(0x800D8100), PS1_S16(0x800D8102));
+        if (r > 0x80000000u && r < 0x80200000u) {
+            unsigned info = (unsigned)PS1_S32(r + 0x43C);
+
+            n += snprintf(out + n, sizeof(out) - n, " left=%d speed=%d pos=%d,%d,%d", PS1_S32(r + 0x144) >> 16, PS1_S32(r + 0x1E0) >> 16,
+                    PS1_S32(r + 0xB8) >> 16, PS1_S32(r + 0xBC) >> 16, PS1_S32(r + 0xC0) >> 16);
+            if (info > 0x80000000u && info < 0x80200000u) {
+                n += snprintf(out + n, sizeof(out) - n, " place=%d fin=%d", PS1_U8(info + 0x27), PS1_S32(info + 0x28));
+            }
+        } else {
+            int screen = PS1_S16(0x8009C5D0); // gMenuState.screen
+            unsigned m = (unsigned)PS1_S32(0x8009C5C8); // gActiveScreen
+
+            n += snprintf(out + n, sizeof(out) - n, " screen=%d sel=%d", screen, (m & 0xFFE00000u) == 0x80000000u ? PS1_S16(m + 4) : -1);
+        }
+        // written in one go; a reader that meets an empty file reads it again (a whole line ends with a newline)
+        // пишемо одним махом; хто натрапив на порожній файл, читає ще раз (цілий рядок закінчується переведенням рядка)
+        n += snprintf(out + n, sizeof(out) - n, "\n");
+        f = fopen(path, "wb");
+        if (f == NULL) {
+            return;
+        }
+        fwrite(out, 1, (size_t)n, f);
+        fclose(f);
+    }
+}
+#endif
 
 // RRJ_STATELOG: logs every change of the game mode (gGameState->mode); checked at each VSync
 // RRJ_STATELOG: пише в журнал кожну зміну режиму гри (gGameState->mode); перевіряємо на кожному VSync

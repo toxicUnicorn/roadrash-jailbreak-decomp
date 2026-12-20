@@ -220,11 +220,16 @@ int Port_PadAnalog(int slot, int* steer, int* pedal) {
 
     if (Port_ControlsGet() != CONTROLS_MODERN) return 0;
     c = PsyX_Pad_GetController(slot);
-    // RRJ_PAD (tests): Cross and Square are the triggers pushed all the way, Left and Right the stick; while the
+    // RRJ_PAD, RRJ_REMOTE (tests): Cross and Square are the triggers pushed all the way, Left and Right the stick; while the
     // script holds none of them a real pad works as usual
-    // RRJ_PAD (перевірки): Cross і Square — до кінця натиснуті курки, Left і Right — стик; поки сценарій нічого з
+    // RRJ_PAD, RRJ_REMOTE (перевірки): Cross і Square — до кінця натиснуті курки, Left і Right — стик; поки сценарій нічого з
     // цього не тримає, справжній пад працює як звичайно
-    if (slot == 0 && SDL_getenv("RRJ_PAD") != NULL) {
+#ifdef RRJ_BOT
+    const int remote = SDL_getenv("RRJ_REMOTE") != NULL;
+#else
+    const int remote = 0;
+#endif
+    if (slot == 0 && (SDL_getenv("RRJ_PAD") != NULL || remote)) {
         unsigned short b = PsyX_ForcedButtons() & 0xC0A0;
         if (b != 0 || c == NULL) {
             *steer = b & 0x80 ? 0 : b & 0x20 ? 255 : 0x7F;
@@ -251,11 +256,21 @@ int Port_PadAnalog(int slot, int* steer, int* pedal) {
     return 1;
 }
 
+#ifdef RRJ_BOT
 int Port_Autopilot(void) {
     static int on = -1; // read once: it is asked every frame / читаємо раз: питають щокадру
-    if (on < 0) on = SDL_getenv("RRJ_AUTOPILOT") != NULL;
+    if (on < 0) on = SDL_getenv("RRJ_AUTOPILOT") == NULL ? 0 : SDL_max(1, atoi(SDL_getenv("RRJ_AUTOPILOT")));
     return on;
 }
+
+// RRJ_AUTOPILOT=<percent> (tests): the rivals ride at that part of their speed, so that the AI in player 1's place wins
+// RRJ_AUTOPILOT=<відсотки> (тести): суперники їдуть на стільки відсотків своєї швидкості, щоб ШІ на місці гравця 1 вигравав
+int Port_AutopilotRival(int speed) {
+    const int percent = Port_Autopilot();
+
+    return percent > 1 && percent < 100 ? speed / 100 * percent : speed;
+}
+#endif
 
 // Button names of player 1's pad, by position (SDL keeps A at the bottom on every pad)
 // Назви кнопок пада гравця 1 за положенням (SDL тримає A внизу на будь-якому паді)

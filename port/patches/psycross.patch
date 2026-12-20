@@ -1,5 +1,39 @@
+diff --git a/include/PsyX/PsyX_effects.h b/include/PsyX/PsyX_effects.h
+new file mode 100644
+index 0000000..bfee83a
+--- /dev/null
++++ b/include/PsyX/PsyX_effects.h
+@@ -0,0 +1,28 @@
++#ifndef PSYX_EFFECTS_H
++#define PSYX_EFFECTS_H
++
++// RRJ PC: the picture's extras, all 0 by default (the port's GRAPHICS menu sets them, port/src/video_pc.c)
++// RRJ PC: додаткові ефекти картинки, типово всі 0 (їх задає меню порту GRAPHICS, port/src/video_pc.c)
++typedef struct
++{
++	int fxaa;			// 0 off, 1 fast, 2 high quality
++	int softShadows;	// 0 hard .. 3 the softest
++	int bloom;			// 0..3, as the rest
++	int sharpen;
++	int vivid;
++	int vignette;
++	int scanlines;
++	int fixedRes;		// Switch: 1 keeps the chosen resolution even below 60 FPS (AdaptScene) / 1 — тримати вибрану роздільність, навіть коли менше 60 FPS
++} PsyXEffects;
++
++#if defined(_LANGUAGE_C_PLUS_PLUS)||defined(__cplusplus)||defined(c_plusplus)
++extern "C" {
++#endif
++
++extern PsyXEffects g_fx;
++
++#if defined(_LANGUAGE_C_PLUS_PLUS)||defined(__cplusplus)||defined(c_plusplus)
++}
++#endif
++
++#endif
 diff --git a/include/PsyX/PsyX_render.h b/include/PsyX/PsyX_render.h
-index 2908050..a06fde9 100644
+index 2908050..f12e7c3 100644
 --- a/include/PsyX/PsyX_render.h
 +++ b/include/PsyX/PsyX_render.h
 @@ -6,7 +6,10 @@
@@ -14,7 +48,15 @@ index 2908050..a06fde9 100644
  #   define RENDERER_OGL
  #   define USE_GLAD
  #elif defined(__RPI__)
-@@ -101,7 +104,7 @@
+@@ -74,6 +77,7 @@
+ #   define TEXTURE_FORMAT GL_UNSIGNED_SHORT_5_5_5_1
+ #endif
+ 
++#include "PsyX/PsyX_effects.h"
+ #include "psx/types.h"
+ 
+ #include "common/pgxp_defs.h"
+@@ -101,7 +105,7 @@
  
  #if defined(RENDERER_OGL)
  #	define VRAM_FORMAT            GL_RG
@@ -23,7 +65,7 @@ index 2908050..a06fde9 100644
  #elif defined(RENDERER_OGLES)
  #	define VRAM_FORMAT            GL_LUMINANCE_ALPHA
  #	define VRAM_INTERNAL_FORMAT   GL_LUMINANCE_ALPHA
-@@ -125,7 +128,10 @@ typedef struct
+@@ -125,13 +129,15 @@ typedef struct
  	float		x, y, page, clut;
  	float		z, scr_h, ofsX, ofsY;
  #else
@@ -32,10 +74,25 @@ index 2908050..a06fde9 100644
 +	// and depth, w = 0 means 1 (2D, or the fix is off)
 +	float		x, y, page, clut;
 +	float		w;
++	float		depth;	// from the drawing order, see g_drawOrder
  #endif
  
  	u_char		u, v, bright, dither;
-@@ -163,7 +169,7 @@ typedef enum
+ 	u_char		r, g, b, a;
+-
+-	char		tcx, tcy, _p0, _p1;
+ } GrVertex;
+ #pragma pack(pop)
+ 
+@@ -141,7 +147,6 @@ typedef enum
+ 	a_zw,
+ 	a_texcoord,
+ 	a_color,
+-	a_extra,
+ } ShaderAttrib;
+ 
+ typedef enum
+@@ -163,7 +168,7 @@ typedef enum
  } TexFormat;
  
  
@@ -44,7 +101,7 @@ index 2908050..a06fde9 100644
  typedef uint TextureID;
  typedef uint ShaderID;
  #else
-@@ -189,6 +195,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
+@@ -189,6 +194,8 @@ extern void			GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int
  
  extern void			GR_StoreFrameBuffer(int x, int y, int w, int h);
  extern void			GR_ShowVRAM24(int x, int y, int w, int h);
@@ -53,7 +110,7 @@ index 2908050..a06fde9 100644
  extern void			GR_UpdateVRAM();
  extern void			GR_ReadFramebufferDataToVRAM();
  
-@@ -209,6 +217,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
+@@ -209,6 +216,7 @@ extern void			GR_SetupClipMode(const RECT16* clipRect, int enable);
  extern void			GR_SetViewPort(int x, int y, int width, int height);
  extern void			GR_SetTexture(TextureID texture, TexFormat texFormat);
  extern void			GR_SetOverrideTextureSize(int width, int height);
@@ -61,6 +118,25 @@ index 2908050..a06fde9 100644
  extern void			GR_SetWireframe(int enable);
  
  extern void			GR_DestroyTexture(TextureID texture);
+@@ -217,6 +225,18 @@ extern void			GR_ClearVRAM(int x, int y, int w, int h, unsigned char r, unsigned
+ extern void			GR_UpdateVertexBuffer(const GrVertex* vertices, int count);
+ extern void			GR_DrawTriangles(int start_vertex, int triangles);
+ 
++// RRJ PC: the effects (PsyX_effects.h)
++// How many primitives the scene has so far. The PS1 draws back to front, every pixel several times over. Each primitive
++// gets a depth from its place in that order, so the opaque ones can be drawn front to back: what they cover is rejected
++// before its shader runs, and the picture is the same. 0 when the depth buffer is cleared
++// Скільки примітивів уже має сцена. PS1 малює ззаду наперед, кожен піксель по кілька разів. Кожен примітив дістає
++// глибину за місцем у цій черзі, тож непрозорі можна малювати спереду назад: закрите ними відкидається до роботи
++// шейдера, а картинка та сама. 0, коли буфер глибини очищено
++extern int			g_drawOrder;
++#define DRAW_ORDER_MAX	(1 << 20)
++
++extern void			GR_DrawSoftShadow(int start_vertex, int triangles, int softness, float size);
++
+ extern void			GR_PushDebugLabel(const char* label);
+ extern void			GR_PopDebugLabel();
+ 
 diff --git a/include/psx/inline_c.h b/include/psx/inline_c.h
 index 2fe0c0b..73a862c 100644
 --- a/include/psx/inline_c.h
@@ -224,7 +300,7 @@ index 4096149..760cab2 100644
  
  #define	NBBY	8
 diff --git a/src/PsyX_main.cpp b/src/PsyX_main.cpp
-index 4bf765e..4013652 100644
+index 4bf765e..0fc2d40 100644
 --- a/src/PsyX_main.cpp
 +++ b/src/PsyX_main.cpp
 @@ -1,3 +1,7 @@
@@ -473,7 +549,7 @@ index 4bf765e..4013652 100644
  // The GPU can't draw to a 24 bit display, so there is no scene: the picture comes from VRAM alone
  void PsyX_ShowScreen24(int x, int y, int w, int h)
  {
-@@ -877,6 +961,8 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
+@@ -877,19 +961,49 @@ void PsyX_ShowScreen24(int x, int y, int w, int h)
  }
  
  #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
@@ -481,16 +557,31 @@ index 4bf765e..4013652 100644
 +
  void PsyX_TakeScreenshot()
  {
- 	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
-@@ -885,11 +971,28 @@ void PsyX_TakeScreenshot()
- 	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
+-	u_char* pixels = (u_char*)malloc(g_windowWidth * g_windowHeight * 4);
++	// RRJ PC: the window as it is shown, with the effects, not the scene behind it
++	int w = g_windowWidth, h = g_windowHeight;
++#if defined(RENDERER_OGL)
++	SDL_GL_GetDrawableSize(g_window, &w, &h);
++#endif
++	u_char* pixels = (u_char*)malloc(w * h * 4);
+ 	
+ #if defined(RENDERER_OGL)
+-	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
++	GLint readFbo = 0;
++	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++	glReadBuffer(GL_FRONT);
++	glReadPixels(0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, pixels);
++	glReadBuffer(GL_BACK);
++	glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
  #elif defined(RENDERER_OGLES)
  	glReadPixels(0, 0, g_windowWidth, g_windowHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels);	// FIXME: is that correct format?
 +#else
-+	memset(pixels, 0, g_windowWidth * g_windowHeight * 4);	// RRJ PC: not read back with deko3d / не читаємо назад з deko3d
++	memset(pixels, 0, w * h * 4);	// RRJ PC: not read back with deko3d / не читаємо назад з deko3d
  #endif
  
- 	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
+-	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, g_windowWidth, g_windowHeight, 8 * 4, g_windowWidth * 4, 0, 0, 0, 0);
++	SDL_Surface* surface = SDL_CreateRGBSurfaceFrom(pixels, w, h, 8 * 4, w * 4, 0, 0, 0, 0);
  
 -	SDL_SaveBMP(surface, "SCREENSHOT.BMP");
 +	// RRJ PC: into Documents\My Games\Road Rash Jailbreak\Screenshots, one file per shot
@@ -512,15 +603,19 @@ index 4bf765e..4013652 100644
  	SDL_FreeSurface(surface);
  
  	free(pixels);
-@@ -953,6 +1056,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
- 			g_cfg_bilinearFiltering ^= 1;
- 			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
+@@ -949,10 +1063,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+ 			PsyX_TakeScreenshot();
  			break;
+ #endif
+-		case SDL_SCANCODE_F3:
+-			g_cfg_bilinearFiltering ^= 1;
+-			eprintwarn("filtering mode: %d\n", g_cfg_bilinearFiltering);
+-			break;
 +#if 0 // RRJ PC: F4-F6 debug toggles are off in the game (F4 would move the keyboard to pad 2)
  		case SDL_SCANCODE_F4:
  
  			g_activeKeyboardControllers++;
-@@ -969,6 +1073,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
+@@ -969,6 +1080,7 @@ void PsyX_Sys_DoDebugKeys(int nKey, char down)
  		case SDL_SCANCODE_F6:
  			g_cfg_pgxpZBuffer ^= 1;
  			break;
@@ -528,7 +623,7 @@ index 4bf765e..4013652 100644
  		}
  	}
  }
-@@ -1031,6 +1136,9 @@ void PsyX_WaitForTimestep(int count)
+@@ -1031,6 +1143,9 @@ void PsyX_WaitForTimestep(int count)
  			emscripten_sleep(0);
  #endif
  			vbl = PsyX_Sys_GetVBlankCount();
@@ -538,7 +633,7 @@ index 4bf765e..4013652 100644
  		}
  		while (vbl - swapLastVbl < count);
  
-@@ -1045,8 +1153,9 @@ void PsyX_Exit()
+@@ -1045,8 +1160,9 @@ void PsyX_Exit()
  
  void PsyX_Shutdown()
  {
@@ -549,7 +644,7 @@ index 4bf765e..4013652 100644
  
  	PsyX_CDStream_Stop();
  
-@@ -1061,10 +1170,15 @@ void PsyX_Shutdown()
+@@ -1061,10 +1177,15 @@ void PsyX_Shutdown()
  		SDL_DestroyMutex(g_intrMutex);
  	}
  
@@ -567,10 +662,33 @@ index 4bf765e..4013652 100644
  
  	SDL_Quit();
 diff --git a/src/gpu/PsyX_GPU.cpp b/src/gpu/PsyX_GPU.cpp
-index 0081875..2070da6 100644
+index 0081875..65c5cc2 100644
 --- a/src/gpu/PsyX_GPU.cpp
 +++ b/src/gpu/PsyX_GPU.cpp
-@@ -86,9 +86,19 @@ void DrawEnvDimensions(T& width, T& height)
+@@ -32,6 +32,13 @@ int overrideTextureHeight = 0;
+ int g_GPUDisabledState = 0;
+ int g_DrawPrimMode = 0;
+ 
++PsyXEffects g_fx;	// RRJ PC: the port's GRAPHICS menu
++int g_drawOrder = 0;
++
++// RRJ PC: GP0 E6, the mask setting. The game sets it (3: set and test the mask bit) only around the quads of a shadow,
++// so that where they overlap the road is darkened once
++static int s_maskSetting = 0;
++
+ struct GPUDrawSplit
+ {
+ 	DRAWENV			drawenv;
+@@ -44,6 +51,8 @@ struct GPUDrawSplit
+ 
+ 	int				drawPrimMode;
+ 
++	bool			softShadow;	// RRJ PC: quads of a shadow, drawn with soft edges
++
+ 	u_short			startVertex;
+ 	u_short			numVerts;
+ 
+@@ -86,9 +95,19 @@ void DrawEnvDimensions(T& width, T& height)
  	}
  }
  
@@ -591,7 +709,7 @@ index 0081875..2070da6 100644
  	{
  		// also make offset in draw dimensions range to prevent flicker
  		const int x = activeDispEnv.disp.x;
-@@ -214,6 +224,33 @@ inline void ApplyVertexPGXP(GrVertex* v, VERTTYPE* p, float ofsX, float ofsY, us
+@@ -214,6 +233,33 @@ inline void ApplyVertexPGXP(GrVertex* v, VERTTYPE* p, float ofsX, float ofsY, us
  #endif
  }
  
@@ -625,7 +743,7 @@ index 0081875..2070da6 100644
  void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2, ushort gteidx)
  {
  	assert(p0);
-@@ -237,6 +274,10 @@ void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE*
+@@ -237,6 +283,10 @@ void MakeVertexTriangle(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE*
  	ApplyVertexPGXP(&vertex[0], p0, ofsX, ofsY, gteidx, -2);
  	ApplyVertexPGXP(&vertex[1], p1, ofsX, ofsY, gteidx, -1);
  	ApplyVertexPGXP(&vertex[2], p2, ofsX, ofsY, gteidx, 0);
@@ -636,7 +754,7 @@ index 0081875..2070da6 100644
  
  	ScreenCoordsToEmulator(vertex, 3);
  }
-@@ -269,6 +310,10 @@ void MakeVertexQuad(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2,
+@@ -269,6 +319,10 @@ void MakeVertexQuad(GrVertex* vertex, VERTTYPE* p0, VERTTYPE* p1, VERTTYPE* p2,
  	ApplyVertexPGXP(&vertex[1], p1, ofsX, ofsY, gteidx, -2);
  	ApplyVertexPGXP(&vertex[2], p2, ofsX, ofsY, gteidx, -1);
  	ApplyVertexPGXP(&vertex[3], p3, ofsX, ofsY, gteidx, 0);
@@ -647,7 +765,88 @@ index 0081875..2070da6 100644
  
  	ScreenCoordsToEmulator(vertex, 4);
  }
-@@ -701,6 +746,8 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -337,21 +391,6 @@ void MakeTexcoordQuad(GrVertex* vertex, unsigned char* uv0, unsigned char* uv1,
+ 	vertex[3].dither = dither;
+ 	vertex[3].page = page;
+ 	vertex[3].clut = clut;
+-	/*
+-	if (g_cfg_bilinearFiltering)
+-	{
+-		vertex[0].tcx = -1;
+-		vertex[0].tcy = -1;
+-
+-		vertex[1].tcx = -1;
+-		vertex[1].tcy = -1;
+-
+-		vertex[2].tcx = -1;
+-		vertex[2].tcy = -1;
+-
+-		vertex[3].tcx = -1;
+-		vertex[3].tcy = -1;
+-	}*/
+ }
+ 
+ void MakeTexcoordTriangle(GrVertex* vertex, unsigned char* uv0, unsigned char* uv1, unsigned char* uv2, short page, short clut, unsigned char dither)
+@@ -382,21 +421,6 @@ void MakeTexcoordTriangle(GrVertex* vertex, unsigned char* uv0, unsigned char* u
+ 	vertex[2].dither = dither;
+ 	vertex[2].page = page;
+ 	vertex[2].clut = clut;
+-	/*
+-	if (g_cfg_bilinearFiltering)
+-	{
+-		vertex[0].tcx = -1;
+-		vertex[0].tcy = -1;
+-
+-		vertex[1].tcx = -1;
+-		vertex[1].tcy = -1;
+-
+-		vertex[2].tcx = -1;
+-		vertex[2].tcy = -1;
+-
+-		vertex[3].tcx = -1;
+-		vertex[3].tcy = -1;
+-	}*/
+ }
+ 
+ void MakeTexcoordRect(GrVertex* vertex, unsigned char* uv, short page, short clut, short w, short h)
+@@ -437,21 +461,6 @@ void MakeTexcoordRect(GrVertex* vertex, unsigned char* uv, short page, short clu
+ 	vertex[3].dither = dither;
+ 	vertex[3].page = page;
+ 	vertex[3].clut = clut;
+-
+-	if (g_cfg_bilinearFiltering)
+-	{
+-		vertex[0].tcx = -1;
+-		vertex[0].tcy = -1;
+-
+-		vertex[1].tcx = -1;
+-		vertex[1].tcy = -1;
+-
+-		vertex[2].tcx = -1;
+-		vertex[2].tcy = -1;
+-
+-		vertex[3].tcx = -1;
+-		vertex[3].tcy = -1;
+-	}
+ }
+ 
+ void MakeTexcoordLineZero(GrVertex* vertex, unsigned char dither)
+@@ -674,7 +683,7 @@ void TriangulateQuad()
+ 
+ //------------------------------------------------------------------------------------------------------------------------
+ 
+-static void AddSplit(bool semiTrans, bool textured)
++static void AddSplit(bool semiTrans, bool textured, bool softShadow = false)
+ {
+ 	int tpage = activeDrawEnv.tpage;
+ 	GPUDrawSplit& curSplit = g_splits[g_splitIndex];
+@@ -696,11 +705,14 @@ static void AddSplit(bool semiTrans, bool textured)
+ 		curSplit.texFormat == texFormat &&
+ 		curSplit.textureId == textureId &&
+ 		curSplit.drawPrimMode == g_DrawPrimMode &&
++		curSplit.softShadow == softShadow &&
+ 		curSplit.drawenv.clip.x == activeDrawEnv.clip.x &&
+ 		curSplit.drawenv.clip.y == activeDrawEnv.clip.y &&
  		curSplit.drawenv.clip.w == activeDrawEnv.clip.w &&
  		curSplit.drawenv.clip.h == activeDrawEnv.clip.h &&
  		curSplit.drawenv.dfe == activeDrawEnv.dfe &&
@@ -656,7 +855,13 @@ index 0081875..2070da6 100644
  		curSplit.debugText == currentSplitDebugText)
  	{
  		return;
-@@ -724,8 +771,12 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -719,13 +731,18 @@ static void AddSplit(bool semiTrans, bool textured)
+ 	split.texFormat = texFormat;
+ 	split.textureId = textureId;
+ 	split.drawPrimMode = g_DrawPrimMode;
++	split.softShadow = softShadow;
+ 	split.drawenv = activeDrawEnv;
+ 	split.dispenv = activeDispEnv;
  	split.debugText = currentSplitDebugText;
  	split.isMove = false;
  
@@ -671,7 +876,7 @@ index 0081875..2070da6 100644
  
  	split.startVertex = g_vertexIndex;
  	split.numVerts = 0;
-@@ -734,6 +785,16 @@ static void AddSplit(bool semiTrans, bool textured)
+@@ -734,6 +751,16 @@ static void AddSplit(bool semiTrans, bool textured)
  // A copy of what is drawn so far. Returns false if the source is not on the screen being drawn
  static bool AddMoveSplit(const RECT16& rect, int x, int y)
  {
@@ -688,7 +893,21 @@ index 0081875..2070da6 100644
  	const RECT16& screen = activeDispEnv.disp;
  
  	if (!activeDrawEnv.dfe ||
-@@ -780,10 +841,22 @@ void DrawSplit(const GPUDrawSplit& split)
+@@ -756,6 +783,7 @@ static bool AddMoveSplit(const RECT16& rect, int x, int y)
+ 	split.startVertex = g_vertexIndex;
+ 	split.numVerts = 0;
+ 	split.isMove = true;
++	split.softShadow = false;
+ 	split.moveRect = rect;
+ 	split.moveX = x;
+ 	split.moveY = y;
+@@ -776,18 +804,45 @@ void DrawSplit(const GPUDrawSplit& split)
+ 
+ 	GR_SetStencilMode(split.drawPrimMode);	// draw with mask 0x16
+ 
++	const bool drawOnScreen = split.drawenv.dfe || ClipOnScreen(split.drawenv.clip, split.dispenv);
++
+ 	GR_SetTexture(split.textureId, split.texFormat);
  
  	if (split.texFormat == TF_32_BIT_RGBA)
  		GR_SetOverrideTextureSize(split.drawenv.tw.w, split.drawenv.tw.h);
@@ -696,7 +915,6 @@ index 0081875..2070da6 100644
 +		GR_SetTextureWindow(split.drawenv.tw.w * 8, split.drawenv.tw.h * 8, split.drawenv.tw.x * 8, split.drawenv.tw.y * 8);
  
 -	const bool drawOnScreen = split.drawenv.dfe;
-+	const bool drawOnScreen = split.drawenv.dfe || ClipOnScreen(split.drawenv.clip, split.dispenv);
  	GR_SetupClipMode(&split.drawenv.clip, drawOnScreen);
  	GR_SetOffscreenState(&split.drawenv.clip, !drawOnScreen);
 +	static int offLog = -1; // RRJ PC: debug log, the environment is read once
@@ -712,7 +930,57 @@ index 0081875..2070da6 100644
  
  	GR_SetBlendMode(split.blendMode);
  
-@@ -817,9 +890,9 @@ void DrawAllSplits()
+-	GR_DrawTriangles(split.startVertex, split.numVerts / 3);
++	if (split.softShadow && drawOnScreen && split.numVerts > 0)
++	{
++		const GrVertex* v = &g_vertexBuffer[split.startVertex];
++		float x0 = v->x, x1 = v->x, y0 = v->y, y1 = v->y;
++		for (int i = 1; i < split.numVerts; i++)
++		{
++			if (v[i].x < x0) x0 = v[i].x;
++			if (v[i].x > x1) x1 = v[i].x;
++			if (v[i].y < y0) y0 = v[i].y;
++			if (v[i].y > y1) y1 = v[i].y;
++		}
++		GR_DrawSoftShadow(split.startVertex, split.numVerts / 3, g_fx.softShadows, x1 - x0 > y1 - y0 ? x1 - x0 : y1 - y0);
++	}
++	else
++		GR_DrawTriangles(split.startVertex, split.numVerts / 3);
+ 
+ 	if (split.debugText)
+ 		GR_PopDebugLabel();
+@@ -795,6 +850,30 @@ void DrawSplit(const GPUDrawSplit& split)
+ 
+ extern int g_dbg_polygonSelected;
+ 
++static bool Reorderable(const GPUDrawSplit& split)
++{
++#if USE_PGXP
++	return false;
++#else
++	static int off = -1;	// for comparing pictures and times
++	if (off < 0)
++		off = getenv("RRJ_NOFTB") != NULL;
++	return !off && !split.isMove && !split.drawPrimMode && split.numVerts > 0 &&
++		(split.drawenv.dfe || ClipOnScreen(split.drawenv.clip, split.dispenv));
++#endif
++}
++
++static void ReverseTriangles(GrVertex* v, int count)
++{
++	for (int a = 0, b = count / 3 * 3 - 3; a < b; a += 3, b -= 3)
++	{
++		GrVertex t[3];
++		memcpy(t, v + a, sizeof(t));
++		memcpy(v + a, v + b, sizeof(t));
++		memcpy(v + b, t, sizeof(t));
++	}
++}
++
+ //
+ // Draws all polygons after AggregatePTAG
+ //
+@@ -817,9 +896,9 @@ void DrawAllSplits()
  			eprintf("U: %.2f V: %.2f\n", (float)vert->u, (float)vert->v);
  			eprintf("TP: %d CLT: %d\n", (int)vert->page, (int)vert->clut);
  #else
@@ -724,7 +992,41 @@ index 0081875..2070da6 100644
  #endif
  			
  			eprintf("==========================================\n");
-@@ -838,9 +911,81 @@ void DrawAllSplits()
+@@ -829,18 +908,126 @@ void DrawAllSplits()
+ 	}
+ #endif // _DEBUG
+ 
++	// RRJ PC: runs of splits drawn on the screen, with nothing between them that reads the picture or marks the stencil,
++	// go in two passes: the opaque ones front to back, then the semi-transparent ones in their own order, tested against
++	// that depth (g_drawOrder). The rest is drawn one by one
++	for (int i = 1; i <= g_splitIndex; i++)
++		if (Reorderable(g_splits[i]) && g_splits[i].blendMode == BM_NONE)
++			ReverseTriangles(&g_vertexBuffer[g_splits[i].startVertex], g_splits[i].numVerts);
++
+ 	// next code ideally should be called before EndScene
+ 	GR_UpdateVertexBuffer(g_vertexBuffer, g_vertexIndex);
+ 
+-	for (int i = 1; i <= g_splitIndex; i++)
+-		DrawSplit(g_splits[i]);
++	for (int i = 1; i <= g_splitIndex; )
++	{
++		int end = i;
++		while (end <= g_splitIndex && Reorderable(g_splits[end]))
++			end++;
++		if (end == i)
++		{
++			DrawSplit(g_splits[i++]);
++			continue;
++		}
++		for (int j = end - 1; j >= i; j--)
++			if (g_splits[j].blendMode == BM_NONE)
++				DrawSplit(g_splits[j]);
++		for (int j = i; j < end; j++)
++			if (g_splits[j].blendMode != BM_NONE)
++				DrawSplit(g_splits[j]);
++		i = end;
++	}
+ 
  	ClearSplits();
  }
  
@@ -766,6 +1068,17 @@ index 0081875..2070da6 100644
 +	}
 +}
 +
++static void SetDrawOrder(GrVertex* v, int count)
++{
++#if !USE_PGXP
++	if (g_drawOrder < DRAW_ORDER_MAX)
++		g_drawOrder++;
++	const float depth = 1.0f - g_drawOrder * (2.0f / DRAW_ORDER_MAX);	// 1 (far) .. -1
++	for (int i = 0; i < count; i++)
++		v[i].depth = depth;
++#endif
++}
++
 +// words left in the packet being parsed (from the current primitive on), -1 outside ParsePrimitivesLinkedList
 +static int s_packetRemain = -1;
 +
@@ -786,6 +1099,8 @@ index 0081875..2070da6 100644
 +		s_packetRemain = (int)(end - w);
 +		const int firstVertex = g_vertexIndex;
 +		const int primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(w - P_LEN));
++		if (g_vertexIndex > firstVertex)
++			SetDrawOrder(&g_vertexBuffer[firstVertex], g_vertexIndex - firstVertex);
 +		int anchorX;
 +		float scale;
 +		if (g_vertexIndex > firstVertex &&
@@ -806,7 +1121,7 @@ index 0081875..2070da6 100644
  void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  {
  	if (!p)
-@@ -856,7 +1001,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -856,7 +1043,7 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  		// force PGXP off
  		polyTag->pgxp_index = 0xFFFF;
  #endif
@@ -815,7 +1130,7 @@ index 0081875..2070da6 100644
  
  		GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
  		lastSplit.numVerts = g_vertexIndex - lastSplit.startVertex;
-@@ -864,29 +1009,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
+@@ -864,29 +1051,18 @@ void ParsePrimitivesLinkedList(u_long* p, int singlePrimitive)
  	else
  	{
  		// walk OT_TAG linked list
@@ -829,8 +1144,9 @@ index 0081875..2070da6 100644
  				if (tagLength > 32)
  				{
 -					eprinterr("got invalid tag length %d, code %d\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code);
--				}
--
++					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
+ 				}
+ 
 -				uintptr_t currentPacket = basePacket;
 -				const uintptr_t endPacket = basePacket + (tagLength + P_LEN) * sizeof(u_int);
 -				int primLength = 0;
@@ -838,9 +1154,8 @@ index 0081875..2070da6 100644
 -				{
 -					primLength = ParsePrimitive(reinterpret_cast<P_TAG*>(currentPacket));
 -					currentPacket += (primLength + P_LEN) * sizeof(u_int);
-+					eprinterr("got invalid tag length %d, code %d at %08X (prev %08X, ot %08X)\n", tagLength, reinterpret_cast<P_TAG*>(basePacket)->code, (unsigned)basePacket, (unsigned)s_prevPacket, (unsigned)(uintptr_t)p);
- 				}
- 
+-				}
+-
 -				if (currentPacket != endPacket)
 -				{
 -					eprinterr("did not output valid primitive or ptag length is not valid (diff=%d)\n", endPacket-currentPacket);
@@ -849,7 +1164,7 @@ index 0081875..2070da6 100644
  			}
  
  			GPUDrawSplit& lastSplit = g_splits[g_splitIndex];
-@@ -948,84 +1082,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
+@@ -948,64 +1124,31 @@ static int ProcessFlatLines(P_TAG* polyTag)
  #endif
  		return 3;
  	}
@@ -927,6 +1242,18 @@ index 0081875..2070da6 100644
  		{
 -			VERTTYPE* p0 = &poly->x0;
 -			VERTTYPE* p1 = &poly->x1;
++			VERTTYPE* p0 = &poly->x0 + i * 2;
++			VERTTYPE* p1 = &poly->x0 + (i + 1) * 2;
+ 			unsigned char* c0 = &poly->r0;
+ 			unsigned char* c1 = c0;
+ 
+@@ -1023,47 +1166,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
+ #endif
+ 		}
+ 
+-		{
+-			VERTTYPE* p0 = &poly->x1;
+-			VERTTYPE* p1 = &poly->x2;
 -			unsigned char* c0 = &poly->r0;
 -			unsigned char* c1 = c0;
 -
@@ -944,18 +1271,6 @@ index 0081875..2070da6 100644
 -#endif
 -		}
 -
--		{
--			VERTTYPE* p0 = &poly->x1;
--			VERTTYPE* p1 = &poly->x2;
-+			VERTTYPE* p0 = &poly->x0 + i * 2;
-+			VERTTYPE* p1 = &poly->x0 + (i + 1) * 2;
- 			unsigned char* c0 = &poly->r0;
- 			unsigned char* c1 = c0;
- 
-@@ -1043,27 +1124,7 @@ static int ProcessFlatLines(P_TAG* polyTag)
- #endif
- 		}
- 
 -		{
 -			VERTTYPE* p0 = &poly->x2;
 -			VERTTYPE* p1 = &poly->x3;
@@ -981,7 +1296,16 @@ index 0081875..2070da6 100644
  	}
  	}
  	return 0;
-@@ -1330,7 +1391,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
+@@ -1182,7 +1285,7 @@ static int ProcessFlatPoly(P_TAG* polyTag)
+ 	{
+ 		POLY_F4* poly = (POLY_F4*)polyTag;
+ 
+-		AddSplit(semiTrans, false);
++		AddSplit(semiTrans, false, g_fx.softShadows && s_maskSetting == 3 && semiTrans);
+ 
+ 		GrVertex* firstVertex = &g_vertexBuffer[g_vertexIndex];
+ 		MakeVertexQuad(firstVertex, &poly->x0, &poly->x1, &poly->x3, &poly->x2, gteIndex);
+@@ -1330,7 +1433,8 @@ static int ProcessTileAndSprt(P_TAG* polyTag)
  	const bool shadeTexOn = (polyTag->code & 1) == 0;
  	const bool semiTrans = (polyTag->code & 2);
  
@@ -991,7 +1315,7 @@ index 0081875..2070da6 100644
  	{
  	case 0x60:
  	{
-@@ -1480,11 +1542,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1480,11 +1584,17 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  {
  	const u_int* codePtr = (u_int*)&polyTag->pad0;
  	int processedLongs = 0;
@@ -1010,12 +1334,13 @@ index 0081875..2070da6 100644
  		switch (primSubType)
  		{
  		case 0x1:
-@@ -1531,7 +1599,13 @@ static int ProcessDrawEnv(P_TAG* polyTag)
+@@ -1531,7 +1641,14 @@ static int ProcessDrawEnv(P_TAG* polyTag)
  		}
  		case 0x6:
  		{
 -			eprintf("Mask setting: %08x\n", code);
 +			// RRJ PC: the game sends E6 0 (no mask) with every packet; printing it each time took 80% of a race frame
++			s_maskSetting = code & 3;
 +			static int s_maskWarned = 0;
 +			if ((code & 3) && !s_maskWarned)
 +			{
@@ -1025,7 +1350,7 @@ index 0081875..2070da6 100644
  			//MaskSetOR = (*cb & 1) ? 0x8000 : 0x0000;
  			//MaskEvalAND = (*cb & 2) ? 0x8000 : 0x0000;
  			break;
-@@ -1633,6 +1707,22 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1633,6 +1750,22 @@ int ParsePrimitive(P_TAG* polyTag)
  		// TILE and SPRT
  		primLength = ProcessTileAndSprt(polyTag);
  		break;
@@ -1048,7 +1373,7 @@ index 0081875..2070da6 100644
  	case 0xA0:
  		// DR_LOAD
  		{
-@@ -1647,7 +1737,7 @@ int ParsePrimitive(P_TAG* polyTag)
+@@ -1647,7 +1780,7 @@ int ParsePrimitive(P_TAG* polyTag)
  
  			// FIXME: is there othercommands?
  		}
@@ -2016,7 +2341,7 @@ index 53218bd..980b830 100644
  			size = s_pixelsSize - s_pixelsPos;
  
 diff --git a/src/render/PsyX_render.cpp b/src/render/PsyX_render.cpp
-index 8d7c35b..72b8bdb 100644
+index 8d7c35b..fc24c0e 100644
 --- a/src/render/PsyX_render.cpp
 +++ b/src/render/PsyX_render.cpp
 @@ -73,6 +73,15 @@ TextureID g_lastBoundTexture = -1;
@@ -2189,7 +2514,32 @@ index 8d7c35b..72b8bdb 100644
  	PBO_Destroy(&g_glOffscreenPBO);
  
  	if (s_moveTexture)
-@@ -492,9 +570,6 @@ void GR_EndScene()
+@@ -450,6 +528,8 @@ void GR_UpdateSwapIntervalState(int swapInterval)
+ #endif
+ }
+ 
++void GR_SetScissorState(int enable);
++
+ void GR_BeginScene()
+ {
+ 	g_lastBoundTexture = 0;
+@@ -460,8 +540,13 @@ void GR_BeginScene()
+ #else
+ 	glClearDepth(1.0f);
+ #endif
+-	glClear(GL_DEPTH_BUFFER_BIT);
+-	glClear(GL_STENCIL_BUFFER_BIT);
++	// all of it: the depth now decides what is drawn, and glClear minds the scissor and the depth mask
++	GR_SetScissorState(0);
++	glDepthMask(GL_TRUE);
++	glEnable(GL_DEPTH_TEST);
++	g_PreviousDepthMode = 1;
++	glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++	g_drawOrder = 0;
+ #endif
+ 
+ 	GR_UpdateVRAM();
+@@ -492,9 +577,6 @@ void GR_EndScene()
  
  //----------------------------------------------------------------------------------------
  
@@ -2199,7 +2549,11 @@ index 8d7c35b..72b8bdb 100644
  void GR_ResetDevice()
  {
  	GR_UpdateSwapIntervalState(0);
-@@ -512,6 +587,7 @@ typedef struct
+@@ -508,10 +590,10 @@ typedef struct
+ #if USE_OPENGL
+ 	GLint projectionLoc;
+ 	GLint projection3DLoc;
+-	GLint bilinearFilterLoc;
  	GLint texelSizeLoc;
  	GLint texLoc;
  	GLint lutLoc;
@@ -2207,7 +2561,7 @@ index 8d7c35b..72b8bdb 100644
  #endif
  } PSXGPU_Shader;
  
-@@ -525,10 +601,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
+@@ -525,10 +607,12 @@ PSXGPU_Shader g_gpu_shader_32_rgba;
  GLint u_projectionLoc;
  GLint u_projection3DLoc;
  GLint u_texelSizeLoc;
@@ -2220,7 +2574,7 @@ index 8d7c35b..72b8bdb 100644
      "       vec2 uv = (tc * vec2(0.25, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
      "       vec2 comp = VRAM(uv);\n"\
      "       int index = int(fract(tc.x / 4.0 + 0.0001) * 4.0);\n"\
-@@ -543,6 +621,7 @@ GLint u_texelSizeLoc;
+@@ -543,6 +627,7 @@ GLint u_texelSizeLoc;
  #define GPU_SAMPLE_TEXTURE_8BIT_FUNC\
  	"	// returns 16 bit colour\n"\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -2228,7 +2582,7 @@ index 8d7c35b..72b8bdb 100644
  	"		vec2 uv = (tc * vec2(0.5, 1.0) + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 comp = VRAM(uv);\n"\
  	"		vec2 clut_pos = v_page_clut.zw;\n"\
-@@ -554,6 +633,7 @@ GLint u_texelSizeLoc;
+@@ -554,6 +639,7 @@ GLint u_texelSizeLoc;
  
  #define GPU_SAMPLE_TEXTURE_16BIT_FUNC\
  	"	vec2 samplePSX(vec2 tc) {\n"\
@@ -2236,7 +2590,7 @@ index 8d7c35b..72b8bdb 100644
  	"		vec2 uv = (tc + v_page_clut.xy) * c_VRAMTexel;\n"\
  	"		vec2 color_rg = VRAM(uv);\n"\
  	"		return color_rg;\n"\
-@@ -564,13 +644,17 @@ GLint u_texelSizeLoc;
+@@ -564,13 +650,17 @@ GLint u_texelSizeLoc;
  #define GPU_FETCH_VRAM_FUNC \
  		"	const vec2 c_VRAMTexel = vec2(1.0 / 1024.0, 1.0 / 512.0);\n"\
  		"	uniform sampler2D s_texture;\n"\
@@ -2256,7 +2610,46 @@ index 8d7c35b..72b8bdb 100644
  #endif
  
  #if defined(RENDERER_OGL) || (OGLES_VERSION == 3)
-@@ -668,8 +752,12 @@ const char* gpu_shader_32_rgba =
+@@ -607,23 +697,6 @@ GLint u_texelSizeLoc;
+ 	"	uniform sampler2D s_rgLut;\n"\
+ 	"	const vec2 c_LUTTexel = vec2(1.0 / 256.0, 1.0 / 256.0);\n"\
+ 	"	vec4 lut(vec2 rg) { return texture2D(s_rgLut, rg - c_LUTTexel * 0.0001); }\n"\
+-	"	vec4 bilinearTextureSample(vec2 P) {\n"\
+-	"		vec2 frac = fract(P);\n"\
+-	"		vec2 pixel = floor(P);\n"\
+-	"		vec2 C11 = samplePSX(pixel);\n"\
+-	"		vec2 C21 = samplePSX(pixel + vec2(1.0, 0.0));\n"\
+-	"		vec2 C12 = samplePSX(pixel + vec2(0.0, 1.0));\n"\
+-	"		vec2 C22 = samplePSX(pixel + vec2(1.0, 1.0));\n"\
+-	"		float ax1 = mix(float(C11.r + C11.g > 0.0), float(C21.r + C21.g > 0.0), frac.x);\n"\
+-	"		float ax2 = mix(float(C12.r + C12.g > 0.0), float(C22.r + C22.g > 0.0), frac.x);\n"\
+-	"		float axm = mix(ax1, ax2, frac.y);\n"\
+-	"		if(axm < 0.5) { discard; }\n"\
+-	"		vec4 x1 = mix(lut(C11), lut(C21), frac.x);\n"\
+-	"		vec4 x2 = mix(lut(C12), lut(C22), frac.x);\n"\
+-	"		vec4 t = mix(x1, x2, frac.y);\n"\
+-	"		t.w = 1.0 - t.w;\n"\
+-	"		return t;\n"\
+-	"	}\n"\
+ 	"	vec4 nearestTextureSample(vec2 P) {\n"\
+ 	"		vec2 rg = samplePSX(P);\n"\
+ 	"		float rgm = rg.x + rg.y;\n"\
+@@ -632,12 +705,10 @@ GLint u_texelSizeLoc;
+ 	"		t.w = 1.0 - t.w;\n"\
+ 	"		return t;\n"\
+ 	"	}\n"\
+-	"	uniform int bilinearFilter;\n"\
+ 	"	void main() {\n"\
+-	"		vec4 color = (bilinearFilter > 0) ? bilinearTextureSample(v_texcoord.xy) : nearestTextureSample(v_texcoord.xy);\n"\
+-	"		fragColor = dither(color * v_color);\n"\
++	"		fragColor = dither(nearestTextureSample(v_texcoord.xy) * v_color);\n"\
+ 	"	}\n"
+-	
++
+ static const char* gpu_shader_common = R"(
+ 	varying vec4 v_texcoord;
+ 	varying vec4 v_color;
+@@ -668,22 +739,26 @@ const char* gpu_shader_32_rgba =
  		"	vec4 fragPosition = (a_zw.y > 100.0 ? ofsMat * (Projection3D * vec4((a_position.xy + geom_ofs) * vec2(1.0,-1.0) * a_zw.y, a_zw.x, 1.0)) : (Projection * vec4(a_position.xy, 0.5, 1.0)));\n" \
  		"	gl_Position = fragPosition;\n"
  #else
@@ -2266,11 +2659,38 @@ index 8d7c35b..72b8bdb 100644
 +// between the game's projection paths, so one fixed limit would cut away whole models
  #	define GTE_PERSPECTIVE_CORRECTION \
 -		"	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\n"
-+		"	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0) * (a_zw.x != 0.0 ? a_zw.x : 1.0);\n"
++		"	gl_Position = Projection * vec4(a_position.xy, 0.0, 1.0);\n"\
++		"	gl_Position.z = a_zw.y;\n"\
++		"	gl_Position *= (a_zw.x != 0.0 ? a_zw.x : 1.0);\n"
  #endif
  
  #define GTE_VERTEX_SHADER \
-@@ -861,9 +949,7 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
+ 	"	attribute vec4 a_position;\n"\
+ 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"\
+ 	"	attribute vec4 a_color;\n"\
+-	"	attribute vec4 a_extra; // texcoord.xy ofs, unused.xy\n"\
+ 	"	attribute vec4 a_zw;\n"\
+ 	"	uniform mat4 Projection;\n"\
+ 	"	uniform mat4 Projection3D;\n"\
+ 	"	const vec2 c_UVFudge = vec2(0.00025, 0.00025);\n"\
+ 	"	void main() {\n"\
+ 	"		v_texcoord = a_texcoord;\n"\
+-	"		v_texcoord.xy += a_extra.xy * 0.5;\n"\
+ 	"		v_color = a_color;\n"\
+ 	"		v_color.xyz *= a_texcoord.z;\n"\
+ 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"\
+@@ -796,10 +871,6 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
+ 
+ 	strcat(extra_vs_defines, "#define VERTEX\n");
+ 	strcat(extra_fs_defines, "#define FRAGMENT\n");
+-	if (g_cfg_bilinearFiltering)
+-	{
+-		strcat(extra_fs_defines, "#define BILINEAR_FILTER\n");
+-	}
+ 
+ 	const char* vs_list_psx[] = { 
+ 		GLSL_HEADER_VERT,
+@@ -861,9 +932,7 @@ ShaderID GR_Shader_Compile(const char* source, int isPsxShader)
  	glBindAttribLocation(program, a_texcoord, "a_texcoord");
  	glBindAttribLocation(program, a_color, "a_color");
  
@@ -2281,7 +2701,12 @@ index 8d7c35b..72b8bdb 100644
  
  	glLinkProgram(program);
  	if(GR_Shader_CheckProgramStatus(program) == 0)
-@@ -943,6 +1029,7 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+@@ -938,11 +1007,11 @@ void GR_CompilePSXShader(PSXGPU_Shader* sh, const char* source)
+ 	sh->shader = GR_Shader_Compile(source, true);
+ 
+ #if USE_OPENGL
+-	sh->bilinearFilterLoc = glGetUniformLocation(sh->shader, "bilinearFilter");
+ 	sh->projectionLoc = glGetUniformLocation(sh->shader, "Projection");
  	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
  	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
  	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
@@ -2289,7 +2714,7 @@ index 8d7c35b..72b8bdb 100644
  #if USE_PGXP
  	sh->projection3DLoc = glGetUniformLocation(sh->shader, "Projection3D");
  #endif
-@@ -957,21 +1044,68 @@ void GR_InitialisePSXShaders()
+@@ -957,21 +1026,70 @@ void GR_InitialisePSXShaders()
  	GR_CompilePSXShader(&g_gpu_shader_32_rgba, gpu_shader_32_rgba);
  }
  
@@ -2333,6 +2758,8 @@ index 8d7c35b..72b8bdb 100644
 +	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 +	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 +	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 +	glBindTexture(GL_TEXTURE_2D, 0);
 +	g_lastBoundTexture = 0;
 +
@@ -2370,7 +2797,7 @@ index 8d7c35b..72b8bdb 100644
  }
  
  int GR_InitialisePSX()
-@@ -986,10 +1120,12 @@ int GR_InitialisePSX()
+@@ -986,10 +1104,12 @@ int GR_InitialisePSX()
  	glEnable(GL_STENCIL_TEST);
  	glBlendColor(0.5f, 0.5f, 0.5f, 0.25f);
  
@@ -2384,7 +2811,7 @@ index 8d7c35b..72b8bdb 100644
  		
  		// make a special texture
  		// it will be resized later
-@@ -1014,7 +1150,7 @@ int GR_InitialisePSX()
+@@ -1014,7 +1134,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -2393,7 +2820,7 @@ index 8d7c35b..72b8bdb 100644
  		}
  	}
  
-@@ -1045,7 +1181,7 @@ int GR_InitialisePSX()
+@@ -1045,7 +1165,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -2402,7 +2829,7 @@ index 8d7c35b..72b8bdb 100644
  		}
  	}
  
-@@ -1080,7 +1216,7 @@ int GR_InitialisePSX()
+@@ -1080,7 +1200,7 @@ int GR_InitialisePSX()
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0);
  
@@ -2411,7 +2838,7 @@ index 8d7c35b..72b8bdb 100644
  		}
  	}
  
-@@ -1208,34 +1344,6 @@ void GR_SetupClipMode(const RECT16* rect, int enable)
+@@ -1208,34 +1328,6 @@ void GR_SetupClipMode(const RECT16* rect, int enable)
  #endif
  }
  
@@ -2446,7 +2873,18 @@ index 8d7c35b..72b8bdb 100644
  void GR_SetShader(const ShaderID shader)
  {
  	if (g_PreviousShader != shader)
-@@ -1266,6 +1374,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1255,44 +1347,43 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ {
+ 	GLint texLoc = 0;
+ 	GLint lutLoc = 0;
+-	GLint bilinearFilterLoc = 0;
+ 	switch (texFormat)
+ 	{
+ 	case TF_4_BIT:
+ 		GR_SetShader(g_gpu_shader_4.shader);
+-		bilinearFilterLoc = g_gpu_shader_4.bilinearFilterLoc;
+ 		u_projectionLoc = g_gpu_shader_4.projectionLoc;
+ 		u_projection3DLoc = g_gpu_shader_4.projection3DLoc;
  		texLoc = g_gpu_shader_4.texLoc;
  		lutLoc = g_gpu_shader_4.lutLoc;
  		u_texelSizeLoc = -1;
@@ -2454,7 +2892,9 @@ index 8d7c35b..72b8bdb 100644
  		break;
  	case TF_8_BIT:
  		GR_SetShader(g_gpu_shader_8.shader);
-@@ -1275,6 +1384,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+-		bilinearFilterLoc = g_gpu_shader_8.bilinearFilterLoc;
+ 		u_projectionLoc = g_gpu_shader_8.projectionLoc;
+ 		u_projection3DLoc = g_gpu_shader_8.projection3DLoc;
  		texLoc = g_gpu_shader_8.texLoc;
  		lutLoc = g_gpu_shader_8.lutLoc;
  		u_texelSizeLoc = -1;
@@ -2462,7 +2902,9 @@ index 8d7c35b..72b8bdb 100644
  		break;
  	case TF_16_BIT:
  		GR_SetShader(g_gpu_shader_16.shader);
-@@ -1284,6 +1394,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+-		bilinearFilterLoc = g_gpu_shader_16.bilinearFilterLoc;
+ 		u_projectionLoc = g_gpu_shader_16.projectionLoc;
+ 		u_projection3DLoc = g_gpu_shader_16.projection3DLoc;
  		texLoc = g_gpu_shader_16.texLoc;
  		lutLoc = g_gpu_shader_16.lutLoc;
  		u_texelSizeLoc = -1;
@@ -2470,7 +2912,9 @@ index 8d7c35b..72b8bdb 100644
  		break;
  	case TF_32_BIT_RGBA:
  		GR_SetShader(g_gpu_shader_32_rgba.shader);
-@@ -1293,6 +1404,7 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+-		bilinearFilterLoc = -1;
+ 		u_projectionLoc = g_gpu_shader_32_rgba.projectionLoc;
+ 		u_projection3DLoc = g_gpu_shader_32_rgba.projection3DLoc;
  		texLoc = g_gpu_shader_32_rgba.texLoc;
  		lutLoc = -1;
  		u_texelSizeLoc = g_gpu_shader_32_rgba.texelSizeLoc;
@@ -2478,7 +2922,17 @@ index 8d7c35b..72b8bdb 100644
  		break;
  	}
  
-@@ -1326,6 +1438,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+@@ -1304,9 +1395,6 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
+ 	// the uniforms belong to the shader: they are set also when only the shader has changed
+ 	glUniform1i(texLoc, 0);
+ 	glUniform1i(lutLoc, 1);
+-
+-	if(bilinearFilterLoc != -1)
+-		glUniform1i(bilinearFilterLoc, g_cfg_bilinearFiltering);
+ #endif
+ 
+ 	if (g_lastBoundTexture == texture) {
+@@ -1326,6 +1414,15 @@ void GR_SetTexture(TextureID texture, TexFormat texFormat)
  	g_lastBoundTexture = texture;
  }
  
@@ -2494,7 +2948,7 @@ index 8d7c35b..72b8bdb 100644
  void GR_SetOverrideTextureSize(int width, int height)
  {
  	if(u_texelSizeLoc == -1)
-@@ -1360,34 +1481,11 @@ static void DropScreenMove(int x, int y, int w, int h)
+@@ -1360,34 +1457,11 @@ static void DropScreenMove(int x, int y, int w, int h)
  #endif
  }
  
@@ -2532,7 +2986,7 @@ index 8d7c35b..72b8bdb 100644
  
  #if USE_OPENGL
  	glClearColor(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f);
-@@ -1395,114 +1493,71 @@ void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsi
+@@ -1395,114 +1469,71 @@ void GR_Clear(int x, int y, int w, int h, unsigned char r, unsigned char g, unsi
  #endif
  }
  
@@ -2698,7 +3152,7 @@ index 8d7c35b..72b8bdb 100644
  #endif
  }
  
-@@ -1597,12 +1652,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
+@@ -1597,12 +1628,12 @@ void GR_SetOffscreenState(const RECT16* offscreenRect, int enable)
  								GL_COLOR_BUFFER_BIT, GL_NEAREST);
  
  			// done, unbind
@@ -2714,7 +3168,7 @@ index 8d7c35b..72b8bdb 100644
  		// copy rendering results to VRAM texture
  		{
  			// reat the texture
-@@ -1644,7 +1699,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1644,7 +1675,7 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  	// before drawing set source and target
  	{
  		// setup draw and read framebuffers
@@ -2723,7 +3177,7 @@ index 8d7c35b..72b8bdb 100644
  		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_glBlitFramebuffer);
  
  		// the texture has only the screen, not all of VRAM
-@@ -1668,16 +1723,17 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
+@@ -1668,16 +1699,17 @@ void GR_StoreFrameBuffer(int x, int y, int w, int h)
  
  		
  		// done, unbind
@@ -2745,7 +3199,7 @@ index 8d7c35b..72b8bdb 100644
  #endif
  }
  
-@@ -1708,7 +1764,11 @@ static void FinishScreenMove()
+@@ -1708,7 +1740,11 @@ static void FinishScreenMove()
  		}
  
  		glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
@@ -2757,7 +3211,7 @@ index 8d7c35b..72b8bdb 100644
  	}
  	else
  		eprintwarn("Failed to map the buffer\n");
-@@ -1773,7 +1833,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1773,7 +1809,7 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	// the scissor would cut the copy too; each split sets its own
  	GR_SetScissorState(0);
  
@@ -2766,7 +3220,7 @@ index 8d7c35b..72b8bdb 100644
  	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_moveFramebuffer);
  
  	if (resize)
-@@ -1789,53 +1849,15 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
+@@ -1789,53 +1825,15 @@ void GR_MoveScreenToVRAM(const RECT16* rect, const RECT16* screen, int dst_x, in
  	glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, 0);
  	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
  
@@ -2822,7 +3276,7 @@ index 8d7c35b..72b8bdb 100644
  void GR_UpdateVRAM()
  {
  	FinishScreenMove();
-@@ -1844,25 +1866,55 @@ void GR_UpdateVRAM()
+@@ -1844,25 +1842,55 @@ void GR_UpdateVRAM()
  		return;
  
  	vram_need_update = 0;
@@ -2881,7 +3335,7 @@ index 8d7c35b..72b8bdb 100644
  {
  	// the stored 16 bit frame is not on the screen any more, it must not be read back over the picture
  	framebuffer_need_update = 0;
-@@ -1877,8 +1929,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1877,8 +1905,10 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  	static GLuint s_framebuffer = 0;
  	static u_char s_pixels[VRAM_WIDTH * VRAM_HEIGHT * 4];
  
@@ -2893,7 +3347,7 @@ index 8d7c35b..72b8bdb 100644
  
  	if (h > VRAM_HEIGHT - y)
  		h = VRAM_HEIGHT - y;
-@@ -1894,22 +1948,46 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1894,22 +1924,46 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  		for (int j = 0; j < w; j++)
  		{
@@ -2947,7 +3401,7 @@ index 8d7c35b..72b8bdb 100644
  	glBindTexture(GL_TEXTURE_2D, 0);
  	g_lastBoundTexture = 0;
  
-@@ -1923,25 +2001,94 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
+@@ -1923,25 +1977,255 @@ void GR_ShowVRAM24(int x, int y, int w, int h)
  
  	glBindFramebuffer(GL_READ_FRAMEBUFFER, s_framebuffer);
  	glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_texture, 0);
@@ -2963,6 +3417,164 @@ index 8d7c35b..72b8bdb 100644
  #endif
  }
  
++// ---------------------------------------------------------------- RRJ PC: the effects over the finished scene
++
++#if USE_OPENGL
++enum { FX_FXAA, FX_BRIGHT, FX_BLUR, FX_FINAL, FX_PASSES };
++static GLuint s_fxProg[FX_PASSES], s_fxVao, s_fxFbo;
++static GLint s_fxLocRect[FX_PASSES], s_fxLocPx[FX_PASSES], s_fxLocFx[FX_PASSES], s_fxLocFx2[FX_PASSES];
++enum { FXT_SMOOTHED, FXT_BLOOM0, FXT_BLOOM1, FXT_COUNT };
++static GLuint s_fxTex[FXT_COUNT];
++static int s_fxTexW[FXT_COUNT], s_fxTexH[FXT_COUNT];
++
++static const char* s_fxHeader = R"(
++	uniform sampler2D s_src;
++	uniform sampler2D s_bloom;
++	uniform vec4 u_rect;	// where the pass draws: x, y, w, h
++	uniform vec2 U_PX;
++	uniform vec4 U_FX;
++	uniform vec4 U_FX2;
++	vec4 srcAt(vec2 uv) { return texture2D(s_src, uv); }
++	vec4 bloomAt(vec2 uv) { return texture2D(s_bloom, uv); }
++)";
++static const char* s_fxFunctions =
++#include "effects_post.inc"
++	;
++
++static GLuint FxCompile(GLenum stage, const char** src, int n)
++{
++	GLuint sh = glCreateShader(stage);
++	glShaderSource(sh, n, src, NULL);
++	glCompileShader(sh);
++	if (!GR_Shader_CheckShaderStatus(sh))
++		eprinterr("Failed to compile an effect shader!\n");
++	return sh;
++}
++
++static void FxInit()
++{
++	static const char* kVersion = "#version 140\n#define texture2D texture\n";
++	static const char* kVert = "void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }\n";
++	static const char* kMain[FX_PASSES] = {
++		"out vec4 o; void main() { o = vec4(fxFxaa((gl_FragCoord.xy - u_rect.xy) / u_rect.zw), 1.0); }\n",
++		"out vec4 o; void main() { o = vec4(fxBright((gl_FragCoord.xy - u_rect.xy) / u_rect.zw), 1.0); }\n",
++		"out vec4 o; void main() { o = vec4(fxBlur((gl_FragCoord.xy - u_rect.xy) / u_rect.zw, U_PX), 1.0); }\n",
++		"out vec4 o; void main() { o = vec4(fxFinal((gl_FragCoord.xy - u_rect.xy) / u_rect.zw), 1.0); }\n",
++	};
++
++	for (int i = 0; i < FX_PASSES; i++)
++	{
++		const char* vs[] = { kVersion, kVert };
++		const char* fs[] = { kVersion, s_fxHeader, s_fxFunctions, kMain[i] };
++		GLuint v = FxCompile(GL_VERTEX_SHADER, vs, 2), f = FxCompile(GL_FRAGMENT_SHADER, fs, 4);
++		GLuint p = s_fxProg[i] = glCreateProgram();
++		glAttachShader(p, v);
++		glAttachShader(p, f);
++		glLinkProgram(p);
++		if (!GR_Shader_CheckProgramStatus(p))
++			eprinterr("Failed to link an effect shader!\n");
++		glDeleteShader(v);
++		glDeleteShader(f);
++		s_fxLocRect[i] = glGetUniformLocation(p, "u_rect");
++		s_fxLocPx[i] = glGetUniformLocation(p, "U_PX");
++		s_fxLocFx[i] = glGetUniformLocation(p, "U_FX");
++		s_fxLocFx2[i] = glGetUniformLocation(p, "U_FX2");
++		glUseProgram(p);
++		glUniform1i(glGetUniformLocation(p, "s_src"), 0);
++		glUniform1i(glGetUniformLocation(p, "s_bloom"), 1);
++	}
++	glGenVertexArrays(1, &s_fxVao);	// no attributes: the triangle comes from gl_VertexID
++	glGenFramebuffers(1, &s_fxFbo);
++}
++
++static void FxTexture(int id, int w, int h)
++{
++	if (s_fxTex[id] && s_fxTexW[id] == w && s_fxTexH[id] == h)
++		return;
++	if (!s_fxTex[id])
++		glGenTextures(1, &s_fxTex[id]);
++	glBindTexture(GL_TEXTURE_2D, s_fxTex[id]);
++	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++	s_fxTexW[id] = w;
++	s_fxTexH[id] = h;
++}
++
++// One pass from the texture src into target (an FXT_* or -1: the window)
++static void FxPass(int pass, GLuint src, int target, int x, int y, int w, int h, float pxX, float pxY, const FxParams& fx)
++{
++	if (target >= 0)
++	{
++		glBindFramebuffer(GL_FRAMEBUFFER, s_fxFbo);
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_fxTex[target], 0);
++	}
++	else
++		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++	glViewport(x, y, w, h);
++	glBindTexture(GL_TEXTURE_2D, src);
++	glUseProgram(s_fxProg[pass]);
++	glUniform4f(s_fxLocRect[pass], (float)x, (float)y, (float)w, (float)h);
++	glUniform2f(s_fxLocPx[pass], pxX, pxY);
++	glUniform4fv(s_fxLocFx[pass], 1, fx.fx);
++	glUniform4fv(s_fxLocFx2[pass], 1, fx.fx2);
++	glDrawArrays(GL_TRIANGLES, 0, 3);
++}
++
++// The scene through the effects into the window at x, y (GL's, from the bottom), w, h
++static void FxPresent(int x, int y, int w, int h)
++{
++	if (!s_fxVao)
++		FxInit();
++
++	const int srcW = g_windowWidth, srcH = g_windowHeight;
++	const FxParams fx = FxGetParams(h);
++	GLuint src = s_sceneColor;
++	const GLboolean blend = glIsEnabled(GL_BLEND), depth = glIsEnabled(GL_DEPTH_TEST), stencil = glIsEnabled(GL_STENCIL_TEST);
++
++	glDisable(GL_BLEND);
++	glDisable(GL_DEPTH_TEST);
++	glDisable(GL_STENCIL_TEST);
++	glBindVertexArray(s_fxVao);
++	glActiveTexture(GL_TEXTURE0);
++
++	if (g_fx.fxaa)
++	{
++		FxTexture(FXT_SMOOTHED, srcW, srcH);
++		FxPass(FX_FXAA, src, FXT_SMOOTHED, 0, 0, srcW, srcH, 1.0f / srcW, 1.0f / srcH, fx);
++		src = s_fxTex[FXT_SMOOTHED];
++	}
++	if (g_fx.bloom)
++	{
++		const int bh = FX_BLOOM_LINES, bw = FX_BLOOM_LINES * srcW / srcH;
++		FxTexture(FXT_BLOOM0, bw, bh);
++		FxTexture(FXT_BLOOM1, bw, bh);
++		FxPass(FX_BRIGHT, src, FXT_BLOOM0, 0, 0, bw, bh, 0.25f / bw, 0.25f / bh, fx);
++		for (int i = 1; i <= 2; i++)
++		{
++			FxPass(FX_BLUR, s_fxTex[FXT_BLOOM0], FXT_BLOOM1, 0, 0, bw, bh, (float)i / bw, 0.0f, fx);
++			FxPass(FX_BLUR, s_fxTex[FXT_BLOOM1], FXT_BLOOM0, 0, 0, bw, bh, 0.0f, (float)i / bh, fx);
++		}
++		glActiveTexture(GL_TEXTURE1);
++		glBindTexture(GL_TEXTURE_2D, s_fxTex[FXT_BLOOM0]);
++		glActiveTexture(GL_TEXTURE0);
++	}
++	// the sharpening looks one shown pixel around, also when the scene is larger than the window
++	FxPass(FX_FINAL, src, -1, x, y, w, h, 1.0f / (w < srcW ? w : srcW), 1.0f / (h < srcH ? h : srcH), fx);
++
++	glBindTexture(GL_TEXTURE_2D, 0);
++	glBindVertexArray(0);
++	glUseProgram(0);
++	g_PreviousShader = -1;
++	g_lastBoundTexture = 0;
++	if (blend) glEnable(GL_BLEND);
++	if (depth) glEnable(GL_DEPTH_TEST);
++	if (stencil) glEnable(GL_STENCIL_TEST);
++}
++#endif
++
 +// RRJ PC: shows the scene in the window: black bars around the place the port gives for it, then the port's
 +// overlay (the settings menu); a new scene size takes effect after the swap, between two frames
  void GR_SwapWindow()
@@ -2989,8 +3601,11 @@ index 8d7c35b..72b8bdb 100644
 +		// rect is x, y from the top left, w, h; GL counts y from the bottom
 +		const int y0 = drawH - rect[1] - rect[3];
 +		const int same = rect[2] == g_windowWidth && rect[3] == g_windowHeight;
-+		glBlitFramebuffer(0, 0, g_windowWidth, g_windowHeight, rect[0], y0, rect[0] + rect[2], y0 + rect[3],
-+			GL_COLOR_BUFFER_BIT, same ? GL_NEAREST : GL_LINEAR);
++		if (FxActive())
++			FxPresent(rect[0], y0, rect[2], rect[3]);
++		else
++			glBlitFramebuffer(0, 0, g_windowWidth, g_windowHeight, rect[0], y0, rect[0] + rect[2], y0 + rect[3],
++				GL_COLOR_BUFFER_BIT, same ? GL_NEAREST : GL_LINEAR);
 +
 +		Port_DrawOverlay(drawW, drawH);
 +	}
@@ -3044,7 +3659,20 @@ index 8d7c35b..72b8bdb 100644
  void GR_EnableDepth(int enable)
  {
  	if (g_PreviousDepthMode == enable)
-@@ -2059,6 +2206,9 @@ void GR_BindVertexBuffer()
+@@ -1950,10 +2234,8 @@ void GR_EnableDepth(int enable)
+ 	g_PreviousDepthMode = enable;
+ 
+ #if USE_OPENGL
+-	if (enable && g_cfg_pgxpZBuffer)
+-		glEnable(GL_DEPTH_TEST);
+-	else
+-		glDisable(GL_DEPTH_TEST);
++	// RRJ PC: the test is always on; only the opaque primitives write (the others must not hide each other)
++	glDepthMask(enable ? GL_TRUE : GL_FALSE);
+ #endif
+ }
+ 
+@@ -2059,11 +2341,13 @@ void GR_BindVertexBuffer()
  {
  #if USE_OPENGL
  	glBindVertexArray(g_glVertexArray[g_curVertexBuffer]);
@@ -3054,19 +3682,28 @@ index 8d7c35b..72b8bdb 100644
  
  	glEnableVertexAttribArray(a_position);
  	glEnableVertexAttribArray(a_texcoord);
-@@ -2071,7 +2221,10 @@ void GR_BindVertexBuffer()
+ 	glEnableVertexAttribArray(a_color);
+-	glEnableVertexAttribArray(a_extra);
+ 
+ #if USE_PGXP
+ 	glVertexAttribPointer(a_position, 4, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->x);
+@@ -2071,11 +2355,13 @@ void GR_BindVertexBuffer()
  
  	glEnableVertexAttribArray(a_zw);
  #else
 -	glVertexAttribPointer(a_position, 4, GL_SHORT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->x);
 +	// RRJ PC: float position and the vertex depth w (the "wobble fix")
 +	glVertexAttribPointer(a_position, 4, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->x);
-+	glVertexAttribPointer(a_zw, 1, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->w);
++	glVertexAttribPointer(a_zw, 2, GL_FLOAT, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->w);
 +	glEnableVertexAttribArray(a_zw);
  #endif
  	glVertexAttribPointer(a_texcoord, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->u);
  	glVertexAttribPointer(a_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GrVertex), &((GrVertex*)NULL)->r);
-@@ -2096,6 +2249,9 @@ void GR_UpdateVertexBuffer(const GrVertex* vertices, int num_vertices)
+-	glVertexAttribPointer(a_extra, 4, GL_BYTE, GL_FALSE, sizeof(GrVertex), &((GrVertex*)NULL)->tcx);
+ 
+ 	g_curVertexBuffer++;
+ 	g_curVertexBuffer &= 1;
+@@ -2096,6 +2382,9 @@ void GR_UpdateVertexBuffer(const GrVertex* vertices, int num_vertices)
  	GR_BindVertexBuffer();
  
  #if USE_OPENGL
@@ -3076,12 +3713,56 @@ index 8d7c35b..72b8bdb 100644
  	glBufferSubData(GL_ARRAY_BUFFER, 0, num_vertices * sizeof(GrVertex), vertices);
  #else
  #error
+@@ -2111,6 +2400,43 @@ void GR_DrawTriangles(int start_vertex, int triangles)
+ #endif
+ }
+ 
++// RRJ PC: a shadow with soft edges: its quads seven times, shifted around by up to the softness, each time taking a
++// seventh of the colour from the road. Every pass marks what it has darkened in a stencil bit of its own (1..7; bit 0
++// is GR_SetStencilMode's), so overlapping quads do not darken twice, as with the PS1's mask bit
++void GR_DrawSoftShadow(int start_vertex, int triangles, int softness, float size)
++{
++#if USE_OPENGL
++	static const float kShift[SOFT_SHADOW_PASSES][2] = SOFT_SHADOW_SHIFTS;
++	if (g_PreviousBlendMode != BM_SUBTRACT)
++	{
++		GR_DrawTriangles(start_vertex, triangles);
++		return;
++	}
++	const float r = SoftShadowRadius(softness, g_windowHeight);
++	glBlendFunc(GL_CONSTANT_COLOR, GL_ONE);
++	glStencilOp(GL_KEEP, GL_KEEP, GL_INVERT);
++	for (int i = 0; i < SOFT_SHADOW_PASSES; i++)
++	{
++		float part;
++		const int bit = SoftShadowPass(size, i, &part) << 1;
++		if (!bit)
++			continue;
++		glBlendColor(part, part, part, part);
++		glStencilMask(bit);
++		glStencilFunc(GL_EQUAL, 0, bit | 1);
++		glViewport((int)floorf(kShift[i][0] * r + 0.5f), (int)floorf(kShift[i][1] * r + 0.5f), g_windowWidth, g_windowHeight);
++		GR_DrawTriangles(start_vertex, triangles);
++	}
++	glStencilMask(0xFF);
++	glViewport(0, 0, g_windowWidth, g_windowHeight);
++	glBlendColor(0.25f, 0.25f, 0.25f, 0.5f);
++	glBlendFunc(GL_ONE, GL_ONE);
++	const int mode = g_PreviousStencilMode;
++	g_PreviousStencilMode = -1;
++	GR_SetStencilMode(mode);
++#endif
++}
++
+ void GR_PushDebugLabel(const char* label)
+ {
+ #if USE_OPENGL && !defined(__EMSCRIPTEN__) && defined(GL_DEBUG_SOURCE_APPLICATION)
 diff --git a/src/render/PsyX_render_dk.cpp b/src/render/PsyX_render_dk.cpp
 new file mode 100644
-index 0000000..981413a
+index 0000000..3cede59
 --- /dev/null
 +++ b/src/render/PsyX_render_dk.cpp
-@@ -0,0 +1,1595 @@
+@@ -0,0 +1,1885 @@
 +// RRJ PC: the PsyCross renderer on deko3d, for the Switch (built instead of PsyX_render.cpp when
 +// PSYX_RENDERER_DEKO3D is defined, see port/switch/CMakeLists.txt). The same GR_* functions as the OpenGL renderer,
 +// with the same results: through deko3d the game talks to the GPU almost directly, without mesa's OpenGL, whose
@@ -3137,9 +3818,12 @@ index 0000000..981413a
 +	extern const unsigned char g_dkshPsxVsh[], g_dkshPsx0Fsh[], g_dkshPsx4Fsh[], g_dkshPsx8Fsh[], g_dkshPsx16Fsh[], g_dkshPsx32Fsh[];
 +	extern const unsigned int g_dkshPsxVsh_size, g_dkshPsx0Fsh_size, g_dkshPsx4Fsh_size, g_dkshPsx8Fsh_size, g_dkshPsx16Fsh_size,
 +		g_dkshPsx32Fsh_size;
++	extern const unsigned char g_dkshPostVsh[], g_dkshPost0Fsh[], g_dkshPost1Fsh[], g_dkshPost2Fsh[], g_dkshPost3Fsh[];
++	extern const unsigned int g_dkshPostVsh_size, g_dkshPost0Fsh_size, g_dkshPost1Fsh_size, g_dkshPost2Fsh_size, g_dkshPost3Fsh_size;
 +
 +	void Port_VideoLayout(int drawW, int drawH, int* sceneW, int* sceneH, int rect[4]);
 +	void Port_DrawOverlay(int drawW, int drawH);
++	int Port_MenuOpen(void);
 +}
 +
 +extern SDL_Window* g_window;
@@ -3177,6 +3861,7 @@ index 0000000..981413a
 +#define SCENE_MAX_H		2160
 +#define NUM_SWAP		3
 +#define OVERLAY_MAX		1024
++#define BLOOM_MAX_W		640
 +
 +static const uint32_t kSlices = 3;
 +static const uint32_t kSliceSize = 12u << 20;		// per frame: vertices, uploads / на кадр: вершини, вивантаження
@@ -3186,7 +3871,9 @@ index 0000000..981413a
 +
 +// image ids in the descriptor set (TextureID = id + 1) / номери зображень у наборі дескрипторів (TextureID = номер + 1)
 +// two VRAM textures, as the OpenGL renderer: see GR_UpdateVRAM / дві текстури VRAM, як у рендерера OpenGL: див. GR_UpdateVRAM
-+enum { IMG_VRAM, IMG_VRAM2, IMG_WHITE, IMG_USER0, IMG_COUNT = IMG_USER0 + 8 };
++// the last ones are the pictures the effects read / останні — картинки, які читають ефекти
++enum { IMG_VRAM, IMG_VRAM2, IMG_WHITE, IMG_USER0, IMG_USER_END = IMG_USER0 + 8, IMG_FX_SCENE = IMG_USER_END, IMG_FX_SMOOTHED,
++	IMG_FX_BLOOM0, IMG_FX_BLOOM1, IMG_COUNT };
 +enum { SMP_NEAREST_REPEAT, SMP_NEAREST_CLAMP, SMP_LINEAR_CLAMP, SMP_COUNT };
 +
 +static DkDevice s_dev;
@@ -3203,7 +3890,7 @@ index 0000000..981413a
 +static DkImage s_images[IMG_COUNT];
 +static int s_imageUsed[IMG_COUNT];
 +static int s_imageLinear[IMG_COUNT];
-+static DkImage s_scene, s_sceneTmp, s_depth, s_offImg, s_fbImg, s_moveImg, s_movieImg, s_overlayImg;
++static DkImage s_scene, s_sceneTmp, s_depth, s_offImg, s_fbImg, s_moveImg, s_movieImg, s_overlayImg, s_bloomImg[2];
 +static DkImage s_swap[NUM_SWAP];
 +static DkImage* s_target;			// the bound colour target / прив'язана ціль кольору
 +static int s_targetDepth;			// it has the depth and stencil buffer / з буфером глибини й трафарету
@@ -3213,6 +3900,7 @@ index 0000000..981413a
 +static int s_swapInterval = -1;
 +
 +static DkShader s_vsh, s_fsh[5];	// by TexFormat, then FSH_FLAT / за TexFormat, далі FSH_FLAT
++static DkShader s_postVsh, s_postFsh[4];
 +enum { FSH_FLAT = 4 };			// polygons without a texture / полігони без текстури
 +
 +// the static data block / блок постійних даних
@@ -3234,10 +3922,19 @@ index 0000000..981413a
 +// звіти GPU про те, коли він почав і закінчив кожну частину, після частин у s_dynMem (цей блок GPU не кешує): по 16
 +// байтів, позначка часу у другій половині
 +static const uint32_t kStampOff = kSlices * kSliceSize, kStampSize = 4096;
++// a pair around every submitted list, so the time the GPU waits for the CPU or the display between them does not count
++// пара довкола кожного поданого списку, тож час, коли GPU між ними чекає на процесор або дисплей, не рахується
++static const int kStampPairs = 40;
++static int s_stampNum[kSlices], s_stampOpen;
++static double s_lastGpuSec;		// the GPU's time on the last finished frame / час GPU на останній завершений кадр
 +
 +static void Stamp(int end)
 +{
-+	dkCmdBufReportCounter(s_cmd, DkCounter_Timestamp, s_dynGpu + kStampOff + (s_slice * 2 + end) * 16);
++	if (end ? !s_stampOpen : s_stampNum[s_slice] >= kStampPairs)
++		return;
++	dkCmdBufReportCounter(s_cmd, DkCounter_Timestamp, s_dynGpu + kStampOff + ((s_slice * kStampPairs + s_stampNum[s_slice]) * 2 + end) * 16);
++	s_stampOpen = !end;
++	s_stampNum[s_slice] += end;
 +}
 +
 +// dkFenceWait, its time added to the statistics / dkFenceWait, час якого додаємо до статистики
@@ -3308,6 +4005,7 @@ index 0000000..981413a
 +static void Submit()
 +{
 +	static int s_reported;
++	Stamp(1);
 +	DkCmdList list = dkCmdBufFinishList(s_cmd);
 +	dkQueueSubmitCommands(s_queue, list);
 +	dkQueueFlush(s_queue);
@@ -3318,6 +4016,7 @@ index 0000000..981413a
 +		fprintf(stderr, "deko3d: the GPU queue failed (list %llu, last: %s)\n", (unsigned long long)s_subSeq, s_lastOp);
 +		fflush(stderr);
 +	}
++	Stamp(0);
 +}
 +
 +// dkCmdBufClear keeps the command buffer's memory: it gets a fresh chunk of the current slice, or it would go on
@@ -3341,6 +4040,8 @@ index 0000000..981413a
 +	s_sliceOff = 0;
 +	s_cmdOff = 0;
 +	CmdFreshMemory();
++	s_stampOpen = 0;	// the one after the last list went with the old commands / той, що після останнього списку, зник зі старими командами
++	Stamp(0);
 +}
 +
 +static void* DynAlloc(uint32_t size, uint32_t align, DkGpuAddr* gpu)
@@ -3371,8 +4072,12 @@ index 0000000..981413a
 +	if (s_sliceFenced[s_slice])
 +	{
 +		FenceWait(&s_sliceFence[s_slice]);
-+		const volatile uint64_t* st = (const volatile uint64_t*)(s_dynCpu + kStampOff + s_slice * 32);
-+		const double sec = st[3] > st[1] ? dkTimestampToNs(st[3] - st[1]) * 1e-9 : 0.0;
++		const volatile uint64_t* st = (const volatile uint64_t*)(s_dynCpu + kStampOff + s_slice * kStampPairs * 32);
++		double sec = 0.0;
++		for (int i = 0; i < s_stampNum[s_slice]; i++, st += 4)
++			if (st[3] > st[1])
++				sec += dkTimestampToNs(st[3] - st[1]) * 1e-9;
++		s_lastGpuSec = g_portGpuLastSec = sec;
 +		g_portGpuSec += sec;
 +		if (sec > g_portGpuMaxSec)
 +			g_portGpuMaxSec = sec;
@@ -3380,6 +4085,8 @@ index 0000000..981413a
 +	s_sliceOff = 0;
 +	s_cmdOff = 0;
 +	CmdFreshMemory();
++	s_stampNum[s_slice] = 0;
++	s_stampOpen = 0;
 +	Stamp(0);
 +}
 +
@@ -3442,10 +4149,10 @@ index 0000000..981413a
 +}
 +
 +// The image's descriptor, in command order / Дескриптор зображення, у порядку команд
-+static void SetImageDescriptor(int id)
++static void SetImageDescriptor(int id, const DkImage* img = NULL)
 +{
 +	DkImageDescriptor d;
-+	DkImageView v = View(&s_images[id]);
++	DkImageView v = View(img ? img : &s_images[id]);
 +	dkImageDescriptorInitialize(&d, &v, false, false);
 +	dkCmdBufPushData(s_cmd, s_dataGpu + kDescImgOff + id * sizeof(DkImageDescriptor), &d, sizeof(d));
 +	dkCmdBufBarrier(s_cmd, DkBarrier_None, DkInvalidateFlags_Descriptors);
@@ -3642,8 +4349,9 @@ index 0000000..981413a
 +		dkDepthStencilStateDefaults(&ds);
 +		// no depth or stencil test without their buffer (the off-screen target, the swapchain image)
 +		// без буфера глибини й трафарету немає й їхніх тестів (ціль поза екраном, зображення ланцюжка показу)
-+		ds.depthTestEnable = s_depthOn && g_cfg_pgxpZBuffer && s_targetDepth;
-+		ds.depthWriteEnable = s_targetDepth;
++		// the test is always on (g_drawOrder); only the opaque primitives write / тест завжди ввімкнено, пишуть лише непрозорі
++		ds.depthTestEnable = s_targetDepth;
++		ds.depthWriteEnable = s_targetDepth && s_depthOn;
 +		ds.depthCompareOp = DkCompareOp_Lequal;
 +		ds.stencilTestEnable = s_targetDepth;
 +		if (s_stencilPrim)
@@ -3704,7 +4412,18 @@ index 0000000..981413a
 +// Clears with the scissor of the moment, as glClear / Очищує з поточними ножицями, як glClear
 +static void ClearTarget(int color, float r, float g, float b, float a, int depth, int stencil)
 +{
++	const int depthOn = s_depthOn;
++	if (depth && !depthOn)	// in case the clear minds the depth mask / на випадок, якщо очищення зважає на маску глибини
++	{
++		s_depthOn = 1;
++		s_dirty |= DIRTY_DS;
++	}
 +	ApplyState();
++	if (s_depthOn != depthOn)
++	{
++		s_depthOn = depthOn;
++		s_dirty |= DIRTY_DS;
++	}
 +	s_lastOp = "clear";
 +	if (color)
 +		dkCmdBufClearColorFloat(s_cmd, 0, DkColorMask_RGBA, r, g, b, a);
@@ -3769,10 +4488,10 @@ index 0000000..981413a
 +
 +	DkQueueMaker qm;
 +	dkQueueMakerDefaults(&qm, s_dev);
-+	// no Zcull: the whole scene has one depth (the vertex shader's z is constant), so it would cull nothing, and a depth
-+	// image above 1080p asks for more of its memory than the Switch's GPU has
-+	// без Zcull: уся сцена має одну глибину (z у вершинному шейдері стале), тож він нічого не відсік би, а зображення
-+	// глибини, більше за 1080p, просить більше його пам'яті, ніж є в GPU Switch
++	// no Zcull: a depth image above 1080p asks for more of its memory than the Switch's GPU has (the depth test itself
++	// still comes before the shader)
++	// без Zcull: зображення глибини, більше за 1080p, просить більше його пам'яті, ніж є в GPU Switch (сам тест глибини
++	// однаково йде перед шейдером)
 +	qm.flags = DkQueueFlags_Graphics | DkQueueFlags_HighPrio | DkQueueFlags_DisableZcull;
 +	qm.commandMemorySize = 1u << 20;
 +	qm.flushThreshold = 256u << 10;
@@ -3847,6 +4566,8 @@ index 0000000..981413a
 +		!MakeImage(&s_moveImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_movieImg, DkImageFormat_RGBA8_Unorm, VRAM_WIDTH, VRAM_HEIGHT, rt2d) ||
 +		!MakeImage(&s_overlayImg, DkImageFormat_RGBA8_Unorm, OVERLAY_MAX, OVERLAY_MAX, rt2d) ||
++		!MakeImage(&s_bloomImg[0], DkImageFormat_RGBA8_Unorm, BLOOM_MAX_W, FX_BLOOM_LINES, rt2d) ||
++		!MakeImage(&s_bloomImg[1], DkImageFormat_RGBA8_Unorm, BLOOM_MAX_W, FX_BLOOM_LINES, rt2d) ||
 +		!MakeImage(&s_images[IMG_VRAM], DkImageFormat_R16_Uint, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
 +		!MakeImage(&s_images[IMG_VRAM2], DkImageFormat_R16_Uint, VRAM_WIDTH, VRAM_HEIGHT, 0) ||
 +		!MakeImage(&s_images[IMG_WHITE], DkImageFormat_RGBA8_Unorm, 1, 1, 0))
@@ -3862,12 +4583,21 @@ index 0000000..981413a
 +	LoadShader(&s_fsh[TF_8_BIT], g_dkshPsx8Fsh, g_dkshPsx8Fsh_size);
 +	LoadShader(&s_fsh[TF_16_BIT], g_dkshPsx16Fsh, g_dkshPsx16Fsh_size);
 +	LoadShader(&s_fsh[TF_32_BIT_RGBA], g_dkshPsx32Fsh, g_dkshPsx32Fsh_size);
++	LoadShader(&s_postVsh, g_dkshPostVsh, g_dkshPostVsh_size);
++	LoadShader(&s_postFsh[0], g_dkshPost0Fsh, g_dkshPost0Fsh_size);
++	LoadShader(&s_postFsh[1], g_dkshPost1Fsh, g_dkshPost1Fsh_size);
++	LoadShader(&s_postFsh[2], g_dkshPost2Fsh, g_dkshPost2Fsh_size);
++	LoadShader(&s_postFsh[3], g_dkshPost3Fsh, g_dkshPost3Fsh_size);
 +
 +	// descriptors and samplers / дескриптори й семплери
 +	dkCmdBufBindImageDescriptorSet(s_cmd, s_dataGpu + kDescImgOff, IMG_COUNT);
 +	dkCmdBufBindSamplerDescriptorSet(s_cmd, s_dataGpu + kDescSmpOff, SMP_COUNT);
 +	for (int id = IMG_VRAM; id <= IMG_WHITE; id++)
 +		SetImageDescriptor(id);
++	SetImageDescriptor(IMG_FX_SCENE, &s_scene);
++	SetImageDescriptor(IMG_FX_SMOOTHED, &s_sceneTmp);
++	SetImageDescriptor(IMG_FX_BLOOM0, &s_bloomImg[0]);
++	SetImageDescriptor(IMG_FX_BLOOM1, &s_bloomImg[1]);
 +	for (int i = 0; i < SMP_COUNT; i++)
 +	{
 +		DkSampler smp;
@@ -3887,15 +4617,14 @@ index 0000000..981413a
 +
 +	// the vertex layout of GrVertex / розташування вершини GrVertex
 +	static_assert(sizeof(GrVertex) == 32, "GrVertex");
-+	DkVtxAttribState attribs[5];
++	DkVtxAttribState attribs[4];
 +	memset(attribs, 0, sizeof(attribs));
 +	attribs[0].offset = offsetof(GrVertex, x);	attribs[0].size = DkVtxAttribSize_4x32;	attribs[0].type = DkVtxAttribType_Float;	// a_position
-+	attribs[1].offset = offsetof(GrVertex, w);	attribs[1].size = DkVtxAttribSize_1x32;	attribs[1].type = DkVtxAttribType_Float;	// a_zw
++	attribs[1].offset = offsetof(GrVertex, w);	attribs[1].size = DkVtxAttribSize_2x32;	attribs[1].type = DkVtxAttribType_Float;	// a_zw
 +	attribs[2].offset = offsetof(GrVertex, u);	attribs[2].size = DkVtxAttribSize_4x8;	attribs[2].type = DkVtxAttribType_Uscaled;	// a_texcoord
 +	attribs[3].offset = offsetof(GrVertex, r);	attribs[3].size = DkVtxAttribSize_4x8;	attribs[3].type = DkVtxAttribType_Unorm;	// a_color
-+	attribs[4].offset = offsetof(GrVertex, tcx);	attribs[4].size = DkVtxAttribSize_4x8;	attribs[4].type = DkVtxAttribType_Sscaled;	// a_extra
 +	DkVtxBufferState vbs = { sizeof(GrVertex), 0 };
-+	dkCmdBufBindVtxAttribState(s_cmd, attribs, 5);
++	dkCmdBufBindVtxAttribState(s_cmd, attribs, 4);
 +	dkCmdBufBindVtxBufferState(s_cmd, &vbs, 1);
 +
 +	DkMultisampleState ms;
@@ -3963,7 +4692,10 @@ index 0000000..981413a
 +void GR_BeginScene()
 +{
 +	if (!s_offscreen)
++	{
 +		ClearTargetAll(0, 0, 0, 0, 0, 1, 1);
++		g_drawOrder = 0;
++	}
 +
 +	GR_UpdateVRAM();
 +	GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
@@ -4151,7 +4883,7 @@ index 0000000..981413a
 +
 +TextureID GR_CreateRGBATexture(int width, int height, u_char* data /*= nullptr*/)
 +{
-+	for (int id = IMG_USER0; id < IMG_COUNT; id++)
++	for (int id = IMG_USER0; id < IMG_USER_END; id++)
 +	{
 +		if (s_imageUsed[id])
 +			continue;
@@ -4478,6 +5210,158 @@ index 0000000..981413a
 +	}
 +}
 +
++// ---------------------------------------------------------------- the effects / ефекти
++
++struct PostUniforms
++{
++	float srcPart[4], bloomPart[4], px[4], fx[4], fx2[4];
++};
++
++static void PostPart(float* part, const DkImage* img, int w, int h)
++{
++	const DkImage* im = img;
++	const float tw = im == &s_scene ? SCENE_MAX_W : im == &s_sceneTmp ? OUT_MAX_W : BLOOM_MAX_W;
++	const float th = im == &s_scene ? SCENE_MAX_H : im == &s_sceneTmp ? OUT_MAX_H : FX_BLOOM_LINES;
++	part[0] = w / tw;
++	part[1] = h / th;
++	part[2] = (w - 0.5f) / tw;
++	part[3] = (h - 0.5f) / th;
++}
++
++// One pass: srcW x srcH of the image src (its descriptor srcId) into the rectangle x, y, w, h of target
++// Один прохід: srcW x srcH зображення src (його дескриптор srcId) у прямокутник x, y, w, h цілі target
++static void PostPass(int pass, const DkImage* src, int srcId, int srcW, int srcH, DkImage* target, int targetW, int targetH,
++	int x, int y, int w, int h, float pxX, float pxY, const FxParams& fx, int bloomW)
++{
++	PostUniforms u;
++	memset(&u, 0, sizeof(u));
++	PostPart(u.srcPart, src, srcW, srcH);
++	PostPart(u.bloomPart, &s_bloomImg[0], bloomW, FX_BLOOM_LINES);
++	u.px[0] = pxX;
++	u.px[1] = pxY;
++	memcpy(u.fx, fx.fx, sizeof(u.fx));
++	memcpy(u.fx2, fx.fx2, sizeof(u.fx2));
++
++	s_lastOp = "effect";
++	TransferBarrier();	// the source is drawn / джерело намальоване
++	if (s_target != target)
++		BindTarget(target, NULL, targetW, targetH);
++	ApplyState();
++	const DkViewport vp = { (float)x, (float)y, (float)w, (float)h, 0.0f, 1.0f };
++	const DkScissor sc = { (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h };
++	dkCmdBufSetViewports(s_cmd, 0, &vp, 1);
++	dkCmdBufSetScissors(s_cmd, 0, &sc, 1);
++
++	const DkGpuAddr ubo = s_dataGpu + kUboOff + 4 * kUboSize;
++	dkCmdBufPushConstants(s_cmd, ubo, kUboSize, 0, sizeof(u), &u);
++	dkCmdBufBindUniformBuffer(s_cmd, DkStage_Fragment, 0, ubo, kUboSize);
++	DkShader const* shaders[] = { &s_postVsh, &s_postFsh[pass] };
++	dkCmdBufBindShaders(s_cmd, DkStageFlag_GraphicsMask, shaders, 2);
++	const DkResHandle tex[2] = { dkMakeTextureHandle(srcId, SMP_LINEAR_CLAMP), dkMakeTextureHandle(IMG_FX_BLOOM0, SMP_LINEAR_CLAMP) };
++	dkCmdBufBindTextures(s_cmd, DkStage_Fragment, 0, tex, 2);
++	dkCmdBufDraw(s_cmd, DkPrimitive_Triangles, 3, 1, 0, 0);
++}
++
++// The state for the passes, and back to the game's drawing / Стан для проходів і назад до малювання гри
++static int s_postBlend, s_postScissor;
++
++static void PostBegin()
++{
++	s_postBlend = s_blendMode;
++	s_postScissor = s_scissorOn;
++	s_blendMode = BM_NONE;
++	s_scissorOn = 0;
++	s_dirty = DIRTY_ALL;
++}
++
++static void PostEnd()
++{
++	s_blendMode = s_postBlend;
++	s_scissorOn = s_postScissor;
++	s_dirty = DIRTY_ALL;
++	s_curFsh = -1;
++	s_curTexture = 0;
++	if (s_curShader >= 0)
++		dkCmdBufBindUniformBuffer(s_cmd, DkStage_Fragment, 0, UboAddr(s_curShader), kUboSize);
++}
++
++// The scene size that keeps 60 FPS: the chosen resolution is the largest one, and when the GPU's time on a frame comes
++// near the frame's length, the scene gets smaller, in steps, and larger again when there is time to spare. The images
++// have the largest size from the start, so a step costs nothing but one copy
++// Розмір сцени, що тримає 60 FPS: вибрана роздільність — найбільша, а коли час GPU на кадр наближається до тривалості
++// кадру, сцена кроками меншає і знову більшає, коли є запас часу. Зображення від початку мають найбільший розмір, тож
++// крок коштує лише одного копіювання
++static void AdaptScene(int* w, int* h, int outW, int outH)
++{
++	static const double kHigh = 0.0135, kAim = 0.0118, kLow = 0.0100;	// seconds of a 16.7 ms frame / секунди кадру 16,7 мс
++	static const int kSteps = 16;
++	static int s_step = kSteps, s_skip, s_hold, s_fullW, s_fullH;
++	static double s_avg;
++
++	if (*w != s_fullW || *h != s_fullH)	// another resolution was chosen, or the picture's shape changed / вибрано іншу роздільність або змінилася форма картинки
++	{
++		if (*h != s_fullH)	// not for the width alone: it changes between the menus (4:3) and the races (16:9) / не через саму ширину: вона різна в меню (4:3) і в гонках (16:9)
++		{
++			s_step = kSteps;
++			s_hold = 0;
++		}
++		s_fullW = *w;
++		s_fullH = *h;
++		s_skip = kSlices + 2;
++		s_avg = 0.0;
++	}
++	if (g_fx.fixedRes)	// DYNAMIC RES is off / DYNAMIC RES вимкнено
++	{
++		s_step = kSteps;
++		s_hold = 0;
++		s_skip = kSlices + 2;
++		s_avg = 0.0;
++	}
++	else if (Port_MenuOpen())	// the same frame is shown again and again, for almost no time / той самий кадр показуємо знову й знову, майже без витрат
++		s_skip = kSlices + 2;
++	else if (s_skip > 0)	// these times are still of the old size / ці вимірювання ще старого розміру
++		s_skip--;
++	else
++	{
++		s_avg = s_avg <= 0.0 ? s_lastGpuSec : s_avg + (s_lastGpuSec - s_avg) * (s_lastGpuSec > s_avg ? 0.4 : 0.1);	// quick to notice a heavier scene / важчу сцену помічає швидко
++		if (s_hold > 0)
++			s_hold--;
++
++		int step = s_step;
++		if (s_avg > kHigh)
++		{
++			step = (int)(s_step * sqrt(kAim / s_avg));
++			if (step >= s_step)
++				step = s_step - 1;
++			s_hold = 240;	// not up again at once / не одразу назад угору
++		}
++		else if (s_avg < kLow && s_step < kSteps && s_hold == 0)
++		{
++			const double k = (double)(s_step + 1) / s_step;
++			if (s_avg * k * k < kAim)
++				step = s_step + 1;
++			s_hold = 30;
++		}
++		// no smaller than three quarters of what the screen shows / не менше, ніж три чверті від показаного на екрані
++		while (step < kSteps && (long long)s_fullH * step < (long long)outH * kSteps * 3 / 4)
++			step++;
++		if (step != s_step)
++		{
++			static int s_logs;
++			if (s_logs++ < 40)
++				fprintf(stderr, "deko3d: GPU %.1f ms, the scene %d/%d of %dx%d\n", s_avg * 1000.0, step, kSteps, s_fullW, s_fullH);
++			s_step = step;
++			s_skip = kSlices + 2;
++			s_avg = 0.0;
++		}
++	}
++	if (s_step < kSteps)
++	{
++		*w = (*w * s_step / kSteps + 1) & ~1;
++		*h = (*h * s_step / kSteps + 1) & ~1;
++	}
++}
++
 +// ---------------------------------------------------------------- the window / вікно
 +
 +// RRJ PC: shows the scene: black bars around the place the port gives for it, then the port's overlay (the settings
@@ -4498,12 +5382,41 @@ index 0000000..981413a
 +
 +	int sceneW = g_windowWidth, sceneH = g_windowHeight, rect[4];
 +	Port_VideoLayout(s_outW, s_outH, &sceneW, &sceneH, rect);
++	if (sceneW > SCENE_MAX_W) sceneW = SCENE_MAX_W;
++	if (sceneH > SCENE_MAX_H) sceneH = SCENE_MAX_H;
++	AdaptScene(&sceneW, &sceneH, rect[2], rect[3]);
++
++	// the effects that do not need the screen's image yet / ефекти, яким ще не потрібне зображення екрана
++	const int effects = FxActive();
++	const FxParams fx = FxGetParams(rect[3]);
++	const int srcW = g_windowWidth, srcH = g_windowHeight;
++	const DkImage* src = &s_scene;
++	int srcId = IMG_FX_SCENE, bloomW = FX_BLOOM_LINES * srcW / srcH;
++	if (bloomW > BLOOM_MAX_W) bloomW = BLOOM_MAX_W;
++	if (effects)
++	{
++		PostBegin();
++		// a scene larger than 1080p is smoothed by scaling it down / сцену, більшу за 1080p, згладжує саме зменшення
++		if (g_fx.fxaa && srcW <= OUT_MAX_W && srcH <= OUT_MAX_H)
++		{
++			PostPass(0, src, srcId, srcW, srcH, &s_sceneTmp, OUT_MAX_W, OUT_MAX_H, 0, 0, srcW, srcH, 1.0f / srcW, 1.0f / srcH, fx, bloomW);
++			src = &s_sceneTmp;
++			srcId = IMG_FX_SMOOTHED;
++		}
++		if (g_fx.bloom)
++		{
++			const int bh = FX_BLOOM_LINES;
++			PostPass(1, src, srcId, srcW, srcH, &s_bloomImg[0], BLOOM_MAX_W, bh, 0, 0, bloomW, bh, 0.25f / bloomW, 0.25f / bh, fx, bloomW);
++			for (int i = 1; i <= 2; i++)
++			{
++				PostPass(2, &s_bloomImg[0], IMG_FX_BLOOM0, bloomW, bh, &s_bloomImg[1], BLOOM_MAX_W, bh, 0, 0, bloomW, bh, (float)i / bloomW, 0.0f, fx, bloomW);
++				PostPass(2, &s_bloomImg[1], IMG_FX_BLOOM1, bloomW, bh, &s_bloomImg[0], BLOOM_MAX_W, bh, 0, 0, bloomW, bh, 0.0f, (float)i / bh, fx, bloomW);
++			}
++		}
++	}
 +
 +	// the scene's commands go first, so they do not wait for a free image / команди сцени йдуть першими, щоб не
 +	// чекати на вільне зображення
-+	// the GPU's time is taken here: what follows waits for the display
-+	// час GPU міряємо до цього місця: далі йде очікування на дисплей
-+	Stamp(1);
 +	Submit();
 +	const Uint64 tAcq = SDL_GetPerformanceCounter();
 +	s_lastOp = "acquire";
@@ -4522,7 +5435,14 @@ index 0000000..981413a
 +	if (ry < 0) { rh += ry; ry = 0; }
 +	if (rx + rw > s_outW) rw = s_outW - rx;
 +	if (ry + rh > s_outH) rh = s_outH - ry;
-+	Blit(&s_scene, 0, 0, g_windowWidth, g_windowHeight, s_curSwap, rx, ry, rw, rh, !same);
++	if (effects)
++	{
++		PostPass(3, src, srcId, srcW, srcH, s_curSwap, s_outW, s_outH, rx, ry, rw, rh, 1.0f / (rw < srcW ? rw : srcW),
++			1.0f / (rh < srcH ? rh : srcH), fx, bloomW);
++		PostEnd();
++	}
++	else
++		Blit(&s_scene, 0, 0, g_windowWidth, g_windowHeight, s_curSwap, rx, ry, rw, rh, !same);
 +
 +	Port_DrawOverlay(s_outW, s_outH);
 +
@@ -4668,6 +5588,57 @@ index 0000000..981413a
 +	dkCmdBufDraw(s_cmd, DkPrimitive_Triangles, triangles * 3, 1, start_vertex, 0);
 +}
 +
++// A shadow with soft edges, as in the OpenGL renderer: seven shifted passes, each with a stencil bit of its own (1..7)
++// Тінь із м'якими краями, як у рендерері OpenGL: сім зсунутих проходів, кожен із власним бітом трафарету (1..7)
++void GR_DrawSoftShadow(int start_vertex, int triangles, int softness, float size)
++{
++	static const float kShift[SOFT_SHADOW_PASSES][2] = SOFT_SHADOW_SHIFTS;
++	if (triangles <= 0)
++		return;
++	if (s_blendMode != BM_SUBTRACT || !s_targetDepth)
++	{
++		GR_DrawTriangles(start_vertex, triangles);
++		return;
++	}
++	ApplyState();
++	s_lastOp = "shadow";
++
++	DkBlendState bs;
++	dkBlendStateDefaults(&bs);
++	dkBlendStateSetOps(&bs, DkBlendOp_RevSub, DkBlendOp_Add);
++	dkBlendStateSetFactors(&bs, DkBlendFactor_ConstColor, DkBlendFactor_One, DkBlendFactor_One, DkBlendFactor_One);
++	dkCmdBufBindBlendStates(s_cmd, 0, &bs, 1);
++
++	DkDepthStencilState ds;
++	dkDepthStencilStateDefaults(&ds);
++	ds.depthTestEnable = 1;
++	ds.depthWriteEnable = 0;
++	ds.depthCompareOp = DkCompareOp_Lequal;
++	ds.stencilTestEnable = 1;
++	ds.stencilFrontCompareOp = ds.stencilBackCompareOp = DkCompareOp_Equal;
++	ds.stencilFrontFailOp = ds.stencilBackFailOp = DkStencilOp_Keep;
++	ds.stencilFrontDepthFailOp = ds.stencilBackDepthFailOp = DkStencilOp_Keep;
++	ds.stencilFrontPassOp = ds.stencilBackPassOp = DkStencilOp_Invert;
++	dkCmdBufBindDepthStencilState(s_cmd, &ds);
++
++	const float r = SoftShadowRadius(softness, g_windowHeight);
++	for (int i = 0; i < SOFT_SHADOW_PASSES; i++)
++	{
++		float part;
++		const int bit = SoftShadowPass(size, i, &part) << 1;
++		if (!bit)
++			continue;
++		dkCmdBufSetBlendConst(s_cmd, part, part, part, part);
++		const DkViewport vp = { floorf(kShift[i][0] * r + 0.5f), floorf(kShift[i][1] * r + 0.5f), (float)g_windowWidth,
++			(float)g_windowHeight, 0.0f, 1.0f };
++		dkCmdBufSetStencil(s_cmd, DkFace_FrontAndBack, bit, 0, bit | 1);
++		dkCmdBufSetViewports(s_cmd, 0, &vp, 1);
++		dkCmdBufDraw(s_cmd, DkPrimitive_Triangles, triangles * 3, 1, start_vertex, 0);
++	}
++	GR_SetViewPort(0, 0, g_windowWidth, g_windowHeight);
++	s_dirty |= DIRTY_BLEND | DIRTY_DS;
++}
++
 +void GR_PushDebugLabel(const char* label)
 +{
 +}
@@ -4679,10 +5650,10 @@ index 0000000..981413a
 +#endif // RENDERER_DK
 diff --git a/src/render/PsyX_render_shared.inc b/src/render/PsyX_render_shared.inc
 new file mode 100644
-index 0000000..1cf23d3
+index 0000000..78bc95a
 --- /dev/null
 +++ b/src/render/PsyX_render_shared.inc
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,610 @@
 +// RRJ PC: the parts of the renderer that do not depend on the graphics API, shared by the OpenGL renderer
 +// (PsyX_render.cpp) and the deko3d one (PsyX_render_dk.cpp, Switch): the CPU's copy of VRAM and the changes to it,
 +// what the next upload of the VRAM texture must send, and the ring of captured frames that a read of the shown
@@ -4705,7 +5676,69 @@ index 0000000..1cf23d3
 +double g_portVramUploadSec, g_portFbReadSec;
 +// for the RRJ_FPS statistics: the GPU's time on frames and the waits for it (deko3d only, 0 with OpenGL)
 +// для статистики RRJ_FPS: час GPU на кадри й очікування на нього (лише deko3d, з OpenGL 0)
-+double g_portGpuSec, g_portGpuMaxSec, g_portGpuWaitSec;
++double g_portGpuSec, g_portGpuMaxSec, g_portGpuWaitSec, g_portGpuLastSec;
++
++// ---- the effects (PsyX_effects.h; the shaders are in effects_post.inc)
++// ---- ефекти (PsyX_effects.h; шейдери в effects_post.inc)
++
++#define SOFT_SHADOW_PASSES	7
++// the middle and a hexagon around it / середина й шестикутник довкола неї
++#define SOFT_SHADOW_SHIFTS	{ { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 0.866f }, { -0.5f, 0.866f }, { -1.0f, 0.0f }, { -0.5f, -0.866f }, { 0.5f, -0.866f } }
++
++// The softness in pixels of the scene, at least one / М'якість у пікселях сцени, щонайменше один
++static float SoftShadowRadius(int softness, int sceneH)
++{
++	const float r = softness * 0.6f * sceneH / 240.0f;
++	return r < 1.0f ? 1.0f : r;
++}
++
++// Which of the passes a shadow of this size (the longer side, in the PS1's pixels) gets: all 7, 4 (the middle and a
++// triangle), or the middle one alone. Far riders' shadows are a few pixels long: soft edges cannot be seen there, but
++// with a long shadow distance they took a good part of the Switch's frame
++// Які з проходів дістає тінь такого розміру (довша сторона, у пікселях PS1): усі 7, 4 (середина й трикутник) або саму
++// середину. Тіні далеких гонщиків мають кілька пікселів: м'яких країв там не видно, а за великої дальності тіней вони
++// забирали чималу частину кадру на Switch
++// Returns the sevenths of the darkness pass i stands for, one bit each (0: the pass is skipped), and their part of the
++// whole: a pass takes the place of those it spares, stencil bits included, so overlapping shadows of different sizes do
++// not darken the road more than one shadow does
++// Повертає сьомі частки темряви, які дає прохід i, по біту на кожну (0 — прохід пропускаємо), і їхню частину від цілого:
++// прохід заступає ті, які заощаджує, разом із бітами трафарету, тож накладені тіні різного розміру затемнюють дорогу не
++// більше, ніж одна
++static int SoftShadowPass(float size, int i, float* part)
++{
++	static const unsigned char kOne[SOFT_SHADOW_PASSES] = { 0x7F }, kFour[SOFT_SHADOW_PASSES] = { 0x01, 0x06, 0, 0x18, 0, 0x60, 0 };
++	const int bits = size < 12.0f ? kOne[i] : size < 40.0f ? kFour[i] : 1 << i;
++	int n = 0;
++	for (int b = bits; b; b &= b - 1)
++		n++;
++	*part = (float)n / SOFT_SHADOW_PASSES;
++	return bits;
++}
++
++#define FX_BLOOM_LINES	270
++
++struct FxParams
++{
++	float fx[4];	// bloom, sharpen, vivid, vignette
++	float fx2[4];	// scanlines, the PS1's lines, the shown height, FXAA quality
++};
++
++static FxParams FxGetParams(int outH)
++{
++	static const float kBloom[4] = { 0.0f, 0.35f, 0.65f, 1.0f }, kSharpen[4] = { 0.0f, 0.35f, 0.7f, 1.2f };
++	static const float kVivid[4] = { 0.0f, 0.15f, 0.3f, 0.5f }, kVignette[4] = { 0.0f, 0.25f, 0.45f, 0.7f };
++	static const float kScan[4] = { 0.0f, 0.2f, 0.4f, 0.6f };
++	FxParams p = { { kBloom[g_fx.bloom & 3], kSharpen[g_fx.sharpen & 3], kVivid[g_fx.vivid & 3], kVignette[g_fx.vignette & 3] },
++		{ kScan[g_fx.scanlines & 3], 240.0f, (float)outH, (float)g_fx.fxaa } };
++	return p;
++}
++
++// Whether the scene goes to the screen through the shaders, not by a plain copy
++// Чи йде сцена на екран через шейдери, а не простим копіюванням
++static int FxActive()
++{
++	return g_fx.fxaa || g_fx.bloom || g_fx.sharpen || g_fx.vivid || g_fx.vignette || g_fx.scanlines;
++}
 +
 +// ---- the renderer's hooks / функції рендерера
 +
@@ -5231,6 +6264,133 @@ index 0000000..1cf23d3
 +	rect->h = activeDispEnv.disp.h;
 +#endif
 +}
+diff --git a/src/render/effects_post.inc b/src/render/effects_post.inc
+new file mode 100644
+index 0000000..c6e850c
+--- /dev/null
++++ b/src/render/effects_post.inc
+@@ -0,0 +1,121 @@
++R"GLSL(
++// The passes over the finished scene (FXAA, bloom, the final picture), the same text for OpenGL and deko3d. The renderer
++// gives: vec4 srcAt(vec2) and vec4 bloomAt(vec2) (the pictures at 0..1, filtered), vec2 U_PX (a pixel of the source),
++// vec4 U_FX (bloom, sharpen, vivid, vignette) and vec4 U_FX2 (scanlines, lines of the PS1's picture, output height,
++// FXAA quality)
++
++float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
++
++// FXAA (after the method by Timothy Lottes): edges are found by the contrast of brightness and blended along themselves
++vec3 fxFxaa(vec2 uv)
++{
++	vec3 m = srcAt(uv).rgb;
++	float lm = luma(m);
++	float nw = luma(srcAt(uv + vec2(-1.0, -1.0) * U_PX).rgb);
++	float ne = luma(srcAt(uv + vec2(1.0, -1.0) * U_PX).rgb);
++	float sw = luma(srcAt(uv + vec2(-1.0, 1.0) * U_PX).rgb);
++	float se = luma(srcAt(uv + vec2(1.0, 1.0) * U_PX).rgb);
++	float lo = min(lm, min(min(nw, ne), min(sw, se)));
++	float hi = max(lm, max(max(nw, ne), max(sw, se)));
++	if (hi - lo < max(0.04, hi * 0.125))
++		return m;
++
++	if (U_FX2.w < 1.5)
++	{
++		vec2 dir = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
++		float reduce = max((nw + ne + sw + se) * 0.03125, 0.0078125);
++		dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * U_PX;
++		vec3 a = 0.5 * (srcAt(uv - dir / 6.0).rgb + srcAt(uv + dir / 6.0).rgb);
++		vec3 b = 0.5 * a + 0.25 * (srcAt(uv - dir * 0.5).rgb + srcAt(uv + dir * 0.5).rgb);
++		float lb = luma(b);
++		return lb < lo || lb > hi ? a : b;
++	}
++
++	// high quality: walk along the edge to both of its ends, and shift the sample by the place between them
++	float n = luma(srcAt(uv + vec2(0.0, -1.0) * U_PX).rgb);
++	float s = luma(srcAt(uv + vec2(0.0, 1.0) * U_PX).rgb);
++	float w = luma(srcAt(uv + vec2(-1.0, 0.0) * U_PX).rgb);
++	float e = luma(srcAt(uv + vec2(1.0, 0.0) * U_PX).rgb);
++	float edgeH = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * lm) + abs(ne + se - 2.0 * e);
++	float edgeV = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * lm) + abs(sw + se - 2.0 * s);
++	bool horizontal = edgeH >= edgeV;
++	float l1 = horizontal ? n : w, l2 = horizontal ? s : e;
++	float g1 = abs(l1 - lm), g2 = abs(l2 - lm);
++	vec2 across = horizontal ? vec2(0.0, U_PX.y) : vec2(U_PX.x, 0.0);
++	vec2 along = horizontal ? vec2(U_PX.x, 0.0) : vec2(0.0, U_PX.y);
++	if (g1 >= g2)
++		across = -across;
++	float mean = 0.5 * ((g1 >= g2 ? l1 : l2) + lm);
++	float limit = 0.25 * max(g1, g2);
++	vec2 start = uv + across * 0.5;
++	float d1 = 0.0, d2 = 0.0, e1 = 0.0, e2 = 0.0, stride = 1.0;
++	bool done1 = false, done2 = false;
++	for (int i = 0; i < 10; i++)
++	{
++		if (!done1) { d1 += stride; e1 = luma(srcAt(start - along * d1).rgb) - mean; done1 = abs(e1) >= limit; }
++		if (!done2) { d2 += stride; e2 = luma(srcAt(start + along * d2).rgb) - mean; done2 = abs(e2) >= limit; }
++		if (done1 && done2)
++			break;
++		if (i >= 3)
++			stride = 2.0;
++	}
++	float near = min(d1, d2);
++	bool nearFirst = d1 < d2;
++	bool good = ((nearFirst ? e1 : e2) < 0.0) != (lm < mean);
++	float shift = good ? 0.5 - near / (d1 + d2) : 0.0;
++	float average = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;	// single pixels and thin lines
++	float sub = smoothstep(0.0, 1.0, clamp(abs(average - lm) / (hi - lo), 0.0, 1.0));
++	shift = max(shift, sub * sub * 0.75);
++	return srcAt(uv + across * shift).rgb;
++}
++
++// The bright parts, from the scene into a small picture
++vec3 fxBright(vec2 uv)
++{
++	vec3 c = 0.25 * (srcAt(uv + vec2(-1.0, -1.0) * U_PX).rgb + srcAt(uv + vec2(1.0, -1.0) * U_PX).rgb +
++		srcAt(uv + vec2(-1.0, 1.0) * U_PX).rgb + srcAt(uv + vec2(1.0, 1.0) * U_PX).rgb);
++	float l = max(c.r, max(c.g, c.b));
++	return c * smoothstep(0.55, 0.95, l);
++}
++
++// One direction of a Gaussian blur (9 wide in 5 filtered samples)
++vec3 fxBlur(vec2 uv, vec2 dir)
++{
++	vec2 a = dir * 1.3846154, b = dir * 3.2307692;
++	return srcAt(uv).rgb * 0.2270270 + (srcAt(uv + a).rgb + srcAt(uv - a).rgb) * 0.3162162 +
++		(srcAt(uv + b).rgb + srcAt(uv - b).rgb) * 0.0702703;
++}
++
++vec3 fxFinal(vec2 uv)
++{
++	vec3 c = srcAt(uv).rgb;
++	if (U_FX.y > 0.0)
++	{
++		vec3 n = srcAt(uv + vec2(0.0, -1.0) * U_PX).rgb, s = srcAt(uv + vec2(0.0, 1.0) * U_PX).rgb;
++		vec3 w = srcAt(uv + vec2(-1.0, 0.0) * U_PX).rgb, e = srcAt(uv + vec2(1.0, 0.0) * U_PX).rgb;
++		vec3 lo = min(c, min(min(n, s), min(w, e))), hi = max(c, max(max(n, s), max(w, e)));
++		// not past the neighbours' range by much: no halos
++		c = clamp(c + (c - (n + s + w + e) * 0.25) * U_FX.y, lo - 0.04, hi + 0.04);
++	}
++	if (U_FX.x > 0.0)
++		c += bloomAt(uv).rgb * U_FX.x * (1.0 - clamp(c, 0.0, 1.0));	// bright things do not burn out
++	if (U_FX.z > 0.0)
++	{
++		c = mix(vec3(luma(c)), c, 1.0 + U_FX.z);
++		c = clamp(c, 0.0, 1.0);
++		c = mix(c, c * c * (3.0 - 2.0 * c), U_FX.z * 0.5);
++	}
++	if (U_FX.w > 0.0)
++	{
++		vec2 d = uv - 0.5;
++		c *= 1.0 - U_FX.w * smoothstep(0.12, 0.5, dot(d, d));
++	}
++	if (U_FX2.x > 0.0)
++	{
++		// one dark gap per line of the PS1's picture; nothing when the lines are too thin to show (moire)
++		float fine = smoothstep(1.9, 2.9, U_FX2.z / U_FX2.y);
++		c *= 1.0 - U_FX2.x * fine * (0.5 + 0.5 * cos(6.2831853 * uv.y * U_FX2.y));
++	}
++	return clamp(c, 0.0, 1.0);
++}
++)GLSL"
 diff --git a/src/render/glad.c b/src/render/glad.c
 index b36d464..4da3db1 100644
 --- a/src/render/glad.c

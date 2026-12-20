@@ -900,6 +900,9 @@ void Ptx_ResetAll(s32 n) {
     s32 k;
     Unk9268* e;
 
+#ifdef PC_PORT
+    Port_RoadReset();
+#endif
     for (i = 0; i < 24; i++) {
         gPtxSlots[i].id = -1;
         for (k = 0; k < 2; k++) {
@@ -2795,7 +2798,17 @@ s8 Font_Load(char* name, s32 show, s32 split) {
 
     slot = -1;
     if (gClutNext == 0) {
+#ifdef PC_PORT
+        // a bug of the original: before the first font there is no current one, and the write went to address 3
+        // помилка оригіналу: до першого шрифту поточного немає, і запис ішов за адресою 3
+        u16 clut = Clut_Upload(D_80053A68, (s16)D_8005B54E, (s16)D_8005B550);
+
+        if (D_8005B554 != NULL) {
+            D_8005B554->clut = clut;
+        }
+#else
         D_8005B554->clut = Clut_Upload(D_80053A68, (s16)D_8005B54E, (s16)D_8005B550);
+#endif
         D_8005B550++;
     }
     i = D_8005B540 + 1;
@@ -6087,11 +6100,21 @@ void ObjPools_ResetAll(void) {
     D_800D8740[5] = 150;
     D_800D8740[6] = 300;
     D_800D8740[7] = 5;
+#ifdef PC_PORT
+    gPoolObj254.items = (Obj254*)Port_PropPool(); // more of them, for the draw distance / їх більше, для дальності промальовування
+    Mem_Set32(Port_PropPool(), 0, PORT_PROPSLOTS + PORT_PROPS * 2 * sizeof(Ent18));
+    Port_PropReset();
+#else
     gPoolObj254.items = (Obj254*)D_800D1818;
+#endif
     gPoolObj254.used = 0;
     gPoolObj254.firstFree = 0;
     gPoolObj254.last = -1;
+#ifdef PC_PORT
+    gPoolObj1C4.items = (Obj1C4*)((u8*)Port_PropPool() + PORT_PROPSLOTS - 0x1C4);
+#else
     gPoolObj1C4.items = (Obj1C4*)(D_800D1818 + 0x1ED4);
+#endif
     gPoolObj1C4.used = 0;
     gPoolObj1C4.firstFree = 0;
     gPoolObj1C4.last = -1;

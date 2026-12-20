@@ -12,6 +12,31 @@
 #include "prim2d.h"
 #include "ovl_g.h"
 
+#ifdef PC_PORT
+// The original applies part of its changes once per frame, whatever the frame took, and was tuned at about 30 FPS. The
+// ports run at 60, where such changes came twice as fast. These helpers bring them to the pace of 30 FPS
+// Частину змін оригінал робить раз на кадр, хоч би скільки той тривав, а налаштовано їх приблизно на 30 FPS. Порти
+// працюють на 60, і там ці зміни йшли вдвічі швидше. Ці функції повертають їм темп 30 FPS
+#define PORT_DT30 2180 // dt of a frame at 30 FPS / dt кадру на 30 FPS
+#define PORT_PER30(x, dt) (((x) * (dt) + PORT_DT30 / 2) / PORT_DT30) // step x of a 30 FPS frame / крок x кадру на 30 FPS
+double pow(double x, double y);
+
+// Factor k (16.16, 0..1) applied once per 30 FPS frame, for a frame of dt
+// Множник k (16.16, 0..1), який діяв раз на кадр 30 FPS, для кадру dt
+static s32 Port_FrameScale(s32 k, s32 dt) {
+    if (dt == PORT_DT30 || k <= 0 || k >= 0x10000) {
+        return k;
+    }
+    return (s32)(65536.0 * pow(k / 65536.0, (double)dt / PORT_DT30) + 0.5);
+}
+
+// cur on its way to target, when a 30 FPS frame keeps the part keep (16.16) of the difference
+// cur на шляху до target, коли кадр 30 FPS лишає від різниці частку keep (16.16)
+static s32 Port_Ease(s32 cur, s32 target, s32 keep, s32 dt) {
+    return target + (s32)(((s64)cur - target) * Port_FrameScale(keep, dt) / 65536);
+}
+#endif
+
 // Resets the state of model o: counters 0xC–0x20 and event 0x6DC, 0x18 = 10, clears bits 1, 3, 4 and the top 24 in
 // flags 0x24; 0xC = ModelEv_SkipJumps(o), func_8005C8F4(o), and if there is an event list o+4 and its count o+8 is not
 // zero — sets bit 1 again
@@ -1307,6 +1332,16 @@ void Hud_DrawFrame(void) {
         D_800523B8.tag.addr = ((PTag*)D_8005B590[0])->addr;
         ((PTag*)D_8005B590[0])->addr = (u32)&D_800523B8;
     }
+#ifdef PC_PORT
+    // HUD OFF (settings): the HUD is built as always, so the state of the game does not change, but in the end its ordering
+    // tables are put back as they were and it is not drawn
+    // HUD OFF (налаштування): HUD будуємо як завжди, тож стан гри не міняється, але наприкінці його таблиці впорядкування
+    // повертаємо, якими були, і його не малюємо
+    u32 hudOt[2];
+
+    hudOt[0] = *D_8005B590[0];
+    hudOt[1] = *D_8005B590[1];
+#endif
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         r = gRacers[i];
         ot = D_8005B590[i];
@@ -1383,6 +1418,12 @@ void Hud_DrawFrame(void) {
         }
         func_8005FA68(ot, (Prim24*)h, 0, 0);
     }
+#ifdef PC_PORT
+    if (!Port_HudShown()) {
+        *D_8005B590[0] = hudOt[0];
+        *D_8005B590[1] = hudOt[1];
+    }
+#endif
     SetDrawTPage(&D_800CCD60, 1, 1, 0);
     D_800CCD60.tag = *D_8005B5A0[0] | 0x1000000;
     *D_8005B5A0[0] = (u32)&D_800CCD60 & 0xFFFFFF;
@@ -2774,11 +2815,32 @@ void Bg_DrawLayer(s32 i) {
     s32* s;
 
     n = gSkyGridCols[0] * 24 / 110;
+#ifdef PC_PORT
+    // widescreen: the ring starts up to two sectors earlier and has as many more strips. On the right the eight strips reach
+    // at least 66 degrees as they are, enough for 32:9 (65); one more could lie behind the camera
+    // широкий екран: кільце починається на один-два сектори раніше й має на стільки ж більше смуг. Праворуч вісім смуг
+    // і так сягають щонайменше 66 градусів, чого досить для 32:9 (65); ще одна могла б опинитися за камерою
+    s32 extra = (Port_PanoExtra() * 24 + 109) / 110;
+
+    if (extra > 2) {
+        extra = 2;
+    }
+    n -= extra;
+    if (n < 0) {
+        n += 24;
+    }
+#endif
     ot = D_8005B59C + 1;
     v = D_800D443C[n * 2];
+#ifdef PC_PORT
+    if (gDisp->primNext + (8 + extra) * 0x28 >= gPrimEnd) {
+        gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, (8 + extra) * 0x28);
+    }
+#else
     if (gDisp->primNext + 0x140 >= gPrimEnd) {
         gDisp->primNext = PrimBuf_Alloc(gDisp->primNext, 0x140);
     }
+#endif
     k = 0;
     prim = (u32*)gDisp->primNext;
     RotTransPers(v, &xy[0], &p, &flag);
@@ -2786,7 +2848,11 @@ void Bg_DrawLayer(s32 i) {
     RotTransPers(v, &xy[1], &p, &flag);
     v += 4;
     xy[2] = (xy[0] & xy[1] & 0x8000) | (((s16)xy[0] > 0x180) & ((s16)xy[1] > 0x180));
+#ifdef PC_PORT
+    for (j = 0; j < 8 + extra; j++, n++) {
+#else
     for (j = 0; j < 8; j++, n++) {
+#endif
         if (n == 0x17) {
             v = D_800D443C[0];
         }
@@ -3104,6 +3170,12 @@ static inline s32 Pano_CountRows(s32 from, s32 to) {
     return to - from;
 }
 
+#ifdef PC_PORT
+// Widescreen: columns added to the panorama's window on each side (Pano_PortWiden)
+// Широкий екран: скільки стовпців додано до вікна панорами з кожного боку (Pano_PortWiden)
+static s32 sPanoExtra;
+#endif
+
 // Draws the panorama: 25 strips from column col0 of the 110-column ring. Waits for the MDEC upload to finish, projects
 // the vertices of two neighboring columns into scratchpad (bufA, bufB swap after each strip) and links a POLY_FT4 for
 // each tile of the strip; tile words come from the ring at gPanoState+0x2744 (12 bytes per tile)
@@ -3269,7 +3341,11 @@ void Pano_Draw(void) {
             w->col++;
         }
         w->row++;
+#ifdef PC_PORT
+    } while (w->row < 25 + 2 * sPanoExtra);
+#else
     } while (w->row < 25);
+#endif
     *D_8005B59C = w->tag;
     gDisp->primNext = (u8*)prim;
 }
@@ -3425,6 +3501,41 @@ s32 Pano_SelectSlot(s32 id, s32 y);
 s32 Pano_RingBandShift(s16 a, s16 b, s16 c, s16 d);
 void Pano_DecodeNextBlock(void);
 
+#ifdef PC_PORT
+// How many columns can be added on each side: as many as the view needs, but any such window must fit the VRAM ring of
+// nTiles tiles, with one column to spare (tiles are released by whole columns). Needs count[] of the current panorama
+// Скільки стовпців можна додати з кожного боку: стільки, скільки треба полю зору, але будь-яке таке вікно має
+// вміститися в кільце VRAM на nTiles плиток із запасом в один стовпець (плитки звільняються цілими стовпцями).
+// Потребує count[] поточної панорами
+static s32 Pano_PortExtra(void) {
+    s32 extra = Port_PanoExtra();
+
+    for (; extra > 0; extra--) {
+        s32 width = 26 + 2 * extra; // the ring starts at an even column / кільце починається з парного стовпця
+        s32 sum = 0;
+        s32 i;
+
+        for (i = 0; i < width; i++) {
+            sum += gPanoState->count[i];
+        }
+        for (i = 0; i < 110 && sum <= gPanoState->nTiles - 8; i++) {
+            sum += gPanoState->count[(i + width) % 110] - gPanoState->count[i];
+        }
+        if (i == 110) {
+            break;
+        }
+    }
+    return extra;
+}
+
+// Widens the window col0..col1 that starts at column v by sPanoExtra columns on each side
+// Розширює вікно col0..col1, що починається зі стовпця v, на sPanoExtra стовпців з кожного боку
+static void Pano_PortWiden(s32 v) {
+    gPanoState->col0 = (v - sPanoExtra + 110) % 110;
+    gPanoState->col1 = (v + 0x18 + sPanoExtra) % 110;
+}
+#endif
+
 // Updates the panorama strips for the camera angle of player 1: columns col0/col1 (110 per circle), route segment from
 // gReplayCur; on a new segment recomputes the strips (like func_8006669C) and resets the decode window, otherwise
 // shifts it by Pano_RingBandShift
@@ -3459,7 +3570,19 @@ void Pano_UpdateForCamera(void) {
     }
     gPanoState->seg = seg;
     gPanoState->pos = pos;
+#ifdef PC_PORT
+    // the view got wider or narrower (the settings menu): the ring is filled anew
+    // поле зору розширилося чи звузилося (меню налаштувань): кільце заповнюємо наново
+    static s32 sWanted = -1;
+    s32 wanted = Port_PanoExtra();
+    s32 refill = wanted != sWanted;
+
+    sWanted = wanted;
+    Pano_PortWiden(v);
+    if (gPanoState->cur != gPanoState->prev || refill) {
+#else
     if (gPanoState->cur != gPanoState->prev) {
+#endif
         ((void (*)(s32))func_8005E840)(0xFF00);
         cnt = 0;
         acc = 0;
@@ -3508,7 +3631,16 @@ void Pano_UpdateForCamera(void) {
                 }
             }
         }
+#ifdef PC_PORT
+        sPanoExtra = Pano_PortExtra();
+        Pano_PortWiden(v);
+        gPanoState->unk1E = 0x1A + 2 * sPanoExtra;
+        if (sPanoExtra != wanted) {
+            PORT_LOG("Pano: the VRAM ring is too small for the whole wide view");
+        }
+#else
         gPanoState->unk1E = 0x1A;
+#endif
         gPanoState->unk24 = 1;
         gPanoState->unk26 = 0;
         gPanoState->unk20 = 1;
@@ -8670,6 +8802,18 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
                 Ai_Steer(r, dt);
                 *(u32*)(r + 0x230) |= 0x80000;
             } else if (!(*(u32*)(r + 0x234) & 0x18000000) || free) {
+#ifdef PC_PORT
+                *(s32*)(r + 0x1E8) = Port_Ease(*(s32*)(r + 0x1E8), 0, 0x8000, dt);
+                *(s32*)(r + 0x27C) = Port_Ease(*(s32*)(r + 0x27C), 0, 0x8000, dt);
+                *(s32*)(r + 0x2A0) = Port_Ease(*(s32*)(r + 0x2A0), 0, 0x8000, dt);
+                *(s32*)(r + 0x28C) = *(s32*)(r + 0x29C);
+                *(s16*)(r + 0x33A) = Port_Ease(*(s16*)(r + 0x33A), 0, 0x8000, dt);
+                *(s32*)(r + 0x2A4) = Port_Ease(*(s32*)(r + 0x2A4), 0, 0x8000, dt);
+                *(s32*)(r + 0x268) = Port_Ease(*(s32*)(r + 0x268), 0, 0x8000, dt);
+                if (*(u8* P32*)(r + 0x358) != NULL) {
+                    *(s32*)(*(u8* P32*)(r + 0x358) + 0x1E8) = Port_Ease(*(s32*)(*(u8* P32*)(r + 0x358) + 0x1E8), 0, 0x8000, dt);
+                }
+#else
                 *(s32*)(r + 0x1E8) /= 2;
                 *(s32*)(r + 0x27C) /= 2;
                 *(s32*)(r + 0x2A0) /= 2;
@@ -8680,6 +8824,7 @@ void Racers_UpdateSteer(u8* head, s32 dt) {
                 if (*(u8* P32*)(r + 0x358) != NULL) {
                     *(s32*)(*(u8* P32*)(r + 0x358) + 0x1E8) /= 2;
                 }
+#endif
             }
         } else {
             Racer_Steer(r);
@@ -9121,6 +9266,23 @@ s32 func_80074FB4(s32 a, s32 b, s32 t) {
     return a;
 }
 
+#ifdef PC_PORT
+// func_80074FB4 for a frame of dt: the original cut the speed by t once per frame
+// func_80074FB4 для кадру dt: оригінал множив швидкість на t раз на кадр
+static s32 Port_LimitSpeed(s32 a, s32 b, s32 t, s32 dt) {
+    s32 r;
+    s32 q;
+
+    t = CLAMP0(t, 0x10000);
+    r = Fix_Mul64(b, t);
+    if (r >= a) {
+        return a;
+    }
+    q = Fix_Mul64(a, Port_FrameScale(t, dt));
+    return r < q ? q : r;
+}
+#endif
+
 s32 Road_FindContact(u8* r, s32 a, s32* v, s16* n, s32 e);
 
 // Contact points of racer r relative to org. First: from Road_FindContact (bit 0 in 0x184; a change of result 0x218
@@ -9456,6 +9618,14 @@ s32 func_80075B08(Racer* r, s16* v) {
     return 1;
 }
 
+// Shake of the bike while its wheel spins on the spot: a random step per frame
+// Тремтіння мотоцикла, поки колесо буксує на місці: випадковий крок за кадр
+#ifdef PC_PORT // such steps add up as the root of their number / такі кроки накопичуються як корінь із їхньої кількості
+#define WOBBLE() Fix_Mul64(SquareRoot12(FIX_DIV_SIGNED(dt, PORT_DT30)) << 2, (s32)(Rand_Next() % 2286) - 0x477)
+#else
+#define WOBBLE() ((s32)(Rand_Next() % 2286) - 0x477)
+#endif
+
 // Throttle while standing (speed < 0x3333, throttle and clutch): revs 0x25C grow by 10000 · dt up to the torque peak
 // (the best of 29 entries of table 0x3C); with bits 0x300 — rocking 0x27C/0x1E8/0x2A4 (steps · dt), random pushes of
 // 0x27C and 0x268
@@ -9502,9 +9672,9 @@ void func_80075BE4(u8* r, s32 dt) {
         *(s16*)(r + 0x33A) = *(s32*)(r + 0x27C) * 341 / 0x4305;
     }
     if (ABS(*(s32*)(r + 0x27C)) < 0x477) {
-        *(s32*)(r + 0x27C) += (s32)(Rand_Next() % 2286) - 0x477;
+        *(s32*)(r + 0x27C) += WOBBLE();
     }
-    v = *(s32*)(r + 0x268) + ((s32)(Rand_Next() % 2286) - 0x477);
+    v = *(s32*)(r + 0x268) + WOBBLE();
     *(s32*)(r + 0x2BC) = 0x20000;
     *(u32*)(r + 0x234) |= 0x8000000;
     *(s32*)(r + 0x240) = 0;
@@ -10305,8 +10475,13 @@ static inline void Racers_Clutch(s32 dt) {
         }
         RU32(0x234) &= ~0x3000;
         if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
+#ifdef PC_PORT
+            R32(0x240) = Port_LimitSpeed(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
+                                         Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133, dt);
+#else
             R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
                                        Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
+#endif
         }
         n2 = 0;
         if (!sk && !st2 && sp > 0) {
@@ -11198,7 +11373,11 @@ void Racers_UpdateEngine(u8* head, s32 dt) {
             if (*(s8*)(r + 8) < 2) {
                 s32 a = Fix_TblInl(*(s16*)(r + 0x212) << 4);
 
+#ifdef PC_PORT
+                *(s16*)(r + 0x34A) += (Fix_MulInl(Fix_MulInl((a - *(s16*)(r + 0x34A)) << 16, 0x79999), dt) + 0x8000) >> 16;
+#else
                 *(s16*)(r + 0x34A) += Fix_MulInl(Fix_MulInl((a - *(s16*)(r + 0x34A)) << 16, 0x79999), dt) >> 16;
+#endif
             }
         }
     }
@@ -11232,6 +11411,24 @@ static inline void Steer_SetRatio(Racer* r, s32 d, s32 lo, s32 hi) {
 }
 
 void func_8008CF74(u8* r);
+
+#ifdef PC_PORT
+// Sine and cosine (16.16) of a 16.16 angle in radians. The table has 4096 angles per turn; the original rounded the turn
+// of every frame down to one of them. At 60 FPS such a step is 5.3 degrees a second: to one side a light turn of the
+// handlebar did nothing, to the other it turned almost twice as much. Here the rest of the angle is kept
+// Синус і косинус (16.16) кута 16.16 у радіанах. Таблиця має 4096 кутів на оберт, і оригінал щокадру округлював поворот
+// униз до одного з них. На 60 FPS такий крок — 5,3 градуса за секунду: в один бік легкий поворот керма не діяв, а в
+// інший повертав майже вдвічі більше. Тут залишок кута враховано
+static inline void Port_RadSinCos(s32 rad, s32* s, s32* c) {
+    u32 x = (u32)rad * 0xA3;
+    s32 s0 = Trig_SinCosInl(x >> 14, 0);
+    s32 c0 = Trig_SinCosInl(x >> 14, 1);
+    s32 d = ((s32)(x & 0x3FFF) * 402 + 0x8000) >> 16;
+
+    *s = s0 + Fix_MulInl(c0, d);
+    *c = c0 - Fix_MulInl(s0, d);
+}
+#endif
 
 // Lean and steering control for each racer in list l (nodes Racer.unk440): turn u260.bike.unk2A4, angles
 // unk27C/unk28C/unk288 (u260.bike), steering ratio unk2A0 (Steer_SetRatio), side vector unk32E, lean matrix in rot,
@@ -11273,9 +11470,13 @@ void Steer_UpdateList(u8* l, s32 dt) {
             r->markNode = NULL;
         }
         if (r->u260.bike.unk2A4 != 0) {
+#ifdef PC_PORT
+            Port_RadSinCos(r->u260.bike.unk2A4, &s, &c);
+#else
             ang = (u32)(r->u260.bike.unk2A4 * 0xA3) >> 14;
             s = Trig_SinCosInl(ang, 0);
             c = Trig_SinCosInl(ang, 1);
+#endif
         } else {
             c = 0x10000;
             s = 0;
@@ -11372,11 +11573,23 @@ void Steer_UpdateList(u8* l, s32 dt) {
         if (r->unkAC >= gGameState->numPlayers || D_8005B220 != 0) {
             st -= r->u260.bike.unk29C;
             if (r->u238.flags & 0x7FF) {
+#ifdef PC_PORT
+                r->u260.bike.unk288 = Port_Ease(r->u260.bike.unk288, st, 0x4000, dt);
+#else
                 r->u260.bike.unk288 = (r->u260.bike.unk288 + st * 3) / 4;
+#endif
             } else if (r->u260.bike.unk294 != 0 || r->unk3B0 == 0) {
+#ifdef PC_PORT
+                r->u260.bike.unk288 = Port_Ease(r->u260.bike.unk288, st, 0x8000, dt);
+#else
                 r->u260.bike.unk288 = (r->u260.bike.unk288 + st) / 2;
+#endif
             } else {
+#ifdef PC_PORT
+                r->u260.bike.unk288 = Port_Ease(r->u260.bike.unk288, st, 0xC000, dt);
+#else
                 r->u260.bike.unk288 = (r->u260.bike.unk288 * 3 + st) / 4;
+#endif
             }
             st = r->u260.bike.unk288 + r->u260.bike.unk29C;
         }
@@ -11683,7 +11896,11 @@ static inline void Racers_MoveRiding(s32 dt) {
                 // Body fall: vertical offset and sliding along the ground
                 // Падіння тіла: вертикальний зсув і ковзання по землі
                 s32 h = -(R32(0x130) / 2);
+#ifdef PC_PORT
+                s32 t = R32(0x304) + PORT_PER30(0x1999, dt);
+#else
                 s32 t = R32(0x304) + 0x1999;
+#endif
                 s32 steep;
                 u32 st;
 
@@ -11790,8 +12007,13 @@ static inline void Racers_MoveRiding(s32 dt) {
                 spd = Clamp_LoInl(spd, 0x23C36);
                 R32(0x240) = spd;
                 if ((RU32(0x184) & 1) && RS16(0x1C4) < -0x800) {
+#ifdef PC_PORT
+                    R32(0x240) = Port_LimitSpeed(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
+                                                 Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133, dt);
+#else
                     R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1,
                                                Fix_Mul64(0x3C267, RS16(0x1C4) << 4) + 0x2E133);
+#endif
                 }
             }
             RU32(0x234) &= ~0x3000;
@@ -12086,7 +12308,11 @@ static inline void Racers_MoveWrecked(s32 dt) {
                     R32(0x2C4) += Fix_Mul64(R32(0x280), left);
                 }
             }
+#ifdef PC_PORT
+            R32(0x1E8) = Fix_Mul64(Port_FrameScale(0xFEB8, dt), R32(0x1E8));
+#else
             R32(0x1E8) = Fix_Mul64(0xFEB8, R32(0x1E8));
+#endif
             drag = Fix_Mul64(gEnvTuning.brakeDrag, dt);
         }
         if (R32(0x1E8) != 0) {
@@ -12273,8 +12499,13 @@ void Racers_UpdateMotion(s32 dt) {
                             RU32(0x230) |= 0x2000;
                         } else {
                             v = FIX_DIV_SIGNED(lo - v, lo - hi);
+#ifdef PC_PORT
+                            R32(0x240) = Port_LimitSpeed(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1, v, dt);
+                            R32(0x2A4) = Fix_Mul64(R32(0x2A4), Port_FrameScale(v, dt));
+#else
                             R32(0x240) = func_80074FB4(R32(0x240), *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0) >> 1, v);
                             R32(0x2A4) = Fix_Mul64(R32(0x2A4), v);
+#endif
                             R32(0x2B8) = Tilt_CapInl(R32(0x2B8));
                             R32(0x2BC) = Tilt_CapInl(R32(0x2BC));
                         }
@@ -12615,6 +12846,13 @@ void Racer_Move(Racer* r, s32 dt) {
                 r->unk234 |= 0x800000;
             }
             Vec3_AddScaled(r->unk310, r->vel, dt, r->unk310);
+#ifdef PC_PORT
+            // gravity is added after the move, so the shorter the frame, the lower the jump: the height of 30 FPS
+            // тяжіння додають після руху, тож що коротший кадр, то нижчий стрибок: висота, як на 30 FPS
+            if ((r->u238.flags & 0x400) && !(r->unk234 & 0x100000)) {
+                r->unk310[1] -= Fix_Mul64(Fix_Mul64(r->unk1E4, (PORT_DT30 - dt) / 2), dt);
+            }
+#endif
             Vec_AddScaledInl(r->rot[1], 0x570A, r->unk310, &r->x);
             if (((u8*)r->unk358) != NULL && r->listNext != 0) {
                 Vec3_AddScaledS(&r->x, r->rot[0], r->unk130 * -2, &r->x);
@@ -12688,10 +12926,21 @@ void Racer_Move(Racer* r, s32 dt) {
                                            0, r->unk240);
                 if (r->unk1E8 != 0 || r->u260.bike.unk2A4 != 0 || held) {
                     a = Fix_Mul64(r->unk1E8 + r->unk2E8, dt);
+#ifdef PC_PORT
+                    {
+                        s32 j;
+
+                        Port_RadSinCos(a + r->u260.bike.unk2A4, &s, &c);
+                        for (j = 0; j < 3; j++) {
+                            r->unk204[2][j] = ((s64)c * r->rot[3][j] + (s64)s * r->unk32E[j] + 0x8000) >> 16;
+                        }
+                    }
+#else
                     ang = (u32)((a + r->u260.bike.unk2A4) * 0xA3) >> 14;
                     c = Trig_SinCosInl2(ang, 1);
                     s = Trig_SinCosInl2(ang, 0);
                     Vec_MixInl(r->rot[3], r->unk32E, c, s, r->unk204[2]);
+#endif
                 }
             }
             Vec_AddScaledInl(r->unk204[2], -r->unk134, r->unk1F8, r->unk1F8);
@@ -12845,9 +13094,15 @@ void Racer_MoveOnPlane(Racer* r, s32 dt) {
                 n[1] = r->unk310[1] - r->unk1F8[1];
                 n[2] = r->unk310[2] - r->unk1F8[2];
                 Vec_NormalizeInl(n);
+#ifdef PC_PORT
+                r->unk204[2][0] = (n[0] + 8) >> 4; // rounding down turned the bike a little every frame / округлення вниз щокадру трохи повертало мотоцикл
+                r->unk204[2][1] = (n[1] + 8) >> 4;
+                r->unk204[2][2] = (n[2] + 8) >> 4;
+#else
                 r->unk204[2][0] = n[0] >> 4;
                 r->unk204[2][1] = n[1] >> 4;
                 r->unk204[2][2] = n[2] >> 4;
+#endif
                 Vec_AddScaledInl(r->unk204[2], r->unk134, r->unk1F8, r->unk1F8);
                 u = h;
                 if (r->unk358 != NULL && r->listNext != 0) {
@@ -12970,33 +13225,42 @@ void Racer_Lean(Racer* r, s32 dt) {
     s32 has = ((u8*)r->unk358) != NULL;
     s16 a;
     s16 b;
+#ifdef PC_PORT
+    const s32 raw = dt;
+    // unk344[2] is the turn of a free wheel in a 30 FPS frame / unk344[2] — поворот вільного колеса за кадр 30 FPS
+    const s32 full = (Fix_Mul64(r->speed, PORT_DT30) << 2) * 652 >> 16;
+#define WHEEL_STEP(x) PORT_PER30(x, raw)
+#else
+#define WHEEL_STEP(x) (x)
+#define full dt
+#endif
 
     if (r->setIdx < 2) {
         dt = (Fix_Mul64(r->speed, dt) << 2) * 652 >> 16;
         if (r->u238.flags & 0x7FF) {
             if (r->unk344[2] >= 0x17) {
-                r->unk344[2] -= 0x22;
+                r->unk344[2] -= WHEEL_STEP(0x22);
             } else if (r->unk344[2] == 0) {
-                r->unk344[2] = dt;
+                r->unk344[2] = full;
             }
-            r->unk344[0] -= r->unk344[2];
-            r->unk344[1] -= r->unk344[2];
+            r->unk344[0] -= WHEEL_STEP(r->unk344[2]);
+            r->unk344[1] -= WHEEL_STEP(r->unk344[2]);
             if (has) {
-                *(s16*)(((u8*)r->unk358) + 0x344) -= r->unk344[2];
+                *(s16*)(((u8*)r->unk358) + 0x344) -= WHEEL_STEP(r->unk344[2]);
             }
         } else {
             if (r->unk234 & 0x8000000) {
                 a = r->unk344[0] - dt;
-                b = r->unk344[1] - 0xAA;
+                b = r->unk344[1] - WHEEL_STEP(0xAA);
             } else if (r->u260.bike.unk268 == 0) {
                 a = r->unk344[0] - dt;
                 b = r->unk344[1] - dt;
             } else if (r->u260.bike.unk268 > 0) {
-                a = r->unk344[0] - 0x16;
+                a = r->unk344[0] - WHEEL_STEP(0x16);
                 b = r->unk344[1] - dt;
             } else {
                 a = r->unk344[0] - dt;
-                b = r->unk344[1] - 0x16;
+                b = r->unk344[1] - WHEEL_STEP(0x16);
             }
             r->unk344[0] = a;
             r->unk344[1] = b;
@@ -13006,11 +13270,11 @@ void Racer_Lean(Racer* r, s32 dt) {
                     r->unk344[2] = 0;
                 } else {
                     if (r->unk344[2] >= 0x17) {
-                        r->unk344[2] -= 0x22;
+                        r->unk344[2] -= WHEEL_STEP(0x22);
                     } else if (r->unk344[2] == 0) {
-                        r->unk344[2] = dt;
+                        r->unk344[2] = full;
                     }
-                    *(s16*)(((u8*)r->unk358) + 0x344) -= r->unk344[2];
+                    *(s16*)(((u8*)r->unk358) + 0x344) -= WHEEL_STEP(r->unk344[2]);
                 }
                 while (*(s16*)(((u8*)r->unk358) + 0x344) < -0x1000) {
                     *(s16*)(((u8*)r->unk358) + 0x344) += 0x1000;
@@ -13034,6 +13298,8 @@ void Racer_Lean(Racer* r, s32 dt) {
     r->unk128 = Trig_CosInl(r->unk124);
     r->unk12C = Trig_SinInl(r->unk124);
 }
+#undef WHEEL_STEP
+#undef full
 
 // Push of object r in direction src with force k. Sets flag 0x400000 in 0x238 by the sign of 0x16C. When k < 0x20000
 // only sets 0x8000000 (clearing 0x30) and returns 0. Otherwise v = src; with flags 0x600, velocity 0x1C8 = v · k (*out
@@ -15042,9 +15308,26 @@ void Angle_SpringTo(s32* ang, s32 target, s32 dt, s32* vel, s32 k1, s32 k2) {
 
     *ang += (d < -0x800 ? -0x1000 : 0) + (d > 0x800 ? 0x1000 : 0);
     d = target - *ang;
+#ifdef PC_PORT
+    // the spring as at 30 FPS (both callers pass 0x186A7 and 0x753F), and without rounding down, which left the camera
+    // short of the target on one side
+    // пружина, як на 30 FPS (обидва виклики передають 0x186A7 і 0x753F), і без округлення вниз, через яке камера з одного
+    // боку не доходила до цілі
+    if (dt > 0 && dt != PORT_DT30) {
+        s32 l1 = Port_FrameScale(0xDD03, dt);
+        s32 l2 = Port_FrameScale(0xA0B8, dt);
+
+        k2 = 0x10000 - Fix_Mul64(l1, l2);
+        k1 = FIX_DIV_SIGNED(0x20000 - k2 - l1 - l2, dt);
+    }
+    f = Fix_Mul64(k1, d << 16) - Fix_Mul64(k2, *vel);
+    *vel += f;
+    *ang += (Fix_Mul64(*vel, dt) + 0x8000) >> 16;
+#else
     f = Fix_Mul64(k1, d << 16) - Fix_Mul64(k2, *vel);
     *vel += f;
     *ang += Fix_Mul64(*vel, dt) >> 16;
+#endif
 }
 
 // Aims the camera of player r: in mode 0x4000 (without unk304) at racer src and its model, otherwise smoothly turns
@@ -15107,7 +15390,11 @@ void Cam_UpdateAim(Player* r) {
                 r->pitch = ang[0];
                 r->flags &= ~0x1000;
             } else {
+#ifdef PC_PORT
+                r->pitch = Port_Ease(r->pitch, ang[0], 0xC000, gGameState->dt * 218);
+#else
                 r->pitch = (r->pitch * 3 + ang[0]) / 4;
+#endif
             }
         } else {
             r->pitch = ang[0];
@@ -15123,9 +15410,17 @@ void Cam_UpdateAim(Player* r) {
                 r->u2E8.yaw = ang[1];
                 r->flags &= ~0x2000;
             } else if (r->flags & 8) {
+#ifdef PC_PORT
+                r->u2E8.yaw = Port_Ease(r->u2E8.yaw, ang[1], 0xC000, gGameState->dt * 218);
+#else
                 r->u2E8.yaw = (r->u2E8.yaw * 3 + ang[1]) / 4;
+#endif
             } else {
+#ifdef PC_PORT
+                r->u2E8.yaw = Port_Ease(r->u2E8.yaw, ang[1], 0x8000, gGameState->dt * 218);
+#else
                 r->u2E8.yaw = (r->u2E8.yaw + ang[1]) / 2;
+#endif
             }
         } else {
             r->u2E8.yaw = ang[1];
@@ -15163,7 +15458,11 @@ void func_800871A8(s32* a, s32* b, s32 k, u8* p, s32* out) {
     }
     lim = (-((*(u32*)(p + 0x24) >> 8) & 1) & 0xFFFD0000) + 0x70000;
     if (*(s32*)(p + 0x468) != 0) {
+#ifdef PC_PORT
+        *(s32*)(p + 0x468) = Port_Ease(*(s32*)(p + 0x468), lim, 0xE000, gGameState->dt * 218);
+#else
         *(s32*)(p + 0x468) = (*(s32*)(p + 0x468) * 7 + lim) / 8;
+#endif
     } else {
         *(s32*)(p + 0x468) = lim;
     }
@@ -15172,13 +15471,21 @@ void func_800871A8(s32* a, s32* b, s32 k, u8* p, s32* out) {
             *(s32*)(p + 0x464) = v;
             *(u32*)(p + 0x228) |= 0x400;
         } else {
+#ifdef PC_PORT
+            *(s32*)(p + 0x464) = Port_Ease(*(s32*)(p + 0x464), v, 0x4000, gGameState->dt * 218);
+#else
             *(s32*)(p + 0x464) = (*(s32*)(p + 0x464) + v * 3) / 4;
+#endif
             *(u32*)(p + 0x228) &= ~0x400;
         }
     } else {
         v = *(s32*)(p + 0x468);
         if (*(s32*)(p + 0x464) != 0) {
+#ifdef PC_PORT
+            *(s32*)(p + 0x464) = Port_Ease(*(s32*)(p + 0x464), v, 0xC000, gGameState->dt * 218);
+#else
             *(s32*)(p + 0x464) = (*(s32*)(p + 0x464) * 3 + v) / 4;
+#endif
         } else {
             *(s32*)(p + 0x464) = v;
         }
@@ -17012,6 +17319,20 @@ typedef struct {
 
 extern SlotPool D_800D1660;
 
+// The slot table and the room in pools 4 and 5; the port has more of both (Port_PropPool)
+// Таблиця місць і чи є місце в пулах 4 і 5; у порту і того, і того більше (Port_PropPool)
+#ifdef PC_PORT
+#define PROP_SLOTS ((Slot18*)((u8*)Port_PropPool() + PORT_PROPSLOTS))
+#define PROP_SLOTS_NUM (PORT_PROPS * 2)
+#define PROP_ROOM(pool, size) ((pool).firstFree < PORT_PROPS)
+static void Port_PropFreed(u16 id);
+static void Port_PropForget(s32 blk);
+#else
+#define PROP_SLOTS D_800D1660.slots
+#define PROP_SLOTS_NUM 18
+#define PROP_ROOM(pool, size) (D_800D1814 >= (size))
+#endif
+
 extern s32 D_800CF650[];
 extern u8 D_800CF660[][0x200];
 void func_800CC0B0(Racer* p);
@@ -17034,6 +17355,9 @@ void func_8008C000(u8* p, s32 a) {
     u8* e;
     Slot18* q;
 
+#ifdef PC_PORT
+    Port_PropFreed(*(u16*)p);
+#endif
     id = *(u16*)p & 0x1F;
     switch (a) {
         case 2:
@@ -17087,7 +17411,7 @@ void func_8008C000(u8* p, s32 a) {
             }
             q = *(Slot18* P32*)((u8*)gPoolObj254.items + id * 0x254 + 4);
             q->key = 0;
-            id = q - D_800D1660.slots;
+            id = q - PROP_SLOTS;
             if (id < D_800D1660.next) {
                 D_800D1660.next = id;
             }
@@ -17107,7 +17431,7 @@ void func_8008C000(u8* p, s32 a) {
             }
             q = *(Slot18* P32*)((u8*)gPoolObj1C4.items - id * 0x1C4 + 4);
             q->key = 0;
-            id = q - D_800D1660.slots;
+            id = q - PROP_SLOTS;
             if (id < D_800D1660.next) {
                 D_800D1660.next = id;
             }
@@ -17162,7 +17486,7 @@ void func_8009C41C(u8* p, u32 k, u8 i, u16 v);
 // Звільняє запис таблиці D_800D1660, який об'єкт тримає за вказівником +4; id — робоча змінна
 #define OBJ_FREE_SLOT(p, id)                             \
     ((Slot18*)(p)->bones)->key = 0;                      \
-    (id) = (Slot18*)(p)->bones - D_800D1660.slots;       \
+    (id) = (Slot18*)(p)->bones - PROP_SLOTS;             \
     if ((id) < D_800D1660.next) {                        \
         D_800D1660.next = (id);                          \
     }
@@ -17193,6 +17517,9 @@ void Pools_FreeByKey(s32 key, u32 player) {
     Unk118* e;
     u32 bit;
 
+#ifdef PC_PORT
+    Port_PropForget(key);
+#endif
     h = NULL;
     if (gGameState->raceMode & 0x10) {
         h = func_80013360(key, player);
@@ -17365,13 +17692,13 @@ s32 Obj_CanSpawn(u32 kind) {
             return n;
         case 4:
             r = 0;
-            if ((gPoolObj254.firstFree < gPoolObj254.last || D_800D1814 >= 0x254) && D_800D4C9C > 0) {
+            if ((gPoolObj254.firstFree < gPoolObj254.last || PROP_ROOM(gPoolObj254, 0x254)) && D_800D4C9C > 0) {
                 r = 1;
             }
             return r;
         case 5:
             r = 0;
-            if ((gPoolObj1C4.firstFree < gPoolObj1C4.last || D_800D1814 >= 0x1C4) && D_800D4C9C > 0) {
+            if ((gPoolObj1C4.firstFree < gPoolObj1C4.last || PROP_ROOM(gPoolObj1C4, 0x1C4)) && D_800D4C9C > 0) {
                 r = 1;
             }
             return r;
@@ -18317,12 +18644,23 @@ void Model_Step(Racer* m, s32 dt) {
             Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x1C2), Fix_Mul64(dt, *(s32*)(r + 0x1E0)), (s32*)(r + 0xB8));
             k = *(s32*)(r + 0x1FC);
             if (k > 0) {
+#ifdef PC_PORT
+                s32 st = PORT_PER30(0x1999, dt);
+
+                *(s32*)(r + 0x1FC) = k - st;
+                if (k - st < 0) {
+                    *(s32*)(r + 0x1FC) = 0;
+                } else {
+                    k = st;
+                }
+#else
                 *(s32*)(r + 0x1FC) = k - 0x1999;
                 if (k - 0x1999 < 0) {
                     *(s32*)(r + 0x1FC) = 0;
                 } else {
                     k = 0x1999;
                 }
+#endif
                 Vec3_AddScaledS((s32*)(r + 0xB8), (s16*)(r + 0x20A), k, (s32*)(r + 0xB8));
             }
         }
@@ -20741,6 +21079,38 @@ static inline s32 Clamp_I(s32 v, s32 lo, s32 hi) {
     return v;
 }
 
+#ifdef PC_PORT
+// Tests (RRJ_AUTOPILOT below 100): the final of the second level is won by stopping next to the rival, which the AI cannot
+// do. Near each other the one ahead stops and the other comes up slowly; the arrest is then the game's own
+// Тести (RRJ_AUTOPILOT менше 100): фінал другого рівня виграють, зупинившись біля суперника, а ШІ цього не вміє.
+// Поблизу одне одного передній зупиняється, а задній повільно під'їжджає; сам арешт далі робить гра
+static void Port_AutopilotCatch(Racer* r) {
+    Racer* p = gPlayer1Racer;
+    Racer* o;
+    s32 d;
+
+    if (Port_Autopilot() <= 1 || Port_Autopilot() >= 100 || gGameState->raceMode != 0x21) {
+        return;
+    }
+    o = &gRacerTbl[gGameState->rival];
+    if (o == p || (r != p && r != o) || o->unk43C->unk28 != 0) {
+        return;
+    }
+    d = Vec_ApproxLen((o->x - p->x) >> 16, (o->y - p->y) >> 16, (o->z - p->z) >> 16);
+    if (d > 250) {
+        return;
+    }
+    if (d < 6 || r->unk144 <= (r == p ? o : p)->unk144) { // near enough or ahead / досить близько або попереду
+        d = 0;
+    } else {
+        d = d > 60 ? 0x1E0000 : 0x80000;
+    }
+    if (r->unk39C > d) {
+        r->unk39C = d;
+    }
+}
+#endif
+
 // Route-following control mode (bit 0x8000000 in 0x230): 0x39C from the profile speed, the point ahead
 // (Route_PointAhead) and the distance to it in 0x36E; then 0x39C = min(0x39C, profile speed · 0x45 / 128) for a player
 // or Bot_UpdateSpeed (dist is the distance to the point ahead: 2·|0x158| + profile 0x1A4 · speed, within 15.0..80.0)
@@ -20788,8 +21158,14 @@ void func_800954A0(u8* r, s32 a) {
         *(s32*)(r + 0x39C) = v < *(s32*)(r + 0x39C) ? v : *(s32*)(r + 0x39C);
     } else {
         v = Bot_UpdateSpeed(r, a);
+#ifdef PC_PORT
+        v = Port_AutopilotRival(v);
+#endif
         *(s32*)(r + 0x39C) = v < *(s32*)(r + 0x39C) ? v : *(s32*)(r + 0x39C);
     }
+#ifdef PC_PORT
+    Port_AutopilotCatch((Racer*)r);
+#endif
 }
 
 void func_80095724(Racer* r, s32 k) {
@@ -20823,6 +21199,9 @@ void func_80095724(Racer* r, s32 k) {
         return;
     }
     v = Bot_UpdateSpeed((u8*)r, k);
+#ifdef PC_PORT
+    v = Port_AutopilotRival(v);
+#endif
     r->unk39C = v;
     r->speed = v;
     Route_Advance((u8*)r, Fix_Mul64(k, v));
@@ -21021,6 +21400,9 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
             if (gGameState->unk39 >= 4) {
                 return D_80053030[gGameState->difficulty];
             }
+#ifdef PC_PORT
+            w = 0x7FFFFFFF;
+#endif
             t = (gGameState->frame - *(u16*)((u8*)*(ObjSlotInfo* P32*)(r + 0x43C) + 0x3E) * 0x100) / 300;
             k = gGameState->difficulty;
             t -= D_80053144[k][1];
@@ -21029,13 +21411,24 @@ s32 Bot_UpdateSpeed(u8* r, s32 dt) {
                 if (w < D_80053138[k]) {
                     w = D_80053138[k];
                 }
+#ifndef PC_PORT
                 m = *(u8* P32*)(r + 0x22C);
                 if (w < *(s32*)(m + 0xE0)) {
                     *(s32*)(m + 0xE0) = w;
                 }
+#endif
             }
             d = (*(s32*)(r + 0x144) - *(s32*)(o + 0x144)) >> 12;
             v = *(s32*)(*(u8* P32*)(r + 0x22C) + 0xE0);
+#ifdef PC_PORT
+            // A cop tires with time. All the cops share one profile, and the original lowered the speed in it, so one
+            // tired cop slowed down the fresh ones too. Here only his own speed drops
+            // Поліцейський із часом втомлюється. Профіль в усіх поліцейських спільний, і оригінал знижував швидкість у
+            // ньому, тож один втомлений сповільнював і свіжих. Тут знижується лише його власна швидкість
+            if (w < v) {
+                v = w;
+            }
+#endif
             if (*(s16*)(r + 0x140) != 0 && d > -0x40 && d < 0xC) {
                 *(u16*)(r + 0x140) |= 2;
             }
@@ -21380,6 +21773,11 @@ skip:
             }
             if (r->speed <= 0x6B4A1 || (!ok && ((u16*)&r->route.key)[1] == 0)) {
                 r->unk230 &= 0xD7FFFFFF;
+#ifdef PC_PORT
+                if (Port_Autopilot()) { // tests: the AI keeps the bike / тести: мотоцикл лишається за ШІ
+                    r->unk230 |= 0x8000000;
+                }
+#endif
             }
         }
     }
@@ -21518,6 +21916,15 @@ void func_80097388(u8* r) {
     if ((*(u8* P32*)(r + 0x43C))[0x27] == 0xFF) {
         return;
     }
+#ifdef PC_PORT
+    // An arrest zeroes the speed and the gravity of the jump, so a police player who made one in the air hung there.
+    // The arrest waits for the landing
+    // Арешт обнуляє швидкість і тяжіння стрибка, тож гравець-поліцейський, який заарештував у повітрі, там і зависав.
+    // Арешт чекає на приземлення
+    if (((Racer*)r)->u238.flags & 0x600) {
+        return;
+    }
+#endif
     l = gRacerList;
     n = *l->lastIndex;
     e = (u8*)l->first;
@@ -23206,6 +23613,9 @@ Racer* Traffic_Spawn(SpawnDesc* d, Racer* src) {
             if (*(s16*)(s + 0x140) == 0) {
                 func_8008C000(s + 0xAC, 3);
                 s = NULL;
+#ifdef PC_PORT
+                return NULL; // a bug of the original: below it uses the car it has just given up / баг оригіналу: нижче він звертається до машини, від якої щойно відмовився
+#endif
             }
             if ((gGameState->raceMode & 1) && *(s32*)(s + 0xB4) == 0) {
                 ObjNode_AddKind5((TrackObj*)s);
@@ -23592,6 +24002,10 @@ u8* Obj6_Spawn(u8* d, Racer* a) {
 s32 Blk_GatherNear(s32* out, s32 i);
 void func_8009CA88(s32 id, u8* a, s32 b, s32 dir, s32 player);
 
+#ifdef PC_PORT
+static s32 sPortFarBlk; // the block handled is one the original would not look at yet / блок, у який оригінал ще не дивився б
+#endif
+
 // For each player p: identifiers from Blk_GatherNear and the route direction of its racer; for each id whose entry
 // func_80013204(id, p) still belongs to id, calls func_8009CA88
 // Для кожного гравця p: ідентифікатори з Blk_GatherNear і напрямок маршруту його гонщика; для кожного id, чий запис
@@ -23617,7 +24031,171 @@ void func_8009C308(void) {
             }
         }
     }
+#ifdef PC_PORT
+    // the draw distance: the roadside objects of the other loaded blocks, two blocks per call
+    // дальність промальовування: придорожні об'єкти решти завантажених блоків, по два блоки за виклик
+    if (Port_ObjRadius() != 0) {
+        static s32 next;
+        s32 left = 2;
+
+        n = Blk_GatherNear(ids, 0);
+        dir = Racer_HasRouteDir((RacerSub*)&gRacers[0]->unkAC);
+        for (j = 0; j < 12 && left > 0; j++) {
+            PtxSlot* b = &gPtxSlots[next = (next + 1) % 12];
+
+            if (b->id == -1 || b->unk8 == -1 || b->unk4 == NULL || Arr_Contains(b->unk8, ids, n)) {
+                continue;
+            }
+            e = (u8*)b;
+            sPortFarBlk = 1;
+            func_8009CA88(b->unk8, *(u8* P32*)(*(u8* P32*)(e + 4) + 0x20), *(s32*)(e + 0x4C), dir, 0);
+            sPortFarBlk = 0;
+            left--;
+        }
+    }
+#endif
 }
+
+#ifdef PC_PORT
+// What each object of kinds 2 (people), 4 and 5 (signs, posts, boxes…) was made from. The original makes such an object
+// once, when the player is within 200 units, and forgets it for good when they part. With a longer draw distance objects
+// are made farther away, so one that goes before the player has come within the original's distance gives its trigger back
+// З чого створено кожен об'єкт видів 2 (люди), 4 і 5 (знаки, стовпи, ящики…). Оригінал створює такий об'єкт один раз, коли
+// гравець ближче за 200 одиниць, і забуває назавжди, коли вони розминулися. За більшої дальності об'єкти з'являються
+// раніше, тож той, що зник, перш ніж гравець наблизився на відстань оригіналу, повертає свій тригер
+static struct {
+    u8* trig;
+    s32 blk;
+    s32 size;
+    s32 seen;
+    u8 save[0x4C]; // the trigger before the object / тригер до появи об'єкта
+} sPropTrig[3][PORT_PROPS];
+static u8 sPropSave[0x4C];
+
+static s32 Port_PropRow(u32 kind) {
+    return kind == 2 ? 0 : kind == 4 ? 1 : kind == 5 ? 2 : -1;
+}
+
+void Port_PropReset(void) {
+    Port_PropForget(-1);
+}
+
+// The triggers of block blk are no longer in memory (-1 — of all) / Тригерів блока blk більше немає в пам'яті (-1 — усіх)
+static void Port_PropForget(s32 blk) {
+    s32 row;
+    s32 i;
+
+    for (row = 0; row < 3; row++) {
+        for (i = 0; i < PORT_PROPS; i++) {
+            if (blk == -1 || sPropTrig[row][i].blk == blk) {
+                sPropTrig[row][i].trig = NULL;
+            }
+        }
+    }
+}
+
+void Port_PropSeen(unsigned id) {
+    s32 row = Port_PropRow(id >> 5);
+
+    if (row >= 0) {
+        sPropTrig[row][id & 0x1F].seen = 1;
+    }
+}
+
+static void Port_PropFreed(u16 id) {
+    s32 row = Port_PropRow(id >> 5);
+
+    if (row >= 0) {
+        u8* p = sPropTrig[row][id & 0x1F].trig;
+
+        if (p != NULL && !sPropTrig[row][id & 0x1F].seen) {
+            Mem_Copy8(p, sPropTrig[row][id & 0x1F].save, sPropTrig[row][id & 0x1F].size);
+        }
+        sPropTrig[row][id & 0x1F].trig = NULL;
+    }
+}
+
+static u8* Port_PropSave(u8* trig, s32 size) {
+    Mem_Copy8(sPropSave, trig, size);
+    return trig;
+}
+
+// Object o (NULL — it was not made) came from trigger trig of block blk, saved just before
+// Об'єкт o (NULL — не створено) постав із тригера trig блока blk, який щойно збережено
+static u8* Port_PropSpawned(u8* trig, s32 size, s32 blk, u8* o) {
+    if (o != NULL) {
+        u16 id = *(u16*)(o + 0xAC);
+        s32 row = Port_PropRow(id >> 5);
+
+        if (row >= 0) {
+            sPropTrig[row][id & 0x1F].trig = trig;
+            sPropTrig[row][id & 0x1F].blk = blk;
+            sPropTrig[row][id & 0x1F].size = size;
+            sPropTrig[row][id & 0x1F].seen = 0;
+            Mem_Copy8(sPropTrig[row][id & 0x1F].save, sPropSave, size);
+        }
+    }
+    return o;
+}
+
+// Distance from the player to pt, twice as long behind the player's back: what is ahead matters more
+// Відстань від гравця до pt, за спиною гравця вдвічі більша: важливіше те, що попереду
+static s32 Port_PropWeight(FixVec3* pt) {
+    s32 d = Port_PlayerDist(pt);
+    Racer* r = gPlayer1Racer;
+
+    if (d > 200 && (pt->x.i - gPlayers[0].pos.x.i) * r->rot[3][0] + (pt->z.i - gPlayers[0].pos.z.i) * r->rot[3][2] < 0) {
+        d *= 2;
+    }
+    return d;
+}
+
+// Whether trigger o should make its object now; near — the original would. If the pool is full, the farthest object that
+// the original would not have makes room for a nearer one
+// Чи час тригерові o створити свій об'єкт; near — оригінал створив би. Якщо пул повний, найдальший об'єкт, якого в
+// оригіналі не було б, поступається місцем ближчому
+static s32 Port_PropWanted(u8* o, s32 near) {
+    s32 pool = 2;
+    s32 w = Port_PropWeight((FixVec3*)(o + 0x14));
+    s32 worst = w + 20;
+    s32 n;
+    u8* e;
+    u8* far = NULL;
+
+    if (Port_ObjRadius() == 0 || (!near && w >= Port_ObjRadius())) {
+        return near;
+    }
+    if (*(u16*)o == 4) {
+        n = func_8009C5E4(*(u16*)(o + 2));
+        if (n < 0) {
+            return 0;
+        }
+        pool = n < 6 ? 4 : 5;
+        if ((pool == 4 ? gPoolObj254.firstFree : gPoolObj1C4.firstFree) < PORT_PROPS) {
+            return 1;
+        }
+    } else if (gPoolObj23C.items == NULL || (gPoolObj23C.firstFree < 4 && gPoolObj23C.used < D_800D8744)) {
+        return 1;
+    }
+    e = (u8*)gRacerList[pool].first;
+    for (n = *gRacerList[pool].lastIndex; n >= 0; n--, e += gRacerList[pool].stride) {
+        if (*(u16*)(e + 0xAC) != 0 && Port_PlayerDist(e + 0xB8) > 230) {
+            s32 ew = Port_PropWeight((FixVec3*)(e + 0xB8));
+
+            if (ew > worst) {
+                worst = ew;
+                far = e;
+            }
+        }
+    }
+    if (far != NULL) {
+        *(s16*)(far + 0x140) = 0;
+        func_8008C000(far + 0xAC, pool);
+        return 1;
+    }
+    return near;
+}
+#endif
 
 void func_8009C41C(u8* p, u32 k, u8 i, u16 v) {
     u8* t;
@@ -23679,7 +24257,21 @@ s32 func_8009C4FC(u8* o, s32 a1, s32 a2, s32 player) {
         if (*(s16*)(o + 6) < 0) {
             *(s16*)(o + 6) = *v;
         }
+#ifdef PC_PORT
+        {
+            s32 near = Player_IsNear(*(u16*)o, (FixVec3*)(o + 0x14), player, 0, 0);
+            s32 sub = *(u16*)(o + 2);
+
+            // people and things; not the events of the road (kind 4 with 0, 9, 0x32) and not the rest
+            // люди й предмети; не події на дорозі (вид 4 із 0, 9, 0x32) і не решта
+            if (*(u16*)o == 2 || (*(u16*)o == 4 && sub != 0 && sub != 9 && sub != 0x32)) {
+                return Port_PropWanted(o, near);
+            }
+            return near && !sPortFarBlk;
+        }
+#else
         return Player_IsNear(*(u16*)o, (FixVec3*)(o + 0x14), player, 0, 0);
+#endif
     }
     return 0;
 }
@@ -23751,7 +24343,11 @@ s32 func_8009C654(u8* p, s32 a1, s32 player) {
                     r = gRacers[player];
                     if (*(u32*)(p + 8) != r->route.key || gGameState->frame == 0 ||
                         ABS(r->route.pos - *(s32*)(p + 0x24)) > 0) {
+#ifdef PC_PORT
+                        if (Port_PropSpawned(p, 0x4C, a1, Kind2_Spawn(Port_PropSave(p, 0x4C), 1, (Racer*)r))) {
+#else
                         if (Kind2_Spawn(p, 1, (Racer*)r)) {
+#endif
                             res = 1;
                         }
                     }
@@ -23800,11 +24396,19 @@ s32 func_8009C654(u8* p, s32 a1, s32 player) {
                     if (idx >= 0) {
                         r = gRacers[player];
                         if ((u32)idx < 6) {
+#ifdef PC_PORT
+                            if (Obj_CanSpawn(4) && Port_PropSpawned(p, 0x40, a1, func_800A2630(Port_PropSave(p, 0x40), (s32)r))) {
+#else
                             if (Obj_CanSpawn(4) && func_800A2630(p, (s32)r)) {
+#endif
                                 res = 1;
                             }
                         } else {
+#ifdef PC_PORT
+                            if (Obj_CanSpawn(5) && Port_PropSpawned(p, 0x40, a1, func_800A2448(Port_PropSave(p, 0x40), (s32)r))) {
+#else
                             if (Obj_CanSpawn(5) && func_800A2448(p, (s32)r)) {
+#endif
                                 res = 1;
                             }
                         }
@@ -24013,6 +24617,12 @@ void Rivals_SpawnNearPlayers(s32 dt) {
     s32 k;
     s32 w;
 
+#ifdef PC_PORT
+    // the draw distance: oncoming cars come from as far as they are seen / дальність промальовування: машини з'являються там, звідки їх уже видно
+    if (Port_ObjRadius() != 0 && dist < (Port_ObjRadius() - 20) << 16) {
+        dist = (Port_ObjRadius() - 20) << 16;
+    }
+#endif
     if (D_8005ACC4 == 0) {
         return;
     }
@@ -24788,6 +25398,9 @@ void CopTimer_Step(s32 dt) {
     func_800A01CC(act);
     for (i = 0; i < (s32)gGameState->numPlayers; i++) {
         limits = D_800530FC;
+#ifdef PC_PORT
+        force = 0; // otherwise player 1's junction also sent a cop at player 2 / інакше перехрестя гравця 1 насилало поліцейського й на гравця 2
+#endif
         if (act[i] == 0) {
             D_8005B368[i] = -0x10000;
             continue;
@@ -24889,6 +25502,14 @@ s32 func_8009EF8C(u8* a, s32* out, s32 max) {
     return n;
 }
 
+// How far from the player along the route a block may begin (300 units); with the draw distance — farther
+// Як далеко від гравця маршрутом може починатися блок (300 одиниць); з дальністю промальовування — далі
+#ifdef PC_PORT
+#define BLK_NEAR (Port_ObjRadius() > 200 ? (Port_ObjRadius() + 100) << 6 : 0x4B00)
+#else
+#define BLK_NEAR 0x4B00
+#endif
+
 s32 func_8009F054(s32* p, s32 i) {
     u8* r;
     s32 k;
@@ -24909,9 +25530,9 @@ s32 func_8009F054(s32* p, s32 i) {
             s32 d1 = p[1] - z;
             s32 d2;
 
-            if (ABS(d1) > 0x4B00) {
+            if (ABS(d1) > BLK_NEAR) {
                 d2 = p[2] - z;
-                if (ABS(d2) > 0x4B00) {
+                if (ABS(d2) > BLK_NEAR) {
                     return 1;
                 }
             }
@@ -26179,6 +26800,11 @@ void func_800A2138(s32 g) {
             min = -1;
             for (j = g; j < 2; j++) {
                 p = gRacers[j];
+#ifdef PC_PORT
+                if (p == NULL) { // no second player: the original reads low memory / другого гравця немає: оригінал читає низьку пам'ять
+                    continue;
+                }
+#endif
                 hi = (*(s32*)(o + 0xC0) - p->z) >> 16;
                 lo = (*(s32*)(o + 0xB8) - p->x) >> 16;
                 hi = ABS(hi);
@@ -26261,7 +26887,7 @@ u8* func_800A2448(u8* a, s32 b) {
     u8* s;
     s32 v;
 
-    if (gPoolObj1C4.firstFree < gPoolObj1C4.last || D_800D1814 >= 0x1C4) {
+    if (gPoolObj1C4.firstFree < gPoolObj1C4.last || PROP_ROOM(gPoolObj1C4, 0x1C4)) {
         i = gPoolObj1C4.firstFree;
         for (j = i + 1, e = (u8*)gPoolObj1C4.items - j * 0x1C4; j < gPoolObj1C4.last + 1; j++, e -= 0x1C4) {
             if (*(u16*)(e + 0xAC) == 0) {
@@ -26272,13 +26898,13 @@ u8* func_800A2448(u8* a, s32 b) {
         e = (u8*)gPoolObj1C4.items - i * 0x1C4;
         *(u16*)(e + 0xAC) = i + 0xA0;
         k = D_800D1660.next;
-        for (n = k + 1, p = &D_800D1660.slots[n]; n < 18; n++, p++) {
+        for (n = k + 1, p = &PROP_SLOTS[n]; n < PROP_SLOTS_NUM; n++, p++) {
             if (p->key == 0) {
                 break;
             }
         }
         D_800D1660.next = n;
-        p = &D_800D1660.slots[k];
+        p = &PROP_SLOTS[k];
         *(Slot18* P32*)(e + 4) = p;
         gPoolObj1C4.used++;
         if (gPoolObj1C4.last < i) {
@@ -26324,7 +26950,7 @@ u8* func_800A2630(u8* a, s32 b) {
     u8* s;
     s32 v;
 
-    if (gPoolObj254.firstFree < gPoolObj254.last || D_800D1814 >= 0x254) {
+    if (gPoolObj254.firstFree < gPoolObj254.last || PROP_ROOM(gPoolObj254, 0x254)) {
         i = gPoolObj254.firstFree;
         for (j = i + 1, e = (u8*)&gPoolObj254.items[j]; j < gPoolObj254.last + 1; j++, e += 0x254) {
             if (*(u16*)(e + 0xAC) == 0) {
@@ -26335,13 +26961,13 @@ u8* func_800A2630(u8* a, s32 b) {
         e = (u8*)&gPoolObj254.items[i];
         *(u16*)(e + 0xAC) = i + 0x80;
         k = D_800D1660.next;
-        for (n = k + 1, p = &D_800D1660.slots[n]; n < 18; n++, p++) {
+        for (n = k + 1, p = &PROP_SLOTS[n]; n < PROP_SLOTS_NUM; n++, p++) {
             if (p->key == 0) {
                 break;
             }
         }
         D_800D1660.next = n;
-        p = &D_800D1660.slots[k];
+        p = &PROP_SLOTS[k];
         *(Slot18* P32*)(e + 4) = p;
         gPoolObj254.used++;
         if (gPoolObj254.last < i) {
@@ -26631,7 +27257,11 @@ void Props_Step(s32 dt) {
                             e->roll += Fix_Mul64(e->rollVel, step);
                         }
                     }
+#ifdef PC_PORT
+                    e->spin = Fix_Mul64(Port_FrameScale(0xFEB8, dt), e->spin);
+#else
                     e->spin = Fix_Mul64(0xFEB8, e->spin);
+#endif
                     drag = Fix_Mul64(gEnvTuning.brakeDrag, dt);
                 }
                 if (e->spin != 0) {
@@ -32793,6 +33423,26 @@ s32 Racer_CollideEdges(Racer* r, s32 a) {
                         Vec3_AddScaledS(CORNER(c), r->rot[3], -v, pa);
                         k1 = Ray_PlaneDist(pa, r->rot[3], n, p0);
                         if (k1 >= -lim && k1 <= v + lim) {
+#ifdef PC_PORT
+                            // The original took the first corner of the bike to cross the wall's endless plane, and if it
+                            // crossed beyond the wall's end, dropped the wall: at the corner of a building the bike went
+                            // between two walls. Such a corner is skipped, and the others are tried
+                            // Оригінал брав перший кут мотоцикла, що перетнув безмежну площину стіни, і якщо він перетнув
+                            // її за кінцем стіни, відкидав стіну: на розі будинку мотоцикл проходив між двома стінами.
+                            // Такий кут пропускаємо й пробуємо решту
+                            {
+                                s32 past = 0x800 + ((pk & 0x400) ? SPEED_HI / 16 * r->unk130 : 0);
+                                s32 w0;
+                                s32 w1;
+
+                                Vec3_AddScaledS(pa, r->rot[3], k1, hp);
+                                w0 = Fix_Mul64(n[2] << 4, hp[0] - p0[0]) + Fix_Mul64(-n[0] << 4, hp[2] - p0[2]);
+                                w1 = Fix_Mul64(n[2] << 4, p1[0] - hp[0]) + Fix_Mul64(-n[0] << 4, p1[2] - hp[2]);
+                                if (ABS(w0) > past && ABS(w1) > past && (w0 ^ w1) < 0) {
+                                    continue;
+                                }
+                            }
+#endif
                             hit = c;
                             Vec3_AddScaledS(pa, r->rot[3], k1, hp);
                             dep = -Plane_SignedDist((u8*)CORNER(c), (u8*)n, (u8*)p0);
@@ -33291,7 +33941,15 @@ void Racer_HitRumble(Racer* r, Racer* a, s32 b, s32 c, s32 d) {
     }
     if (a == NULL || (a->unk23C & 0x20)) {
         m = ((u8*)r->unk358);
+#ifdef PC_PORT
+        // A bug of the original: m (the other rider of a sidecar) is read before it is checked, and for a solo rider it is
+        // NULL. At every hit and fall the PS1 then followed whatever lies in the kernel's RAM at 0x354 as an address
+        // Помилка оригіналу: m (другого гонщика з коляски) читають до перевірки, а в гонщика без коляски він нульовий. За
+        // кожного удару й падіння PS1 бере за адресу те, що лежить у пам'яті ядра за 0x354
+        if (m == NULL || !((*(u8* P32*)(m + 0x354))[0x23C] & 0x40)) {
+#else
         if (!((*(u8* P32*)(m + 0x354))[0x23C] & 0x40)) {
+#endif
             if ((m != NULL && ((((u8*)r->model))[0x23C] & 0x10) && *(u32*)(*(u8* P32*)(m + 0x354) + 0x25C) < 2) || a != NULL) {
                 p = a != NULL ? *(u8* P32*)(((u8*)a->rider) + 0x358) : r;
                 Pad_SetVibration(*(u16*)(p + 0xAC) + 1 + (gGameState->numPlayers >= 2), y, 150, x);
@@ -34718,8 +35376,20 @@ s32 func_800B9958(Racer* r) {
         if (r == gPlayer2Racer && !(gGameState->raceMode & 1) && gPlayer1Racer->unk43C->unk28 == gGameState->frame
             && e->place < 0xF7 && (p2 = gPlayer1Racer->unk43C->place) < 0xF7) {
             p1 = e->place;
+#ifdef PC_PORT
+            // Player 1 is checked first and has the better place, so they swap when player 2 is farther past the line. The
+            // original had the comparison the other way round, and measured one to the centre and the other to the front
+            // Гравця 1 перевірено першим, і місце в нього краще, тож міняємо їх, коли гравець 2 далі за лінією. В оригіналі
+            // порівняння було навпаки, і одного міряли до центра, а іншого до переду
+            p2 = gPlayer1Racer->unk43C->place;
+            gap = (gPlayer1Racer->model->u25C.animClass < 3 ? gPlayer1Racer : gPlayer1Racer->model)->route.pos
+                  - D_800D6188->pos;
+            d = (m->u25C.animClass < 3 ? r : m)->route.pos - D_800D6188->pos;
+            if (ABS(gap) < ABS(d)) {
+#else
             gap = gPlayer1Racer->route.pos - D_800D6188->pos;
             if (ABS(gap) > ABS(d)) {
+#endif
                 e->place = p2;
                 gPlayer1Racer->unk43C->place = p1;
                 D_800D5DA8[e->place - 1].id = r->unkAC;
@@ -36384,7 +37054,11 @@ s32 func_800BD4D4(Racer* r) {
         hp = &opp->hits[opp->numHits] - 1;
         if ((opp->unk43C->unk1 & 0xF) != (r->unk43C->unk1 & 0xF)) {
             msg.type = 7;
+#ifdef PC_PORT
+        } else if (hp->type == 10 && hp->id != r->unkAC) { // the original reads msg.id, not set yet / оригінал читає msg.id, ще не заданий
+#else
         } else if (hp->type == 10 && msg.id != r->unkAC) {
+#endif
             msg.type = 0xC;
         } else if (hp->id == r->unkAC) {
             msg.type = 7;
